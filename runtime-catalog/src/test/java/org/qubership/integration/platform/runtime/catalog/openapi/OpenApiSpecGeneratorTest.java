@@ -23,10 +23,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.runtime.catalog.configuration.datasource.FlywayInitializer;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.client.RestTestClient;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -67,8 +67,8 @@ class OpenApiSpecGeneratorTest {
     @MockitoBean
     private FlywayInitializer flywayInitializer;
 
-    @Autowired
-    private TestRestTemplate restTemplate;
+    @LocalServerPort
+    private int port;
 
     private static HttpServer startConsulStub() {
         try {
@@ -114,7 +114,16 @@ class OpenApiSpecGeneratorTest {
     @DisplayName("generate OpenAPI specification")
     void generateOpenApiSpecFile() throws IOException {
         Files.createDirectories(OUTPUT_DIR);
-        String rawYaml = restTemplate.getForObject("/v3/api-docs.yaml", String.class);
+        String rawYaml = RestTestClient.bindToServer()
+                .baseUrl("http://localhost:" + port)
+                .build()
+                .get()
+                .uri("/v3/api-docs.yaml")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
         Files.writeString(OUTPUT_DIR.resolve("openapi.yaml"), rawYaml);
     }
 }
