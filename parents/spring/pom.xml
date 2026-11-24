@@ -73,7 +73,6 @@
     <grpc.version>1.75.0</grpc.version>
     <handlebars.version>4.5.2</handlebars.version>
     <hypersistence-utils-hibernate.version>3.16.0</hypersistence-utils-hibernate.version>
-    <jackson-bom.version>2.21.4</jackson-bom.version>
     <jakarta.ws.rs-api.version>4.0.0</jakarta.ws.rs-api.version>
     <jandex.version>3.5.3</jandex.version>
     <jose4j.version>0.9.6</jose4j.version>
