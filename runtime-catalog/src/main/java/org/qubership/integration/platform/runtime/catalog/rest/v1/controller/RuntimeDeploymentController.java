@@ -76,9 +76,9 @@ public class RuntimeDeploymentController {
             return ResponseEntity.noContent().build();
         }
 
-        String result = ArrayUtils.isNotEmpty(fields)
-                ? objectMapper.writer(createFilters(fields)).writeValueAsString(deployments)
-                : objectMapper.writeValueAsString(deployments);
+        byte[] result = ArrayUtils.isNotEmpty(fields)
+                ? objectMapper.writer(createFilters(fields)).writeValueAsBytes(deployments)
+                : objectMapper.writeValueAsBytes(deployments);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(result);
     }
 
