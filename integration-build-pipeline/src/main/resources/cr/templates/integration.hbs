@@ -54,6 +54,7 @@ spec:
 {{/if}}
 {{/with}}
 {{/with}}
+{{#if jvmConfigured}}
     jvm:
 {{#if jvmJar}}
       jar: "{{jvmJar}}"
@@ -63,6 +64,7 @@ spec:
 {{#each jvmArgs}}
       - "{{.}}"
 {{/each}}
+{{/if}}
 {{/if}}
     mount:
       hotReload: true

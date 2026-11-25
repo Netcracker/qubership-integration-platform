@@ -14,6 +14,7 @@ import org.qubership.integration.platform.camelk.model.ResourceBuildError;
 import org.qubership.integration.platform.camelk.model.ResourceBuilder;
 import org.qubership.integration.platform.camelk.model.options.ContainerOptions;
 import org.qubership.integration.platform.camelk.model.options.HealthOptions;
+import org.qubership.integration.platform.camelk.model.options.JvmOptions;
 import org.qubership.integration.platform.camelk.model.options.ResourceBuildOptions;
 import org.qubership.integration.platform.camelk.model.options.ServiceAccountTokenOptions;
 import org.qubership.integration.platform.camelk.naming.NamingStrategy;
@@ -55,6 +56,7 @@ public class CamelKIntegrationResourceBuilder implements ResourceBuilder<List<Sn
         private ContainerOptions container;
         private String jvmJar;
         private List<String> jvmArgs;
+        private boolean jvmConfigured;
         private Collection<String> emptyDirs;
         private Collection<String> resources;
         private List<ServiceAccountTokenOptions> serviceAccountTokens;
@@ -133,6 +135,7 @@ public class CamelKIntegrationResourceBuilder implements ResourceBuilder<List<Sn
                 .health(context.getBuildInfo().getOptions().getHealth())
                 .jvmJar(context.getBuildInfo().getOptions().getJvm().getJar())
                 .jvmArgs(context.getBuildInfo().getOptions().getJvm().getArgs())
+                .jvmConfigured(isJvmConfigured(context.getBuildInfo().getOptions().getJvm()))
                 .emptyDirs(context.getBuildInfo().getOptions().getMount().getEmptyDirs())
                 .resources(buildResources(context))
                 .serviceAccountTokens(
@@ -143,6 +146,10 @@ public class CamelKIntegrationResourceBuilder implements ResourceBuilder<List<Sn
                 .environment(buildEnvironmentVars(context))
                 .serviceAccountName(buildServiceAccountName(context))
                 .build();
+    }
+
+    private static boolean isJvmConfigured(JvmOptions jvm) {
+        return StringUtils.isNotEmpty(jvm.getJar()) || (jvm.getArgs() != null && !jvm.getArgs().isEmpty());
     }
 
     private String buildServiceAccountName(ResourceBuildContext<?> context) {
