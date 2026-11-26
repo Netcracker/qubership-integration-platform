@@ -12,9 +12,9 @@ import org.qubership.integration.platform.maven.plugin.domain.TaskContext;
 import org.qubership.integration.platform.maven.plugin.domain.TaskRunner;
 import org.qubership.integration.platform.maven.plugin.domain.tasks.BuildCRsTask;
 import org.qubership.integration.platform.maven.plugin.domain.tasks.BuildCRsTaskParameters;
+import org.qubership.integration.platform.maven.plugin.domain.util.OutputTimestamp;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 import java.util.List;
 import javax.inject.Inject;
 
@@ -134,12 +134,6 @@ public class BuildCRsMojo extends AbstractMojo {
      * a placeholder there until they opt in.
      */
     static Instant parseOutputTimestamp(String outputTimestamp) {
-        if (outputTimestamp == null || outputTimestamp.trim().length() < 2) {
-            return Instant.now();
-        }
-        String value = outputTimestamp.trim();
-        return value.chars().allMatch(Character::isDigit)
-            ? Instant.ofEpochSecond(Long.parseLong(value))
-            : OffsetDateTime.parse(value).toInstant();
+        return OutputTimestamp.parse(outputTimestamp);
     }
 }
