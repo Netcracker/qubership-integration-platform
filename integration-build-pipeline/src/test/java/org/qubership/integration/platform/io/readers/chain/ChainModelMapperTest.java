@@ -36,7 +36,6 @@ import org.qubership.integration.platform.io.model.exportimport.chain.ChainExter
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.DependencyExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.DeploymentExternalEntity;
-import org.qubership.integration.platform.io.model.exportimport.chain.MaskedFieldExternalEntity;
 import org.qubership.integration.platform.library.components.ElementDescriptorHelper;
 import org.qubership.integration.platform.library.components.LibraryElementsService;
 import org.qubership.integration.platform.library.configuration.ElementDescriptorProperties;
@@ -148,23 +147,6 @@ class ChainModelMapperTest {
         Set<String> names = result.getLabels().stream().map(Label::getName).collect(Collectors.toSet());
         assertEquals(Set.of("prod", "billing"), names);
         assertTrue(result.getLabels().stream().noneMatch(Label::isTechnical));
-    }
-
-    @DisplayName("Import turns each masked-field name into a masked field")
-    @Test
-    void mapsMaskedFieldsByName() {
-        ChainExternalEntity external = chain(ChainExternalContentEntity.builder()
-                .maskedFields(Set.of(
-                        new MaskedFieldExternalEntity(null, "password"),
-                        new MaskedFieldExternalEntity(null, "token")))
-                .build());
-
-        ImportChain result = mapper.map(external, null);
-
-        Set<String> names = result.getMaskedFields().stream()
-                .map(org.qubership.integration.platform.chain.model.MaskedField::getName)
-                .collect(Collectors.toSet());
-        assertEquals(Set.of("password", "token"), names);
     }
 
     @DisplayName("Import builds a folder hierarchy from metaInfo.group, leaf first")

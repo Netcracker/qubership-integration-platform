@@ -2,6 +2,7 @@ package org.qubership.integration.platform.runtime.catalog.adapters;
 
 import org.qubership.integration.platform.chain.impl.LabelImpl;
 import org.qubership.integration.platform.chain.model.*;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 
 import java.util.Collection;
 import java.util.Collections;

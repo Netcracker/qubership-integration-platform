@@ -14,10 +14,14 @@
  * limitations under the License.
  */
 
-package org.qubership.integration.platform.runtime.catalog.model.chain;
+package org.qubership.integration.platform.chain.impl.runtimecfg;
 
-public enum LogPayload {
-    BODY,
-    HEADERS,
-    PROPERTIES
+import lombok.Builder;
+import lombok.Data;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
+
+@Data
+@Builder(toBuilder = true)
+public class MaskedFieldImpl implements MaskedField {
+    private String name;
 }

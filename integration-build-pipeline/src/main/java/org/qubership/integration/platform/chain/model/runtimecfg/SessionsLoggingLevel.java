@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package org.qubership.integration.platform.runtime.catalog.model.chain;
+package org.qubership.integration.platform.chain.model.runtimecfg;
 
 public enum SessionsLoggingLevel {
     OFF,

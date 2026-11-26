@@ -37,6 +37,7 @@ import java.util.List;
 @RequestMapping(value = {"/v1/chains/{chainId}/masking", "/api/v1/cip/catalog/chains/{chainId}/masking"})
 @CrossOrigin(origins = "*")
 @Tag(name = "masked-fields-controller", description = "Masked Fields Controller")
+@Deprecated(since = "2027.1")
 public class MaskedFieldsController {
     private final ChainFinderService chainFinderService;
     private final MaskedFieldsService maskedService;

@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-package org.qubership.integration.platform.chain.impl;
+package org.qubership.integration.platform.chain.model.runtimecfg;
 
-import lombok.Data;
-import org.qubership.integration.platform.chain.model.MaskedField;
-
-@Data
-public class MaskedFieldImpl implements MaskedField {
-    private String id;
-    private String name;
-    private String description;
+public enum LogLoggingLevel {
+    ERROR,
+    WARN,
+    INFO;
 }

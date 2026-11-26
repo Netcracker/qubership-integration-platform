@@ -1,6 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.adapters;
 
-import org.qubership.integration.platform.chain.model.MaskedField;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 
 public class MaskedFieldAdapter implements MaskedField {
     private final org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField maskedField;

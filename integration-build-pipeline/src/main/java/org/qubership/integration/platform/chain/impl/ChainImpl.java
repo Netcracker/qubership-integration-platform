@@ -21,7 +21,6 @@ public class ChainImpl implements ImportChain {
     private Collection<Element> elements;
     private Collection<Label> labels;
     private Collection<Connection> connections;
-    private Collection<MaskedField> maskedFields;
 
     private String lastImportHash;
     private String overridesChainId;

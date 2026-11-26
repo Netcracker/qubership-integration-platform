@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(value = {"/v1/chains", "/api/v1/cip/catalog/chains"}, produces = MediaType.APPLICATION_JSON_VALUE)
 @CrossOrigin(origins = "*")
 @Tag(name = "logging-properties-controller", description = "Logging Properties Controller")
+@Deprecated(since = "2027.1")
 public class LoggingPropertiesController {
     private final ChainRuntimePropertiesService propertiesService;
 

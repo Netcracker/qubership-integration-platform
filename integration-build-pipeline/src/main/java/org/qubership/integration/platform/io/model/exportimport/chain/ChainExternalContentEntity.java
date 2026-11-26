@@ -6,13 +6,10 @@ import lombok.Getter;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import lombok.extern.jackson.Jacksonized;
-import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 @Getter
 @Setter
@@ -31,9 +28,6 @@ public class ChainExternalContentEntity {
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     private List<String> labels;
-
-    @Builder.Default
-    private Set<MaskedFieldExternalEntity> maskedFields = new HashSet<>();
 
     @JsonProperty
     @JsonAlias({ "default-swimlane-id" })

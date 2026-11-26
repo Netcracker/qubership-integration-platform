@@ -24,7 +24,6 @@ import org.qubership.integration.platform.io.model.exportimport.chain.ChainExter
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.DependencyExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.DeploymentExternalEntity;
-import org.qubership.integration.platform.io.model.exportimport.chain.MaskedFieldExternalEntity;
 import org.qubership.integration.platform.io.readers.migrations.common.GroupPathUtils;
 import org.qubership.integration.platform.library.components.ElementDescriptorHelper;
 import org.qubership.integration.platform.library.model.ElementDescriptor;
@@ -38,7 +37,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Builds an {@link ImportChain} from a deserialized chain export.
@@ -85,7 +83,6 @@ public class ChainModelMapper {
         chain.setDeployments(extractDeployments(content.getDeployments()));
 
         chain.setLabels(createLabels(content.getLabels()));
-        chain.setMaskedFields(createMaskedFields(content.getMaskedFields()));
         chain.setParentFolder(createParentFolder(externalChain.getMetaInfo()));
 
         Map<String, ElementImpl> elementsById = buildElements(content.getElements(), fileSource);
@@ -225,19 +222,6 @@ public class ChainModelMapper {
             return result;
         }
         labels.forEach(name -> result.add(new LabelImpl(name, false)));
-        return result;
-    }
-
-    private Collection<MaskedField> createMaskedFields(@Nullable Set<MaskedFieldExternalEntity> maskedFields) {
-        List<MaskedField> result = new ArrayList<>();
-        if (maskedFields == null) {
-            return result;
-        }
-        for (MaskedFieldExternalEntity external : maskedFields) {
-            MaskedFieldImpl maskedField = new MaskedFieldImpl();
-            maskedField.setName(external.getName());
-            result.add(maskedField);
-        }
         return result;
     }
 

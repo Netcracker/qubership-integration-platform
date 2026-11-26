@@ -8,7 +8,7 @@ import org.qubership.integration.platform.chain.impl.ConnectionImpl;
 import org.qubership.integration.platform.chain.impl.ElementImpl;
 import org.qubership.integration.platform.chain.impl.FolderImpl;
 import org.qubership.integration.platform.chain.impl.LabelImpl;
-import org.qubership.integration.platform.chain.impl.MaskedFieldImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
 import org.qubership.integration.platform.chain.model.Connection;
 import org.qubership.integration.platform.chain.model.Label;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
@@ -454,7 +454,7 @@ class ChainExternalEntityMapperTest {
                 : content.getLabels().stream().map(name -> (Label) new LabelImpl(name, false)).toList());
         importChain.setMaskedFields(content.getMaskedFields() == null
                 ? List.of()
-                : content.getMaskedFields().stream().<org.qubership.integration.platform.chain.model.MaskedField>map(this::toModelMaskedField).toList());
+                : content.getMaskedFields().stream().<org.qubership.integration.platform.chain.model.runtimecfg.MaskedField>map(this::toModelMaskedField).toList());
         importChain.setElements(new ArrayList<>());
         importChain.setConnections(content.getDependencies() == null
                 ? List.of()

@@ -14,14 +14,10 @@
  * limitations under the License.
  */
 
-package org.qubership.integration.platform.runtime.catalog.model.chain;
+package org.qubership.integration.platform.chain.model.runtimecfg;
 
-public enum LogLoggingLevel {
-    ERROR,
-    WARN,
-    INFO;
-
-    public static LogLoggingLevel defaultLevel() {
-        return WARN;
-    }
+public enum LogPayload {
+    BODY,
+    HEADERS,
+    PROPERTIES
 }
