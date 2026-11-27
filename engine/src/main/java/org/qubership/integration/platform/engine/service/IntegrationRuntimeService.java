@@ -38,6 +38,7 @@ import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsu
 import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
+import org.qubership.integration.platform.engine.camel.converters.JacksonFallbackDispatcher;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory.FilteringEntity;
@@ -576,6 +577,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
         context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 
+        JacksonFallbackDispatcher.register(context);
         context.getTypeConverterRegistry().addTypeConverter(
             FormData.class,
             String.class,
