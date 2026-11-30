@@ -186,6 +186,7 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
             "The classification failed. An engineer can still triage this issue."
         )
         return "classification_failed", None
+    comment_start = len(lines)
     choice = data["selection"]["pre_ready_action"]
     lines.append(f"Jev recommendation: **{ACTIONS[choice]}**.")
     if choice == "uncertain":
@@ -207,6 +208,12 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
     if choice == "request_info" and missing in MISSING:
         lines.append(f"Missing information: `{missing}`.")
         lines.append("Suggested clarification: " + MISSING[missing])
+    (root / "comment.md").write_text(
+        "\n".join(lines[comment_start:]) + "\n", encoding="utf-8"
+    )
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a", encoding="utf-8") as f:
+            print("publish=true", file=f)
     return "classified", choice
 
 
