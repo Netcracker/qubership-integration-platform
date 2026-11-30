@@ -68,7 +68,7 @@ public class RuntimeDeploymentController {
                 content = @Content(schema = @Schema(type = "object", additionalPropertiesSchema = ChainRuntimeDeployment[].class))),
             @ApiResponse(responseCode = "204", description = "No chain is deployed on any engine pod", content = @Content)
         })
-    public ResponseEntity<MappingJacksonValue> findChainRuntimeDeployments(
+    public ResponseEntity<byte[]> findChainRuntimeDeployments(
             @RequestParam(value = "fields", required = false) @Parameter(description = "Fields to include in the response") String[] fields
     ) {
         Map<String, Collection<ChainRuntimeDeployment>> deployments = runtimeDeploymentService.getChainRuntimeDeployments();
