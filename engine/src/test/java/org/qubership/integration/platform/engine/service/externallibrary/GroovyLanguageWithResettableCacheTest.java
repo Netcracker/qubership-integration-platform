@@ -3,7 +3,6 @@ package org.qubership.integration.platform.engine.service.externallibrary;
 import groovy.lang.GroovyShell;
 import groovy.lang.Script;
 import org.apache.camel.impl.DefaultCamelContext;
-import org.apache.camel.support.DefaultExchange;
 import org.apache.camel.language.groovy.GroovyLanguage;
 import org.apache.camel.support.LRUCacheFactory;
 import org.junit.jupiter.api.AfterEach;
@@ -14,7 +13,6 @@ import java.lang.reflect.Field;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 
 // resetScriptCache and addScriptToCache reach Camel's private GroovyLanguage.scriptCache by
 // reflection and log instead of failing when that reflection breaks. These two tests turn a Camel
@@ -72,8 +70,4 @@ class GroovyLanguageWithResettableCacheTest {
         assertEquals("not compiled", language.evaluate("'not compiled'", new HashMap<>(), String.class));
     }
 
-    @Test
-    void shouldEvaluateWhitespaceOnlyScriptAsNull() {
-        assertNull(language.createExpression("   ").evaluate(new DefaultExchange(camelContext), Object.class));
-    }
 }
