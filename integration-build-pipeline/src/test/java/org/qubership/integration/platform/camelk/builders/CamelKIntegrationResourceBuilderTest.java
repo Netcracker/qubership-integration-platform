@@ -11,7 +11,9 @@ import org.qubership.integration.platform.camelk.integrations.configuration.Sour
 import org.qubership.integration.platform.camelk.locations.SourceMountPointGetter;
 import org.qubership.integration.platform.camelk.model.BuildInfo;
 import org.qubership.integration.platform.camelk.model.ResourceBuildContext;
+import org.qubership.integration.platform.camelk.model.options.ContainerOptions;
 import org.qubership.integration.platform.camelk.model.options.JvmOptions;
+import org.qubership.integration.platform.camelk.model.options.Limits;
 import org.qubership.integration.platform.camelk.model.options.ResourceBuildOptions;
 import org.qubership.integration.platform.camelk.naming.NamingStrategy;
 import org.qubership.integration.platform.camelk.naming.validation.K8sNameValidator;
@@ -23,6 +25,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -64,14 +67,14 @@ class CamelKIntegrationResourceBuilderTest {
 
     @Test
     void jvmTraitIsOmittedWhenNoJarOrOptionsAreSet() throws Exception {
-        JsonNode traits = traitsOf(new JvmOptions());
+        JsonNode traits = traitsOf(baseOptions().jvm(new JvmOptions()).build());
 
         assertFalse(traits.has("jvm"));
     }
 
     @Test
     void jvmTraitCarriesJarWithoutOptions() throws Exception {
-        JsonNode jvm = traitsOf(new JvmOptions("/app/lib.jar", null)).get("jvm");
+        JsonNode jvm = traitsOf(baseOptions().jvm(new JvmOptions("/app/lib.jar", null)).build()).get("jvm");
 
         assertEquals("/app/lib.jar", jvm.get("jar").asText());
         assertFalse(jvm.has("options"));
@@ -79,18 +82,40 @@ class CamelKIntegrationResourceBuilderTest {
 
     @Test
     void jvmTraitCarriesOptionsWithoutJar() throws Exception {
-        JsonNode jvm = traitsOf(new JvmOptions(null, List.of("-XX:+UseContainerSupport"))).get("jvm");
+        JsonNode jvm = traitsOf(baseOptions()
+                .jvm(new JvmOptions(null, List.of("-XX:+UseContainerSupport")))
+                .build()).get("jvm");
 
         assertFalse(jvm.has("jar"));
         assertEquals("-XX:+UseContainerSupport", jvm.get("options").get(0).asText());
     }
 
-    private JsonNode traitsOf(JvmOptions jvm) throws Exception {
-        ResourceBuildOptions options = ResourceBuildOptions.builder()
-                .name("my-domain")
-                .serviceAccount("my-service-account")
-                .jvm(jvm)
+    @Test
+    void containerResourcesAreRenderedAsStrings() throws Exception {
+        ContainerOptions container = ContainerOptions.builder()
+                .limit(Limits.builder().cpu("2").memory("2079Mi").build())
+                .request(Limits.builder().cpu("100m").memory("512").build())
                 .build();
+
+        JsonNode traits = traitsOf(baseOptions().container(container).build()).get("container");
+
+        assertEquals("2", traits.get("limitCPU").asText());
+        assertEquals("2079Mi", traits.get("limitMemory").asText());
+        assertEquals("100m", traits.get("requestCPU").asText());
+        assertEquals("512", traits.get("requestMemory").asText());
+        assertTrue(traits.get("limitCPU").isTextual(), "limitCPU must be a string, not a YAML number");
+        assertTrue(traits.get("limitMemory").isTextual(), "limitMemory must be a string, not a YAML number");
+        assertTrue(traits.get("requestCPU").isTextual(), "requestCPU must be a string, not a YAML number");
+        assertTrue(traits.get("requestMemory").isTextual(), "requestMemory must be a string, not a YAML number");
+    }
+
+    private static ResourceBuildOptions.ResourceBuildOptionsBuilder baseOptions() {
+        return ResourceBuildOptions.builder()
+                .name("my-domain")
+                .serviceAccount("my-service-account");
+    }
+
+    private JsonNode traitsOf(ResourceBuildOptions options) throws Exception {
         ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext.create(
                 BuildInfo.builder().options(options).build(),
                 mock(IntegrationServiceCatalog.class)

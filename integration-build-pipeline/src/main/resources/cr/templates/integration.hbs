@@ -19,18 +19,18 @@ spec:
       imagePullPolicy: {{imagePullPolicy}}
 {{#with limit as | limit |}}
 {{#if limit.cpu}}
-      limitCPU: {{limit.cpu}}
+      limitCPU: "{{limit.cpu}}"
 {{/if}}
 {{#if limit.memory}}
-      limitMemory: {{limit.memory}}
+      limitMemory: "{{limit.memory}}"
 {{/if}}
 {{/with}}
 {{#with request as | request |}}
 {{#if request.cpu }}
-      requestCPU: {{request.cpu}}
+      requestCPU: "{{request.cpu}}"
 {{/if}}
 {{#if request.memory }}
-      requestMemory: {{request.memory}}
+      requestMemory: "{{request.memory}}"
 {{/if}}
 {{/with}}
 {{#if runAsUser}}
