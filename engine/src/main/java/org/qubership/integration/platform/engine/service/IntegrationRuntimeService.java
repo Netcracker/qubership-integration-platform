@@ -694,6 +694,10 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
             if (processor instanceof ExpressionNode expressionNode) {
                 ExpressionDefinition expression = expressionNode.getExpression();
                 if (expression.getLanguage().equals(GroovyLanguageWithResettableCache.NAME)) {
+                    if (processor instanceof ScriptDefinition && expression.getExpression() != null
+                            && expression.getExpression().isBlank()) {
+                        expression.setExpression("null");
+                    }
                     log.debug("Compiling groovy script for processor {}", processor.getId());
                     compileGroovyScript(expression, groovyLanguage);
                 }
