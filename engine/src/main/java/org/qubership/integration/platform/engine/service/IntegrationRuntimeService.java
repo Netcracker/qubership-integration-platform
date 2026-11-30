@@ -225,7 +225,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     }
 
     private Map<String, EngineDeployment> buildActualDeploymentsSnapshot() {
-        Lock processLock = this.processLock.readLock();
+        Lock processLock = this.processLock.writeLock();
         try {
             processLock.lock();
             // copy deployments objects to avoid concurrent modification
@@ -261,25 +261,18 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         }
         for (Entry<String, TreeSet<DeploymentUpdate>> entry : updatesPerChain.entrySet()) {
             TreeSet<DeploymentUpdate> chainDeployments = entry.getValue();
-            completableFutures.add(processAndReportState(chainDeployments, DeploymentOperation.UPDATE, retry));
+            completableFutures.add(process(chainDeployments, DeploymentOperation.UPDATE, retry));
         }
 
         for (DeploymentUpdate toStop : update.getStop()) {
             completableFutures.add(
-                processAndReportState(Collections.singletonList(toStop), DeploymentOperation.STOP, retry));
+                process(Collections.singletonList(toStop), DeploymentOperation.STOP, retry));
         }
 
         // wait for all async tasks
         CompletableFuture.allOf(completableFutures.toArray(new CompletableFuture[0])).get();
 
-        if (completableFutures.isEmpty()) {
-            updateEngineState();
-        }
-    }
-
-    private CompletableFuture<?> processAndReportState(Collection<DeploymentUpdate> chainDeployments,
-                                                        DeploymentOperation operation, boolean retry) {
-        return process(chainDeployments, operation, retry).thenRun(this::updateEngineState);
+        updateEngineState();
     }
 
     private synchronized void updateEngineState() {
