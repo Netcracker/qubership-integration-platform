@@ -29,4 +29,18 @@ class RuntimeDeploymentControllerTest {
         assertThat(new String((byte[]) response.getBody(), java.nio.charset.StandardCharsets.UTF_8))
                 .isEqualTo("{\"chain-1\":[]}");
     }
+
+    @Test
+    void appliesJacksonFiltersToRuntimeDeploymentJsonBytes() {
+        RuntimeDeploymentService runtimeDeploymentService = mock(RuntimeDeploymentService.class);
+        when(runtimeDeploymentService.getChainRuntimeDeployments()).thenReturn(Map.of("chain-1", List.of()));
+        RuntimeDeploymentController controller = new RuntimeDeploymentController(
+                runtimeDeploymentService, JsonMapper.builder().build());
+
+        ResponseEntity<?> response = controller.findChainRuntimeDeployments(new String[] {"missing"});
+
+        assertThat(response.getBody()).isInstanceOf(byte[].class);
+        assertThat(new String((byte[]) response.getBody(), java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo("{\"chain-1\":[]}");
+    }
 }
