@@ -32,7 +32,7 @@ Name the product path, symptom, and relevant before and after evidence.
 Explain the change in behavior and the reason for the approach.
 ## How to verify
 Give the reviewer the commands or steps and the results you observed. Refer to retained evidence where useful.
-Put each literal command on its own line starting with "Command: ".
+Put each copyable shell command on its own line starting with "Command: ". Use plain text and put its result on the next line. Refer to runner-only files by their artifact names in the evidence description.
 End-to-end decision: Name the regression test, target, command from this section, and observed results before and after the fix. If no end-to-end case is needed, name the reason in AGENTS.md and explain why it applies to this change.
 ## For the reviewer
 Name any generated contract change, changed test expectation, or decision the maintainer must review. Leave this section empty if there is nothing to flag.
