@@ -7,6 +7,7 @@
  * platform through `Env`; a spec in `specs/k8s/` asserts the Kubernetes resources themselves, which
  * no other target has.
  */
+import { engineProxyEndpoint } from "../env/platform-http.js";
 import { proxyUrl } from "../env/containers.js";
 import {
   deploymentOf,
@@ -47,6 +48,12 @@ export interface HttpRoute extends KubeObject {
 }
 
 export interface Integration extends KubeObject {
+  status?: { phase?: string };
+}
+
+export interface Pod extends KubeObject {
+  metadata: KubeObject["metadata"] & { deletionTimestamp?: string };
+  spec: { containers: { name: string }[]; initContainers?: { name: string; restartPolicy?: string }[] };
   status?: { phase?: string };
 }
 
@@ -98,7 +105,16 @@ export async function serviceNames(): Promise<string[]> {
   return (await list<KubeObject>("services")).map((each) => each.metadata.name);
 }
 
+export async function namespaceLabels(): Promise<Record<string, string>> {
+  const raw = await kubectl(["get", "namespace", NAMESPACE, "-o", "json"]);
+  return (JSON.parse(raw) as KubeObject).metadata.labels ?? {};
+}
+
+export function pods(): Promise<Pod[]> {
+  return list("pods");
+}
+
 /** The public gateway, through the proxy's `/e2e/gateway/` location. */
 export function gatewayUrl(path: string): string {
-  return `${proxyUrl()}/e2e/gateway${path}`;
+  return engineProxyEndpoint(`${proxyUrl()}/e2e/gateway`) + path;
 }

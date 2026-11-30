@@ -890,6 +890,7 @@ export const AddInstructionModal: React.FC<AddInstructionModalProps> = ({
   return (
     <Modal
       title="Add Instruction"
+      centered
       open
       destroyOnHidden
       onCancel={closeContainingModal}
@@ -1083,6 +1084,7 @@ export const UploadInstructionsModal: React.FC<
   return (
     <Modal
       title="Upload Instructions (yaml, yml)"
+      centered
       open
       destroyOnHidden
       onCancel={handleClose}

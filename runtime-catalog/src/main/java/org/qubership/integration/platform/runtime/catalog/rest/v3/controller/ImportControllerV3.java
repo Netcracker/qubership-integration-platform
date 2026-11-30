@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.runtime.catalog.rest.v3.controller;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -24,9 +25,12 @@ import io.swagger.v3.oas.annotations.extensions.ExtensionProperty;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.SchemaProperty;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.BadRequestException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ChainDifferenceClientException;
 import org.qubership.integration.platform.runtime.catalog.model.dto.chain.EntityDifferenceResponse;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.ImportResult;
@@ -34,6 +38,7 @@ import org.qubership.integration.platform.runtime.catalog.model.mapper.mapping.E
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.ImportSession;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.chain.ChainDTO;
+import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.exportimport.remoteimport.ChainCommitRequest;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.ChainMapper;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.*;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.mapper.ImportSessionMapper;
@@ -85,8 +90,13 @@ public class ImportControllerV3 {
     }
 
     @PostMapping(value = "/preview")
-    @Operation(description = "Get preview on what will be imported from file")
-    public ResponseEntity<ImportPreviewResponse> preview(@RequestParam("file") @Parameter(description = "File") MultipartFile file) {
+    @Operation(description = "Get preview on what will be imported from file",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+            schema = @Schema(type = "object", requiredProperties = {"file"}),
+            schemaProperties = @SchemaProperty(name = "file", schema = @Schema(type = "string", format = "binary", description = "File"))
+        )))
+    public ResponseEntity<ImportPreviewResponse> preview(@RequestParam("file") MultipartFile file) {
         log.info("Request to preview file: {}", file.getOriginalFilename());
 
         ImportPreviewResponse response = importService.getImportPreview(file);
@@ -95,12 +105,36 @@ public class ImportControllerV3 {
     }
 
     @Operation(extensions = @Extension(properties = {@ExtensionProperty(name = "x-api-kind", value = "bwc")}),
-        description = "Import chains and related to them services and variables from an archive file")
+        description = "Import chains and related to them services and variables from an archive file",
+        requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
+            mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+            schema = @Schema(type = "object", requiredProperties = {"file"}),
+            schemaProperties = {
+                @SchemaProperty(name = "file", schema = @Schema(
+                    type = "string",
+                    format = "binary",
+                    description = "Archive file"
+                )),
+                @SchemaProperty(name = "importRequest", schema = @Schema(
+                    type = "string",
+                    description = "Import request, as a JSON-encoded ImportRequest object",
+                    contentMediaType = MediaType.APPLICATION_JSON_VALUE,
+                    contentSchema = ImportRequest.class
+                )),
+                @SchemaProperty(name = "validateByHash", schema = @Schema(
+                    implementation = Boolean.class,
+                    defaultValue = "false",
+                    description = "Check chain hash during import"
+                ))
+            }
+        )),
+        responses = @ApiResponse(responseCode = "202", description = "Accepted",
+            content = @Content(schema = @Schema(implementation = ImportCommitResponse.class))))
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ImportCommitResponse> importFile(
-        @RequestParam("file") @Parameter(description = "Archive file") MultipartFile file,
-        @RequestParam(name = "importRequest", required = false) @Parameter(description = "Import request object") String importRequest,
-        @RequestParam(name = "validateByHash", required = false, defaultValue = "false") @Parameter(description = "Check chain hash during import") boolean validateByHash,
+        @RequestParam("file") MultipartFile file,
+        @RequestParam(name = "importRequest", required = false) @Parameter(hidden = true) String importRequest,
+        @RequestParam(name = "validateByHash", required = false, defaultValue = "false") @Parameter(hidden = true) boolean validateByHash,
         @RequestHeader(required = false, value = "chain-labels") @Parameter(description = "List of chain labels that should be added on importing chains") List<String> technicalLabels,
         @RequestHeader(required = false, value = SR_PACKAGE_NAME_HEADER) @Parameter(description = "Package name samples repository header") String packageName,
         @RequestHeader(required = false, value = SR_PACKAGE_VERSION_HEADER) @Parameter(description = "Package version samples repository header") String packageVersion,
@@ -109,14 +143,10 @@ public class ImportControllerV3 {
         log.info("Request to import file: {}", file.getOriginalFilename());
         technicalLabels = addSamplesRepoTechnicalLabels(technicalLabels, packagePartOf, packageName, packageVersion);
 
-        ImportRequest importRequestObject;
-        try {
-            importRequestObject = StringUtils.isNotBlank(importRequest)
-                ? objectMapper.readValue(importRequest, ImportRequest.class)
-                : new ImportRequest();
-        } catch (IOException e) {
-            throw new RuntimeException("Unable to deserialize importRequest field value: " + importRequest);
-        }
+        ImportRequest importRequestObject = StringUtils.isNotBlank(importRequest)
+            ? readImportParameter(objectMapper, "importRequest", importRequest, ImportRequest.class)
+            : new ImportRequest();
+        requireChainIds(importRequestObject.getChainCommitRequests());
 
         String importId = importService.importFileAsync(file, importRequestObject, new HashSet<>(technicalLabels), validateByHash);
 
@@ -158,17 +188,18 @@ public class ImportControllerV3 {
     @Operation(description = "Find differences between the chain stored in the CIP database and the imported one",
         requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
             mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+            schema = @Schema(type = "object", requiredProperties = {"file", "diffRequest"}),
             schemaProperties = {
                 @SchemaProperty(name = "file", schema = @Schema(
-                    description = "Archive file",
-                    requiredMode = Schema.RequiredMode.REQUIRED,
-                    examples = {"(binary)"}
+                    type = "string",
+                    format = "binary",
+                    description = "Archive file"
                 )),
                 @SchemaProperty(name = "diffRequest", schema = @Schema(
-                    type = "object",
-                    description = "Chain difference request object",
-                    requiredMode = Schema.RequiredMode.REQUIRED,
-                    requiredProperties = {"leftChainId", "rightChainId"},
+                    type = "string",
+                    description = "Chain difference request, as a JSON-encoded ChainDifferenceRequest object",
+                    contentMediaType = MediaType.APPLICATION_JSON_VALUE,
+                    contentSchema = ChainDifferenceRequest.class,
                     examples = {"{\"leftChainId\":\"string\",\"leftSnapshotId\":\"string\",\"rightChainId\":\"string\"}"}
                 ))
             }
@@ -203,16 +234,16 @@ public class ImportControllerV3 {
     @Operation(description = "Extracts end returns chain from the archive",
         requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = @Content(
             mediaType = MediaType.MULTIPART_FORM_DATA_VALUE,
+            schema = @Schema(type = "object", requiredProperties = {"file", "chainId"}),
             schemaProperties = {
                 @SchemaProperty(name = "file", schema = @Schema(
-                    description = "Archive file",
-                    requiredMode = Schema.RequiredMode.REQUIRED,
-                    examples = {"(binary)"}
+                    type = "string",
+                    format = "binary",
+                    description = "Archive file"
                 )),
                 @SchemaProperty(name = "chainId", schema = @Schema(
                     type = "string",
-                    description = "Chain ID",
-                    requiredMode = Schema.RequiredMode.REQUIRED
+                    description = "Chain ID"
                 ))
             }
         )))
@@ -224,6 +255,24 @@ public class ImportControllerV3 {
         Chain chain = importService.extractChain(file, chainId);
         ChainDTO chainDTO = chainMapper.asDTO(chain);
         return ResponseEntity.ok(chainDTO);
+    }
+
+    // The primary mapper reads an unknown action as null, which deploys a chain as its archive says
+    public static <T> T readImportParameter(ObjectMapper objectMapper, String name, String value, Class<T> type) {
+        try {
+            return objectMapper.readerFor(type)
+                .without(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+                .readValue(value);
+        } catch (IOException e) {
+            throw new BadRequestException("Unable to deserialize " + name + " field value: " + e.getMessage());
+        }
+    }
+
+    public static void requireChainIds(List<ChainCommitRequest> chainCommitRequests) {
+        if (CollectionUtils.emptyIfNull(chainCommitRequests).stream()
+                .anyMatch(request -> request == null || StringUtils.isBlank(request.getId()))) {
+            throw new BadRequestException("Every chainCommitRequests entry must have an id");
+        }
     }
 
     public static List<String> addSamplesRepoTechnicalLabels(List<String> technicalLabels, String... labels) {

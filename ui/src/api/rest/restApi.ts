@@ -69,7 +69,6 @@ import {
   Element,
   SystemOperation,
   SpecApiFile,
-  CustomResourceBuildRequest,
   LiveExchange,
   ContextSystem,
   IntegrationSystemType,
@@ -80,8 +79,6 @@ import {
   CreateMaasRabbitMQRequest,
   GetMaasKafkaDeclarativeRequest,
   GetMaasRabbitMQDeclarativeRequest,
-  MicroDomainDeployRequest,
-  BulkMicroDomainDeployResult,
   ImportVariablesResult,
   VariableImportPreview,
   UsedProperty,
@@ -782,9 +779,10 @@ export class RestApi implements Api {
     return response.data;
   };
 
-  createSnapshot = async (chainId: string): Promise<Snapshot> => {
+  createSnapshot = async (chainId: string, name?: string): Promise<Snapshot> => {
     const response = await this.instance.post<Snapshot>(
       `${this.v1()}/catalog/chains/${chainId}/snapshots`,
+      name?.trim() ? { name } : undefined
     );
     return response.data;
   };
@@ -2035,14 +2033,6 @@ export class RestApi implements Api {
     return response.data;
   };
 
-  buildCR = async (request: CustomResourceBuildRequest): Promise<string> => {
-    const response = await this.instance.post<string>(
-      `${this.v1()}/catalog/cr`,
-      request,
-    );
-    return response.data;
-  };
-
   getValidation = async (
     validationId: string,
   ): Promise<DiagnosticValidation> => {
@@ -2066,7 +2056,7 @@ export class RestApi implements Api {
     request: BulkDeploymentRequest,
   ): Promise<BulkDeploymentResult[]> => {
     const response = await this.instance.post<BulkDeploymentResult[]>(
-      `${this.v1()}/catalog/chains/deployments/bulk`,
+      `${this.v2()}/catalog/chains/deployments/bulk`,
       request,
     );
     return response.data;
@@ -2298,36 +2288,9 @@ export class RestApi implements Api {
     return getFileFromResponse(response);
   };
 
-  deployToMicroDomain = async (
-    request: BulkMicroDomainDeployResult,
-  ): Promise<BulkDeploymentResult[]> => {
-    const response = await this.instance.post<BulkDeploymentResult[]>(
-      `${this.v1()}/catalog/cr/deploy-chains`,
-      request,
-    );
-    return response.data;
-  };
-
-  deploySnapshotsToMicroDomain = async (
-    request: MicroDomainDeployRequest,
-  ): Promise<void> => {
-    const response = await this.instance.post<void>(
-      `${this.v1()}/catalog/cr/deploy`,
-      request,
-    );
-    return response.data;
-  };
-
-  deleteMicroDomain = async (name: string): Promise<void> => {
-    await this.instance.delete<void>(`${this.v1()}/catalog/cr/${name}`);
-  };
-
-  deleteSnapshotFromMicroDomain = async (
-    name: string,
-    chainId: string,
-  ): Promise<void> => {
+  deleteDomain = async (name: string): Promise<void> => {
     await this.instance.delete<void>(
-      `${this.v1()}/catalog/cr/${name}/${chainId}`,
+      `${this.v1()}/catalog/domains/${encodeURIComponent(name)}`,
     );
   };
 

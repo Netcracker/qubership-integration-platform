@@ -8,27 +8,38 @@
 
 ---
 
-- In CIP UI: user is able to reach configuration graph via simply clicking on any particular chain (to open it's detailed configuration).
-- In CIP VSCode Extension: once the extension is launched, user should expand 'CIP' section (available on the left side of the window), then expand "Chains" and further click on any particular chain to open configuration graph UI.
+- In CIP UI: click on any particular chain (to open its detailed configuration).
+- In CIP VSCode Extension: once the extension is launched, expand 'CIP' section (available on the left side of the window), then expand "Chains" and further click on any particular chain to open Graph.
 
 ## User Interface
 
 ---
 On the "**Graph**" tab user can view and edit a particular chain by adding, updating and removing the elements and connections between them.
 
-> ℹ️ **Note:** When configuration graph is opened, system reviews the chain to detect deprecated elements:
+> ℹ️ When graph is opened, system reviews the chain to detect deprecated elements:
 > - If **only simple (non-container) deprecated elements are detected**, the system displays a warning message stating they may be removed in future releases.
 > - If **deprecated container elements (the presence of deprecated simple elements has no impact) are detected** in the chain, the system recommends migrating them to their latest versions.
 > After confirmation, the system first attempts to save the current chain state as a new snapshot and then updates the chain with the latest versions of container elements. A notification message will indicate the migration process results.
 > - If **unsupported elements are detected** in the chain, they appear on the canvas highlighted in red and labeled **Unknown**. Opening an unsupported element shows an error message, disables the form, and prevents saving. The chain continues to run as expected.
 > - If **overridden chain** is opened, the system displays notification panel explaining that the current chain can't be deployed with a reference to the chain that overrides it.
 
+### Ask Rocky about the platform
+
+Rocky can search the product documentation and read the relevant sections when answering platform questions.
+Source links in an answer open the corresponding pages in the product help.
+For example, ask how an HTTP Trigger restricts access or how a Service Call handles a response.
+Rocky also has access to element property schemas for configuration details.
+
+Long sections can be read in parts. When the documentation is unavailable or does not answer the question,
+Rocky is instructed to state that limitation. A manual describes expected behavior; it does not establish
+whether a chain is deployed or healthy in the current environment.
+
 ### Tool Panel
 
 Please find the description for all available tools below:
 
-- ![plus](img/plus.svg) - zoom in configuration graph.
-- ![minus](img/minus.svg) - zoom out configuration graph.
+- ![plus](img/plus.svg) - zoom in chain graph.
+- ![minus](img/minus.svg) - zoom out chain graph.
 - ![expand](img/expand.svg) - fit view.
 - ![rotate-right](img/rotate-right.svg) - change graph orientation (vertical/horizontal).
 - ![arrows-alt](img/arrows-alt.svg) - expand all existing containers in graph.
@@ -57,13 +68,28 @@ The next actions are available upper right corner:
 * ![column-width](img/column-width.svg) - show sequence diagram based on the chain.
 
 ### Add Element to the Graph
-To add a new element, find the suitable one from the left library panel and then drag it to the graph space.
+To add a new element, find the suitable one from the left (elements library) panel and then drag it to the graph space.
+
+To add the element and connect it to an existing one in a single step, drop it on that element. The new element is created in the same swimlane as the element it was dropped on, and a connection from the existing element to the new one is added. See [Connect Elements](#connect-elements) for when a drop connects and when it nests.
 
 ### Place Element to the Containers
 To put the element into containers (e.g. [swimlanes](1__Elements_Library/8__Grouping/1__Swimlane/readme.md) and container-like element as [Loop](1__Elements_Library/1__Routing/8__Loop/readme.md), [Split](1__Elements_Library/1__Routing/4__Split/readme.md), etc.), simply drag the element from the graph or element table to the container.
 
 ### Connect Elements
-To connect the elements simply drop one element on another one or hover the mouse on the white dot (placed on the right border of the one element), click it and drag the connection line to the target element.
+To connect the elements:
+- simply drop one element on another one
+- or hover the mouse on the white dot (placed on the right border of the one element), click it and drag the connection line to the target element.
+
+A drop connects the elements instead of nesting them when the (target) element it lands on cannot hold the dropped one:
+
+- The target is not a container.
+- The target is a container whose allowed children do not include the dropped element type.
+
+>⚠️ **Preventing errors in elements connection**
+>
+> - Every connection of a moved element must lead to an element that is selected and dragged together with it. Otherwise the drop is rejected with an error. For example, in the chain **HTTP Trigger → Script → Service Call**, dragging only **Script** onto a non-container element is rejected, because **Script** is connected to **HTTP Trigger** and **Service Call**, which are not dragged with it.
+> - A moved element that already has an incoming connection keeps it, and no second connection is added.
+> - A moved element that is not allowed inside containers, or that has its input disabled, is rejected with an error when dropped on an element that cannot hold it.
 
 ### Edit Element
 To edit a particular element, either double-click the element or choose "**Edit**" option from the context menu, that could be requested via right-click on the element. It is also possible to control element's window size with ![arrows-alt](img/arrows-alt.svg) and ![shrink](img/shrink.svg) buttons.
@@ -76,12 +102,12 @@ To edit a particular element, either double-click the element or choose "**Edit*
 To copy a particular element, right-click it and choose "**Copy**" option from context menu. Then click right mouse on the space area and choose "**Paste**".
 
 ### Delete Element or Connection
-To delete elements or connections from the configuration graph, select them via lift-click, optionally holding [**Ctrl**] button for multiple selection, and press [**Delete**] keyboard button.
+To delete elements or connections from the chain graph, select them via lift-click, optionally holding [**Ctrl**] button for multiple selection, and press [**Delete**] keyboard button.
 Elements may also be deleted with the "**Delete**" option from the context menu, accessed by right-clicking the element.
 For container-type elements, that have multiple elements in them, system will request to confirm delete process via dialog menu.
 
 ### View Table with Added Elements
-To see all elements, currently added to the configuration graph, click ![insert-row-right](img/insert-row-right.svg) - opens right panel with tab displaying list of elements used within the chain. Clicking the element in the list will immediately show it on the graph. Double-click will open this element in edit mode.
+To see all elements, currently added to the chain graph, click ![insert-row-right](img/insert-row-right.svg) - opens right panel with tab displaying list of elements used within the chain. Clicking the element in the list will immediately show it on the graph. Double-click will open this element in edit mode.
 
 ### View Table with Exchange Properties
 To open window with a table, that contains all utilized exchange properties in the current chain, click ![insert-row-right](img/insert-row-right.svg) to open right panel and then click ![menu-unfold](img/menu-unfold.svg)tab. Each property in the list will have numeric indicator of elements, where this property is being utilized, type (if available) and labels, which help to identify property origin:
@@ -90,7 +116,7 @@ To open window with a table, that contains all utilized exchange properties in t
 
 When property record is expanded, it shows related element's information as well as property usage (e.g. Set or Get). Clicking the element in the list will show it on the graph. Double-click will open this element in edit mode on respective tab. Search and filter functionality are also available for this table to quickly find respective data.
 
-> ℹ️ **Note:** Please note, that this view might not contain property usage record when property participates in complex scenarios (e.g. when property is declared and then fetched via "GET" as a variable).
+> ℹ️ Please note, that this view might not contain property usage record when property participates in complex scenarios (e.g. when property is declared and then fetched via "GET" as a variable).
 
 ### Open Chain's Text View
 **`⛔ Not available via the VS Code extension`**

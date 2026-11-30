@@ -1,3 +1,5 @@
+import { externalRunStateDir, externalSettings, runStateFile } from "../env/external-settings.js";
+import { platformFetch as fetch } from "../env/platform-http.js";
 /**
  * The shared fixture corpus: imported once, deployed once, read by every runtime spec.
  *
@@ -77,7 +79,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  * `--no-deps`, and a state file the next run deletes makes that impossible. Each target has a file
  * of its own, so a Compose corpus is never read or discarded by a run against the cluster.
  */
-export const CORPUS_STATE_FILE = path.join(HERE, "..", stateFileName(".e2e-corpus.json"));
+export const CORPUS_STATE_FILE = runStateFile(path.join(HERE, "..", stateFileName(".e2e-corpus.json")));
 
 /** Measured over 15 deploys: median 2.165 s, max 3.113 s. The route lags the status by seconds. */
 export const DEPLOY_TIMEOUT = 60_000;
@@ -410,7 +412,7 @@ export async function deployToMicroDomain(catalog: Catalog, domain: string, chai
   });
   expect(
     rows.map((row) => `${row.chainId} ${row.status}${row.errorMessage ? `: ${row.errorMessage}` : ""}`).sort(),
-    "deploy-chains drops an unknown id silently, so every chain needs one CREATED row",
+    "v2 /bulk drops an unknown id silently, so every chain needs one CREATED row",
   ).toEqual(chains.map((each) => `${each.id} CREATED`).sort());
 }
 
@@ -418,6 +420,7 @@ export async function deployToMicroDomain(catalog: Catalog, domain: string, chai
 export async function waitForDeployed(
   catalog: Catalog,
   chains: readonly DeployedChain[],
+  timeout = DEPLOY_TIMEOUT + chains.length * DEPLOY_TIMEOUT_PER_CHAIN,
 ): Promise<void> {
   const byId = new Map(chains.map((each) => [each.id, each.name]));
   await expect
@@ -439,7 +442,7 @@ export async function waitForDeployed(
         return missing.sort();
       },
       {
-        timeout: DEPLOY_TIMEOUT + chains.length * DEPLOY_TIMEOUT_PER_CHAIN,
+        timeout,
         message: "seed chains the engine never reported DEPLOYED",
       },
     )
@@ -576,7 +579,12 @@ export function readCorpusState(): SeededCorpus {
  * stay: the sweep leaves a run's topics, queues, and SFTP tree, and the file is their only record.
  */
 export function discardCorpusStateOf(runs: readonly string[]): void {
-  for (const file of [CORPUS_STATE_FILE, MICRO_CORPUS_STATE_FILE, MICRO_REDEPLOY_STATE_FILE]) {
+  const files = [CORPUS_STATE_FILE, MICRO_CORPUS_STATE_FILE, MICRO_REDEPLOY_STATE_FILE];
+  const standDir = externalSettings()?.full?.standDir;
+  const sweptFiles = standDir
+    ? runs.flatMap((run) => files.map((file) => path.join(externalRunStateDir(standDir, run), path.basename(file))))
+    : files;
+  for (const file of sweptFiles) {
     const corpus = readStateFile<SeededCorpus>(file);
     if (corpus && runs.includes(corpus.run)) fs.rmSync(file, { force: true });
   }
@@ -751,7 +759,7 @@ function microDomainName(run: string): string {
 }
 
 /**
- * How long the micro routes get to answer after `deploy-chains`: the operator creates the pod, and
+ * How long the micro routes get to answer after `v2 /bulk`: the operator creates the pod, and
  * the engine loads every chain before it serves one.
  *
  * Measured on Docker Desktop's Kubernetes: 63 to 73 s for the 48 chains, in the seed's log line.
@@ -867,7 +875,8 @@ export function readMicroCorpusState(file: string = MICRO_CORPUS_STATE_FILE): Mi
  * keeps the value it resolved, and the second delete of a name is a no-op.
  *
  * A chain whose logging properties survived is kept, for the reason `teardownCorpus` keeps one. The
- * domain goes last, with `DELETE /v1/cr/{name}`, and the state file only once nothing failed.
+ * domain goes last, with `DELETE /v1/catalog/domains/{domainName}`, and the state file only once
+ * nothing failed.
  */
 export async function teardownMicroCorpus(catalog: Catalog, corpus: MicroCorpus): Promise<void> {
   if (keepEntities()) {

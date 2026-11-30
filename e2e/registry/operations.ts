@@ -67,6 +67,13 @@ export interface ServiceDoc {
   docPath: string;
 }
 
+export const SERVICE_DOCUMENTS: ReadonlyArray<readonly [ServiceName, ServiceRole, string]> = [
+  ["catalog", "runtime-catalog", "/v3/api-docs"],
+  ["engine", "engine", "/v3/api-docs"],
+  ["sessions-management", "sessions-management", "/v3/api-docs"],
+  ["testing-service", "testing-service", "/api/v1/swagger/doc.json"],
+];
+
 /**
  * Read at call time rather than frozen at import, so a spec can set the environment first.
  *
@@ -79,18 +86,9 @@ export interface ServiceDoc {
  * flag an endpoint on. It answers on a different path, which is what `docPath` carries, and in a
  * different document format, which costs the reader below nothing: see `operationsFromOpenApi`.
  */
-export function operationServices(): ServiceDoc[] {
-  const documented: Array<[ServiceName, ServiceRole, string]> = [
-    ["catalog", "runtime-catalog", "/v3/api-docs"],
-    ["engine", "engine", "/v3/api-docs"],
-    ["sessions-management", "sessions-management", "/v3/api-docs"],
-    ["testing-service", "testing-service", "/api/v1/swagger/doc.json"],
-  ];
-  return documented.map(([service, role, docPath]) => ({
-    service,
-    baseUrl: serviceUrl(role),
-    docPath,
-  }));
+export function operationServices(roles?: readonly ServiceRole[]): ServiceDoc[] {
+  return SERVICE_DOCUMENTS.filter(([, role]) => !roles || roles.includes(role))
+    .map(([service, role, docPath]) => ({ service, baseUrl: serviceUrl(role), docPath }));
 }
 
 /** The verbs a path item may carry. Anything else under a path — `parameters`, `servers` — is not
@@ -425,6 +423,7 @@ export const operationRegistry: OperationEntry[] = [
   { service: "catalog", method: "DELETE", path: "/v1/catalog/chains/{chainId}/snapshots", controller: "snapshot-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/catalog/chains/{chainId}/snapshots/{snapshotId}", controller: "snapshot-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/catalog/context-system/{contextId}", controller: "context-system-controller", status: "covered" },
+  { service: "catalog", method: "DELETE", path: "/v1/catalog/domains/{domainName}", controller: "engine-controller", status: "covered", target: "k8s" },
   { service: "catalog", method: "DELETE", path: "/v1/catalog/import-instructions", controller: "import-instructions-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/catalog/live-exchanges/{podIp}/{deploymentId}/{exchangeId}", controller: "live-exchanges-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/catalog/mcp-system/{id}", controller: "mcp-system-controller", status: "covered" },
@@ -437,8 +436,6 @@ export const operationRegistry: OperationEntry[] = [
   { service: "catalog", method: "DELETE", path: "/v1/chains/{chainId}/masking/field/{fieldId}", controller: "masked-fields-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/chains/{chainId}/properties/logging", controller: "logging-properties-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/common-variables", controller: "common-variables-controller", status: "covered" },
-  { service: "catalog", method: "DELETE", path: "/v1/cr/{name}", controller: "custom-resource-controller", status: "covered", target: "k8s" },
-  { service: "catalog", method: "DELETE", path: "/v1/cr/{name}/{snapshotId}", controller: "custom-resource-controller", status: "covered", target: "k8s" },
   { service: "catalog", method: "DELETE", path: "/v1/detailed-design/templates", controller: "detailed-design-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/folders/{folderId}", controller: "folder-controller", status: "covered" },
   { service: "catalog", method: "DELETE", path: "/v1/models/{modelId}", controller: "system-model-controller", status: "covered" },
@@ -606,9 +603,6 @@ export const operationRegistry: OperationEntry[] = [
   { service: "catalog", method: "POST", path: "/v1/common-variables", controller: "common-variables-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v1/common-variables/import", controller: "common-variables-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v1/common-variables/preview", controller: "common-variables-controller", status: "covered" },
-  { service: "catalog", method: "POST", path: "/v1/cr", controller: "custom-resource-controller", status: "covered", target: "k8s" },
-  { service: "catalog", method: "POST", path: "/v1/cr/deploy", controller: "custom-resource-controller", status: "covered", target: "k8s" },
-  { service: "catalog", method: "POST", path: "/v1/cr/deploy-chains", controller: "custom-resource-controller", status: "covered", target: "k8s" },
   { service: "catalog", method: "POST", path: "/v1/design-generator/chains/{chainId}", controller: "chain-design-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v1/design-generator/chains/{chainId}/snapshots/{snapshotId}", controller: "chain-design-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v1/export/system", controller: "system-export-import-controller", status: "covered" },
@@ -634,6 +628,7 @@ export const operationRegistry: OperationEntry[] = [
   { service: "catalog", method: "POST", path: "/v1/systems/search", controller: "system-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v1/systems/{systemId}/environments", controller: "environment-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v2/catalog/actions-log", controller: "actions-log-controller-v2", status: "covered" },
+  { service: "catalog", method: "POST", path: "/v2/catalog/chains/deployments/bulk", controller: "bulk-deployment-controller-v-2", status: "covered", target: "k8s" },
   { service: "catalog", method: "POST", path: "/v2/catalog/snapshots/bulk-delete", controller: "snapshot-controller-v-2", status: "covered" },
   { service: "catalog", method: "POST", path: "/v2/common-variables/import", controller: "common-variables-controller-v-2", status: "covered" },
   { service: "catalog", method: "POST", path: "/v2/folders", controller: "folder-controller-v-2", status: "covered" },

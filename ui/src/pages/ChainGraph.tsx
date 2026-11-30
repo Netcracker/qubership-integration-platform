@@ -25,12 +25,7 @@ import controlStyles from "../components/graph/ChainGraphViewControls.module.css
 import { LibraryProvider } from "../components/LibraryContext.tsx";
 import { PageWithRightPanel } from "./PageWithRightPanel.tsx";
 import { SaveAndDeploy } from "../components/modal/SaveAndDeploy.tsx";
-import {
-  CreateDeploymentRequest,
-  DeployMode,
-  DomainType,
-  Element,
-} from "../api/apiTypes.ts";
+import { CreateDeploymentRequest, Element } from "../api/apiTypes.ts";
 import { api } from "../api/api.ts";
 import { useNotificationService } from "../hooks/useNotificationService.tsx";
 import { SequenceDiagram } from "../components/modal/SequenceDiagram.tsx";
@@ -161,10 +156,10 @@ const ChainGraphInner: React.FC = () => {
   );
 
   const saveAndDeploy = useCallback(
-    async (domains: Domain[]) => {
+    async (domains: Domain[], snapshotName: string | undefined) => {
       if (!chainId || domains.length === 0) return;
       try {
-        const snapshot = await api.createSnapshot(chainId);
+        const snapshot = await api.createSnapshot(chainId, snapshotName);
         notificationService.info(
           "Created snapshot",
           `Created snapshot ${snapshot.name}`,
@@ -175,20 +170,13 @@ const ChainGraphInner: React.FC = () => {
         });
         await Promise.all(
           domains.map(async (domain) => {
-            if (domain.type === DomainType.MICRO) {
-              await api.deploySnapshotsToMicroDomain({
-                name: domain.name,
-                snapshotIds: [snapshot.id],
-                mode: DeployMode.APPEND,
-              });
-            } else {
-              const request: CreateDeploymentRequest = {
-                domain: domain.name,
-                snapshotId: snapshot.id,
-                suspended: false,
-              };
-              await api.createDeployment(chainId, request);
-            }
+            const request: CreateDeploymentRequest = {
+              domain: domain.name,
+              domainType: domain.type,
+              snapshotId: snapshot.id,
+              suspended: false,
+            };
+            await api.createDeployment(chainId, request);
             notificationService.info(
               "Deployed snapshot",
               `Deployed snapshot ${snapshot.name}`,
@@ -322,7 +310,6 @@ const ChainGraphInner: React.FC = () => {
               tooltipProps={{}}
               buttonProps={{
                 type: "primary",
-                iconName: "send",
                 onClick: openSaveAndDeployDialog,
                 children: "Save and Deploy",
               }}
@@ -401,6 +388,7 @@ const ChainGraphInner: React.FC = () => {
       >
         {showLeftPanel && (
           <Splitter.Panel
+            className={styles["left-panel"]}
             size={leftPanelWidth}
             min={MIN_PANEL_WIDTH}
             max={MAX_PANEL_WIDTH}

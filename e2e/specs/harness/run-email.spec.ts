@@ -11,6 +11,7 @@ import { CARDS_LIMIT, HTML_BYTES, HTML_FILE, PREHEADER_CHARS, TEXT_FILE, emailHt
 import { ERROR_LINES, LINE_CHARS, escapeHtml } from "../../support/run-report.mjs";
 import { pointLabel, runOf as emailOf } from "../../support/run-model.mjs";
 import { OUTCOMES_FILE, testKey } from "../../support/run-history.mjs";
+import { EXAMPLE_RUN_TOKEN } from "../../support/run.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RED_RUN = path.resolve(HERE, "../../fixtures/run-summary/red");
@@ -30,7 +31,7 @@ const RUN = `${REPO}/actions/runs/38898485986`;
 
 type Test = { projectName: string; status: string; annotations?: { type: string; description?: string }[]; results: { status?: string; errors?: { message: string; location?: { file: string; line: number } }[] }[] };
 type Spec = { title: string; file: string; line: number; tests: Test[] };
-type Suite = { title: string; specs: Spec[]; suites?: Suite[] };
+type Suite = { title: string; file?: string; specs: Spec[]; suites?: Suite[] };
 
 /** A report over `projects`, each name mapped to the projects it depends on. */
 function reportOf(projects: Record<string, string[]>, suites: Suite[], errors: { message: string }[] = []) {
@@ -87,6 +88,26 @@ test.describe("run email", () => {
   const retryOf = (command: string) => new RegExp(command.match(/-g "(.*)"$/)![1]);
 
   test.describe("retry command", () => {
+    test("selects the entry file for a shared suite", () => {
+      const spec = { ...failing("runtime", "answers", "Error: wrong body", 9), file: "../suites/http-echo.ts" };
+      const entry = { ...file("runtime/http-echo.spec.ts", [], [file("HTTP echo chain", [spec])]), file: "runtime/http-echo.spec.ts" };
+      const report = reportOf({ runtime: [] }, [entry]);
+      const failure = emailOf({ report, env: ENV }).failed[0];
+      expect(failure.retry).toBe('npm run test:k8s -- --project=runtime --no-deps specs/runtime/http-echo.spec.ts -g "HTTP echo chain.*answers"');
+      expect(failure.location.href).toBe(`${REPO}/blob/${SHA}/e2e/suites/http-echo.ts#L9`);
+    });
+
+    test("reuses the captured run for process checks only", () => {
+      const report = reportOf({ "process-envelope": [], api: [] }, [
+        file("env/process-envelope.spec.ts", [failing("process-envelope", "checks readings", "Error: over budget")]),
+        file("api/case.spec.ts", [failing("api", "answers", "Error: no")]),
+      ]);
+      const [processCheck, api] = emailOf({ report, stack: { run: EXAMPLE_RUN_TOKEN }, env: ENV }).failed;
+      expect(processCheck.retry).toMatch(/^E2E_RUN='ab12cd' npm run test:k8s/);
+      expect(api.retry).toMatch(/^npm run test:k8s/);
+      expect(emailOf({ report, env: ENV }).failed[0].retry).toMatch(/^E2E_RUN='<run>' /);
+    });
+
     // The health form: one case title on one line, under a describe per role.
     const roles = (title: string, line: number) => [
       file("engine", [failing("api", title, "Error: down", line)]),

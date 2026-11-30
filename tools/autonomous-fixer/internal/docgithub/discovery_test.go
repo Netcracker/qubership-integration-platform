@@ -1,0 +1,343 @@
+package docgithub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
+)
+
+type referencedPR struct {
+	state, closes, file string
+}
+
+type scheduleAPI struct {
+	publicationAPI
+	activeRuns         []fixer.WorkflowRun
+	attempts           map[string]fixer.WorkflowRun
+	jobs               map[string][]any
+	enabled, apply     bool
+	reference          *referencedPR
+	implementationFile string
+}
+
+func scheduleFixture(t *testing.T) (*Client, *scheduleAPI, Plan) {
+	t.Helper()
+	base := strings.Repeat("a", 40)
+	a := &scheduleAPI{
+		publicationAPI: publicationAPI{
+			viewerLogin: "agent-bot", orgBotLogin: "agent-bot", plan: Plan{Repository: "org/repo", IssueTitle: "Document the change", BaseSHA: base},
+			state: "closed", project: "REVIEW", head: base,
+		},
+		attempts: map[string]fixer.WorkflowRun{}, jobs: map[string][]any{}, enabled: true, apply: true,
+	}
+	c := projectClientFixture(t, a.plan.Repository, a.serve)
+	prepared, err := Prepare(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := prepared.Plan
+	plan.PacketSHA256 = strings.Repeat("b", 64)
+	plan.ID = ""
+	plan.ID = Digest(plan)
+	return c, a, plan
+}
+
+func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
+	write := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	graph := func(v any) { write(map[string]any{"data": v}) }
+	if r.URL.Path == "/graphql" {
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var query struct {
+			Query     string
+			Variables map[string]any
+		}
+		_ = json.Unmarshal(body, &query)
+		if strings.Contains(query.Query, "items(first:100,after:") {
+			item := func(number int, repo, option string, archived bool) any {
+				return map[string]any{
+					"isArchived":       archived,
+					"fieldValueByName": map[string]any{"optionId": option, "field": map[string]string{"id": "FIELD"}},
+					"content":          map[string]any{"__typename": "Issue", "number": number, "repository": map[string]string{"nameWithOwner": repo}},
+				}
+			}
+			items := []any{item(2, "org/repo", "DONE", false), item(9, "other/repo", "REVIEW", false)}
+			page := map[string]any{"hasNextPage": true, "endCursor": "NEXT"}
+			if query.Variables["cursor"] == "NEXT" {
+				items = []any{item(1, "org/repo", "REVIEW", false), item(3, "org/repo", "REVIEW", true)}
+				page = map[string]any{"hasNextPage": false}
+			}
+			project := map[string]any{
+				"id":    "PROJECT",
+				"field": map[string]any{"id": "FIELD", "options": []any{map[string]string{"name": "In doc review", "id": "REVIEW"}}},
+				"items": map[string]any{"nodes": items, "pageInfo": page},
+			}
+			graph(map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": project}}})
+			return
+		}
+		if a.reference != nil && strings.Contains(query.Query, "timelineItems") {
+			implementation := map[string]any{"number": 2, "merged": true, "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}, "mergeCommit": map[string]string{"oid": a.plan.BaseSHA}}
+			existing := map[string]any{"number": 3, "state": a.reference.state, "merged": a.reference.state == "MERGED", "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}}
+			if a.reference.closes != "" {
+				existing["closingIssuesReferences"] = map[string]any{"nodes": []any{map[string]any{"id": a.reference.closes, "number": 1}}}
+			}
+			timeline := map[string]any{"nodes": []any{map[string]any{"closer": implementation}, map[string]any{"source": existing}}}
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": "ISSUE", "timelineItems": timeline}}})
+			return
+		}
+	}
+	switch path := strings.TrimPrefix(r.URL.Path, "/repos/org/repo"); {
+	case path == "":
+		write(map[string]string{"default_branch": "main"})
+	case path == "/users/agent-bot":
+		write(fixer.GitHubUser{Login: "agent-bot", ID: 99})
+	case path == "/users/org-bot":
+		write(fixer.GitHubUser{Login: "org-bot", ID: 99})
+	case path == "/actions/variables/AGENT_DOCS_SCHEDULE_ENABLED":
+		write(map[string]string{"value": strconv.FormatBool(a.enabled)})
+	case path == "/actions/variables/AGENT_DOCS_SCHEDULE_APPLY":
+		write(map[string]string{"value": strconv.FormatBool(a.apply)})
+	case path == "/actions/workflows/agent-docs.yaml/runs":
+		runs := a.activeRuns
+		if runs == nil {
+			runs = []fixer.WorkflowRun{}
+		}
+		write(map[string]any{"workflow_runs": runs})
+	case strings.HasSuffix(path, "/jobs"):
+		jobs := a.jobs[strings.TrimSuffix(path, "/jobs")]
+		if jobs == nil {
+			jobs = []any{}
+		}
+		write(map[string]any{"jobs": jobs})
+	case strings.HasPrefix(path, "/actions/runs/"):
+		run, ok := a.attempts[path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		write(run)
+	case path == "/pulls/2/files" && a.implementationFile != "":
+		write([]map[string]string{{"filename": a.implementationFile}})
+	case path == "/pulls/3/files" && a.reference != nil:
+		write([]map[string]string{{"filename": a.reference.file}})
+	default:
+		a.publicationAPI.serve(w, r)
+	}
+}
+
+func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) {
+	c, a, plan := scheduleFixture(t)
+	for _, tc := range []struct {
+		name               string
+		active             []fixer.WorkflowRun
+		reference          *referencedPR
+		implementationFile string
+		reason             string
+	}{
+		{name: "eligible"},
+		{name: "active manual work", active: []fixer.WorkflowRun{{Status: "queued", DisplayTitle: "qip-docs|1|run"}}, reason: "active-docs-run"},
+		{name: "open documentation PR closes this issue", reference: &referencedPR{"OPEN", "ISSUE", "help/docs/topic.md"}, reason: "existing-docs-pr"},
+		{name: "open documentation PR mentions this issue", reference: &referencedPR{"OPEN", "", "help/docs/topic.md"}},
+		{name: "merged documentation PR mentions this issue", reference: &referencedPR{"MERGED", "", "help/docs/topic.md"}},
+		{name: "open documentation PR closes a foreign issue with the same number", reference: &referencedPR{"OPEN", "OTHER_ISSUE", "help/docs/topic.md"}},
+		{name: "merged product PR closes a foreign issue with the same number", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, reason: "ambiguous-implementations"},
+		{name: "implementing PR changes only e2e tests", implementationFile: "e2e/specs/ui/navigation.spec.ts"},
+		{name: "implementing PR changes only module tests", implementationFile: "engine/src/test/java/EngineTest.java"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a.activeRuns, a.reference, a.implementationFile = tc.active, tc.reference, tc.implementationFile
+			report, err := Discover(t.Context(), c, c.API, 12, 0)
+			if err != nil || a.commentCreates != 0 {
+				t.Fatal(report, err, a.commentCreates)
+			}
+			wantSkipped := []ScheduleSkip{{Reason: "outside-repository"}, {Issue: 2, Reason: "outside-doc-review"}, {Issue: 3, Reason: "archived"}}
+			wantEligible := []ScheduleCandidate{}
+			if tc.reason == "" {
+				wantEligible = append(wantEligible, ScheduleCandidate{Issue: 1, Basis: scheduleBasis(plan)})
+			} else {
+				wantSkipped = slices.Insert(wantSkipped, 1, ScheduleSkip{Issue: 1, Reason: tc.reason})
+			}
+			if !reflect.DeepEqual(report, ScheduleReport{Eligible: wantEligible, Skipped: wantSkipped}) {
+				t.Fatalf("unexpected discovery result: %+v", report)
+			}
+		})
+	}
+}
+
+func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
+	c, a, plan := scheduleFixture(t)
+	ctx := context.Background()
+	basis := scheduleBasis(plan)
+	differentBase := plan
+	differentBase.BaseSHA = strings.Repeat("c", 40)
+	if scheduleBasis(differentBase) != basis {
+		t.Fatal("an unrelated default branch change replaced the schedule basis")
+	}
+	differentBase.ImplementingPRs = []docpacket.PR{{Number: 8, MergeSHA: strings.Repeat("d", 40), Target: "main"}}
+	if scheduleBasis(differentBase) == basis {
+		t.Fatal("changed implementation retained the previous schedule basis")
+	}
+	claim := func(run int64, applied bool, reason string, commentCount int) {
+		t.Helper()
+		claimed, got, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: run, Attempt: 1}, true)
+		if err != nil || claimed != applied || got != reason || a.commentCreates != commentCount {
+			t.Fatalf("claim %d = %v/%s/%v, comments %d", run, claimed, got, err, a.commentCreates)
+		}
+	}
+	a.apply = false
+	claim(500, false, "schedule-apply-disabled", 0)
+	a.apply = true
+	a.uncertainComment = true
+	claim(500, true, "", 1)
+	claim(500, true, "", 1)
+	const firstPath = "/actions/runs/500/attempts/1"
+	first := fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: "org/repo"}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "in_progress"}
+	a.attempts[firstPath] = first
+	claim(501, false, "active-docs-run", 1)
+	first.Status = "completed"
+	a.attempts[firstPath] = first
+	job := func(outcome string) any {
+		return map[string]any{"name": "Process documentation issue #1 / Work on documentation issue #1", "steps": []any{
+			map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": outcome},
+		}}
+	}
+	a.jobs[firstPath] = []any{job("failure")}
+	claim(501, false, "basis-already-attempted", 1)
+	a.jobs[firstPath] = []any{job("skipped")}
+	claim(501, true, "", 2)
+}
+
+func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	const attemptPath = "/actions/runs/500/attempts/1"
+	api.attempts[attemptPath] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: c.Repository}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "completed", Conclusion: "cancelled"}
+	for _, tc := range []struct {
+		name   string
+		runner int64
+		steps  []any
+		want   string
+	}{
+		{name: "cancelled in queue", steps: []any{}},
+		{name: "incomplete record for assigned runner", runner: 42, steps: []any{}, want: "basis-already-attempted"},
+		{name: "missing steps", want: "basis-already-attempted"},
+		{name: "cancelled during model work", runner: 42, steps: []any{map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": "cancelled"}}, want: "basis-already-attempted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api.jobs[attemptPath] = []any{map[string]any{"name": "Work on documentation issue #1", "status": "completed", "conclusion": "cancelled", "runner_id": tc.runner, "steps": tc.steps}}
+			got, err := previousScheduleWork(t.Context(), c.API, c.Repository, plan.IssueNumber, ScheduledAttempt{RunID: 500, Attempt: 1})
+			if err != nil || got != tc.want {
+				t.Fatalf("prior work = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestScheduledClaimRevalidatesIssueBeforeWriting(t *testing.T) {
+	c, a, plan := scheduleFixture(t)
+	a.project = "DONE"
+	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || claimed || reason != "outside-doc-review" || a.commentCreates != 0 {
+		t.Fatal(claimed, reason, err, a.commentCreates)
+	}
+}
+
+func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	api.orgBotLogin = ""
+	ctx := t.Context()
+	basis := scheduleBasis(plan)
+	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
+	if _, err := Discover(ctx, c, c.API, 12, 1); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") {
+		t.Fatalf("discovery with an empty organization login: %v", err)
+	}
+	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
+		t.Fatalf("claim with an empty organization login: %v, comments=%d", err, api.commentCreates)
+	}
+	api.orgBotLogin = "org-bot"
+	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true); err == nil || !strings.Contains(err.Error(), "authenticated publisher does not match AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
+		t.Fatalf("claim with legacy publisher token: %v, comments=%d", err, api.commentCreates)
+	}
+	api.viewerLogin = "org-bot"
+	report, err := Discover(ctx, c, c.API, 12, 1)
+	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: basis}}) {
+		t.Fatalf("discovery with the organization login: %+v, %v", report, err)
+	}
+	claimed, reason, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+	if err != nil || !claimed || reason != "" || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
+		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, reason, api.commentCreates, err)
+	}
+}
+
+func TestScheduleAllowsANewAssessmentAfterSupersedingStalePublication(t *testing.T) {
+	c, api, oldPlan := scheduleFixture(t)
+	old := &publisher{client: c, plan: oldPlan}
+	if err := old.saveState(t.Context(), Publication{Decision: "no_change", Status: "publishing", InitialIssueState: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	api.head = strings.Repeat("d", 40)
+	if result, err := Reconcile(t.Context(), c, oldPlan, PublishOptions{Actor: "alice", Apply: true}); err != nil || result.Status != "superseded" {
+		t.Fatalf("retirement: state=%+v, err=%v", result, err)
+	}
+	newPlan := oldPlan
+	newPlan.BaseSHA, newPlan.ID = api.head, ""
+	newPlan.ID = Digest(newPlan)
+	basis := scheduleBasis(newPlan)
+	report, err := Discover(t.Context(), c, c.API, 12, newPlan.IssueNumber)
+	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: newPlan.IssueNumber, Basis: basis}}) || api.commentCreates != 1 {
+		t.Fatalf("new assessment eligibility: report=%+v, comments=%d, err=%v", report, api.commentCreates, err)
+	}
+	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || !claimed || reason != "" || api.commentCreates != 2 {
+		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, reason, api.commentCreates, err)
+	}
+}
+
+func TestCommandDiscoveryAndClaimUseTheSameChecksWithoutCronOptIn(t *testing.T) {
+	c, a, plan := scheduleFixture(t)
+	a.project = "DONE"
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Eligible) != 0 ||
+		!reflect.DeepEqual(report.Skipped, []ScheduleSkip{{Issue: 1, Reason: "outside-doc-review"}}) {
+		t.Fatal(report, err)
+	}
+	a.project, a.enabled, a.apply = "REVIEW", false, false
+	report, err = Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Skipped) != 0 ||
+		!reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}) {
+		t.Fatal(report, err)
+	}
+	attempt := ScheduledAttempt{RunID: 501, Attempt: 1}
+	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt, false); err == nil || a.commentCreates != 0 {
+		t.Fatal("unauthorized command claimed the documentation basis")
+	}
+	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
+	if err != nil || !claimed || reason != "" || a.commentCreates != 1 {
+		t.Fatal(claimed, reason, err, a.commentCreates)
+	}
+}
+
+func TestCompletedDocumentationPRDoesNotBlockNewImplementation(t *testing.T) {
+	c, _, plan := scheduleFixture(t)
+	previous := plan
+	previous.ImplementingPRs = []docpacket.PR{{Number: 8, MergeSHA: strings.Repeat("c", 40), Target: "main"}}
+	previous.ID = ""
+	previous.ID = Digest(previous)
+	p := &publisher{client: c, plan: previous}
+	if err := p.saveState(t.Context(), Publication{Decision: "needed", Status: "completed", PRNumber: 9}); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(plan) {
+		t.Fatalf("new implementation after a completed documentation PR: %+v, %v", report, err)
+	}
+}

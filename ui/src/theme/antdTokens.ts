@@ -115,10 +115,11 @@ export function getThemeTokens(isDark: boolean): Partial<AliasToken> {
 
     fontFamily: getCSSVariable(
       "--vscode-font-family",
-      "Segoe UI, Tahoma, Geneva, Verdana, sans-serif",
+      "Roboto, Segoe UI, Tahoma, Geneva, Verdana, sans-serif",
     ),
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 1.5,
+    fontWeightStrong: 500,
 
     borderRadius: 4,
     controlHeight: 32,
@@ -207,21 +208,18 @@ export function getAntdThemeConfig(
       Menu: {
         itemBg: "transparent",
         itemSelectedBg: getCSSVariable(
-          "--vscode-menu-selectionBackground",
+          "--vscode-list-activeSelectionBackground",
           "#0078d4",
         ),
         itemSelectedColor: getCSSVariable(
-          "--vscode-menu-selectionForeground",
+          "--vscode-list-activeSelectionForeground",
           "#ffffff",
         ),
         itemHoverBg: getCSSVariable(
-          "--vscode-menu-hoverBackground",
+          "--vscode-list-hoverBackground",
           isDark ? "#262626" : "#f5f5f5",
         ),
-        subMenuItemBg: getCSSVariable(
-          "--vscode-menu-background",
-          "rgba(0, 0, 0, 0)",
-        ),
+        subMenuItemBg: "transparent",
       },
       Table: {
         headerBg: getCSSVariable(

@@ -78,7 +78,6 @@ import {
   SolutionOutlined,
   ColumnHeightOutlined,
   VerticalAlignMiddleOutlined,
-  FolderOpenFilled,
   FlagOutlined,
   FileSearchOutlined,
   UploadOutlined,
@@ -136,6 +135,7 @@ import {
   CaretDownOutlined,
   ExperimentOutlined,
   CompassOutlined,
+  FolderOpenOutlined,
 } from "@ant-design/icons";
 
 const ncLogoSvg = parse(ncLogo.trim()) as React.ReactElement<
@@ -218,7 +218,7 @@ export const commonIcons = {
   file: FileOutlined,
   folderAdd: FolderAddOutlined,
   folder: FolderOutlined,
-  folderOpenFilled: FolderOpenFilled,
+  folderOpen: FolderOpenOutlined,
   apartment: ApartmentOutlined,
   api: ApiOutlined,
   group: GroupOutlined,
@@ -248,7 +248,7 @@ export const commonIcons = {
   liveExchanges: NodeIndexOutlined,
   domains: HddOutlined,
   accessControl: LockOutlined,
-  refresh: RedoOutlined,
+  refresh: SyncOutlined,
   cloudSync: CloudSyncOutlined,
   importInstructions: DatabaseOutlined,
   warning: WarningOutlined,

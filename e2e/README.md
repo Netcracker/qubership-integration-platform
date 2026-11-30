@@ -1,5 +1,7 @@
 # End-to-end tests
 
+To use the npm package in another application, follow the [consumer guide](PACKAGE.md).
+
 Run the platform's end-to-end suite against a local stack, Docker Compose or a Kubernetes cluster,
 and read the report it produces. The suite decides nothing on its own: it reports what passed and
 what failed, and a person decides what to do about it.
@@ -7,6 +9,23 @@ what failed, and a person decides what to do about it.
 This page covers running the suite and reading its result. The rules for writing or changing a spec
 are in [`AGENTS.md`](AGENTS.md), generated from `.apm/instructions/e2e.instructions.md`.
 
+The `ai-tests` project checks the [local AI test UI](../ai-service/e2e/test-system.md) with temporary
+synthetic test commands. It needs Python 3 and Chromium, and starts no product stack:
+`npx playwright test --project=ai-tests --no-deps`.
+
+The AI recovery lifecycle case is excluded from the default suite. On Compose, inspect its explicit selection
+without starting the stack:
+
+```bash
+E2E_AI_RECOVERY=1 npx playwright test --project=env --no-deps specs/env/ai-recovery-lifecycle.spec.ts --list
+```
+
+Executing the listed case requires the normal Compose stack and a running `qip-ai-service` from the optional `ai` profile.
+The suite provisioner does not start that profile. The lifecycle check uses the running AI image by default;
+`CIP_RECOVERY_AI_IMAGE` selects another existing image. It creates isolated recovery stores and checks that the shared
+stack stays unchanged, without model requests. Kubernetes excludes this Compose-specific case even when the flag is set.
+
+- [Quick start](#quick-start)
 - [Prerequisites](#prerequisites)
 - [What a run changes on the stack](#what-a-run-changes-on-the-stack)
 - [Targets](#targets)
@@ -22,16 +41,119 @@ are in [`AGENTS.md`](AGENTS.md), generated from `.apm/instructions/e2e.instructi
 - [Coverage registries](#coverage-registries)
 - [The extension's integration tests](#the-extensions-integration-tests)
 
+## Quick start
+
+Run these commands from the repository root. Use a stack you own: the full suite changes shared
+data and restarts services, as [What a run changes on the stack](#what-a-run-changes-on-the-stack) describes.
+
+Choose one host environment for the whole run:
+
+| Host | Runner shell and tools | Cluster bootstrap shell |
+| --- | --- | --- |
+| Linux or macOS | Bash with host Node, Java, Maven, and Docker CLIs | Bash |
+| Native Windows | PowerShell, cmd, or Git Bash with Windows tools and Docker Desktop in Linux container mode | Git Bash from Git for Windows |
+| WSL | Linux shell and tools, clone and dependencies inside the distribution, Docker Desktop WSL integration enabled | Bash inside the distribution |
+
+Install the [prerequisites](#prerequisites) first. For a native Windows clone, enable Git long paths
+and use a short checkout path as shown there. The full run also needs Python 3 for `ai-tests`.
+
+Install both sets of locked dependencies and Chromium; the suite is outside the root npm workspaces:
+
+```sh
+npm ci
+npm --prefix e2e ci
+cd e2e
+npx playwright install chromium
+cd ..
+```
+
+Check the host without starting a product stack:
+
+```sh
+npm --prefix e2e run check-types
+npm --prefix e2e test -- --project=schema --project=harness
+docker info
+```
+
+For **Compose**, start the run directly. It builds stale services and provisions the stack:
+
+```sh
+npm --prefix e2e run test:compose
+```
+
+For **Kubernetes**, install the Kubernetes CLIs listed under prerequisites, then choose the cluster:
+
+| Cluster | Preparation from the repository root in Bash or Git Bash |
+| --- | --- |
+| A separate kind cluster | `bash e2e/k8s/bootstrap-cluster.sh --kind` creates or reuses `kind-qip` |
+| Docker Desktop kubeadm | Select `docker-desktop`, then `bash e2e/k8s/bootstrap-cluster.sh --prepare-node`; see [node preparation](k8s/README.md#docker-desktop-kubeadm) |
+| Docker Desktop kind or an existing kind/k3d cluster | Select its context, then `bash e2e/k8s/bootstrap-cluster.sh`; see [cluster setup and port mappings](k8s/README.md#cluster) |
+
+Every option installs Istio ambient. Bootstrap changes cluster-wide components; the test runner
+then provisions namespace `cip-e2e`. Check `kubectl config current-context` before bootstrap and
+before the run. For kubeadm, repeat `--prepare-node` after the Docker Desktop VM restarts.
+
+From PowerShell, invoke Git Bash explicitly for bootstrap. A bare `bash` can start WSL with a
+different set of tools. For Docker Desktop kubeadm:
+
+```powershell
+$gitBash = Join-Path (git --exec-path) "../../../bin/bash.exe"
+kubectl config use-context docker-desktop
+& $gitBash e2e/k8s/bootstrap-cluster.sh --prepare-node
+```
+
+After bootstrap succeeds, run from the same host environment with the selected context:
+
+```sh
+npm --prefix e2e run test:k8s
+```
+
+The `test:compose` and `test:k8s` commands work unchanged in PowerShell, cmd, Git Bash, and Bash.
+To pass extra flags, use, for example, `npm --prefix e2e run test:k8s -- --project=runtime`.
+Other examples on this page use Bash environment assignments; the prerequisites show their PowerShell equivalent.
+
 ## Prerequisites
 
 - Docker. Every number on this page was measured on one host with 12 CPUs and 15.6 GiB allocated
   to Docker; a smaller allocation makes a run longer without anything having regressed.
 - Maven and JDK 21. Provisioning runs `mvn install` for a service whose image is stale, because the
   service Dockerfiles copy a jar the host has already built.
-- Node 22 or newer.
+- Node 22.19 or a later 22.x release.
 - For the Kubernetes target, `kubectl`, `helm`, `istioctl` 1.31 or later, the `kind` or `k3d` CLI
   on those clusters, and a local cluster with Istio, the Gateway API CRDs, the camel-k operator,
   and metrics-server. [The Kubernetes target page](k8s/README.md) installs them.
+
+The runner uses Node on Linux, macOS, and native Windows with either target. Docker must run Linux
+containers. Install Node, Java, Maven, Docker, and the Kubernetes CLIs in the environment that runs
+the suite. PowerShell and Git Bash use Windows tools; a WSL terminal uses Linux tools.
+
+On Windows, run `npm run test:compose` or `npm run test:k8s` from PowerShell, cmd, or Git Bash.
+These commands set `CIP_TARGET` on each platform. Git needs long paths enabled because some
+component fixtures exceed 260 characters below a typical checkout directory. For an existing
+clone, run `git config core.longpaths true`. For a new clone, use a short destination:
+
+```powershell
+git clone -c core.longpaths=true https://github.com/Netcracker/qubership-integration-platform.git C:\qip
+```
+
+The inline environment assignments in the Bash
+examples below use different syntax in PowerShell:
+
+```powershell
+$env:E2E_WORKERS = "4"
+npm run test:k8s -- --project=runtime
+Remove-Item Env:E2E_WORKERS
+```
+
+If you use WSL, enable your distribution in Docker Desktop under **Settings > Resources > WSL
+Integration**. Check `docker info` from that distribution before starting the suite. Keep its clone
+and `node_modules` inside the Linux filesystem, separate from a native Windows installation.
+
+The cluster bootstrap script and the `harness` checks need Bash. On Windows, use Git Bash, supplied by Git for Windows,
+or WSL. The runner starts build commands, UI servers, and the resource sampler from Node;
+on Windows, server teardown uses PowerShell and `taskkill` to inspect and stop child processes.
+The `ai-tests` project uses `python` on Windows and `python3` on other hosts. Set `E2E_PYTHON`
+to select another Python executable.
 
 Install the suite inside `e2e/`, which sits outside the npm workspaces:
 
@@ -47,22 +169,28 @@ npx playwright install chromium
 ```
 
 Then run `npm install` at the repository root as well, because the `ui-server` project builds and
-serves the UI bundle itself. It rebuilds the production bundle when it is stale, starts
-`vite preview` on port 4200, and stops it at the end of the run; nginx on 8080 sends every request
-outside `/api/` to that port. Before it, the `schemas-build` project builds `schemas/` when its
-sources, compiler configuration, or dependencies change, or an output is missing, because the UI imports
-`schemas/dist` and `npm install` does not create it. The rebuild of the bundle takes about 75
+serves the UI bundle itself. It rebuilds the production bundle when it is stale and starts
+`vite preview` on port 4200. By default, teardown stops the preview the suite started. The nginx
+proxy on port 8080 sends requests outside `/api/` to port 4200. Before the bundle build, the
+`schemas-build` project builds `schemas/` when its sources, compiler configuration, or dependencies
+change, or an output is missing. The UI imports `schemas/dist`, which `npm install` does not create.
+The rebuild of the bundle takes about 75
 seconds: `npm run build --ignore-scripts -w @netcracker/qip-ui` with `VITE_PRODUCTION_MODE=false`,
 where `--ignore-scripts` skips the `prebuild` that would build the schemas again. The bundle is
 stale when `ui/dist` was built outside the suite (the suite's own build leaves `ui/dist/.e2e-build`
 behind), or when anything it is built from is newer: `ui/src`, `ui/public`, the `ui/.env*` files,
 `schemas/src/main`, `help/docs`, or the lockfile.
 
-A server already answering on 4200 is used as found and left running. A dev server started with
-`npm -w @netcracker/qip-ui run dev` is a different artifact from the bundle, so the browser cases
-then test the dev server. A preview an interrupted run left on 4200 is stopped first, because
-`.e2e-ui-server.json` still records it; when the runner that started it is still alive, the setup
-fails naming its pid instead.
+By default, the suite reuses a server already answering on 4200 and leaves it running. If you start
+`npm -w @netcracker/qip-ui run dev`, the browser cases run against the dev server. When
+`.e2e-ui-server.json` records a preview whose runner exited, setup stops the preview before starting
+a new one. If the recorded runner is still alive, setup fails with the runner's PID.
+
+For serial runs from the same checkout, set `E2E_UI_PREVIEW_OWNER_PID` to the PID of a process that
+stays alive until the last run ends. The suite shares a preview recorded for that PID, rebuilding
+and restarting it when the bundle changes. An unrelated listener on port 4200 or a stale preview
+record fails setup. Teardown leaves the preview running. The owner calls `releaseUiServer(pid)`
+after the last run. See the [UI preview owner example](../tools/autonomous-fixer/WORK-CYCLE.md#keep-the-ui-preview-across-stages).
 
 The `vscode` project needs the same root `npm install` and the same Chromium, and no stack. Its
 `vscode-server` setup builds the UI library and the extension when they are stale, then serves VS
@@ -119,8 +247,11 @@ npm run test:compose   # the Docker Compose stack from infrastructure/docker/doc
 npm run test:k8s       # a local Kubernetes cluster, namespace cip-e2e
 ```
 
+Every Kubernetes target uses Istio ambient. Docker Desktop kubeadm can need the one-time
+[netns mount preparation](k8s/README.md#docker-desktop-kubeadm) before the normal bootstrap.
+
 `npm test` runs the Compose target when `CIP_TARGET` is unset. Every command below takes the variable
-the same way, for example `CIP_TARGET=k8s npm test -- --project=runtime`.
+the same way. The portable form is `npm run test:k8s -- --project=runtime`.
 
 Both targets run the same spec files, and no spec names its target. `env/target-setup.ts` gives each
 target its `Env`, its provisioner, and the projects only it declares:
@@ -196,7 +327,7 @@ of the `e2e-spec-authoring` skill) and its issue.
 | Full run, against a stack already up | 12.4 min | 12.8 min |
 | Full run, installing the release first | | 15.5 min |
 | Installing the release, images already built | | 75.6 s |
-| Micro readiness, `deploy-chains` until all 48 micro routes answer | | 62.7 to 75.9 s over nine runs |
+| Micro readiness, `v2 /bulk` until all 48 micro routes answer | | 62.7 to 75.9 s over nine runs |
 
 The case counts date the table. `npx playwright test --list` starts nothing and prints the current
 total and the projects it is spread over; give it the target, as in
@@ -332,12 +463,14 @@ instead. The command names the project, the `file:line`, and a `-g` pattern buil
 name:
 
 ```bash
-npm run test:k8s -- --project=runtime --no-deps specs/runtime/http-echo.spec.ts:16 -g "seeded http-echo chain.*outlives the seed project and answers on its route"
+npm run test:k8s -- --project=runtime --no-deps specs/runtime/http-echo.spec.ts -g "HTTP echo chain.*answers on its deployed route"
 ```
 
 The `file:line` alone is not enough, because the cases a loop or a function declares share one
-line, and the title alone can repeat under another describe. Run the command against a kept corpus,
-as [Reproducing one case](#reproducing-one-case) describes. A case of a project that needs no stack,
+line, and the title alone can repeat under another describe. For a shared suite, the command selects
+the entry spec file and the report links to the implementation separately.
+Run the command against a kept corpus, as [Reproducing one case](#reproducing-one-case) describes.
+A case of a project that needs no stack,
 such as `vscode`, reruns without `--no-deps`, so its setup builds and starts the VS Code server.
 
 A run whose only failures are pins to remove is titled "found fixed defects". The email also lists
@@ -356,7 +489,7 @@ holds a micro domain's pod only because a failed micro case keeps the run's micr
 every tag comes from a closed list:
 
 - a component: `@catalog`, `@engine`, `@sessions`, `@testing-service`, or `@infra`. The cases of
-  the `ui`, `vscode`, `schema`, and `harness` projects carry none: the project is their component,
+  the `ai-tests`, `ui`, `vscode`, `schema`, and `harness` projects carry none: the project is their component,
   and the HTML report already names it;
 - `@slow`, for a case that needs more than 60 s;
 - `@classic-only`, for a case the micro projects leave out;
@@ -412,7 +545,7 @@ A spec's path in place of `-g "<title>"` runs every case in the file.
 
 | Project | `<seeds>` |
 | --- | --- |
-| `api`, `tooling`, `runtime`, `ui`, `env`, `global`, `k8s` | `--project=seed` |
+| `api`, `tooling`, `runtime`, `ui`, `process-snapshot`, `env`, `global`, `k8s` | `--project=seed` |
 | `brokers`, `brokers-restart` | `--project=brokers-seed`, which runs `seed` first |
 | `runtime-micro`, `global-micro`, `env-micro` | `--project=seed --project=seed-micro` |
 | `runtime-micro-redeploy` | `--project=seed-micro` |
@@ -631,8 +764,11 @@ defaults below are the Compose ports; on `k8s` they are the fixed host ports fro
 | `E2E_ELEMENT_SCHEMA_DIR`  | the tracked schemas                  | Points the coverage checks at another element-schema tree, which is how they are proved to still go red. |
 | `E2E_VSCODE_COMMIT`       | `VSCODE_COMMIT` in `support/vscode-server.ts` | The VS Code insiders build `vscode-server` serves, by its commit (see [The `vscode` project](#the-vscode-project)). |
 | `E2E_BROKERS`             | unset, meaning `1`                   | `0` drops `brokers-seed`, `brokers`, and `brokers-restart` from the run, and `brokers-micro-seed` and `brokers-micro` on `k8s`, for a faster local pass: Compose starts no broker overlay, and on `k8s` the release is installed without the brokers. |
-| `E2E_BUILD`               | unset, meaning `all`                 | On `k8s`, the images built from the checkout: a comma list of `runtime-catalog`, `engine`, `sessions-management`, `testing-service`, and `micro-engine`, or `all`, or `none`. Every other image runs as its published `:latest` from GHCR, and the run header names each by the digest its pod runs. `all` beside other names is still `all`, `none` beside them adds nothing, and an unknown name fails the run. A run that selects a micro project fails unless the list builds `micro-engine`: the published micro image is a `prod` build the chart cannot start. On Docker Desktop, `docker pull` those `:latest` images first, because the node runs whatever copy the host already holds. The nightly and the pull request jobs build every image their projects run. |
+| `E2E_BUILD`               | unset, meaning `all`                 | On `k8s`, the images built from the checkout. Set a comma-separated list of `runtime-catalog`, `engine`, `sessions-management`, `testing-service`, and `micro-engine`, or use `all` or `none`. `all` includes every image, `none` adds no images, and an unknown name fails the run. Omitted images use `E2E_PINNED_IMAGES_FILE` when set and published `:latest` images from GHCR otherwise. |
+| `E2E_PINNED_IMAGES_FILE`  | unset                                | On `k8s`, a JSON file that maps each service omitted by `E2E_BUILD` to a `repository:tag` reference in its suite image repository. For micro projects, build `micro-engine` or pin an `e2e-<12-character hex hash>` tag from a suite build. The run header gives each pin and any digest observed on the pod. |
 | `E2E_BOOTSTRAP_LOG`       | unset                                | On `k8s`, the log of a cluster bootstrap still running in the background, which `_e2e-kind.yaml` starts before it installs the dependencies. The run builds the images first, then waits for the exit code the workflow writes to `<log>.exit`, and checks the cluster only after that. A non-zero code fails the run with the log. Unset, the run checks the cluster before it builds the images. |
+| `E2E_AI_RECOVERY`         | unset                                | `1` includes the Compose AI recovery lifecycle case in `env`; requires a running `qip-ai-service`. Ignored on `k8s`. |
+| `E2E_UI_PREVIEW_OWNER_PID` | unset                                | The PID of the process that owns `vite preview` across serial suite runs. The owner releases the preview after the last run. See [Prerequisites](#prerequisites). |
 | `CIP_TARGET`              | `compose`                            | `k8s` runs the suite against the local cluster in the current kube-context (see [Targets](#targets)). Any other value fails the run at config load. |
 | `CIP_REPO_ROOT`           | the parent directory                 | The repository root everything else is resolved against.                             |
 | `CIP_COMPOSE_FILE`        | `infrastructure/docker/docker-compose.yml`  | The compose file provisioning drives on the Compose target.                          |
@@ -1000,7 +1136,13 @@ The split into projects is about scheduling rather than subject. `schema` and `h
 off disk and finish in seconds, so a broken registry costs nothing to discover. `harness` is the one
 split by subject: its tests check the suite rather than the product, so the run summary and the
 email count it, with `schema`, among the suite checks. `env` restarts services, which
-disturbs every spec in flight, so it runs after `api`, `runtime`, and `ui`. `global` runs one worker
+disturbs every spec in flight, so it runs after `process-snapshot`, which saves service identities
+and resource usage after `api`, `runtime`, and `ui`. Its `process-envelope` teardown checks the saved
+readings after the dependent projects finish, so resource assertion failures leave independent
+restart and global tests running. To rerun these checks alone, run `--project=process-snapshot`
+with its dependencies, or reuse the captured run token on the same target with
+`E2E_RUN=<run> npm test -- --project=process-envelope --no-deps`.
+`global` runs one worker
 after `api`, `runtime`, `env`, and `ui`, because its reads cover every worker's data and four of its
 endpoints change state the others read. Both are `dependencies`, so a failed `ui` case skips `env`
 and `global`. The broker projects are not dependencies of `env` or `global`: the teardown ordering

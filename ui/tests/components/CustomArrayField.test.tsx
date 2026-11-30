@@ -122,6 +122,7 @@ jest.mock("../../src/components/mapper/Mapping", () => ({
 
 jest.mock("../../src/misc/protocol-utils", () => ({
   isHttpProtocol: (val: string) => val === "http" || val === "soap",
+  isGraphqlProtocol: (val: string) => val === "graphql",
 }));
 
 jest.mock(
@@ -333,6 +334,63 @@ describe("CustomArrayField", () => {
       expect(select?.classList.contains("ant-select-disabled")).toBeFalsy();
     });
 
+    it("offers the Default handler and wildcards for graphql protocol", async () => {
+      const props = makeProps({
+        formContext: { integrationOperationProtocolType: "graphql" },
+      });
+
+      const { container } = render(<CustomArrayField {...props} />);
+
+      const select = container.querySelector(".ant-select");
+      expect(select?.classList.contains("ant-select-disabled")).toBeFalsy();
+      openSelect(container);
+
+      await waitFor(() => {
+        for (const title of ["1xx", "2xx", "3xx", "4xx", "5xx", "Default"]) {
+          expect(screen.getByTitle(title)).toBeTruthy();
+        }
+      });
+    });
+
+    it("does not touch errorThrowing when a Default handler is added or deleted", async () => {
+      const updateContext = jest.fn();
+      const onChange = jest.fn();
+      const props = makeProps({
+        onChange,
+        formContext: {
+          integrationOperationProtocolType: "http",
+          updateContext,
+        },
+      });
+
+      const { container } = render(<CustomArrayField {...props} />);
+      openSelect(container);
+      await waitFor(() => expect(screen.getByTitle("Default")).toBeTruthy());
+      fireEvent.click(screen.getByTitle("Default"));
+      fireEvent.click(screen.getByText("Add"));
+      expect(onChange).toHaveBeenCalled();
+
+      const withDefault = makeProps({
+        formData: [
+          makeResponseHandler({
+            code: "default",
+            label: "Default",
+            id: "default",
+          }),
+        ],
+        formContext: {
+          integrationOperationProtocolType: "http",
+          updateContext,
+        },
+      });
+      render(<CustomArrayField {...withDefault} />);
+      fireEvent.click(screen.getByTestId("icon-delete"));
+
+      for (const [arg] of updateContext.mock.calls) {
+        expect(arg).not.toHaveProperty("errorThrowing");
+      }
+    });
+
     it("provides empty code options for non-http protocol", () => {
       const props = makeProps({
         formContext: {
@@ -438,26 +496,70 @@ describe("CustomArrayField", () => {
       );
     });
 
-    it("does not add duplicate items", async () => {
+    it.each(["Add", "Enter"])(
+      "adds a code missing from the specification with %s",
+      (action) => {
+        const onChange = jest.fn();
+        const props = makeProps({
+          onChange,
+          formContext: {
+            integrationOperationId: "op-123",
+            operationResponseSchemas: { "200": null },
+          },
+        });
+        render(<CustomArrayField {...props} />);
+
+        const input = screen.getByRole("combobox");
+        fireEvent.change(input, { target: { value: "418" } });
+        if (action === "Enter") {
+          fireEvent.keyDown(input, { key: "Enter" });
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Add" }));
+        }
+
+        expect(onChange).toHaveBeenCalledWith(
+          [
+            {
+              code: "418",
+              id: "418",
+              label: "418",
+              type: "none",
+              wildcard: false,
+            },
+          ],
+          "root_after",
+        );
+        expect(input).toHaveValue("");
+      },
+    );
+
+    it("disables Add when the typed value is not a response code", () => {
+      render(<CustomArrayField {...makeProps()} />);
+
+      const input = screen.getByRole("combobox");
+      fireEvent.change(input, { target: { value: "20" } });
+
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    });
+
+    it("does not add a typed code that already has a handler", () => {
       const onChange = jest.fn();
-      const existing = makeResponseHandler({ code: "2xx", label: "2xx" });
+      const existing = makeResponseHandler({
+        code: "418",
+        label: "418",
+        id: "418",
+      });
       const props = makeProps({
         formData: [existing],
         onChange,
-        formContext: { integrationOperationProtocolType: "http" },
       });
+      render(<CustomArrayField {...props} />);
 
-      const { container } = render(<CustomArrayField {...props} />);
+      const input = screen.getAllByRole("combobox")[0];
+      fireEvent.change(input, { target: { value: "418" } });
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      fireEvent.keyDown(input, { key: "Enter" });
 
-      // Try to select "2xx" again — it should be filtered from available codes
-      openSelect(container);
-
-      await waitFor(() => {
-        // "2xx" should still appear in the dropdown since it's in defaultCodeOptions
-        // but the duplicate check in handleAdd prevents adding
-      });
-
-      // onChange should not have been called (no add action happened)
       expect(onChange).not.toHaveBeenCalled();
     });
   });
@@ -710,6 +812,44 @@ describe("CustomArrayField", () => {
       });
     });
 
+    it("offers only 2xx JSON validations", async () => {
+      const props = makeProps({
+        name: "afterValidation",
+        formContext: {
+          elementType: "service-call",
+          integrationOperationId: "op-123",
+          integrationOperationProtocolType: "http",
+          operationResponseSchemas: {
+            "200": {
+              "application/json": {},
+              "application/xml": {},
+              "*/*": {},
+            },
+            "201": { "application/problem+json": {} },
+            "400": { "application/json": {} },
+            "404": null,
+          },
+        },
+      });
+
+      const { container } = render(<CustomArrayField {...props} />);
+      openSelect(container);
+
+      await waitFor(() => {
+        expect(screen.getByTitle("200-application/json")).toBeTruthy();
+      });
+      const titles = Array.from(
+        document.querySelectorAll(".ant-select-item-option"),
+      ).map((e) => e.getAttribute("title"));
+      expect(titles.sort()).toEqual(
+        [
+          "200-*/*",
+          "200-application/json",
+          "201-application/problem+json",
+        ].sort(),
+      );
+    });
+
     it("filters out already-used codes from available codes", async () => {
       const existing = makeResponseValidation({
         code: "200",
@@ -726,17 +866,20 @@ describe("CustomArrayField", () => {
           integrationOperationProtocolType: "http",
           operationResponseSchemas: {
             "200": { "application/json": { type: "object" } },
+            "201": { "application/json": { type: "object" } },
             "400": { "application/json": { type: "string" } },
           },
         },
       });
 
       const { container } = render(<CustomArrayField {...props} />);
+      openSelect(container);
 
       await waitFor(() => {
-        const select = container.querySelector(".ant-select");
-        expect(select?.classList.contains("ant-select-disabled")).toBeFalsy();
+        expect(screen.getByTitle("201-application/json")).toBeTruthy();
       });
+      expect(screen.queryByTitle("200-application/json")).toBeNull();
+      expect(screen.queryByTitle("400-application/json")).toBeNull();
     });
   });
 

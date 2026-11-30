@@ -18,6 +18,7 @@ import {
   type PlaywrightWorkerOptions,
 } from "@playwright/test";
 import { proxyUrl, serviceUrl } from "./env/containers.js";
+import { externalSettings } from "./env/external-settings.js";
 import { target } from "./env/target.js";
 import { PROJECT_LANES } from "./support/lanes.mjs";
 import { VSCODE_PORT } from "./support/vscode-server.js";
@@ -42,8 +43,15 @@ import {
  * that measures something better.
  */
 const workers = Number(process.env.E2E_WORKERS ?? 8);
+const external = externalSettings();
 
 const suite: SuiteProject[] = [
+  {
+    name: "ai-tests",
+    testDir: "./specs/ai-tests",
+    metadata: { stack: false, group: "suite" },
+    use: { ...devices["Desktop Chrome"] },
+  },
   {
     // Reads the product's tracked files off disk: the schemas, routes.conf, the Compose files, the
     // migrations. No stack, no network, seconds to run — so it goes first and a broken file costs
@@ -119,6 +127,22 @@ const suite: SuiteProject[] = [
     dependencies: ["seed", "tooling"],
   },
   {
+    name: "process-snapshot",
+    metadata: { group: "setup" },
+    testDir: "./specs/process-snapshot",
+    testMatch: /.*\.setup\.ts$/,
+    workers: 1,
+    dependencies: ["api", "runtime", "ui"],
+    teardown: "process-envelope",
+  },
+  {
+    name: "process-envelope",
+    metadata: { group: "setup" },
+    testDir: "./specs/env",
+    testMatch: /process-envelope\.spec\.ts$/,
+    workers: 1,
+  },
+  {
     // Specs here restart a service to change how it runs. A restart costs about 30 s against
     // 0.15 s for an API assertion, and it disturbs every other spec in flight, so the project runs
     // only after `api` and `runtime` have finished. Placement is decided by that scheduling need,
@@ -131,9 +155,11 @@ const suite: SuiteProject[] = [
     // can name.
     name: "env",
     testDir: "./specs/env",
+    testIgnore: ["**/process-envelope.spec.ts", "**/external-restart.spec.ts"],
     workers: 1,
     // No broker project is named here, though this project recreates the engine and the catalog
-    // (`specs/env/restart-resilience.spec.ts`, `service-type-roundtrip.spec.ts`), and a recreate
+    // (`specs/env/restart-resilience.spec.ts`, `service-type-roundtrip.spec.ts`,
+    // `quote-minimization-roundtrip.spec.ts`), and a recreate
     // drops the broker consumers the engine holds. Playwright's `dependencies` is one mechanism for
     // two different things, ordering a project after another and gating it on that other project's
     // success, and there is no way to ask for only the first: naming a `teardown` project in
@@ -149,10 +175,8 @@ const suite: SuiteProject[] = [
     // overlap with this project stays reasoned, never measured: only Playwright's scheduling, which
     // starts a project once every project of a lower dependency depth has finished, keeps them apart.
     //
-    // `ui` is named, unlike the broker projects: a restart here mid-scenario fails a browser case
-    // for a reason that has nothing to do with the UI. The cost is the one described above: a red
-    // `ui` case skips this project.
-    dependencies: ["api", "runtime", "ui"],
+    // Capture process state before restarts; its assertions run afterward without gating this project.
+    dependencies: ["process-snapshot"],
   },
   {
     // Builds `schemas/` when its inputs change, and `ui-server` bundles what it
@@ -223,7 +247,7 @@ const suite: SuiteProject[] = [
     dependencies: ["seed", "ui-server"],
     use: {
       ...devices["Desktop Chrome"],
-      baseURL: proxyUrl(),
+      baseURL: external ? external.ui ?? external.proxy : proxyUrl(),
       // Pinned rather than inherited: the chain canvas renders only the nodes inside the viewport,
       // so `specs/ui/chain-graph.spec.ts` counts nodes against this size.
       viewport: { width: 1600, height: 900 },
@@ -287,7 +311,24 @@ const suite: SuiteProject[] = [
 
 /** The projects a run on `setup`'s target declares: the common ones, then its own. */
 export function suiteProjects(setup: TargetSetup): SuiteProject[] {
-  return [...suite, ...setup.projects];
+  return [
+    ...suite.map((project) =>
+      (setup.name === "k8s" || process.env.E2E_AI_RECOVERY !== "1") && project.name === "env"
+        ? {
+            ...project,
+            testIgnore: [
+              ...(Array.isArray(project.testIgnore)
+                ? project.testIgnore
+                : project.testIgnore
+                  ? [project.testIgnore]
+                  : []),
+              "**/ai-recovery-lifecycle.spec.ts",
+            ],
+          }
+        : project,
+    ),
+    ...setup.projects,
+  ];
 }
 
 export default defineConfig<PlaywrightTestOptions, PlaywrightWorkerOptions & SuiteWorkerOptions>({
@@ -324,7 +365,7 @@ export default defineConfig<PlaywrightTestOptions, PlaywrightWorkerOptions & Sui
   ],
   use: {
     // Off the one table every addressed service is read from, so a port that moves moves once.
-    baseURL: serviceUrl("runtime-catalog"),
+    baseURL: external ? external.services["runtime-catalog"] : serviceUrl("runtime-catalog"),
     // Every request and response of a failed spec, and nothing at all on a green run. It replaces
     // `on-first-retry`, which `retries: 0` makes unreachable: without it a red spec yields the
     // assertion diff and the source line, and no request URL, response body, or engine log.

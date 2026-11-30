@@ -143,6 +143,7 @@ export const AddDeleteRolesPopUp: React.FC<AddDeleteRolesPopUpProps> = ({
   return (
     <Modal
       title={isDeleteMode ? "Remove Roles" : "Add Roles"}
+      centered
       open={true}
       onCancel={closeContainingModal}
       styles={{ body: { paddingTop: "8px" } }}
@@ -173,12 +174,11 @@ export const AddDeleteRolesPopUp: React.FC<AddDeleteRolesPopUpProps> = ({
           redeploy: false,
         }}
       >
-        <Form.Item name="roles">
+        <Form.Item name="roles" label={"Roles"}>
           <Select
             mode={isDeleteMode ? "multiple" : "tags"}
             allowClear
             style={{ width: "100%" }}
-            placeholder={isDeleteMode ? "Remove Roles" : "Add Roles"}
             onChange={handleRolesChange}
             value={selectedRoles}
             options={roleOptions}
