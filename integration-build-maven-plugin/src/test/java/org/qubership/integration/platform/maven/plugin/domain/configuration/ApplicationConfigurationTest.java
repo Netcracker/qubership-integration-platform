@@ -46,6 +46,14 @@ class ApplicationConfigurationTest {
      * injection, or the library URLs ignore {@code libraryUrlTemplate}.
      */
     @Test
+    void providesTheOpenApiObjectMapperRequiredBySpecificationParsers() {
+        try (AnnotationConfigApplicationContext context =
+                 new AnnotationConfigApplicationContext(ApplicationConfiguration.class)) {
+            assertInstanceOf(tools.jackson.databind.ObjectMapper.class, context.getBean("openApiObjectMapper"));
+        }
+    }
+
+    @Test
     void resolvesTheLibraryLocationFromTheTemplate() {
         try (AnnotationConfigApplicationContext context =
                  new AnnotationConfigApplicationContext(ApplicationConfiguration.class)) {
