@@ -188,6 +188,21 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
         return "classification_failed", None
     choice = data["selection"]["pre_ready_action"]
     lines.append(f"Jev recommendation: **{ACTIONS[choice]}**.")
+    if choice == "uncertain":
+        answer = (response.get("answers") or {}).get("next_step", {})
+        raw = answer.get("choice")
+        if raw in ACTIONS:
+            lines.append(f"Raw next step: `{raw}`.")
+            probabilities = answer.get("probabilities") or {}
+            scores = sorted(
+                ((name, probabilities[name]) for name in ACTIONS if name in probabilities),
+                key=lambda item: item[1],
+                reverse=True,
+            )
+            if scores:
+                lines.append("Model scores: " + ", ".join(
+                    f"`{name}` {score:.1%}" for name, score in scores
+                ) + ".")
     missing = data["selection"].get("missing_information")
     if choice == "request_info" and missing in MISSING:
         lines.append(f"Missing information: `{missing}`.")
