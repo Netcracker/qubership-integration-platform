@@ -1,6 +1,7 @@
 package org.qubership.integration.platform.engine.service;
 
 import groovy.lang.GroovyShell;
+import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.model.ChoiceDefinition;
 import org.apache.camel.model.RouteDefinition;
 import org.apache.camel.model.RoutesDefinition;
@@ -147,6 +148,25 @@ class IntegrationRuntimeServiceTest {
                 new GroovyLanguageWithResettableCache()));
 
         verify(groovyShellFactory).createGroovyShell(null);
+    }
+
+    @Test
+    void deploysWhitespaceOnlyGroovyScriptAndPreservesBody() throws Exception {
+        when(groovyShellFactory.createGroovyShell(null)).thenReturn(new GroovyShell());
+        RoutesDefinition routes = new RoutesDefinition();
+        RouteDefinition route = new RouteDefinition();
+        route.from("direct:empty-script");
+        route.getOutputs().add(new ScriptDefinition(new GroovyExpression("   ")));
+        routes.getRoutes().add(route);
+        Method method = IntegrationRuntimeService.class.getDeclaredMethod("compileGroovyScripts",
+                RoutesDefinition.class, GroovyLanguageWithResettableCache.class);
+        method.setAccessible(true);
+        try (DefaultCamelContext context = new DefaultCamelContext()) {
+            method.invoke(service, routes, GroovyLanguageWithResettableCache.bindTo(context));
+            context.addRouteDefinitions(routes.getRoutes());
+            context.start();
+            assertEquals("body", context.createProducerTemplate().requestBody("direct:empty-script", "body"));
+        }
     }
 
     private static RoutesDefinition routesWithNestedGroovyScript(String script) {
