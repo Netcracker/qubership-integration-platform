@@ -197,10 +197,12 @@ class IntakeTest(unittest.TestCase):
         self.write_report("uncertain")
         path = self.root / "jev/report.json"
         report = pre_ready.read_json(path)
-        report["response"]["answers"] = {"next_step": {
-            "choice": "diagnose",
-            "probabilities": {"ready": 0.43, "diagnose": 0.56, "uncertain": 0.01},
-        }}
+        report["response"]["answers"] = {
+            "next_step": {
+                "choice": "diagnose",
+                "probabilities": {"ready": 0.43, "diagnose": 0.56, "uncertain": 0.01},
+            }
+        }
         self.write("jev/report.json", report)
         result = self.summary()
         self.assertIn("Raw next step: `diagnose`", result)
