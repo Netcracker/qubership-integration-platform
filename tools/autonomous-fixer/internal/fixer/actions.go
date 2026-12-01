@@ -449,6 +449,15 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			if err := session.completion(ctx); err != nil {
 				return output, err
 			}
+			if session.execution.Mode == "hosted" && session.execution.Run != nil && session.execution.Run.RunID == session.run.ID && session.run.RunAttempt > session.execution.Run.RunAttempt {
+				result, err = session.retryFailedWorker(ctx, controller)
+				output.Result = &result
+				output.Dispatch = session.adapter.dispatch
+				if err == nil && result.Disposition == "accepted" {
+					err = SyncStopLabels(ctx, cfg.Client, session.adapter.Store.authors.Writer(), session.issue.Number, result.State)
+				}
+				return output, err
+			}
 			if session.activeWorker() {
 				result, err = session.handleWorkerResult(ctx, controller)
 				if err != nil {

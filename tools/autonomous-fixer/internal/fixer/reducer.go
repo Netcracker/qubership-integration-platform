@@ -6,7 +6,7 @@ import (
 )
 
 var humanEvents = []string{"fix", "label-added", "label-removed", "stop", "resume", "retry", "answer", "requirements", "status"}
-var callbackEvents = []string{"run-started", "run-finished", "verifying", "decision-request", "no-change", "candidate", "hosted-candidate"}
+var callbackEvents = []string{"rerun-requested", "run-started", "run-finished", "verifying", "decision-request", "no-change", "candidate", "hosted-candidate"}
 
 func active(s *State) []int {
 	out := []int{}
@@ -364,6 +364,26 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 			addEffect(s, "cancel", s.Executions[i], EffectPayload{})
 		}
 		return accept("Continuation requires an allowed user.")
+	}
+	if event.Type == "rerun-requested" {
+		if !canRetryExecution(s, e) || !context.RequirementsCurrent || !Allowed(context.AllowedActors, event.Actor) || e.Run.RunID != event.Source.RunID || e.Run.RunAttempt >= event.Source.RunAttempt {
+			return reject("Rerun request is no longer authorized.")
+		}
+		for _, i := range openQuestions(s) {
+			d := &s.Decisions[i]
+			d.Status = "answered"
+			d.Answer = &Answer{Actor: event.Actor, Text: "Retry the failed worker", Source: key}
+			for j := range s.StopEpisodes {
+				if s.StopEpisodes[j].DecisionID == d.ID {
+					s.StopEpisodes[j].Status = "resolved"
+				}
+			}
+		}
+		e.Status = "completed"
+		s.Attempt.Number++
+		s.Attempt.ID = fmt.Sprintf("%s/attempt/%d", s.TaskID, s.Attempt.Number)
+		continueWork(s)
+		return accept("Fresh worker requested for a failed run.")
 	}
 	if event.Type == "run-started" {
 		if e.Mode == "hosted" && !context.RequirementsCurrent {

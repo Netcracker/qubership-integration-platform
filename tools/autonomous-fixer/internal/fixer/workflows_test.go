@@ -39,10 +39,14 @@ func TestWorkflowsBuildGoBeforeTokenUse(t *testing.T) {
 				}
 			}
 			if name == "work" {
-				for _, required := range []string{"group: qip-agent-work", "qip-agent\" admit", "qip-agent\" work", "needs.admit.outputs.admitted == 'true'", "INPUT_TRUSTED_SHA:", "if: inputs.mode == 'fake'", "if: inputs.mode == 'hosted'"} {
+				for _, required := range []string{"qip-agent\" admit", "qip-agent\" work", "needs.admit.outputs.admitted == 'true'", "INPUT_TRUSTED_SHA:", "if: inputs.mode == 'fake'", "if: inputs.mode == 'hosted'"} {
 					if !strings.Contains(source, required) {
 						t.Errorf("missing %q", required)
 					}
+				}
+				workflow, jobs, _ := strings.Cut(source, "\njobs:")
+				if !strings.Contains(workflow, "'qip-agent-work'") || !strings.Contains(workflow, "queue: max") || strings.Contains(jobs, "group: qip-agent-work") {
+					t.Fatal("engineering work must queue before admission")
 				}
 				if strings.Count(source, "name: Build agent") != 2 {
 					t.Fatal("each work job must build its binary")
