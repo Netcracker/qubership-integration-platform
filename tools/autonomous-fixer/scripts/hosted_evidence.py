@@ -16,7 +16,13 @@ PREPARATION = (
     "controller.log",
 )
 RESULT = ("report.json", "config.json", "provider-usage.json", "metrics.json")
-STAGE = ("profile.json", "process.json", "response-raw.txt", "observed-agent.json")
+STAGE = (
+    "profile.json",
+    "process.json",
+    "response-raw.txt",
+    "observed-agent.json",
+    "provider-requests.json",
+)
 PUBLIC_CONFIG = ("task_id", "task_kind", "workflow", "hosted")
 PROFILE_FIELDS = ("Runtime", "Model", "Effort")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -53,6 +59,8 @@ OPENCODE_ERROR_MESSAGES = {
     "Prompt was not promoted": "prompt-not-promoted",
     "Session ended without a recorded outcome": "missing-session-outcome",
     "Session failed": "session-failed",
+    "Event stream disconnected during prompt execution": "stream-lost-during-execution",
+    "Event stream disconnected before prompt admission": "stream-lost-before-admission",
 }
 STDERR_SIGNALS = {
     b"event stream disconnected": "event-stream-disconnected",
@@ -124,7 +132,7 @@ def last_opencode_error(data):
             continue
         error = event.get("error")
         if not isinstance(error, dict):
-            return {"type": "unknown"}
+            error = {}
         kind = error.get("type")
         result = {
             "type": (
@@ -134,11 +142,35 @@ def last_opencode_error(data):
             )
         }
         message = error.get("message")
-        if isinstance(message, str) and message in OPENCODE_ERROR_MESSAGES:
-            result["reason"] = OPENCODE_ERROR_MESSAGES[message]
-        status = error.get("status")
-        if isinstance(status, int) and 100 <= status <= 599:
-            result["http_status"] = status
+        if isinstance(message, str):
+            if message in OPENCODE_ERROR_MESSAGES:
+                result["reason"] = OPENCODE_ERROR_MESSAGES[message]
+            elif message.startswith(
+                "Cancelled a request for input this run cannot answer: "
+            ):
+                result["reason"] = "unanswered-form"
+            elif message.startswith("Session interrupted: "):
+                result["reason"] = "session-interrupted"
+            else:
+                lowered = message.lower().encode(errors="replace")
+                signals = [
+                    signal
+                    for marker, signal in STDERR_SIGNALS.items()
+                    if marker in lowered
+                ]
+                if signals:
+                    result["signals"] = signals
+        for key, value, minimum, maximum in (
+            ("http_status", error.get("status"), 100, 599),
+            ("timestamp_ms", event.get("timestamp"), 0, 2**53 - 1),
+            ("retry_after_ms", error.get("retryAfterMs"), 0, 2**53 - 1),
+        ):
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and minimum <= value <= maximum
+            ):
+                result[key] = value
         return result
     return None
 
@@ -304,6 +336,7 @@ class Evidence:
                     if (
                         error["type"] != "unknown"
                         or "reason" in error
+                        or "signals" in error
                         or "http_status" in error
                     ):
                         reason_identified = True

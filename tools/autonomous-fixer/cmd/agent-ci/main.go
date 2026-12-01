@@ -8,11 +8,52 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentci"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/hostedrevision"
 )
+
+func manualRevisionTarget(ctx context.Context, client *fixer.GitHubClient, data []byte, repository, ref string) (int64, error) {
+	if os.Getenv("GITHUB_WORKFLOW_REF") != repository+"/.github/workflows/agent-control.yaml@"+ref {
+		return 0, hostedrevision.ErrUnauthorized
+	}
+	var payload fixer.GitHubPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return 0, err
+	}
+	pull, err := fixer.PositiveID(os.Getenv("INPUT_PULL_REQUEST"))
+	if err != nil || pull != payload.Issue.Number {
+		return 0, hostedrevision.ErrUnauthorized
+	}
+	variables, err := fixer.EngineeringVariables(repository, "", false)
+	if err != nil {
+		return 0, err
+	}
+	runID, err := fixer.PositiveID(os.Getenv("GITHUB_RUN_ID"))
+	if err != nil {
+		return 0, err
+	}
+	attempt, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT"))
+	if err != nil {
+		return 0, err
+	}
+	revision, err := hostedrevision.Open(ctx, hostedrevision.Config{
+		Client: client, Variables: variables, Repository: repository, Ref: ref,
+		Event: "issue_comment", Actor: os.Getenv("GITHUB_ACTOR"), TriggerActor: os.Getenv("GITHUB_TRIGGERING_ACTOR"),
+		WorkflowSHA: os.Getenv("GITHUB_SHA"), Payload: payload, Run: fixer.RunIdentity{RunID: runID, RunAttempt: attempt},
+	})
+	if err != nil {
+		return 0, err
+	}
+	complete, err := revision.CompletedManualRevision(ctx)
+	if err != nil || !complete {
+		return 0, err
+	}
+	return pull, nil
+}
 
 func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agent-ci", flag.ContinueOnError)
@@ -43,13 +84,19 @@ func run(ctx context.Context, args []string) error {
 	if err := json.Unmarshal(data, &options.Event); err != nil {
 		return fmt.Errorf("invalid GitHub event: %w", err)
 	}
-	if options.EventName == "workflow_dispatch" {
+	switch options.EventName {
+	case "workflow_dispatch":
 		if !fixer.Allowed(os.Getenv("AGENT_ALLOWED_ACTORS"), os.Getenv("GITHUB_ACTOR"), os.Getenv("GITHUB_TRIGGERING_ACTOR")) {
 			return fmt.Errorf("the workflow operator is outside AGENT_ALLOWED_ACTORS")
 		}
 		options.PullRequest, err = fixer.PositiveID(os.Getenv("INPUT_PULL_REQUEST"))
 		if err != nil {
 			return fmt.Errorf("invalid pull request number")
+		}
+	case "issue_comment":
+		options.PullRequest, err = manualRevisionTarget(ctx, client, data, repository, options.Ref)
+		if err != nil {
+			return err
 		}
 	}
 	reports, err := agentci.Observe(ctx, client, options)

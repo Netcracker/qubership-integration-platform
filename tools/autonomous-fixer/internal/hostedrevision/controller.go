@@ -172,9 +172,6 @@ func (c *Controller) jobCurrent(ctx context.Context, a Assignment) (bool, error)
 	if err := c.cfg.Client.Request(ctx, "GET", path, nil, &actual); err != nil {
 		return false, err
 	}
-	workflow := ".github/workflows/agent-work.yaml"
-	branch := c.repo.DefaultBranch
-	validPath := actual.Path == workflow || actual.Path == workflow+"@"+branch || actual.Path == workflow+"@refs/heads/"+branch
 	identity, err := actual.RevisionIdentity()
 	if a.Automatic {
 		var expected struct {
@@ -184,12 +181,12 @@ func (c *Controller) jobCurrent(ctx context.Context, a Assignment) (bool, error)
 		if err := c.cfg.Client.Request(ctx, "GET", "/actions/workflows/agent-work.yaml", nil, &expected); err != nil {
 			return false, err
 		}
-		if expected.ID <= 0 || expected.Path != workflow || actual.WorkflowID != expected.ID {
+		if expected.ID <= 0 || expected.Path != ".github/workflows/agent-work.yaml" || actual.WorkflowID != expected.ID {
 			return false, ErrUnauthorized
 		}
 	}
 	if actual.ID != a.Run.RunID || actual.RunAttempt != a.Run.RunAttempt || !agentpr.SameRepository(actual.HeadRepository, c.repo) ||
-		err != nil || !validPath || actual.HeadBranch != branch || actual.HeadSHA != a.WorkflowSHA ||
+		err != nil || actual.HeadBranch != c.repo.DefaultBranch || actual.HeadSHA != a.WorkflowSHA ||
 		identity != (fixer.RevisionRunIdentity{PullNumber: a.PullNumber, RequestID: a.CommentID, Automatic: a.Automatic}) {
 		return false, fmt.Errorf("the revision workflow differs from the recorded run")
 	}

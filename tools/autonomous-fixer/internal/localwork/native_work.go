@@ -17,11 +17,16 @@ const nativeFixIssueSkill = ".agents/skills/fix-issue/SKILL.md"
 func (d *Driver) nativeAuthorPrompt(evidence string) string {
 	reviewer := d.Config.ReviewProfile
 	reviewAssignment := fmt.Sprintf("Use Codex's native subagents for the review with model %s and %s reasoning effort.", reviewer.Model, reviewer.Effort)
-	productCheck := ""
+	hostedVerification := ""
 	draft := ""
 	if d.Config.Hosted {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
-		productCheck = "The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.\n"
+		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
+
+These hosted rules take precedence over the skill's stop rules for the cases below.
+- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Use Outcome: blocked if the environment still prevents verification of a required criterion.
+- After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
+`
 		draft = `
 If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer, immediately before the outcome line. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.
 
@@ -72,7 +77,7 @@ For this comparison, run the same inputs on the base revision and the candidate 
 Keep the patch in this worktree and save useful evidence under %q. This local run ends with a report. Do not commit, push, publish, write to GitHub, or remove the worktree.
 
 Report what you changed, what you observed, and any unresolved blockers in ordinary prose. End with one line: Outcome: fixed, Outcome: needs-human, or Outcome: blocked. Use fixed when the applicable verification and review are complete.
-%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), productCheck, evidence, draft)
+%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, draft)
 }
 
 func configureNativeReviewers(command *experimentruntime.Command, reviewer experimentruntime.Profile) {

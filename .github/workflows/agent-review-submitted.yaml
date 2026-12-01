@@ -10,7 +10,8 @@ jobs:
   notify:
     if: >-
       ${{ vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
-          github.event.review.state == 'changes_requested' &&
+          github.event.review.user.type == 'User' &&
+          github.event.review.user.login != vars.AGENT_ORG_BOT_LOGIN && github.event.review.state == 'changes_requested' &&
           github.event.pull_request.head.repo.id == github.event.repository.id &&
           startsWith(github.event.pull_request.head.ref, 'agent/fix/') }}
     runs-on: ubuntu-latest

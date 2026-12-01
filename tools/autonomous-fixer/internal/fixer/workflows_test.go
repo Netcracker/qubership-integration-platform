@@ -100,7 +100,10 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 		strings.Contains(revision, "env:") || strings.Contains(revision, "github.token") || strings.Contains(revision, "secrets.") {
 		t.Fatal("revision preparation must run in its own step without credentials")
 	}
-	prewarm := read("agent-revision-cache.yaml")
+	_, prewarm, found := strings.Cut(read("agent-control.yaml"), "\n  prewarm:")
+	if !found {
+		t.Fatal("missing manual revision cache job")
+	}
 	_, restore, _ := strings.Cut(work, "- name: Restore the Maven repository for the revision")
 	restore, _, _ = strings.Cut(restore, "\n      - ")
 	for _, setting := range []string{
@@ -111,7 +114,7 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 			t.Errorf("the revision restore and prewarm must share %q", setting)
 		}
 	}
-	for _, required := range []string{"workflow_dispatch:", "github.event.repository.default_branch", "persist-credentials: false",
+	for _, required := range []string{"github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache'", "github.event.repository.default_branch", "persist-credentials: false",
 		`"$RUNNER_TEMP/qip-agent" authorize`, "working-directory: trusted", "packages: read",
 		"-pl runtime-catalog,engine,sessions-management,micro-engine -am clean install"} {
 		if !strings.Contains(prewarm, required) {
@@ -165,6 +168,36 @@ func TestEngineeringWorkerHasNoWriteCredentials(t *testing.T) {
 	}
 }
 
+func TestFailedHostedWorkUploadsRecoveryOutsidePublication(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-work.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	_, afterAuthorResult, _ := strings.Cut(source, "- name: Save the author result")
+	_, recovery, found := strings.Cut(afterAuthorResult, "- name: Prepare the recovery patch")
+	if !found {
+		t.Fatal("the work job has no recovery patch after the author result step")
+	}
+	recovery, _, _ = strings.Cut(recovery, "- name: Save hosted evidence")
+	for _, want := range []string{
+		"steps.author.outcome == 'failure'",
+		"steps.revision.outputs.base_sha || steps.work.outputs.base_sha",
+		"steps.assignment.outputs.scope_paths",
+		"agent-hosted-recovery-${{ github.run_id }}-${{ github.run_attempt }}",
+		"steps.recovery.outcome == 'success'",
+		"path: ${{ runner.temp }}/qip-hosted-recovery/candidate.patch",
+	} {
+		if !strings.Contains(recovery, want) {
+			t.Errorf("the recovery steps lack %q", want)
+		}
+	}
+	_, publisher, _ := strings.Cut(source, "\n  publish-revision:")
+	if strings.Contains(publisher, "agent-hosted-recovery") || strings.Contains(recovery, "qip-agent\" seal") {
+		t.Error("the recovery patch must stay outside the publication protocol")
+	}
+}
+
 func TestRevisionPullRequestPermissions(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-work.yaml"))
 	if err != nil {
@@ -181,6 +214,52 @@ func TestRevisionPullRequestPermissions(t *testing.T) {
 		if !found || !strings.Contains(permissions, "      issues: read\n") ||
 			!strings.Contains(permissions, "      pull-requests: "+permission+"\n") {
 			t.Errorf("%s needs read access to issues and %s access to pull requests", job, permission)
+		}
+	}
+}
+
+func TestManualRevisionRunsThroughTheCommentController(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	control, work := read("agent-control.yaml"), read("agent-work.yaml")
+	trigger, _, _ := strings.Cut(work, "\njobs:")
+	if !strings.Contains(control, "\n  issue_comment:\n    types: [created]") ||
+		!strings.Contains(control, "format('qip-agent-revise|{0}|{1}', github.event.issue.number, github.event.comment.id)") ||
+		strings.Contains(trigger, "\n  issue_comment:") ||
+		!strings.Contains(trigger, "value: ${{ jobs.admit-revision.outputs.admitted }}") {
+		t.Fatal("only the controller may receive the comment and it needs the admission result")
+	}
+	_, revise, _ := strings.Cut(control, "\n  revise-command:")
+	revise, observe, _ := strings.Cut(revise, "\n  observe-manual-revision:")
+	observe, _, _ = strings.Cut(observe, "\n  observe-revision:")
+	for _, required := range []string{
+		"github.event_name == 'issue_comment'",
+		"vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted'",
+		"github.event.issue.pull_request",
+		"github.event.comment.user.type == 'User'",
+		"startsWith(github.event.comment.body, '/agent revise ')",
+		"github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
+		"group: qip-agent-work\n      queue: max\n      cancel-in-progress: false",
+		"uses: ./.github/workflows/agent-work.yaml",
+	} {
+		if !strings.Contains(revise, required) {
+			t.Errorf("the manual revision job needs %q", required)
+		}
+	}
+	for _, required := range []string{
+		"needs: revise-command",
+		"!cancelled() && needs.revise-command.outputs.revision_admitted == 'true'",
+		"pull_request: ${{ format('{0}', github.event.issue.number) }}",
+		"uses: ./.github/workflows/agent-ci.yaml",
+	} {
+		if !strings.Contains(observe, required) {
+			t.Errorf("the manual revision observation needs %q", required)
 		}
 	}
 }

@@ -31,19 +31,7 @@ type Report struct {
 
 type Recorder struct {
 	mu       sync.Mutex
-	attempts []Generation
-}
-
-func (r *Recorder) Begin() func(Generation) {
-	r.mu.Lock()
-	index := len(r.attempts)
-	r.attempts = append(r.attempts, Generation{})
-	r.mu.Unlock()
-	return func(g Generation) {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.attempts[index] = g
-	}
+	attempts []Request
 }
 
 func (r *Recorder) Report() Report {
@@ -51,7 +39,8 @@ func (r *Recorder) Report() Report {
 	defer r.mu.Unlock()
 	report := Report{Attempts: len(r.attempts), Generations: []Generation{}}
 	generations := make(map[string]Generation)
-	for _, g := range r.attempts {
+	for _, attempt := range r.attempts {
+		g := attempt.Generation
 		if g.IDSHA256 == "" {
 			report.UnknownGenerations++
 		} else if prior, ok := generations[g.IDSHA256]; ok {

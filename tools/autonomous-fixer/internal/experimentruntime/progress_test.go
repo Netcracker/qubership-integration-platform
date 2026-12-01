@@ -244,3 +244,23 @@ func TestPlainCommandProgressPreservesSilenceAndStartFailure(t *testing.T) {
 		t.Fatal(final)
 	}
 }
+
+func TestOpenCodeProgressIdentifiesTheLastTool(t *testing.T) {
+	dir := t.TempDir()
+	p, err := newProgressRecorder(dir, ProgressOptions{Runtime: "opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.finish("completed_unverified", 0)
+	w := progressWriter{recorder: p, stream: "stdout"}
+	for _, tc := range []struct{ event, tool string }{
+		{`{"type":"tool_use","part":{"tool":"edit"}}`, "edit"},
+		{`{"type":"step_finish"}`, ""},
+	} {
+		_, _ = w.Write([]byte(tc.event + "\n"))
+		got := readProgress(t, filepath.Join(dir, "progress.json"))
+		if got.LastTool != tc.tool {
+			t.Fatalf("last tool after %s = %q, want %q", tc.event, got.LastTool, tc.tool)
+		}
+	}
+}

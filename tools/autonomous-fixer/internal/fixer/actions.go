@@ -600,8 +600,13 @@ func (s *actionSession) handleWorkerResult(ctx context.Context, controller *Cont
 }
 
 func ParseScopes(value string) []string {
-	if strings.TrimSpace(value) == "" {
-		return nil
+	if value == "" {
+		return []string{
+			"ai-service", "bom", "checkstyle", "dbaas", "e2e", "engine", "help", "infrastructure",
+			"integration-build-maven-plugin", "integration-build-pipeline", "micro-engine", "parents",
+			"runtime-catalog", "schemas", "sessions-management", "testing-service", "ui", "vscode-extension",
+			"pom.xml", "package.json", "package-lock.json", "lombok.config",
+		}
 	}
 	parts := strings.Split(value, ",")
 	for i := range parts {

@@ -1,4 +1,11 @@
 name: QIP agent control
+run-name: >-
+  ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      github.event.comment.user.type == 'User' &&
+      github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
+      (startsWith(github.event.comment.body, '/agent revise ') || github.event.comment.body == '/agent revise') &&
+      format('qip-agent-revise|{0}|{1}', github.event.issue.number, github.event.comment.id) ||
+      format('QIP agent control | {0}', github.event.pull_request.title || github.event.issue.title || inputs.operation || github.event_name) }}
 
 on:
   issue_comment:
@@ -13,11 +20,11 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Check the controller, reconcile state, or observe a worker run
+        description: Controller or maintenance operation
         required: true
         type: choice
         default: check
-        options: [check, control, reconcile-run]
+        options: [check, control, reconcile-run, prewarm-revision-cache]
       issue:
         description: Issue number for control or reconciliation
         required: false
@@ -88,10 +95,13 @@ jobs:
   control:
     if: >-
       ${{ vars.AGENT_ENABLED == 'true' && github.event_name != 'pull_request' &&
-          inputs.operation != 'check' &&
-          (github.event_name != 'issues' || github.event.action == 'edited' || github.event.label.name == 'ready-for-agent') &&
+          inputs.operation != 'check' && inputs.operation != 'prewarm-revision-cache' &&
+          (github.event_name != 'issues' || (github.event.sender.type == 'User' &&
+            github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN &&
+            (github.event.action == 'edited' || github.event.label.name == 'ready-for-agent'))) &&
           (github.event_name != 'issue_comment' ||
            (!github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+            github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
             (contains(fromJSON('["/agent fix","/agent status","/agent stop","/agent resume","/agent retry"]'), github.event.comment.body) ||
              startsWith(github.event.comment.body, '/agent answer ')))) &&
           (github.event_name != 'workflow_run' ||
@@ -179,6 +189,48 @@ jobs:
       AGENT_PUBLICATION_TOKEN: ${{ secrets.AGENT_PUBLICATION_TOKEN }}
       GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
 
+  revise-command:
+    if: >-
+      ${{ github.event_name == 'issue_comment' && vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
+          github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+          github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
+          (startsWith(github.event.comment.body, '/agent revise ') || github.event.comment.body == '/agent revise') &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    concurrency:
+      group: qip-agent-work
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: write
+      packages: read
+      pull-requests: write
+      statuses: read
+    uses: ./.github/workflows/agent-work.yaml
+    secrets:
+      AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
+      GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+  observe-manual-revision:
+    needs: revise-command
+    if: ${{ !cancelled() && needs.revise-command.outputs.revision_admitted == 'true' }}
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      issues: read
+      pull-requests: write
+      statuses: read
+    uses: ./.github/workflows/agent-ci.yaml
+    with:
+      pull_request: ${{ format('{0}', github.event.issue.number) }}
+    secrets:
+      AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
+      GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
+
   observe-revision:
     if: >-
       ${{ github.event_name == 'workflow_run' && vars.AGENT_ENABLED == 'true' &&
@@ -200,3 +252,85 @@ jobs:
     secrets:
       AGENT_PUBLICATION_TOKEN: ${{ secrets.AGENT_PUBLICATION_TOKEN }}
       GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
+
+  docs-command:
+    if: >-
+      ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request == null &&
+          github.event.comment.user.type == 'User' &&
+          github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN && github.event.comment.body == '/agent docs' &&
+          vars.AGENT_DOCS_ENABLED == 'true' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: read
+    uses: ./.github/workflows/agent-docs-schedule.yaml
+    secrets:
+      AGENT_DOCS_APP_PRIVATE_KEY: ${{ secrets.AGENT_DOCS_APP_PRIVATE_KEY }}
+      AGENT_DOCS_READ_TOKEN: ${{ secrets.AGENT_DOCS_READ_TOKEN }}
+      AGENT_DOCS_GITHUB_TOKEN: ${{ secrets.AGENT_DOCS_GITHUB_TOKEN }}
+      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+  prewarm:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache' &&
+          vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: qip-agent-revision-cache
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: trusted/tools/autonomous-fixer/go.mod
+          cache: false
+      - name: Authorize the operator
+        working-directory: trusted/tools/autonomous-fixer
+        env:
+          GOTOOLCHAIN: local
+          AGENT_ALLOWED_ACTORS: ${{ vars.AGENT_ALLOWED_ACTORS }}
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/qip-agent" ./cmd/agent
+          "$RUNNER_TEMP/qip-agent" authorize
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore the Maven repository
+        id: maven-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/qip-revision-maven-repository
+          key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-agent-revision-
+      - name: Build the product reactor to cache its dependencies
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        working-directory: trusted
+        env:
+          MAVEN_GITHUB_USERNAME: ${{ vars.QIP_AGENT_MAVEN_USERNAME || github.actor }}
+          MAVEN_GITHUB_PASSWORD: ${{ secrets.QIP_AGENT_MAVEN_TOKEN || github.token }}
+        run: |
+          mvn --batch-mode -s .github/maven-settings.xml \
+            "-Dmaven.repo.local=$RUNNER_TEMP/qip-revision-maven-repository" \
+            -pl runtime-catalog,engine,sessions-management,micro-engine -am clean install \
+            -DskipTests -Dgpg.skip=true -Dmaven.javadoc.skip=true -Dmaven.source.skip=true \
+            -Dquarkus.profile=development,no-m2m
+      - name: Save the Maven repository
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/qip-revision-maven-repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}

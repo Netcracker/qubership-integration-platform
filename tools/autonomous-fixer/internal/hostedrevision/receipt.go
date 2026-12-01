@@ -229,6 +229,26 @@ func (c *Controller) HasResult(ctx context.Context, a Assignment) (bool, error) 
 	return RevisionResultRecorded(comments, c.authors, a), nil
 }
 
+// CompletedManualRevision reports whether this run has a terminal receipt for
+// a manual revision whose author still has permission to request changes.
+func (c *Controller) CompletedManualRevision(ctx context.Context) (bool, error) {
+	if c.automatic {
+		return false, ErrUnauthorized
+	}
+	actors, err := c.allowedActors(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := c.operatorCurrent(ctx, actors, c.cfg.Payload.Comment.User); err != nil {
+		return false, err
+	}
+	a, found, err := c.Assignment(ctx)
+	if err != nil || !found {
+		return false, err
+	}
+	return c.HasResult(ctx, a)
+}
+
 func (c *Controller) Report(ctx context.Context, a Assignment, result Result) error {
 	if a.Run.RunID != c.cfg.Run.RunID || a.CommentID != c.commentID {
 		return ErrUnauthorized

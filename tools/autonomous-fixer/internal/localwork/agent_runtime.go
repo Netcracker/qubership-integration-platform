@@ -365,7 +365,10 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 	archiveErr := writeJSON(filepath.Join(dir, "process.json"), process)
 	if providerUsage != nil {
 		stopRelay()
-		archiveErr = errors.Join(archiveErr, writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()))
+		archiveErr = errors.Join(archiveErr,
+			writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()),
+			writeJSON(filepath.Join(dir, openrouterusage.TraceFilename), providerUsage.Trace()),
+		)
 	}
 	if view == nil {
 		archiveErr = errors.Join(archiveErr, workcontext.VerifyTaskFiles(d.Config.TaskDirectory, d.Packet))

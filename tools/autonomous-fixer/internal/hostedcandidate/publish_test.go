@@ -195,6 +195,99 @@ func (g *githubFixture) List(ctx context.Context, path, key string) ([]json.RawM
 	}
 	return g.pulls, nil
 }
+func TestRecoveryPatchRecreatesEditsOnTheAdmittedBase(t *testing.T) {
+	o, _, wantTree := repo(t)
+	if _, err := git(t.Context(), o.Workspace, "", nil, "reset", "--mixed", o.Base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), o.Workspace, "", nil, "add", "--", "ui/file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Workspace, ".git/info/exclude"), []byte("/ui/generated\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Workspace, "ui/generated"), []byte("build output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clean := filepath.Join(t.TempDir(), "clean")
+	if _, err := git(t.Context(), o.Workspace, "", nil, "worktree", "add", "--detach", clean, o.Base); err != nil {
+		t.Fatal(err)
+	}
+
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || omitted != 0 {
+		t.Fatalf("RecoveryPatch(ui) omitted %d paths and returned %v, want zero omissions and no error", omitted, err)
+	}
+	if !strings.HasPrefix(string(patch), "Base-Commit: "+o.Base+"\n\n") {
+		t.Errorf("recovery patch does not identify the admitted base %s", o.Base)
+	}
+	if _, err := git(t.Context(), clean, "", patch, "apply", "--index", "-"); err != nil {
+		t.Fatal(err)
+	}
+	gotTree, err := git(t.Context(), clean, "", nil, "write-tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(gotTree)); got != wantTree {
+		t.Errorf("recovered tree = %s, want %s", got, wantTree)
+	}
+}
+
+func TestRecoveryPatchKeepsChangesWithinAdmittedScope(t *testing.T) {
+	o, _, _ := repo(t)
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui/file"})
+	if err != nil {
+		t.Fatalf("RecoveryPatch(ui/file) = %v, want a patch for ui/file", err)
+	}
+	if omitted != 3 {
+		t.Errorf("RecoveryPatch(ui/file) omitted %d paths, want 3", omitted)
+	}
+	clean := filepath.Join(t.TempDir(), "clean")
+	if _, err := git(t.Context(), o.Workspace, "", nil, "worktree", "add", "--detach", clean, o.Base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), clean, "", patch, "apply", "--index", "-"); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := git(t.Context(), clean, "", nil, "diff", "--cached", "--name-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(paths)); got != "ui/file" {
+		t.Errorf("paths changed by the recovery patch = %q, want ui/file", got)
+	}
+}
+
+func TestRecoveryPatchSkipsPathsOutsideScopeBeforeReadingThem(t *testing.T) {
+	o, _, _ := repo(t)
+	if err := os.Symlink("missing", filepath.Join(o.Workspace, "temporary-link")); err != nil {
+		t.Fatal(err)
+	}
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || len(patch) == 0 || omitted != 1 {
+		t.Errorf("RecoveryPatch(ui) = (%d bytes, %d omitted paths, %v), want a patch and one omission", len(patch), omitted, err)
+	}
+}
+
+func TestRecoveryPatchSkipsAllChangesOutsideScope(t *testing.T) {
+	o, _, _ := repo(t)
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"engine"})
+	if err != nil || len(patch) != 0 || omitted != 4 {
+		t.Errorf("RecoveryPatch(engine) = (%d bytes, %d omitted paths, %v), want no patch and four omissions", len(patch), omitted, err)
+	}
+}
+
+func TestRecoveryPatchSkipsCleanCheckout(t *testing.T) {
+	o, _, _ := repo(t)
+	if _, err := git(t.Context(), o.Workspace, "", nil, "reset", "--hard", o.Base); err != nil {
+		t.Fatal(err)
+	}
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || len(patch) != 0 || omitted != 0 {
+		t.Errorf("RecoveryPatch(clean) = (%d bytes, %d omitted paths, %v), want no patch, omissions, or error", len(patch), omitted, err)
+	}
+}
+
 func TestCandidateRoundTripAndRepeatPublication(t *testing.T) {
 	o, c, tree := repo(t)
 	if len(c.Files) != 4 {

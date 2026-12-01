@@ -50,7 +50,7 @@ func TestObserverFollowsOrdinaryPullRequestWorkflows(t *testing.T) {
 			continue
 		}
 		switch file.Name() {
-		case "agent-ci.yaml", "agent-docs-reconcile-merge.yaml", "agent-outcome.yaml":
+		case "agent-ci.yaml", "agent-docs-schedule.yaml":
 			continue
 		}
 		contents, err := os.ReadFile(filepath.Join(directory, file.Name()))
@@ -79,20 +79,23 @@ func TestObserverFollowsOrdinaryPullRequestWorkflows(t *testing.T) {
 func TestRevisionCompletionRoutesToPullInsteadOfCheckingWorkerSHA(t *testing.T) {
 	repo := fixer.Repository{ID: 9, FullName: "org/repo", DefaultBranch: "main"}
 	event := Event{Action: "completed", Repository: repo}
-	event.WorkflowRun.WorkflowRun = fixer.WorkflowRun{ID: 77, Status: "completed", Path: ".github/workflows/agent-work.yaml", HeadBranch: repo.DefaultBranch, HeadRepository: repo, HeadSHA: strings.Repeat("a", 40)}
+	event.WorkflowRun.WorkflowRun = fixer.WorkflowRun{ID: 77, Status: "completed", HeadBranch: repo.DefaultBranch, HeadRepository: repo, HeadSHA: strings.Repeat("a", 40)}
 	for _, c := range []struct {
-		title, trigger string
-		pr             int64
+		path, title, trigger string
+		pr                   int64
 	}{
-		{"qip-agent-auto-revise|12|70", "workflow_dispatch", 12},
-		{"qip-agent-revise|12|71", "issue_comment", 12},
-		{"qip-agent-work|12|exec|1|1", "workflow_dispatch", 0},
-		{"qip-agent-auto-revise|12|70", "issue_comment", 0},
-		{"qip-agent-revise|12|invalid", "issue_comment", 0},
+		{".github/workflows/agent-work.yaml", "qip-agent-auto-revise|12|70", "workflow_dispatch", 12},
+		{".github/workflows/agent-work.yaml", "qip-agent-revise|12|71", "issue_comment", 12},
+		{".github/workflows/agent-control.yaml", "qip-agent-revise|12|72", "issue_comment", 12},
+		{".github/workflows/agent-control.yaml", "qip-agent-auto-revise|12|70", "workflow_dispatch", 0},
+		{".github/workflows/other.yaml", "qip-agent-revise|12|71", "issue_comment", 0},
+		{".github/workflows/agent-work.yaml", "qip-agent-work|12|exec|1|1", "workflow_dispatch", 0},
+		{".github/workflows/agent-work.yaml", "qip-agent-auto-revise|12|70", "issue_comment", 0},
+		{".github/workflows/agent-work.yaml", "qip-agent-revise|12|invalid", "issue_comment", 0},
 	} {
-		event.WorkflowRun.DisplayTitle, event.WorkflowRun.Event = c.title, c.trigger
+		event.WorkflowRun.Path, event.WorkflowRun.DisplayTitle, event.WorkflowRun.Event = c.path, c.title, c.trigger
 		if got := completedRevision(repo, event); got != c.pr {
-			t.Fatalf("%s: got PR %d, want %d", c.title, got, c.pr)
+			t.Errorf("completedRevision(%s, %q, %s) = %d, want %d", c.path, c.title, c.trigger, got, c.pr)
 		}
 	}
 	event.WorkflowRun.DisplayTitle, event.WorkflowRun.Event = "qip-agent-auto-revise|12|70", "workflow_dispatch"

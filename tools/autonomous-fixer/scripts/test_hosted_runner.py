@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -8,9 +10,11 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.request import Request
 
 import hosted_issue
+import hosted_launch
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = "Netcracker/qubership-integration-platform"
@@ -76,7 +80,10 @@ class HostedIssueTest(unittest.TestCase):
             self.assertFalse(directory.exists())
 
     def test_captures_large_unicode_requirements_from_the_issue(self):
-        body = "Последовательность действий.\r\n" * 1800
+        body = (
+            "Open the \u201cSettings\u201d page and review the configuration.\r\n"
+            * 1800
+        )
         checkpoint, issue = admitted_issue(body)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "assignment"
@@ -283,6 +290,35 @@ class HostedIssueTest(unittest.TestCase):
             )
 
 
+class HostedProgressTest(unittest.TestCase):
+    def test_idle_heartbeats_keep_the_last_event_time_and_worker_exit_code(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hosted = Path(temporary)
+            result = hosted / "result"
+            result.mkdir()
+            (result / "runtime-progress.json").write_text(
+                json.dumps(
+                    {
+                        "stage": "author",
+                        "last_event_type": "tool_use",
+                        "last_tool": "private-tool-name",
+                        "last_event_at": "2026-12-01T10:01:02Z",
+                        "observed_at": "2026-12-01T10:15:00Z",
+                        "active_commands": [{"command": "private command"}],
+                    }
+                )
+            )
+            child = Mock(spec=subprocess.Popen, returncode=7)
+            child.poll.side_effect = [None, None, 7]
+            child.wait.side_effect = [subprocess.TimeoutExpired("worker", 60), 7]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                self.assertEqual(hosted_launch.wait_with_progress(child, hosted), 7)
+
+            heartbeat = "author | last event: tool use at 10:01:02 UTC | shell command in progress"
+            self.assertEqual(log.getvalue().splitlines(), [heartbeat, heartbeat])
+
+
 class HostedRunnerTest(unittest.TestCase):
     def test_prepares_and_launches_with_separate_credentials(self):
         self.run_fixture("author-reported-fixed", 0)
@@ -394,6 +430,10 @@ test "$E2E_PROVISION" = never
                 'and (.environment | has("OPENROUTER_API_KEY") | not)\' "$1"\n'
                 """result=$(jq -r '.output_directory' "$1")
 mkdir "$result"
+cat > "$result/runtime-progress.json" <<'JSON'
+{"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",
+ "last_event_at":"2026-12-01T10:01:02Z", "last_command":{"command":"private-fixture"}}
+JSON
 """
                 + f"printf '%s\\n' '{json.dumps({'status': status})}' > \"$result/report.json\"\nexit {exit_code}\n",
             )
@@ -526,7 +566,7 @@ export async function releaseUiServer(owner: number) {
                 QIP_AGENT_REVIEW_MODEL="openrouter/openai/gpt-6-luna",
                 QIP_AGENT_REVIEW_EFFORT="xhigh",
             )
-            execute(
+            log = execute(
                 "python3",
                 SCRIPTS / "hosted_launch.py",
                 workspace,
@@ -536,6 +576,8 @@ export async function releaseUiServer(owner: number) {
                 tools / "opencode",
                 expected=exit_code,
             )
+            self.assertIn("author | last event: edit at 10:01:02 UTC", log)
+            self.assertNotIn("private-fixture", log)
             self.assertEqual(
                 json.loads((hosted / "result/report.json").read_text())["status"],
                 status,

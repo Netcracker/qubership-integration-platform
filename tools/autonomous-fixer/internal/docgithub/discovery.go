@@ -16,6 +16,7 @@ import (
 
 const (
 	scheduleWorkflow = ".github/workflows/agent-docs-schedule.yaml"
+	controlWorkflow  = ".github/workflows/agent-control.yaml"
 	schedulePrefix   = "<!-- qip-docs-schedule:v1 "
 )
 
@@ -206,16 +207,22 @@ func linkedDocumentationPR(ctx context.Context, c *Client, issue int) (bool, err
 	return false, nil
 }
 
+func IsScheduleWorkflow(event, path string) bool {
+	return (path == scheduleWorkflow && (event == "schedule" || event == "workflow_dispatch")) ||
+		(path == controlWorkflow && event == "issue_comment")
+}
+
 func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo string, issue int, attempt ScheduledAttempt) (string, error) {
 	path := fmt.Sprintf("/actions/runs/%d/attempts/%d", attempt.RunID, attempt.Attempt)
 	var run fixer.WorkflowRun
 	if err := actions.Request(ctx, "GET", path, nil, &run); err != nil {
 		return "", err
 	}
-	workflow, _, _ := strings.Cut(run.Path, "@")
+	workflow, ref, hasRef := strings.Cut(run.Path, "@")
+	legacyCommand := workflow == scheduleWorkflow && run.Event == "issue_comment"
 	if run.ID != attempt.RunID || run.RunAttempt != attempt.Attempt || run.HeadRepository.FullName != repo ||
-		run.HeadBranch != "main" || workflow != scheduleWorkflow ||
-		(run.Event != "schedule" && run.Event != "workflow_dispatch" && run.Event != "issue_comment") {
+		run.HeadBranch != "main" || (hasRef && ref != "main" && ref != "refs/heads/main") ||
+		(!IsScheduleWorkflow(run.Event, workflow) && !legacyCommand) {
 		return "", fmt.Errorf("scheduled run identity differs from its claim")
 	}
 	if run.Status != "completed" {

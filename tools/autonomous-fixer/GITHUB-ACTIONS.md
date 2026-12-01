@@ -13,13 +13,13 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `AGENT_ENABLED` | `true` |
 | `AGENT_MODE` | `hosted`. The default is the model-free `fake` worker. |
 | `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer and stop work |
-| `AGENT_SCOPE_PATHS` | Paths the candidate may change, including relevant tests. For a UI issue, for example, use `ui,e2e` if both are in scope. |
+| `AGENT_SCOPE_PATHS` | Optional comma-separated paths for new tasks. Defaults to the QIP product modules, including help, infrastructure and end-to-end tests, plus the root Maven, npm and Lombok build files. Set `ui,e2e` to limit changes to the UI and its end-to-end tests. |
 | `QIP_AGENT_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_EFFORT` (default) | `high` |
 | `QIP_AGENT_REVIEW_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_REVIEW_EFFORT` (default) | `xhigh` |
 | `AGENT_USE_ORG_BOT` | Set to `true` to publish from the organization account. |
-| `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. |
+| `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. The fixer skips commands, issue events and submitted reviews from this login before allocating a runner. |
 | `AGENT_AUTO_PUBLISH` | Set to `true` for label-to-draft-PR operation. Leave unset for manual publication of the selected worker run and attempt. |
 
 | Repository secret | Where it is used |
@@ -54,7 +54,22 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The draft and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
 4. With automatic publication enabled, the trusted worker completion leads to a draft PR. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
 
-If OpenCode exits with an error, download the worker's `agent-hosted-evidence-<run-id>-<run-attempt>` artifact and open `result/step-0001-author/runtime-failure.json`. It records the exit code, recognized stderr signals, and the last recognized OpenCode error or HTTP status found in the captured output. If the output contains no recognized cause, the report marks the reason as unknown. A nonzero exit still prevents publication even when the author's final line says `Outcome: fixed`.
+During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
+
+For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.
+Each author step has a `provider-requests.json` timeline.
+Requests appear in start order, with UTC timestamps, duration, observed reasoning effort, upstream HTTP status, stream outcome, and token counts and cost when available.
+The role follows OpenCode session headers: the root session is the author, its delegated session is the reviewer, and a request without a recognizable session has an unknown role.
+Count overlapping intervals once when measuring elapsed time.
+The root `provider-usage.json` holds the billed totals across unique generations.
+
+If OpenCode exits with an error, open `result/step-0001-author/runtime-failure.json` in the same artifact. It records the exit code and recognized diagnostics from the captured output, including the terminal event's timestamp, HTTP status and retry delay when present. An unrecognized cause is reported as unknown.
+
+If a failed worker left changes within the admitted scope, download `agent-hosted-recovery-<run-id>-<run-attempt>`.
+The recovery step logs the count of changed paths excluded by the scope policy.
+The artifact's `candidate.patch` starts with a `Base-Commit` line.
+To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
+The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
 
 The draft PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the draft says so and links to the worker evidence. A publication retry keeps edits to an existing draft description.
 
@@ -73,7 +88,7 @@ Keep the existing behavior for a chain opened directly from a link.
 
 Select up to five feedback messages from that PR. A link to a submitted review includes its summary and inline comments. Link individual comments to request a smaller batch. Put any extra instruction on the next line. The operator needs repository write access and a place in `AGENT_ALLOWED_ACTORS`. Keep the source issue open and labeled `ready-for-agent`.
 
-Run **QIP agent revision cache** on the repository's default branch to prepare a new fork or recover
+Select `prewarm-revision-cache` in **QIP agent control** on the repository's default branch to prepare a new fork or recover
 from a missing private Maven dependency. An allowed operator can run it from Actions. It uses the
 default-branch checkout and the same read-only Maven package access as the first issue. The workflow stores
 the four Java services' Maven dependencies under `maven-Linux-agent-revision-<default-branch POM hash>` in
@@ -106,7 +121,7 @@ A confirmed runner or service failure can trigger one retry of the failed jobs w
 
 If the head changes during a revision, the coordinator asks the reviewer to confirm any outstanding feedback on the old head. The maintainer resolves review threads, marks the draft ready, and decides when to merge.
 
-**QIP agent PR outcome** records both merged and closed-unmerged PRs. Its comment and Actions artifact identify the published candidate, the last PR head, and the merge commit when applicable. The report timestamps the CI observation because checks can finish or rerun after closure. The comparison uses each version's patch against its own base. Missing historical evidence produces an unknown result. A changed patch can include work by the author, a maintainer, or both. Use the commit and discussion history when attributing a change.
+The `record` job in **QIP agent CI observation** records both merged and closed-unmerged PRs. Its comment and Actions artifact identify the published candidate, the last PR head, and the merge commit when applicable. The report timestamps the CI observation because checks can finish or rerun after closure. The comparison uses each version's patch against its own base. Missing historical evidence produces an unknown result. A changed patch can include work by the author, a maintainer, or both. Use the commit and discussion history when attributing a change.
 
 ## What crosses jobs
 

@@ -134,6 +134,80 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertEqual(diagnostic["stdout"], {"capture": "unavailable"})
         self.assertFalse((self.archive / succeeded / "runtime-failure.json").exists())
 
+    def test_error_records_time_and_recognized_cli_reason_without_message_text(self):
+        for message, reason in (
+            (
+                "Event stream disconnected during prompt execution",
+                "stream-lost-during-execution",
+            ),
+            (
+                "Event stream disconnected before prompt admission",
+                "stream-lost-before-admission",
+            ),
+            (
+                "Cancelled a request for input this run cannot answer: private form",
+                "unanswered-form",
+            ),
+            ("Session interrupted: private text", "session-interrupted"),
+        ):
+            with self.subTest(reason=reason):
+                event = {
+                    "type": "error",
+                    "timestamp": 1796133266506,
+                    "error": {
+                        "type": "unknown",
+                        "message": message,
+                        "retryAfterMs": 1500,
+                    },
+                }
+                self.assertEqual(
+                    hosted_evidence.last_opencode_error(json.dumps(event).encode()),
+                    {
+                        "type": "unknown",
+                        "reason": reason,
+                        "timestamp_ms": 1796133266506,
+                        "retry_after_ms": 1500,
+                    },
+                )
+
+    def test_stages_failure_with_an_unpaired_surrogate_in_the_error_message(self):
+        step = "result/step-0001-author"
+        self.file(
+            f"{step}/process.json", b'{"ExitCode":1,"Classification":"process_error"}'
+        )
+        self.file(
+            f"{step}/stdout.jsonl",
+            b'{"type":"error","error":{"message":"\\ud800 private text"}}\n',
+        )
+
+        hosted_evidence.stage(self.hosted, self.archive)
+
+        diagnostic = json.loads(
+            (self.archive / step / "runtime-failure.json").read_text()
+        )
+        self.assertEqual(diagnostic["stdout"]["last_error"], {"type": "unknown"})
+        self.assertEqual(diagnostic["reason"], "unknown")
+
+    def test_exports_separate_provider_timelines_for_author_attempts(self):
+        for n in (1, 2):
+            self.file(
+                f"result/step-{n:04}-author/provider-requests.json",
+                json.dumps(
+                    {
+                        "requests": [
+                            {"sequence": 1, "role": "unknown", "duration_ms": n * 1000}
+                        ]
+                    }
+                ).encode(),
+            )
+        hosted_evidence.stage(self.hosted, self.archive)
+        for n in (1, 2):
+            trace = self.archive / f"result/step-{n:04}-author/provider-requests.json"
+            self.assertTrue(trace.is_file(), trace)
+            self.assertEqual(
+                json.loads(trace.read_text())["requests"][0]["duration_ms"], n * 1000
+            )
+
     def test_records_missing_session_outcome_from_terminal_stdout_event(self):
         step = "result/step-0001-author"
         self.file(

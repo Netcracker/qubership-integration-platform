@@ -86,6 +86,21 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 		!strings.Contains(report.Summary, "End-to-end decision: The module test exercises the importer.") {
 		t.Fatal(string(prompt), err)
 	}
+	for _, required := range []string{
+		"the base reproduction and a healthy control fail at the same environment prerequisite",
+		"record both results as an environment failure",
+		"Retry the live check only when there is evidence that the prerequisite has recovered",
+		"another check that exercises the affected behavior",
+		"report what the live run could not verify",
+		"Outcome: blocked if the environment still prevents verification of a required criterion",
+		"After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion",
+		"Complete the required final verification",
+		"Finish when the evidence covers the current candidate",
+	} {
+		if !strings.Contains(string(prompt), required) {
+			t.Errorf("hosted prompt omitted %q", required)
+		}
+	}
 	for _, path := range []string{filepath.Join(dir, "response-raw.txt"), filepath.Join(cfg.OutputDirectory, "report.json")} {
 		content, err := os.ReadFile(path)
 		if err != nil || strings.Contains(string(content), "fixture-secret") || strings.Contains(string(content), "fixture-github-token") ||
@@ -142,6 +157,11 @@ exit 1
 	var process experimentruntime.Result
 	dir := filepath.Join(cfg.OutputDirectory, "step-0001-author")
 	readAgentJSON(t, filepath.Join(dir, "process.json"), &process)
+	var trace openrouterusage.Trace
+	readAgentJSON(t, filepath.Join(dir, openrouterusage.TraceFilename), &trace)
+	if trace.Requests == nil || len(trace.Requests) != 0 {
+		t.Errorf("provider request trace = %+v, want an empty list from the fake runtime", trace)
+	}
 	if process.ExitCode != 1 || process.Classification != "process_error" {
 		t.Fatal(process)
 	}

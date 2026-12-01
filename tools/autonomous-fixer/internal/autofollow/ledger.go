@@ -167,11 +167,8 @@ func redeliveryKey(id int64) string {
 }
 
 func (c *controller) workflowRun(run fixer.WorkflowRun) bool {
-	branch := c.repo.DefaultBranch
-	file := ".github/workflows/" + workWorkflow
-	return run.ID > 0 && run.RunAttempt > 0 && shaPattern.MatchString(run.HeadSHA) && run.HeadBranch == branch &&
-		agentpr.SameRepository(run.HeadRepository, c.repo) &&
-		(run.Path == file || run.Path == file+"@"+branch || run.Path == file+"@refs/heads/"+branch)
+	return run.ID > 0 && run.RunAttempt > 0 && shaPattern.MatchString(run.HeadSHA) && run.HeadBranch == c.repo.DefaultBranch &&
+		agentpr.SameRepository(run.HeadRepository, c.repo)
 }
 
 func (c *controller) active(ctx context.Context, book ledger) (bool, error) {
