@@ -46,6 +46,7 @@
  * Shown failing: replace a Path Item with its reference target. The local operation cannot be read.
  * Shown failing: follow a secondary Path Item reference without reading its sibling fields. The source import lists only POST.
  * Shown failing: skip references in parameter arrays. The operation returns a parameter with an unresolved reference.
+ * Shown failing: nested request and response schemas shared a file name. The catalog returned the request field type in the response.
  * Shown failing: write a shared API resource twice. The service export returns 500.
  */
 import { randomUUID } from "node:crypto";
@@ -1324,6 +1325,40 @@ components:
             ],
           },
           responseSchemas: { "200": { "application/json": { type: "string" } } },
+        });
+      });
+    } finally {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("nested body schemas resolve from their own directories", async ({ catalog, run }) => {
+    const id = randomUUID();
+    const groupId = `${id}-group`;
+    const modelId = `${id}-orders`;
+    const operationId = `${modelId}-createOrder31`;
+    const directory = `services/${id}`;
+    const fixture = "openapi31-same-named-nested-schemas";
+    const files = ["source.input.yaml", "request/payload.yaml", "response/payload.yaml",
+      "request/types/code.yaml", "response/types/code.yaml"];
+    try {
+      await test.step("Import the API project with both source directories", () => importProject(catalog, [
+        projectDocument(directory, id, "external-service", tokenized(run, "nested-schemas"), { protocol: "HTTP" }, "service"),
+        projectDocument(directory, groupId, "api-group", "Orders", { parentId: id, apis: [modelId] }),
+        projectDocument(directory, modelId, "api", "1.0", {
+          version: "1.0", specificationType: "openapi", specificationVersion: "3.1.0",
+          specifications: files.map((name) => ({ id: randomUUID(), name, filePath: `source-orders/${name}`, isRoot: name === files[0] })),
+          operations: [{ id: operationId, name: "createOrder31", type: "openapi", path: "/orders/31", method: "post" }],
+        }),
+        ...files.map((name): [string, string] => [`${directory}/resources/source-orders/${name}`, conformanceFile(fixture, name)]),
+      ], id));
+      await test.step("Read the distinct property types from the saved operation", async () => {
+        expect(await catalog.operationInfo(operationId)).toMatchObject({
+          id: operationId,
+          requestSchema: { "application/json": { properties: { quantity31: { type: "integer", minimum: 10 } } } },
+          responseSchemas: { "201": { "application/json": { properties: {
+            confirmation31: { type: ["string", "null"], maxLength: 30 },
+          } } } },
         });
       });
     } finally {

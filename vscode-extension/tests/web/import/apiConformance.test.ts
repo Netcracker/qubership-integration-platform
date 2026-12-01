@@ -65,6 +65,7 @@ test.each(fixtures)(
     const entries = readdirSync(dir).sort();
     const cases = entries.filter((file) => file.endsWith(".expected.json"));
     expect(cases.length).toBeGreaterThan(0);
+    const expectations = cases.map((file) => JSON.parse(readFileSync(join(dir, file), "utf8")));
     const sources = readdirSync(dir, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"))
@@ -78,7 +79,7 @@ test.each(fixtures)(
       ),
     });
     expect(errorMessagesShown()).toEqual([]);
-    expect(result.warningMessage).toBeUndefined();
+    expect(result.warningMessage).toBe(expectations.find((expected) => expected.importWarning)?.importWarning);
     const written = Object.entries(workspaceTree()).find(([name]) =>
       name.endsWith(".api.cip.yaml"),
     );
@@ -87,8 +88,7 @@ test.each(fixtures)(
     const operations = await getOperations(uri, api.id);
     expect(api.content.operations.map(({ name }: { name: string }) => name)).toHaveLength(cases.length);
     expect(operations).toHaveLength(cases.length);
-    for (const file of cases) {
-      const expected = JSON.parse(readFileSync(join(dir, file), "utf8"));
+    for (const expected of expectations) {
       if (expected.sourceHash) {
         expect(
           api.content.specifications.find(
