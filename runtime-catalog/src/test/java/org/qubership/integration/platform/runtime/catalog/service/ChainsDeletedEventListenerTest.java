@@ -1,10 +1,13 @@
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.qubership.integration.platform.runtime.catalog.consul.ConsulService;
+import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
+import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ChainRepository;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationCombiner;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -26,14 +29,18 @@ import static org.mockito.Mockito.*;
 
 @SpringJUnitConfig(ChainsDeletedEventListenerTest.Config.class)
 class ChainsDeletedEventListenerTest {
+    private static final String CHAINS_KEY = "/config/test/engine-config/runtime-configurations/chains";
+
     @MockitoBean
-    ConsulService consulService;
+    ConsulClient consulClient;
     @MockitoBean
     ActionsLogService actionsLogService;
     @MockitoBean
-    ChainRepository chainRepository;
-    @MockitoBean
     ChainFinderService chainFinderService;
+    @MockitoBean
+    ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
+    @MockitoBean(name = "primaryObjectMapper")
+    ObjectMapper objectMapper;
 
     @Autowired
     ApplicationEventPublisher publisher;
@@ -44,11 +51,11 @@ class ChainsDeletedEventListenerTest {
     void deletesCustomPropertiesAfterCommit() {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             publisher.publishEvent(new ChainsDeletedEvent(List.of("first", "second")));
-            verifyNoInteractions(consulService);
+            verifyNoInteractions(consulClient);
         });
 
-        verify(consulService).deleteChainRuntimeConfig("first");
-        verify(consulService).deleteChainRuntimeConfig("second");
+        verify(consulClient).deleteKey(CHAINS_KEY + "/first");
+        verify(consulClient).deleteKey(CHAINS_KEY + "/second");
     }
 
     @Test
@@ -58,22 +65,32 @@ class ChainsDeletedEventListenerTest {
             status.setRollbackOnly();
         });
 
-        verifyNoInteractions(consulService);
+        verifyNoInteractions(consulClient);
     }
 
     @Test
     void consulFailureDoesNotFailCommittedDeletion() {
-        doThrow(new IllegalStateException("Consul is unavailable")).when(consulService).deleteChainRuntimeConfig("orphan");
+        doThrow(new IllegalStateException("Consul is unavailable")).when(consulClient).deleteKey(CHAINS_KEY + "/orphan");
 
         assertDoesNotThrow(() -> new TransactionTemplate(transactionManager).executeWithoutResult(
                 status -> publisher.publishEvent(new ChainsDeletedEvent(List.of("orphan")))));
-        verify(consulService).deleteChainRuntimeConfig("orphan");
+        verify(consulClient).deleteKey(CHAINS_KEY + "/orphan");
     }
 
     @Configuration
     @EnableTransactionManagement
-    @Import(ChainRuntimePropertiesService.class)
+    @Import(ChainRuntimeConfigurationService.class)
     static class Config {
+        @Bean
+        ConsulKeysProperties consulKeysProperties() {
+            ConsulKeysProperties properties = new ConsulKeysProperties();
+            properties.setPrefix("/config/test");
+            properties.setEngineConfigRoot("/engine-config");
+            properties.setRuntimeConfigurations("/runtime-configurations");
+            properties.setChains("/chains");
+            return properties;
+        }
+
         @Bean
         PlatformTransactionManager transactionManager() {
             return new AbstractPlatformTransactionManager() {

@@ -20,9 +20,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.runtime.catalog.model.mapper.mapping.runtimecfg.ChainLoggingPropertiesSetMapper;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.chain.logging.properties.ChainLoggingPropertiesSet;
-import org.qubership.integration.platform.runtime.catalog.service.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -35,17 +37,25 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "logging-properties-controller", description = "Logging Properties Controller")
 @Deprecated(since = "2027.1")
 public class LoggingPropertiesController {
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
+    private final ChainLoggingPropertiesSetMapper chainLoggingPropertiesSetMapper;
 
     @Autowired
-    public LoggingPropertiesController(ChainRuntimePropertiesService propertiesService) {
-        this.propertiesService = propertiesService;
+    public LoggingPropertiesController(
+        ChainRuntimeConfigurationService chainRuntimeConfigurationService,
+        ChainLoggingPropertiesSetMapper chainLoggingPropertiesSetMapper
+    ) {
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
+        this.chainLoggingPropertiesSetMapper = chainLoggingPropertiesSetMapper;
     }
 
     @GetMapping("/{chainId}/properties/logging")
     @Operation(description = "Get logging deployment properties for specified chain")
     public ResponseEntity<ChainLoggingPropertiesSet> findByChainId(@PathVariable @Parameter(description = "Chain id") String chainId) {
-        ChainLoggingPropertiesSet runtimeProperties = propertiesService.getRuntimeProperties(chainId);
+        ChainRuntimeConfigurations chainRuntimeConfigurations =
+            chainRuntimeConfigurationService.getRuntimeConfigurations(chainId);
+        ChainLoggingPropertiesSet runtimeProperties =
+            chainLoggingPropertiesSetMapper.fromChainRuntimeConfigurations(chainRuntimeConfigurations);
         return ResponseEntity.ok(runtimeProperties);
     }
 
@@ -53,14 +63,14 @@ public class LoggingPropertiesController {
     @Operation(description = "Save logging deployment properties for specified chain")
     public ResponseEntity<Void> saveProperties(@PathVariable @Parameter(description = "Chain id") String chainId,
                                                @RequestBody @Parameter(description = "Chain logging deployment properties") DeploymentRuntimeProperties request) {
-        propertiesService.saveRuntimeProperties(chainId, request);
+        chainRuntimeConfigurationService.updateLoggingSettings(chainId, request);
         return ResponseEntity.ok().build();
     }
 
     @DeleteMapping("/{chainId}/properties/logging")
     @Operation(description = "Remove custom logging properties for chain (make default)")
     public ResponseEntity<Void> deleteProperties(@PathVariable @Parameter(description = "Chain id") String chainId) {
-        propertiesService.deleteCustomRuntimeProperties(chainId);
+        chainRuntimeConfigurationService.removeLoggingSettings(chainId);
         return ResponseEntity.noContent().build();
     }
 }

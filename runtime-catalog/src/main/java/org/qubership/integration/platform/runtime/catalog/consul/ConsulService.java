@@ -169,40 +169,6 @@ public class ConsulService {
         client.createOrUpdateKV(keyPrefix + keyEngineConfigRoot + keyLibrariesUpdate, libs);
     }
 
-    public void deleteChainRuntimeConfig(String chainId) {
-        client.deleteKey(buildChainRuntimeConfigKey(chainId));
-    }
-
-    public void updateChainRuntimeConfig(String chainId, DeploymentRuntimeProperties props) {
-        client.createOrUpdateKV(buildChainRuntimeConfigKey(chainId), props);
-    }
-
-    public void updateChainsRuntimeConfig(Map<String, DeploymentRuntimeProperties> propsMapping) {
-        client.createOrUpdateKVsInTransaction(propsMapping.entrySet().stream()
-                .collect(Collectors.toMap(
-                        entry -> buildChainRuntimeConfigKeyForTxn(entry.getKey()),
-                        entry -> {
-                            try {
-                                return objectMapper.writeValueAsString(entry.getValue());
-                            } catch (JsonProcessingException e) {
-                                throw new RuntimeException(e);
-                            }
-                        })));
-    }
-
-    public boolean chainsRuntimeConfigurationKvExists() {
-        try {
-            client.getKV(keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains, true);
-            return true;
-        } catch (KVNotFoundException kvnfe) {
-            return false;
-        }
-    }
-
-    public void deleteLegacyChainsRuntimeConfigKV() {
-        client.deleteKV(keyPrefix + keyEngineConfigRoot + CHAINS_RUNTIME_CONFIGURATIONS_LEGACY, true);
-    }
-
     /**
      * @return [chainId, properties] map
      */

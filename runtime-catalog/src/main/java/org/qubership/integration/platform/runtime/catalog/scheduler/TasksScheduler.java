@@ -21,8 +21,8 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulService;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.engine.EngineState;
-import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.service.*;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,9 +31,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.net.SocketTimeoutException;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @Component
@@ -42,7 +40,7 @@ public class TasksScheduler {
     private final ConsulService consulService;
     private final RuntimeDeploymentService runtimeDeploymentService;
     private final ActionsLogService actionsLogService;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final SnapshotService snapshotService;
 
     @Value("${cip.actions-log.cleanup.interval}")
@@ -54,15 +52,17 @@ public class TasksScheduler {
 
 
     @Autowired
-    public TasksScheduler(ConsulService consulService,
-                          RuntimeDeploymentService runtimeDeploymentService,
-                          ActionsLogService actionsLogService,
-                          ChainRuntimePropertiesService chainRuntimePropertiesService,
-                          SnapshotService snapshotService) {
+    public TasksScheduler(
+        ConsulService consulService,
+        RuntimeDeploymentService runtimeDeploymentService,
+        ActionsLogService actionsLogService,
+        ChainRuntimeConfigurationService chainRuntimeConfigurationService,
+        SnapshotService snapshotService
+    ) {
         this.consulService = consulService;
         this.runtimeDeploymentService = runtimeDeploymentService;
         this.actionsLogService = actionsLogService;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.snapshotService = snapshotService;
     }
 
@@ -123,16 +123,11 @@ public class TasksScheduler {
     @Scheduled(fixedDelay = 1000)
     public void checkRuntimeDeploymentProperties() {
         try {
-            Pair<Boolean, Map<String, DeploymentRuntimeProperties>> response = consulService.waitForChainRuntimeConfig();
-            if (response.getLeft()) { // changes detected
-                chainRuntimePropertiesService.updateCache(response.getRight());
-            }
+            chainRuntimeConfigurationService.updateRuntimeConfigurationCache();
         } catch (KVNotFoundException kvnfe) {
-            log.debug("Runtime deployments properties KV is empty. {}", kvnfe.getMessage());
-            chainRuntimePropertiesService.updateCache(Collections.emptyMap());
+            log.debug("Runtime chain configuration KV is empty. {}", kvnfe.getMessage());
         } catch (Exception e) {
-            log.error("Failed to get runtime deployments properties from consul", e);
-            consulService.rollbackChainsRuntimeConfigLastIndex();
+            log.error("Failed to get chain runtime configuration from consul", e);
         }
     }
 }

@@ -52,6 +52,7 @@ public class ConsulClient {
     public static final String CONSUL_INDEX_HEADER = "X-Consul-Index";
     public static final String CONSUL_KV_PATH = "/v1/kv";
     public static final String CONSUL_TXN_PATH = "/v1/txn";
+    public static final String CONSUL_KV_CAS_PARAMS = "?cas={cas}";
     public static final String CONSUL_KV_QUERY_PARAMS = "?recurse={recurse}&index={index}&wait={wait}";
     public static final String CONSUL_KV_DELETE_PARAMS = "?recurse={recurse}";
 
@@ -135,6 +136,27 @@ public class ConsulClient {
 
         if (!"true".equalsIgnoreCase(response.getBody())) {
             throw new RuntimeException("Failed update/create KV in consul, response: " + response);
+        }
+    }
+
+    public void checkAndSetKV(String key, Object value, long index) {
+        HttpEntity<Object> entity = new HttpEntity<>(buildCommonHeaders());
+        ResponseEntity<String> response = restTemplate.exchange(
+            consulUrl + CONSUL_KV_PATH + key + CONSUL_KV_CAS_PARAMS,
+            HttpMethod.PUT,
+            entity,
+            String.class,
+            Map.of("cas", index)
+        );
+
+        if (response.getStatusCode() != HttpStatus.OK) {
+            log.error("Failed to update KV in consul, code: {}, body: {}",
+                response.getStatusCode(), response.getBody());
+            throw new RuntimeException("Failed to update KV in consul, response with non 2xx code");
+        }
+
+        if (!"true".equalsIgnoreCase(response.getBody())) {
+            throw new RuntimeException("Failed update KV in consul, response: " + response);
         }
     }
 

@@ -12,6 +12,7 @@ import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
+import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.ActionLog;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.EntityType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
@@ -24,10 +25,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.*;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
-import static java.util.Objects.isNull;
-import static java.util.Objects.nonNull;
+import static java.util.Objects.*;
 
 @Slf4j
 @Service
@@ -99,6 +100,47 @@ public class ChainRuntimeConfigurationService {
         Chain chain = chainFinderService.findById(chainId);
         writeConfiguration(chainId, chainRuntimeConfiguration);
         logAction(chain, LogOperation.CREATE_OR_UPDATE);
+    }
+
+    @Deprecated(since = "2027.1")
+    public void updateLoggingSettings(
+        String chainId,
+        DeploymentRuntimeProperties deploymentRuntimeProperties
+    ) {
+        checkAndSet(
+            chainId,
+            value -> ChainRuntimeConfigurationImpl.builder()
+                .logLoggingLevel(deploymentRuntimeProperties.getLogLoggingLevel())
+                .sessionsLoggingLevel(deploymentRuntimeProperties.getSessionsLoggingLevel())
+                .logPayload(deploymentRuntimeProperties.getLogPayload())
+                .sessionLogDetails(deploymentRuntimeProperties.getSessionLogDetails())
+                .dptEventsEnabled(deploymentRuntimeProperties.isDptEventsEnabled())
+                .maskingEnabled(deploymentRuntimeProperties.isMaskingEnabled())
+                .maskedFields(value.getMaskedFields())
+                .build()
+        );
+    }
+
+    @Deprecated(since = "2027.1")
+    public void removeLoggingSettings(String chainId) {
+        checkAndSet(
+            chainId,
+            value -> ChainRuntimeConfigurationImpl.builder()
+                    .maskedFields(value.getMaskedFields())
+                    .build()
+        );
+    }
+
+    @Deprecated(since = "2027.1")
+    private void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
+        Chain chain = chainFinderService.findById(chainId);
+        VersionedValue<ChainRuntimeConfiguration> versionedValue = cache.value().get(chainId);
+        if (isNull(versionedValue)) {
+            return;
+        }
+        ChainRuntimeConfiguration value = modifier.apply(versionedValue.value());
+        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chainId), value, versionedValue.version());
+        logAction(chain, LogOperation.UPDATE);
     }
 
     public void deleteRuntimeConfiguration(String chainId) {

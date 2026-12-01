@@ -63,9 +63,9 @@ public class LoggingFilter implements FilterApplier {
     private boolean getSessionsLoggingLevelPredicate(FilterRequestDTO filter, SessionsLoggingLevel loggingLevel) {
         return switch (filter.getCondition()) {
             case IN -> Arrays.stream(filter.getValue().split(","))
-                    .anyMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()) == loggingLevel);
+                    .anyMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()).equals(loggingLevel));
             case NOT_IN -> Arrays.stream(filter.getValue().split(","))
-                    .noneMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()) == loggingLevel);
+                    .noneMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()).equals(loggingLevel));
             default -> throw new IllegalStateException("Unexpected value: " + filter.getCondition());
         };
     }
