@@ -192,6 +192,23 @@ class IntakeTest(unittest.TestCase):
         self.assertEqual(self.agreement()["status"], "classification_failed")
         self.assertIsNone(self.agreement()["jev_recommendation"])
 
+    def test_abstention_shows_the_raw_next_step(self):
+        self.assess_snapshot("ready")
+        self.write_report("uncertain")
+        path = self.root / "jev/report.json"
+        report = pre_ready.read_json(path)
+        report["response"]["answers"] = {
+            "next_step": {
+                "choice": "diagnose",
+                "probabilities": {"ready": 0.43, "diagnose": 0.56, "uncertain": 0.01},
+            }
+        }
+        self.write("jev/report.json", report)
+        result = self.summary()
+        self.assertIn("Raw next step: `diagnose`", result)
+        self.assertIn("`diagnose` 56.0%, `ready` 43.0%", result)
+        self.assertEqual(self.agreement()["jev_recommendation"], "uncertain")
+
     def test_automatic_summary_uses_no_engineer_assessment(self):
         self.write(
             "jev/report.json",

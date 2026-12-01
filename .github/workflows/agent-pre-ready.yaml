@@ -20,6 +20,11 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: qip-pre-ready-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   triage:
     if: >-
@@ -30,7 +35,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: read
+      issues: write
     env:
       ISSUE_NUMBER: ${{ github.event_name == 'issues' && github.event.issue.number || inputs.issue }}
       ASSESSMENT_SNAPSHOT: ${{ inputs.assessment_snapshot }}
@@ -95,6 +100,14 @@ jobs:
         id: summary
         if: always() && steps.snapshot.outcome == 'success'
         run: python3 tools/autonomous-fixer/scripts/pre_ready.py summary "$RUNNER_TEMP/triage"
+      - name: Update the issue triage comment
+        if: steps.summary.outputs.publish == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AGENT_USE_ORG_BOT: ${{ vars.AGENT_USE_ORG_BOT == 'true' }}
+          AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}
+          GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
+        run: '"$RUNNER_TEMP/jev-task" publish "$RUNNER_TEMP/triage"'
       - name: Save the recommendation
         if: always() && steps.summary.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

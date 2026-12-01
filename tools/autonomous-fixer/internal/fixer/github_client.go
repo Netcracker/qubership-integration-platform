@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -47,6 +48,37 @@ type GitHubClient struct {
 type githubResponse struct {
 	status int
 	header http.Header
+}
+
+type RepositoryVariables interface {
+	RepositoryVariable(context.Context, string) (string, error)
+}
+
+type workerSettings struct{}
+
+func (workerSettings) RepositoryVariable(_ context.Context, name string) (string, error) {
+	switch name {
+	case "AGENT_ENABLED", "AGENT_MODE", "AGENT_ALLOWED_ACTORS", "AGENT_CI_REQUIRED_CHECKS":
+		return os.Getenv(name), nil
+	default:
+		return "", fmt.Errorf("unknown worker setting %s", name)
+	}
+}
+
+// EngineeringVariables uses the job's settings for admitted work and reads live settings for trusted transitions.
+func EngineeringVariables(repository, baseURL string, worker bool) (RepositoryVariables, error) {
+	if worker {
+		return workerSettings{}, nil
+	}
+	key := "AGENT_PUBLICATION_TOKEN"
+	if _, enabled := organizationPublisher(); enabled {
+		key = "GH_ACCESS_TOKEN"
+	}
+	token := os.Getenv(key)
+	if token == "" {
+		return nil, fmt.Errorf("%s is required to read repository variables", key)
+	}
+	return NewGitHubClient(repository, token, nil, baseURL)
 }
 
 func (c *GitHubClient) RepositoryVariable(ctx context.Context, name string) (string, error) {
