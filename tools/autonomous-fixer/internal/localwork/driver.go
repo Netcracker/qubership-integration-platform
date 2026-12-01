@@ -28,6 +28,7 @@ type Driver struct {
 	authorSessionRuntime string
 	authorProfile        experimentruntime.Profile
 	authorArchive        string
+	providerTrace        openrouterusage.Trace
 	lastStaticCheck      *checkrunner.Record
 	checkInputs          *checkrunner.InputCache
 	failureKind          string

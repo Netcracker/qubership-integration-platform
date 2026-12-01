@@ -54,6 +54,8 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	}
 	var prompt string
 	switch {
+	case d.Config.Hosted && d.Config.Workflow == "fix-issue" && d.authorSessionID != "":
+		prompt = nativeAuthorContinuationPrompt(evidence)
 	case d.Config.Workflow == "fix-issue":
 		prompt = d.nativeAuthorPrompt(evidence)
 	case d.authorSessionID != "":
@@ -365,9 +367,11 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 	archiveErr := writeJSON(filepath.Join(dir, "process.json"), process)
 	if providerUsage != nil {
 		stopRelay()
+		trace := providerUsage.Trace()
+		d.providerTrace.Requests = append(d.providerTrace.Requests, trace.Requests...)
 		archiveErr = errors.Join(archiveErr,
-			writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()),
-			writeJSON(filepath.Join(dir, openrouterusage.TraceFilename), providerUsage.Trace()),
+			writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), d.providerTrace.Report()),
+			writeJSON(filepath.Join(dir, openrouterusage.TraceFilename), trace),
 		)
 	}
 	if view == nil {
@@ -381,10 +385,13 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		return "", errors.Join(runErr, archiveErr, readErr)
 	}
 	id, sessionErr := agentSessionID(stream, profile.Runtime)
-	if stage == "author" && id != "" && sessionErr == nil {
-		if session != "" && session != id {
+	if stage == "author" && sessionErr == nil {
+		switch {
+		case d.Config.Hosted && session != "" && id == "":
+			sessionErr = fmt.Errorf("OpenCode did not confirm the requested author session")
+		case id != "" && session != "" && session != id:
 			sessionErr = fmt.Errorf("runtime continued a different author session")
-		} else {
+		case id != "":
 			d.authorSessionID, d.authorSessionRuntime, d.authorProfile = id, profile.Runtime, profile
 		}
 	}
@@ -418,6 +425,31 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		return text, fmt.Errorf("runtime did not produce a complete response")
 	}
 	return text, nil
+}
+
+func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error) {
+	home := filepath.Join(d.Config.OutputDirectory, "author-home")
+	env, err := d.environmentFor(home, d.Config.Profile)
+	if err != nil {
+		return false, err
+	}
+	// OpenCode can create a session when --session names an ID absent from its store.
+	command := exec.CommandContext(ctx, d.Config.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
+	command.Dir, command.Env = d.Config.Workspace, env
+	output, err := command.Output()
+	if err != nil {
+		return false, err
+	}
+	var sessions []struct{ ID string }
+	if err := json.Unmarshal(output, &sessions); err != nil {
+		return false, err
+	}
+	for _, session := range sessions {
+		if session.ID == d.authorSessionID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func agentRuntimeCommand(cfg Config, profile experimentruntime.Profile, prompt, promptPath, session string) (experimentruntime.Command, error) {

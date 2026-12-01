@@ -271,7 +271,7 @@ func (c *Controller) Report(ctx context.Context, a Assignment, result Result) er
 	case "needs-human":
 		outcome = "The author requested a maintainer decision. Read the report in the run evidence."
 	case "blocked":
-		outcome = "The author reported a blocker. Read the report in the run evidence."
+		outcome = "The revision is blocked. Read the report in the run evidence."
 	case "failed":
 		outcome = "The workflow ended before producing a sealed result. See the run for details."
 	default:
