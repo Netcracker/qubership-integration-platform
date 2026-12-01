@@ -22,18 +22,27 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.IgnoreResult;
+import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportEntityType;
+import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportInstructionAction;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.system.ImportSystemResult;
 import org.qubership.integration.platform.runtime.catalog.model.system.EnvironmentLabel;
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.instructions.ImportInstruction;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.ImportSystemStatus;
+import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.ImportMode;
+import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.system.SystemsCommitRequest;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.ChainService;
 import org.qubership.integration.platform.runtime.catalog.service.EnvironmentService;
@@ -46,21 +55,32 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.s
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ServiceSerializer;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 import org.springframework.data.auditing.AuditingHandler;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -175,6 +195,122 @@ class SystemExportImportServiceTest {
         assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
         assertEquals(List.of("v1", "v2", "v3"), currentGroup.getSystemModels().stream().map(SystemModel::getId).toList());
         assertEquals(currentGroup, currentGroup.getSystemModels().getLast().getSpecificationGroup());
+    }
+
+    @Test
+    void archiveRejectsAnApiIdSharedByTwoServices(@TempDir Path archive) throws IOException {
+        File first = createArchiveEntry(archive, "orders");
+        File second = createArchiveEntry(archive, "billing");
+        when(serviceDeserializer.readApiOwners(first, "orders")).thenReturn(Map.of("payments", "orders-group"));
+        when(serviceDeserializer.readApiOwners(second, "billing")).thenReturn(Map.of("payments", "billing-group"));
+        when(importInstructionsService.getAllImportInstructions()).thenReturn(List.of());
+        File instructions = archive.resolve("instructions.yaml").toFile();
+        File directory = archive.toFile();
+        SystemsCommitRequest request = new SystemsCommitRequest();
+
+        ApiOwnershipException error = assertThrows(ApiOwnershipException.class,
+                () -> service.verifyArchiveApiOwnership(directory, request, instructions));
+
+        assertAll(
+                () -> assertThat(error.getMessage(), containsString("API payments")),
+                () -> assertThat(error.getMessage(), containsString("orders-group")),
+                () -> assertThat(error.getMessage(), containsString("billing-group"))
+        );
+        verifyNoInteractions(systemService);
+    }
+
+    @Test
+    void validatesOnlySelectedServicesWithoutAnIgnoreInstruction(@TempDir Path archive) throws IOException {
+        File selected = createArchiveEntry(archive, "orders");
+        createArchiveEntry(archive, "billing");
+        createArchiveEntry(archive, "inventory");
+        File instructions = Files.createFile(archive.resolve("instructions.yaml")).toFile();
+        when(importInstructionsService.getImportInstructionsForPreview(instructions)).thenReturn(List.of(
+                instruction("billing", ImportEntityType.SERVICE, ImportInstructionAction.IGNORE),
+                instruction("orders", ImportEntityType.CHAIN, ImportInstructionAction.IGNORE)
+        ));
+        when(serviceDeserializer.readApiOwners(selected, "orders")).thenReturn(Map.of("payments", "orders-group"));
+        SystemsCommitRequest request = new SystemsCommitRequest();
+        request.setImportMode(ImportMode.PARTIAL);
+        request.setSystemIds(List.of("orders", "billing"));
+
+        service.verifyArchiveApiOwnership(archive.toFile(), request, instructions);
+
+        verify(systemModelService).checkApiOwnership(List.of("payments"), "orders-group");
+        verify(serviceDeserializer, never()).readApiOwners(any(), eq("billing"));
+        verify(serviceDeserializer, never()).readApiOwners(any(), eq("inventory"));
+    }
+
+    @Test
+    void zipImportReportsIgnoredServicesAndCreatesSelectedService() throws IOException {
+        IntegrationSystem imported = buildSystem();
+        MockMultipartFile file = archiveOf(SYSTEM_ID, "ignored-service");
+        when(importInstructionsService.performServiceIgnoreInstructions(Set.of(SYSTEM_ID, "ignored-service"), false))
+                .thenReturn(new IgnoreResult(Set.of(SYSTEM_ID), List.of()));
+        when(serviceDeserializer.readApiOwners(any(), eq(SYSTEM_ID))).thenReturn(Map.of("payments", "orders-group"));
+        when(yamlMapper.readTree(any(File.class))).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
+        when(serviceDeserializer.deserializeSystem(any())).thenReturn(imported);
+        executeTransaction();
+
+        List<ImportSystemResult> results = service.importSystemRequest(file, List.of(SYSTEM_ID), null, Set.of());
+
+        assertEquals(2, results.size());
+        assertEquals(Map.of(SYSTEM_ID, ImportSystemStatus.CREATED, "ignored-service", ImportSystemStatus.IGNORED),
+                Map.of(results.getFirst().getId(), results.getFirst().getStatus(),
+                        results.getLast().getId(), results.getLast().getStatus()));
+        verify(systemService).create(imported, true);
+    }
+
+    @Test
+    void zipImportReportsOwnershipConflictBeforeSavingAnyService() throws IOException {
+        MockMultipartFile file = archiveOf(SYSTEM_ID);
+        when(importInstructionsService.performServiceIgnoreInstructions(Set.of(SYSTEM_ID), false))
+                .thenReturn(new IgnoreResult(Set.of(SYSTEM_ID), List.of()));
+        when(serviceDeserializer.readApiOwners(any(), eq(SYSTEM_ID)))
+                .thenThrow(new ApiOwnershipException("API payments belongs to another group"));
+        executeTransaction();
+
+        List<ImportSystemResult> results = service.importSystemRequest(file, null, null, Set.of());
+
+        assertEquals(1, results.size());
+        ImportSystemResult error = results.getFirst();
+        assertAll(
+                () -> assertEquals(SYSTEM_ID, error.getId()),
+                () -> assertEquals(ImportSystemStatus.ERROR, error.getStatus()),
+                () -> assertThat(error.getMessage(), containsString("API payments"))
+        );
+        verifyNoInteractions(systemService);
+    }
+
+    @Test
+    void inheritsCurrentProtocolWhenLegacyArchiveOmitsIt() throws IOException {
+        IntegrationSystem current = systemWithHttpApi();
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.INTERNAL);
+        File file = stubSystemImport(imported, current);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertAll(
+                () -> assertEquals(ImportSystemStatus.UPDATED, result.getStatus()),
+                () -> assertEquals(OperationProtocol.HTTP, imported.getProtocol())
+        );
+        verify(systemService).update(imported);
+    }
+
+    @Test
+    void rejectsChangingProtocolOfAServiceWithAnApi() throws IOException {
+        IntegrationSystem current = systemWithHttpApi();
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.INTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        File file = stubSystemImport(imported, current);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertAll(
+                () -> assertEquals(ImportSystemStatus.ERROR, result.getStatus()),
+                () -> assertThat(result.getMessage(), containsString("cannot import protocol GRPC"))
+        );
+        verify(systemService, never()).update(any());
     }
 
     @Test
@@ -371,6 +507,44 @@ class SystemExportImportServiceTest {
             TransactionCallback<Object> callback = invocation.getArgument(0);
             return callback.doInTransaction(null);
         });
+    }
+
+    private File stubSystemImport(IntegrationSystem imported, IntegrationSystem current) throws IOException {
+        File file = mock(File.class);
+        when(yamlMapper.readTree(file)).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
+        when(serviceDeserializer.deserializeSystem(file)).thenReturn(imported);
+        when(systemService.getByIdOrNull(SYSTEM_ID)).thenReturn(current);
+        executeTransaction();
+        return file;
+    }
+
+    private IntegrationSystem systemWithHttpApi() {
+        IntegrationSystem system = buildSystem(IntegrationSystemType.INTERNAL);
+        system.setProtocol(OperationProtocol.HTTP);
+        SpecificationGroup group = SpecificationGroup.builder().id("payments").name("Payments").build();
+        group.addSystemModel(SystemModel.builder().id("payments-v1").name("Version 1").version("1").api(true).build());
+        system.addSpecificationGroup(group);
+        return system;
+    }
+
+    private static File createArchiveEntry(Path archive, String serviceId) throws IOException {
+        Path services = Files.createDirectories(archive.resolve("services"));
+        return Files.createFile(services.resolve(serviceId + ".service.cip.yaml")).toFile();
+    }
+
+    private static ImportInstruction instruction(String id, ImportEntityType type, ImportInstructionAction action) {
+        return ImportInstruction.builder().id(id).entityType(type).action(action).build();
+    }
+
+    private static MockMultipartFile archiveOf(String... serviceIds) throws IOException {
+        ByteArrayOutputStream contents = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(contents)) {
+            for (String id : serviceIds) {
+                zip.putNextEntry(new ZipEntry("services/" + id + ".service.cip.yaml"));
+                zip.closeEntry();
+            }
+        }
+        return new MockMultipartFile("file", "services.zip", "application/zip", contents.toByteArray());
     }
 
     private IntegrationSystem buildSystem() {
