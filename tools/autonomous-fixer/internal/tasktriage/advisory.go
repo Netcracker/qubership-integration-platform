@@ -44,7 +44,10 @@ func advisoryPhase(phase string) bool {
 }
 
 func policyVersion(phase string) string {
-	if advisoryPhase(phase) {
+	if phase == "pre-ready" {
+		return "engineering-advice-v2"
+	}
+	if phase == "coverage-evidence" {
 		return advisoryVersion
 	}
 	return Version
@@ -69,6 +72,11 @@ func buildAdvisory(p Packet) (jev.Request, error) {
 			"request_info": "A required owner decision or inaccessible external fact prevents useful first work toward the requested deliverable.",
 			"uncertain":    "The snapshot leaves several next steps defensible.",
 		})
+		if strings.TrimSpace(p.Context) != "" {
+			next := questions["next_step"]
+			next.Instructions += " Use repository facts to check the reported entry point. Choose diagnose if the named command or form has no clear counterpart among the relevant declared commands. A menu label can differ, so an engineer can trace that path. When the repository confirms the named configuration or schema field, a minimal input, user action and observable expected output are enough for ready, even if the original archive is private. Ordinary reproduction is part of implementation. A matching identifier alone settles neither a behavior decision nor which files a destructive action owns."
+			questions["next_step"] = next
+		}
 		questions["missing_information"] = choice("If a specific external fact or decision prevents useful first work, identify its kind. Use none when an engineer can start with a bounded diagnosis or ordinary reproduction. Lack of a root cause is never a missing owner fact.", map[string]string{
 			"expected_behavior":    "An owner must choose expected behavior or settle conflicting acceptance requirements.",
 			"integration_contract": "Request the external service contract, such as the integration specification and relevant downstream implementation or a runnable equivalent.",

@@ -89,6 +89,20 @@ class IntakeTest(unittest.TestCase):
         self.run_script("summary")
         return (self.root / "summary.md").read_text()
 
+    def test_intake_uses_published_command_titles_and_configuration_names(self):
+        self.issue["body"] = (
+            "Open VS Code and invoke Missing Command. Enable CIP_EXPORT_LEGACY_RESOURCE_NAMES. Inspect afterValidation."
+        )
+        self.write("issue.json", self.issue)
+        self.run_script("prepare")
+        packet = pre_ready.read_json(self.root / "packet.json")
+        self.assertIn("CIP Export Chain Images", packet.get("context", ""))
+        self.assertIn("CIP_EXPORT_LEGACY_RESOURCE_NAMES", packet["context"])
+        self.assertIn(
+            "service-call.schema.yaml declares: afterValidation", packet["context"]
+        )
+        self.assertNotIn("Missing Command", packet["context"])
+
     def test_skip_before_call(self):
         for change in [
             {"state": "closed"},
