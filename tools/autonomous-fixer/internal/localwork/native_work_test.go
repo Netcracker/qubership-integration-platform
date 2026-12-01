@@ -69,6 +69,10 @@ func TestDefaultNativeWorkflowRunsOneAuthorWithReviewersAndNoControllerStages(t 
 	if strings.Contains(string(prompt), "Project conventions.") || strings.Contains(string(prompt), "Controller input:") {
 		t.Fatal("native prompt packed the project's instructions")
 	}
+	if strings.Contains(string(prompt), "the base reproduction and a healthy control fail at the same environment prerequisite") ||
+		strings.Contains(string(prompt), "After review, run only checks tied to a finding") {
+		t.Fatal("local native prompt included hosted verification rules")
+	}
 	var command experimentruntime.Command
 	readAgentJSON(t, filepath.Join(dir, "command.json"), &command)
 	args := strings.Join(command.Args, " ")

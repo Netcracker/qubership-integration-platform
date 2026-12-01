@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -31,6 +32,7 @@ type Candidate struct {
 }
 
 var sha = regexp.MustCompile("^[0-9a-f]{40}$")
+var errNoChanges = errors.New("the candidate has no changes")
 
 func git(ctx context.Context, dir, index string, input []byte, args ...string) ([]byte, error) {
 	return gitWithEnv(ctx, dir, index, input, nil, args...)
@@ -103,9 +105,37 @@ func Pack(ctx context.Context, workspace, base string) (Candidate, error) {
 	}
 	sort.Slice(c.Files, func(i, j int) bool { return c.Files[i].Path < c.Files[j].Path })
 	if len(c.Files) == 0 {
-		return c, fmt.Errorf("the candidate has no changes")
+		return c, errNoChanges
 	}
 	return c, nil
+}
+
+// RecoveryPatch returns a Git patch against base for regular-file changes within scope, or nil for a clean checkout.
+func RecoveryPatch(ctx context.Context, workspace, base string, scope []string) ([]byte, error) {
+	candidate, err := Pack(ctx, workspace, base)
+	if errors.Is(err, errNoChanges) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := Validate(candidate, base, scope); err != nil {
+		return nil, err
+	}
+	tree, err := candidateTree(ctx, workspace, candidate)
+	if err != nil {
+		return nil, err
+	}
+	diff, err := git(ctx, workspace, "", nil, "diff-tree", "-r", "--binary", "--full-index", "--no-color",
+		"--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
+	if err != nil {
+		return nil, err
+	}
+	patch := append([]byte("Base-Commit: "+base+"\n\n"), diff...)
+	if len(patch) > fixer.MaxHostedCandidateBytes {
+		return nil, fmt.Errorf("the recovery patch exceeds the hosted artifact limit")
+	}
+	return patch, nil
 }
 
 func Read(path, digest string) (Candidate, error) {

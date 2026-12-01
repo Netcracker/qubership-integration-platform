@@ -168,6 +168,36 @@ func TestEngineeringWorkerHasNoWriteCredentials(t *testing.T) {
 	}
 }
 
+func TestFailedHostedWorkUploadsRecoveryOutsidePublication(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-work.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := string(data)
+	_, afterAuthorResult, _ := strings.Cut(source, "- name: Save the author result")
+	_, recovery, found := strings.Cut(afterAuthorResult, "- name: Prepare the recovery patch")
+	if !found {
+		t.Fatal("the work job has no recovery patch after the author result step")
+	}
+	recovery, _, _ = strings.Cut(recovery, "- name: Save hosted evidence")
+	for _, want := range []string{
+		"steps.author.outcome == 'failure'",
+		"steps.revision.outputs.base_sha || steps.work.outputs.base_sha",
+		"steps.assignment.outputs.scope_paths",
+		"agent-hosted-recovery-${{ github.run_id }}-${{ github.run_attempt }}",
+		"steps.recovery.outcome == 'success'",
+		"path: ${{ runner.temp }}/qip-hosted-recovery/candidate.patch",
+	} {
+		if !strings.Contains(recovery, want) {
+			t.Errorf("the recovery steps lack %q", want)
+		}
+	}
+	_, publisher, _ := strings.Cut(source, "\n  publish-revision:")
+	if strings.Contains(publisher, "agent-hosted-recovery") || strings.Contains(recovery, "qip-agent\" seal") {
+		t.Error("the recovery patch must stay outside the publication protocol")
+	}
+}
+
 func TestRevisionPullRequestPermissions(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-work.yaml"))
 	if err != nil {
