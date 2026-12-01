@@ -81,13 +81,6 @@ public class MapperAutoConfiguration {
                 .build();
     }
 
-    @Bean("openApiObjectMapper")
-    public ObjectMapper openApiObjectMapper() {
-        return JsonMapper.builder()
-                .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-                .build();
-    }
-
     @Bean("defaultYamlMapper")
     public YAMLMapper defaultYamlMapper() {
         return YAMLMapper.builder(createCustomYamlFactory())
