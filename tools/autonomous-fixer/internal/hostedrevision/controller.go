@@ -20,7 +20,8 @@ var ErrUnauthorized = errors.New("the revision is no longer authorized")
 var ErrAlreadyActive = errors.New("another revision is already running for this pull request")
 
 type Config struct {
-	Client, Variables                           *fixer.GitHubClient
+	Client                                      *fixer.GitHubClient
+	Variables                                   fixer.RepositoryVariables
 	Repository, Ref, Event, Actor, TriggerActor string
 	WorkflowSHA                                 string
 	Run                                         fixer.RunIdentity

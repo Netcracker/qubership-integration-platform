@@ -124,9 +124,6 @@ func run(ctx context.Context, args []string) error {
 	if os.Getenv("GITHUB_TOKEN") == "" {
 		return fmt.Errorf("GITHUB_TOKEN is required")
 	}
-	if os.Getenv("AGENT_VARIABLES_READ_TOKEN") == "" {
-		return fmt.Errorf("AGENT_VARIABLES_READ_TOKEN is required to read repository variables")
-	}
 	data, err := os.ReadFile(os.Getenv("GITHUB_EVENT_PATH"))
 	if err != nil {
 		return err
@@ -140,7 +137,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	variables, err := fixer.NewGitHubClient(repository, os.Getenv("AGENT_VARIABLES_READ_TOKEN"), nil, githubAPIURL)
+	variables, err := fixer.EngineeringVariables(repository, githubAPIURL, args[0] == "work")
 	if err != nil {
 		return err
 	}

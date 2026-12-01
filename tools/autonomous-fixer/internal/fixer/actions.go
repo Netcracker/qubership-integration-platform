@@ -11,7 +11,8 @@ import (
 )
 
 type ActionConfig struct {
-	Client, Variables                                        *GitHubClient
+	Client                                                   *GitHubClient
+	Variables                                                RepositoryVariables
 	Repository, EventName, Actor, TriggeringActor, Ref, Mode string
 	Enabled                                                  bool
 	ScopePaths                                               []string

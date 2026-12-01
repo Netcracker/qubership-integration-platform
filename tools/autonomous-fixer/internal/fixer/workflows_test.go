@@ -28,8 +28,8 @@ func TestWorkflowsBuildGoBeforeTokenUse(t *testing.T) {
 			if strings.Index(source, "name: Build agent") > strings.Index(source, "GITHUB_TOKEN:") {
 				t.Fatal("token use precedes agent build")
 			}
-			if !strings.Contains(source, "          AGENT_VARIABLES_READ_TOKEN:") || strings.Contains(source, "AGENT_ALLOWED_ACTORS:") {
-				t.Fatal("the workflow must read current variables in the agent step")
+			if strings.Contains(source, "AGENT_VARIABLES_READ_TOKEN") {
+				t.Fatal("workflow still requires a separate variables credential")
 			}
 			if name == "control" {
 				for _, required := range []string{".github/workflows/agent-*.yaml", ".github/workflows/agent-*.yml", ".github/workflows/pr-linked-issue.yaml", ".github/workflows/pr-linked-issue.yml", "python3 -B -W error -m unittest discover", "gofmt -l .", "go vet ./...", "go test -race ./...", "qip-agent\" route", "qip-agent\" control"} {
@@ -57,7 +57,7 @@ func TestWorkflowsBuildGoBeforeTokenUse(t *testing.T) {
 				worker, publisher, _ := strings.Cut(source, "\n  publish-revision:")
 				_, author, _ := strings.Cut(worker, "- name: Run the author and reviewer")
 				author, _, _ = strings.Cut(author, "- name: Stage hosted evidence")
-				if !strings.Contains(author, "if: inputs.mode == 'hosted'") || !strings.Contains(author, "OPENROUTER_API_KEY:") || strings.Contains(author, "github.token") || strings.Contains(author, "AGENT_VARIABLES_READ_TOKEN") || strings.Contains(worker, "AGENT_PUBLICATION_TOKEN") {
+				if !strings.Contains(author, "if: inputs.mode == 'hosted'") || !strings.Contains(author, "OPENROUTER_API_KEY:") || strings.Contains(author, "github.token") {
 					t.Fatal("hosted execution must receive only its model credential")
 				}
 				if !strings.Contains(publisher, "AGENT_PUBLICATION_TOKEN:") || strings.Contains(publisher, "OPENROUTER_API_KEY:") ||

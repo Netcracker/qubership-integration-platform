@@ -372,7 +372,7 @@ class HostedRunnerTest(unittest.TestCase):
             if revision:
                 npm_check += (
                     'test -z "${GITHUB_TOKEN:-}${GH_TOKEN:-}${NODE_AUTH_TOKEN:-}'
-                    '${AGENT_PUBLICATION_TOKEN:-}${AGENT_VARIABLES_READ_TOKEN:-}"\n'
+                    '${AGENT_PUBLICATION_TOKEN:-}${GH_ACCESS_TOKEN:-}"\n'
                     'test -z "${NPM_CONFIG_USERCONFIG:-}${MAVEN_ARGS:-}${MAVEN_OPTS:-}${GIT_CONFIG_COUNT:-}"\n'
                     'test ! -f "$HOME/.npmrc"\n'
                     'test ! -f "$HOME/.m2/settings.xml"\n'
@@ -406,7 +406,7 @@ mkdir "$result"
             if revision:
                 maven_check = """
   for (const name of ['MAVEN_GITHUB_USERNAME', 'MAVEN_GITHUB_PASSWORD', 'GITHUB_TOKEN', 'GH_TOKEN',
-                      'NODE_AUTH_TOKEN', 'AGENT_PUBLICATION_TOKEN', 'AGENT_VARIABLES_READ_TOKEN', 'MAVEN_OPTS',
+                      'NODE_AUTH_TOKEN', 'AGENT_PUBLICATION_TOKEN', 'GH_ACCESS_TOKEN', 'MAVEN_OPTS',
                       'GIT_CONFIG_COUNT', 'NPM_CONFIG_USERCONFIG']) {
     assert.equal(process.env[name], undefined);
   }
@@ -487,7 +487,7 @@ export async function releaseUiServer(owner: number) {
                     MAVEN_OPTS="maven-dummy",
                     NPM_CONFIG_USERCONFIG=str(root / "home/.npmrc"),
                     AGENT_PUBLICATION_TOKEN="publication-dummy",
-                    AGENT_VARIABLES_READ_TOKEN="variables-dummy",
+                    GH_ACCESS_TOKEN="variables-dummy",
                     GIT_CONFIG_COUNT="0",
                 )
             execute("git", "init", "-q", cwd=workspace)
