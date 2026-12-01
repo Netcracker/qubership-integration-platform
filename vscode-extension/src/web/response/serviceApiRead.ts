@@ -15,7 +15,7 @@ import * as vscode from "vscode";
 import { fileApi } from "./file/fileApiProvider";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, readServiceFiles, resourceUri, ServiceFile } from "./file/serviceFiles";
+import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
 import { deriveMethodPath, isTypedOperation } from "../api-services/parsers/deriveTypedMethodPath";
 import { GraphQLSpecificationParser } from "../api-services/parsers/GraphQLSpecificationParser";
 import { ProtoSpecificationParser, protoRpcName } from "../api-services/parsers/ProtoSpecificationParser";
@@ -405,8 +405,7 @@ export async function getOperationInfo(
 }
 
 async function findOperation(service: Uri, operationId: string): Promise<OperationInfo | undefined> {
-  const { apis } = await readServiceFiles(service);
-  for (const api of apis) {
+  for await (const api of serviceOperationFiles(service)) {
     const operations = api.document.content.operations;
     if (!Array.isArray(operations)) {
       continue;

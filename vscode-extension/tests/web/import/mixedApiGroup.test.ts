@@ -654,6 +654,10 @@ content:
     expect(imported.warningMessage).toBeUndefined();
     const [group] = await getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
     expect(group.specifications.map(({ version }) => version)).toEqual(["1.10", "1.1"]);
+    const [operation] = await getOperations(workspaceUri(SERVICE_FILE), API_V2_ID);
+    await expect(getOperationInfo(workspaceUri(SERVICE_FILE), operation.id)).resolves.toMatchObject({
+      specification: { responses: { "200": { description: "Customer record" } } },
+    });
     const before = workspaceTree();
     const duplicate = await importVersion("1.1", "Other content");
     expect(duplicate.warningMessage).toContain('Version "1.1" already exists');

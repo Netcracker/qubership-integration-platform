@@ -154,24 +154,36 @@ function addOwner(index: Map<string, ServiceFile[]>, id: string, group: ServiceF
 }
 
 async function listSpecificationFiles(serviceFile: Uri) {
-  const serviceFolder = Uri.joinPath(serviceFile, "..").toString();
-  async function newNames(extension: string): Promise<string[]> {
-    const files = await Promise.all([
-      fileApi.findFiles(extension),
-      fileApi.findFiles(extension.replace(".cip.yaml", ".qip.yaml")),
-    ]);
-    return files.flat().filter((uri) => Uri.joinPath(uri, "..").toString() === serviceFolder).map(extractFilename);
-  }
-  const [groups, apis, apiGroups, apiVersions] = await Promise.all([
-    fileApi.getSpecificationGroupFiles(serviceFile),
-    fileApi.getSpecificationFiles(serviceFile),
-    newNames(FILE_EXTENSIONS.apiGroup),
-    newNames(FILE_EXTENSIONS.api),
+  const [groups, apis] = await Promise.all([
+    legacyAdapterNames(serviceFile, "group"),
+    legacyAdapterNames(serviceFile, "api"),
   ]);
-  return {
-    groups: [...new Set([...groups, ...apiGroups])],
-    apis: [...new Set([...apis, ...apiVersions])],
-  };
+  return { groups, apis };
+}
+
+async function legacyAdapterNames(service: Uri, kind: "group" | "api") {
+  const folder = Uri.joinPath(service, "..").toString();
+  const group = kind === "group";
+  const extension = group ? FILE_EXTENSIONS.apiGroup : FILE_EXTENSIONS.api;
+  const [names, current, legacy] = await Promise.all([
+    group ? fileApi.getSpecificationGroupFiles(service) : fileApi.getSpecificationFiles(service),
+    fileApi.findFiles(extension),
+    fileApi.findFiles(extension.replace(".cip.yaml", ".qip.yaml")),
+  ]);
+  const siblings = [...current, ...legacy].filter((uri) => Uri.joinPath(uri, "..").toString() === folder);
+  return [...new Set([...names, ...siblings.map(extractFilename)])];
+}
+
+export async function* serviceOperationFiles(service: Uri): AsyncGenerator<ServiceFile> {
+  const names = fileApi.getServiceSpecificationFiles
+    ? (await fileApi.getServiceSpecificationFiles(service)).apis
+    : await legacyAdapterNames(service, "api");
+  for (const name of names) {
+    const file = await readServiceDocument(Uri.joinPath(service, "..", name), "operations");
+    if (file) {
+      yield file;
+    }
+  }
 }
 
 async function readDocuments(service: Uri, names: string[], group: boolean) {
@@ -179,38 +191,44 @@ async function readDocuments(service: Uri, names: string[], group: boolean) {
   const unreadable: Uri[] = [];
   for (const name of names) {
     const uri = Uri.joinPath(service, "..", name);
-    try {
-      let source: string | undefined;
-      const document = group
-        ? await fileApi.parseFile(uri)
-        : await fileApi.parseFile(uri, (text) => {
-            source = text;
-          });
-      const content = document?.content;
-      const links = content?.apis;
-      if (
-        typeof document?.id !== "string" ||
-        (content !== undefined && content !== null && !isObject(content)) ||
-        (group &&
-          links !== undefined &&
-          (!Array.isArray(links) || links.some((id) => typeof id !== "string")))
-      ) {
-        throw new Error(`Invalid service document ${uri.path}`);
-      }
-      files.push({
-        uri,
-        document: { ...document, content: document.content ?? {} },
-        ...(!group && { version: await readApiVersion(uri, content?.version, source) }),
-      });
-    } catch (error) {
-      console.error(
-        `Error reading specification ${group ? "group " : ""}file ${name}:`,
-        error,
-      );
+    const file = await readServiceDocument(uri, group ? "group" : "api");
+    if (file) {
+      files.push(file);
+    } else {
       unreadable.push(uri);
     }
   }
   return { files, unreadable };
+}
+
+async function readServiceDocument(uri: Uri, kind: "group" | "api" | "operations"): Promise<ServiceFile | undefined> {
+  try {
+    let source: string | undefined;
+    const document = kind === "api"
+      ? await fileApi.parseFile(uri, (text) => {
+          source = text;
+        })
+      : await fileApi.parseFile(uri);
+    const content = document?.content;
+    const links = content?.apis;
+    if (
+      typeof document?.id !== "string" ||
+      (content !== undefined && content !== null && !isObject(content)) ||
+      (kind === "group" &&
+        links !== undefined &&
+        (!Array.isArray(links) || links.some((id) => typeof id !== "string")))
+    ) {
+      throw new Error(`Invalid service document ${uri.path}`);
+    }
+    return {
+      uri,
+      document: { ...document, content: content ?? {} },
+      ...(kind === "api" && { version: await readApiVersion(uri, content?.version, source) }),
+    };
+  } catch (error) {
+    console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
+    return undefined;
+  }
 }
 
 async function readApiVersion(
