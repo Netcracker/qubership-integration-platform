@@ -368,6 +368,23 @@ class ServiceDeserializerTest {
     }
 
     @Test
+    void wsdlExportRestoresTheBindingByOperationIdWhenNamesMatch() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        String operationId = "model-1-createPayment-1";
+        saved.setId(operationId);
+        saved.setSpecification(null);
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+                wsdlCandidate("FirstBinding", Map.of(), Map.of()),
+                wsdlCandidate("SecondBinding", Map.of(), Map.of())));
+
+        JsonNode operation = serializer.serialize(model).getObjectNode().at("/content/operations/0");
+
+        assertEquals(operationId, operation.path("id").asText());
+        assertEquals("SecondBinding", operation.path("binding").asText());
+    }
+
+    @Test
     void wsdlExportRestoresTheBindingByNameForAnOpaqueId() {
         SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
         Operation saved = model.getOperations().getFirst();

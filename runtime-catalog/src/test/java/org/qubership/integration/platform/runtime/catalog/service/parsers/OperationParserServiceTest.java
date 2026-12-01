@@ -59,6 +59,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -139,8 +141,11 @@ class OperationParserServiceTest {
     void parseFailsWhenNoParserIsRegisteredForTheProtocol() {
         OperationParserService service = serviceWith(new SwaggerParser(ParsedSystemModelImpl.builder().build()));
 
-        assertThatThrownBy(() ->
-                service.parse("unknown", GROUP_ID, List.of(), null, Set.of(), messages::add).get())
+        CompletableFuture<SystemModel> result =
+                service.parse("unknown", GROUP_ID, List.of(), null, Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(SpecificationImportException.class)
                 .hasMessageContaining("No specification parser is registered for protocol 'unknown'");
@@ -152,8 +157,11 @@ class OperationParserServiceTest {
         OperationParserService service =
                 serviceWith(new SwaggerParser(new SpecificationParserException("malformed schema")));
 
-        assertThatThrownBy(() ->
-                service.parse("swagger", GROUP_ID, List.of(), null, Set.of(), messages::add).get())
+        CompletableFuture<SystemModel> result =
+                service.parse("swagger", GROUP_ID, List.of(), null, Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(SpecificationImportException.class)
                 .hasMessageContaining("malformed schema");
@@ -355,9 +363,13 @@ class OperationParserServiceTest {
         OperationParserService service = serviceWith(new SchemaParser(
                 ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
 
-        assertThatThrownBy(() -> service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
-                Set.of(), messages::add).get())
-                .cause().isInstanceOf(SystemModelLibraryGenerationException.class)
+        CompletableFuture<SystemModel> result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SystemModelLibraryGenerationException.class)
                 .hasMessage("Failed to compile code.");
         assertThat(specificationGroup.getSystemModels()).isEmpty();
         verify(entityManager, never()).persist(any(SystemModel.class));
@@ -374,9 +386,13 @@ class OperationParserServiceTest {
         OperationParserService service = serviceWith(new SchemaParser(
                 ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
 
-        assertThatThrownBy(() -> service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
-                Set.of(), messages::add).get())
-                .cause().isInstanceOf(SpecificationImportException.class)
+        CompletableFuture<SystemModel> result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SpecificationImportException.class)
                 .hasMessage(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
         assertThat(system.getProtocol()).isEqualTo(OperationProtocol.HTTP);
         assertThat(specificationGroup.getSystemModels()).isEmpty();

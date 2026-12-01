@@ -258,9 +258,13 @@ public class ServiceSerializer {
         for (JsonNode operation : missing) {
             String id = operation.path(ID).asText();
             List<ParsedOperation> named = byName.getOrDefault(operation.path("name").asText(), List.of());
-            JsonNode metadata = needsWsdlBindingFromSchemas(operation)
-                    ? matchWsdlBinding(operation, named)
-                    : byId.getOrDefault(id, named.size() == 1 ? named.getFirst().getSpecification() : null);
+            JsonNode metadata;
+            if (needsWsdlBindingFromSchemas(operation)) {
+                metadata = matchWsdlBinding(operation, named);
+            } else {
+                JsonNode uniqueMatch = named.size() == 1 ? named.getFirst().getSpecification() : null;
+                metadata = byId.getOrDefault(id, uniqueMatch);
+            }
             if (metadata != null) {
                 bindings.put(id, metadata);
             }
