@@ -180,7 +180,12 @@ async function readDocuments(service: Uri, names: string[], group: boolean) {
   for (const name of names) {
     const uri = Uri.joinPath(service, "..", name);
     try {
-      const document = await fileApi.parseFile(uri);
+      let source: string | undefined;
+      const document = group
+        ? await fileApi.parseFile(uri)
+        : await fileApi.parseFile(uri, (text) => {
+            source = text;
+          });
       const content = document?.content;
       const links = content?.apis;
       if (
@@ -195,7 +200,7 @@ async function readDocuments(service: Uri, names: string[], group: boolean) {
       files.push({
         uri,
         document: { ...document, content: document.content ?? {} },
-        ...(!group && { version: await readApiVersion(uri, content?.version) }),
+        ...(!group && { version: await readApiVersion(uri, content?.version, source) }),
       });
     } catch (error) {
       console.error(
@@ -208,9 +213,13 @@ async function readDocuments(service: Uri, names: string[], group: boolean) {
   return { files, unreadable };
 }
 
-async function readApiVersion(uri: Uri, version: unknown): Promise<string | undefined> {
+async function readApiVersion(
+  uri: Uri,
+  version: unknown,
+  source?: string,
+): Promise<string | undefined> {
   if (typeof version === "number") {
-    const yaml = parseDocument(await fileApi.readFileContent(uri));
+    const yaml = parseDocument(source ?? await fileApi.readFileContent(uri));
     const scalar = yaml.getIn(["content", "version"], true);
     if (isScalar(scalar)) {
       return scalar.source;

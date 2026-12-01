@@ -126,7 +126,8 @@ export const fileApi = {
     parameters: any,
     propertyFilename: string,
   ): Promise<string> => current.readFile(parameters, propertyFilename),
-  parseFile: async (fileUri: Uri): Promise<any> => current.parseFile(fileUri),
+  parseFile: async (...args: Parameters<FileApi["parseFile"]>): Promise<any> =>
+    current.parseFile(...args),
   getLibrary: async (): Promise<LibraryData> => current.getLibrary(),
   writePropertyFile: async (
     parameters: any,

@@ -1,4 +1,5 @@
 import * as path from "path";
+import type { Uri } from "vscode";
 import { parse, stringify } from "yaml";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
 import {
@@ -432,6 +433,41 @@ content:
     expect(workspaceTree()).toEqual(before);
   });
 
+  test("reads the numeric API version from the same file snapshot as its name", async () => {
+    const original = workspaceTree()[API_V1_FILE].replace("version: '1.0'", "version: 1.10");
+    const edited = original
+      .replace("Payments v1", "Payments v2")
+      .replace("version: 1.10", "version: 2.20");
+    seedWorkspace({ [API_V1_FILE]: original });
+    const apiUri = workspaceUri(API_V1_FILE).toString();
+    const readFile = workspace.fs.readFile.bind(workspace.fs);
+    const reader = jest.spyOn(workspace.fs, "readFile").mockImplementation(async (uri) => {
+      const bytes = await readFile(uri);
+      if (uri.toString() === apiUri) {
+        seedWorkspace({ [API_V1_FILE]: edited });
+      }
+      return bytes;
+    });
+
+    try {
+      const [group] = await getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
+      expect(group.specifications).toMatchObject([{ name: "Payments v1", version: "1.10" }]);
+    } finally {
+      reader.mockRestore();
+    }
+  });
+
+  test("retains numeric API version spelling when a JSON document repeats a name key", async () => {
+    const api = JSON.stringify(parse(workspaceTree()[API_V1_FILE])).replace(
+      '"version":"1.0"',
+      '"version":1.10',
+    );
+    seedWorkspace({ [API_V1_FILE]: `{"name":"Earlier name",${api.slice(1)}` });
+
+    const [group] = await getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
+    expect(group.specifications).toMatchObject([{ name: "Payments v1", version: "1.10" }]);
+  });
+
   test("imports groups whose names and versions generate the same filename", async () => {
     expect(await importVersion("public-1.0")).toMatchObject({
       done: true,
@@ -600,6 +636,9 @@ content:
   test("finds newer API files through an older file adapter", async () => {
     class LegacyFileApi extends VSCodeFileApi {
       override getServiceSpecificationFiles = undefined as never;
+      override async parseFile(uri: Uri) {
+        return await super.parseFile(uri);
+      }
       override async getSpecificationGroupFiles() {
         return [path.basename(GROUP_FILE)];
       }
@@ -608,11 +647,13 @@ content:
       }
     }
     setFileApi(new LegacyFileApi({} as never));
+    const original = workspaceTree()[API_V1_FILE];
+    seedWorkspace({ [API_V1_FILE]: original.replace("version: '1.0'", "version: 1.10") });
 
     const imported = await importVersion("1.1");
     expect(imported.warningMessage).toBeUndefined();
     const [group] = await getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
-    expect(group.specifications.map(({ version }) => version)).toEqual(["1.0", "1.1"]);
+    expect(group.specifications.map(({ version }) => version)).toEqual(["1.10", "1.1"]);
     const before = workspaceTree();
     const duplicate = await importVersion("1.1", "Other content");
     expect(duplicate.warningMessage).toContain('Version "1.1" already exists');

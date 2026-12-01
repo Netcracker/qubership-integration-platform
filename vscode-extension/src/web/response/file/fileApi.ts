@@ -30,7 +30,8 @@ export interface FileApi {
 
   readFile(parameters: any, propertyFilename: string): Promise<string>;
 
-  parseFile(fileUri: Uri): Promise<any>;
+  /** Parse a file. Adapters can pass the text used for parsing to `onSource`. */
+  parseFile(fileUri: Uri, onSource?: (source: string) => void): Promise<any>;
 
   getLibrary(): Promise<LibraryData>;
 

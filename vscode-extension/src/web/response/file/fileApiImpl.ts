@@ -404,9 +404,12 @@ export class VSCodeFileApi implements FileApi {
     return await this.readFileContent(fileUri);
   }
 
-  async parseFile(fileUri: Uri): Promise<any> {
+  async parseFile(
+    fileUri: Uri,
+    onSource?: (source: string) => void,
+  ): Promise<any> {
     try {
-      return await ContentParser.parseContentFromFile(fileUri);
+      return await ContentParser.parseContentFromFile(fileUri, onSource);
     } catch (e) {
       console.error(`Unable to parse file: ${fileUri}`, e);
       throw e;
