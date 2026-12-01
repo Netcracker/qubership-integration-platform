@@ -65,17 +65,17 @@ The native CLI tests compile the executable with a loopback API endpoint and inv
 
 ## GitHub configuration
 
-Engineering and pre-ready triage run in these workflows.
+The fixer uses these workflows.
 
 | Workflow | Behavior |
 | --- | --- |
-| `.github/workflows/agent-control.yaml` | Checks pull requests that change this tool; routes issue events and handles worker completion |
+| `.github/workflows/agent-control.yaml` | Routes issue and PR commands, handles worker completion, checks fixer changes, and provides manual cache preparation. |
 | `.github/workflows/agent-work.yaml` | Admits the exact run and saves its checkpoint. In `hosted` mode it starts OpenCode, then exports the author result and evidence. |
 | `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a draft pull request |
-| `.github/workflows/agent-revision-cache.yaml` | Prepares the Maven dependency cache from the default branch for PR revisions. |
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
-| `.github/workflows/agent-ci.yaml` | Reports CI and batches actionable failures with requested review changes for the current PR head. |
-| `.github/workflows/agent-outcome.yaml` | Records the final patch comparison when an engineering PR closes. |
+| `.github/workflows/agent-ci.yaml` | Reports CI, batches failures with requested review changes, and records the final patch when an engineering PR closes. |
+| `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, the daily queue, and merged documentation PRs. |
+| `.github/workflows/agent-docs.yaml` | Assesses documentation, updates help and publishes the result. |
 | `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |
 
 Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins. An empty or malformed allowlist denies every actor. New tasks default to the QIP product modules, end-to-end tests, and shared root build files. Set `AGENT_SCOPE_PATHS` to a comma-separated list to override that scope. Invalid settings block new tasks. Existing tasks keep their assigned paths. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.

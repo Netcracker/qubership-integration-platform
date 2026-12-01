@@ -75,7 +75,7 @@ Keep the existing behavior for a chain opened directly from a link.
 
 Select up to five feedback messages from that PR. A link to a submitted review includes its summary and inline comments. Link individual comments to request a smaller batch. Put any extra instruction on the next line. The operator needs repository write access and a place in `AGENT_ALLOWED_ACTORS`. Keep the source issue open and labeled `ready-for-agent`.
 
-Run **QIP agent revision cache** on the repository's default branch to prepare a new fork or recover
+Select `prewarm-revision-cache` in **QIP agent control** on the repository's default branch to prepare a new fork or recover
 from a missing private Maven dependency. An allowed operator can run it from Actions. It uses the
 default-branch checkout and the same read-only Maven package access as the first issue. The workflow stores
 the four Java services' Maven dependencies under `maven-Linux-agent-revision-<default-branch POM hash>` in
@@ -108,7 +108,7 @@ A confirmed runner or service failure can trigger one retry of the failed jobs w
 
 If the head changes during a revision, the coordinator asks the reviewer to confirm any outstanding feedback on the old head. The maintainer resolves review threads, marks the draft ready, and decides when to merge.
 
-**QIP agent PR outcome** records both merged and closed-unmerged PRs. Its comment and Actions artifact identify the published candidate, the last PR head, and the merge commit when applicable. The report timestamps the CI observation because checks can finish or rerun after closure. The comparison uses each version's patch against its own base. Missing historical evidence produces an unknown result. A changed patch can include work by the author, a maintainer, or both. Use the commit and discussion history when attributing a change.
+The `record` job in **QIP agent CI observation** records both merged and closed-unmerged PRs. Its comment and Actions artifact identify the published candidate, the last PR head, and the merge commit when applicable. The report timestamps the CI observation because checks can finish or rerun after closure. The comparison uses each version's patch against its own base. Missing historical evidence produces an unknown result. A changed patch can include work by the author, a maintainer, or both. Use the commit and discussion history when attributing a change.
 
 ## What crosses jobs
 

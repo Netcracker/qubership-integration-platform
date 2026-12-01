@@ -1,16 +1,22 @@
 name: QIP agent work
 run-name: >-
-  ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-      github.event.comment.user.type == 'User' &&
-      (startsWith(github.event.comment.body, '/agent revise ') || github.event.comment.body == '/agent revise') &&
-      format('qip-agent-revise|{0}|{1}', github.event.issue.number, github.event.comment.id) ||
-      github.event_name == 'issue_comment' && 'Skip unrelated comment' ||
-      inputs.auto_pr != '' && format('qip-agent-auto-revise|{0}|{1}', inputs.auto_pr, inputs.auto_request) ||
+  ${{ inputs.auto_pr != '' && format('qip-agent-auto-revise|{0}|{1}', inputs.auto_pr, inputs.auto_request) ||
       format('qip-agent-work|{0}|{1}|{2}|{3}', inputs.issue, inputs.execution, inputs.generation, inputs.contract_version) }}
 
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
+    outputs:
+      revision_admitted:
+        value: ${{ jobs.admit-revision.outputs.admitted }}
+    secrets:
+      AGENT_PUBLICATION_TOKEN:
+        required: false
+      GH_ACCESS_TOKEN:
+        required: false
+      OPENROUTER_API_KEY:
+        required: false
+      QIP_AGENT_MAVEN_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       issue:
@@ -51,11 +57,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: >-
-    ${{ (github.event_name == 'workflow_dispatch' ||
-        (github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
-         (github.event.comment.body == '/agent revise' || startsWith(github.event.comment.body, '/agent revise ')))) &&
-        'qip-agent-work' || format('qip-agent-skip-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && 'qip-agent-work' || format('qip-agent-call-{0}', github.run_id) }}
   queue: max
   cancel-in-progress: false
 

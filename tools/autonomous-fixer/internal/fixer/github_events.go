@@ -163,8 +163,9 @@ type RevisionRunIdentity struct {
 	Automatic  bool
 }
 
-// RevisionIdentity reads the PR and request IDs from the agent-work workflow title.
-// A malformed request ID leaves the PR number available to its coordinator.
+// RevisionIdentity binds a revision title to its event and workflow path. Manual
+// revisions accept both controller and legacy worker runs. An invalid request
+// ID leaves the PR number available to its coordinator.
 func (run WorkflowRun) RevisionIdentity() (RevisionRunIdentity, error) {
 	var identity RevisionRunIdentity
 	kind, rest, _ := strings.Cut(run.DisplayTitle, "|")
@@ -182,7 +183,17 @@ func (run WorkflowRun) RevisionIdentity() (RevisionRunIdentity, error) {
 		return identity, err
 	}
 	identity.RequestID, err = PositiveID(request)
-	return identity, err
+	if err != nil {
+		return identity, err
+	}
+	path, ref, hasRef := strings.Cut(run.Path, "@")
+	if path != ".github/workflows/agent-work.yaml" && (identity.Automatic || path != ".github/workflows/agent-control.yaml") {
+		return identity, fmt.Errorf("unexpected revision workflow path")
+	}
+	if hasRef && (run.HeadBranch == "" || ref != run.HeadBranch && ref != "refs/heads/"+run.HeadBranch) {
+		return identity, fmt.Errorf("unexpected revision workflow ref")
+	}
+	return identity, nil
 }
 
 type WorkRunIdentity struct {

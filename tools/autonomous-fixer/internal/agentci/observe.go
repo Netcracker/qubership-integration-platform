@@ -84,8 +84,7 @@ func Observe(ctx context.Context, client *fixer.GitHubClient, options Options) (
 func completedRevision(repo fixer.Repository, event Event) int64 {
 	run := event.WorkflowRun
 	if event.Action != "completed" || run.Status != "completed" || run.ID <= 0 ||
-		!agentpr.SameRepository(run.HeadRepository, repo) || run.HeadBranch != repo.DefaultBranch ||
-		run.Path != ".github/workflows/agent-work.yaml" {
+		!agentpr.SameRepository(run.HeadRepository, repo) || run.HeadBranch != repo.DefaultBranch {
 		return 0
 	}
 	identity, err := run.RevisionIdentity()
@@ -97,6 +96,11 @@ func completedRevision(repo fixer.Repository, event Event) int64 {
 
 func targets(ctx context.Context, client *fixer.GitHubClient, repo fixer.Repository, options Options) ([]int64, error) {
 	switch options.EventName {
+	case "issue_comment":
+		if options.PullRequest > 0 {
+			return []int64{options.PullRequest}, nil
+		}
+		return nil, nil
 	case "workflow_dispatch":
 		if options.PullRequest <= 0 {
 			return nil, fmt.Errorf("a pull request number is required")

@@ -216,7 +216,7 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case p == "/actions/runs/123/attempts/1":
 		send(fixer.WorkflowRun{ID: 123, RunAttempt: 1, HeadRepository: f.cfg.Payload.Repository, Event: "issue_comment",
-			Path: ".github/workflows/agent-work.yaml", HeadBranch: "main", HeadSHA: f.cfg.WorkflowSHA,
+			Path: ".github/workflows/agent-control.yaml", HeadBranch: "main", HeadSHA: f.cfg.WorkflowSHA,
 			DisplayTitle: "qip-agent-revise|4|13", Status: f.status})
 	case p == "/rules/branches/main":
 		send([]any{})
@@ -324,6 +324,24 @@ func TestRevisionAdmitsOnceAndFreezesTheHumanHeadAndSelectedFeedback(t *testing.
 	}
 	if f.writes != 1 || !strings.Contains(f.comments[0].Body, "/actions/runs/123/attempts/1") {
 		t.Fatalf("receipts = %#v", f.comments)
+	}
+}
+
+func TestManualRevisionCompletionUsesItsReceiptBeforeTheWorkflowEnds(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	ctx := t.Context()
+	if complete, err := c.CompletedManualRevision(ctx); complete || err != nil {
+		t.Fatalf("completion with only an admission receipt = %t, %v", complete, err)
+	}
+	if err := c.Report(ctx, a, Result{Status: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if complete, err := c.CompletedManualRevision(ctx); !complete || err != nil {
+		t.Fatalf("completion with a terminal receipt = %t, %v", complete, err)
+	}
+	f.change(func() { f.permission = "read" })
+	if complete, err := c.CompletedManualRevision(ctx); complete || !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("completion after the author lost write access = %t, %v", complete, err)
 	}
 }
 
