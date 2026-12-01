@@ -24,22 +24,24 @@ require() {
     done
 }
 
-apply_gateway_api() (
-    local url manifest attempt
-    url="https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_api_version/standard-install.yaml"
-    manifest="$(mktemp "${TMPDIR:-/tmp}/qip-gateway-api.XXXXXX")"
+apply_release_manifest() (
+    local url="$1"
+    shift
+    local manifest attempt
+    manifest="$(mktemp "${TMPDIR:-/tmp}/qip-release-manifest.XXXXXX")"
     trap 'rm -f -- "$manifest"' EXIT
     for attempt in 1 2 3; do
         # A cached GitHub redirect can point to an expired release asset URL.
         if curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
             --output "$manifest" "$url?download=$(date +%s)-$$-$RANDOM-$attempt"; then
-            kubectl apply --server-side --force-conflicts -f "$manifest"
+            kubectl apply "$@" -f "$manifest"
             return
         fi
         if ((attempt < 3)); then
             sleep 2
         fi
     done
+    printf 'Failed to download %s after 3 attempts\n' "$url" >&2
     return 1
 )
 
@@ -94,7 +96,9 @@ EOF
 esac
 
 echo "Gateway API: applying the standard channel $gateway_api_version"
-apply_gateway_api
+apply_release_manifest \
+    "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_api_version/standard-install.yaml" \
+    --server-side --force-conflicts
 
 echo "Istio: installing from infrastructure/helm/cip-dev/istio.yaml"
 istioctl install -y -f "$repo_root/infrastructure/helm/cip-dev/istio.yaml"
@@ -123,7 +127,8 @@ else
         echo "metrics-server: $metrics_server_version already installed"
     else
         echo "metrics-server: applying $metrics_server_version"
-        kubectl apply -f "https://github.com/kubernetes-sigs/metrics-server/releases/download/$metrics_server_version/components.yaml"
+        apply_release_manifest \
+            "https://github.com/kubernetes-sigs/metrics-server/releases/download/$metrics_server_version/components.yaml"
     fi
     args="$(kubectl -n kube-system get deployment metrics-server -o jsonpath='{.spec.template.spec.containers[0].args}')"
     if [[ "$args" == *--kubelet-insecure-tls* ]]; then
