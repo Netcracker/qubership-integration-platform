@@ -2,8 +2,12 @@ import argparse
 import json
 import os
 import signal
+import stat
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
+
+from hosted_evidence import DIR_FLAGS, FILE_FLAGS, json_object
 
 PRODUCT_ENVIRONMENT = {
     "CIP_TARGET",
@@ -18,6 +22,7 @@ PRODUCT_ENVIRONMENT = {
     "npm_config_cache",
 }
 OPENCODE_VERSION = "opencode v2.2.6"
+PUBLIC_TOOLS = ("bash", "read", "edit", "write", "apply_patch", "grep", "glob", "task")
 
 
 def profile(settings, review=False):
@@ -63,6 +68,62 @@ def assignment_config(
         "environment_id": runner["environment_id"],
         "environment": environment,
     }
+
+
+def progress_message(hosted):
+    try:
+        root = os.open(hosted / "result", DIR_FLAGS)
+        try:
+            fd = os.open("runtime-progress.json", FILE_FLAGS, dir_fd=root)
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    return "Runtime progress unavailable"
+                snapshot = json_object(stream.read(1024 * 1024))
+        finally:
+            os.close(root)
+    except OSError:
+        return "Runtime progress unavailable"
+
+    stage = snapshot.get("stage")
+    if stage not in ("author", "review", "verify", "declaration-correction"):
+        return "Runtime progress unavailable"
+    timestamp = snapshot.get("last_event_at")
+    if not isinstance(timestamp, str):
+        return f"{stage} | waiting for the first runtime event"
+    try:
+        observed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        when = observed.astimezone(timezone.utc).strftime("%H:%M:%S UTC")
+    except (ValueError, OverflowError, OSError):
+        return "Runtime progress unavailable"
+    event = snapshot.get("last_event_type")
+    if event == "tool_use":
+        tool = snapshot.get("last_tool")
+        event = tool if tool in PUBLIC_TOOLS else "tool use"
+    elif event not in (
+        "step_start",
+        "step_finish",
+        "reasoning",
+        "text",
+        "background_wait",
+        "retry",
+        "error",
+    ):
+        event = "runtime event"
+    active = snapshot.get("active_commands")
+    shell = (
+        " | shell command in progress" if isinstance(active, list) and active else ""
+    )
+    return f"{stage} | last event: {event} at {when}{shell}"
+
+
+def wait_with_progress(child, hosted, interval=60):
+    while child.poll() is None:
+        try:
+            child.wait(timeout=interval)
+        except subprocess.TimeoutExpired:
+            print(progress_message(hosted), flush=True)
+    print(progress_message(hosted), flush=True)
+    return child.returncode
 
 
 def launch(workspace, assignment, hosted, work, opencode, settings):
@@ -141,7 +202,7 @@ def launch(workspace, assignment, hosted, work, opencode, settings):
                 stdout=output,
                 stderr=subprocess.STDOUT,
             )
-            status = child.wait()
+            status = wait_with_progress(child, hosted)
         if status:
             print(
                 "Hosted work ended before reporting a fix. See the run report and controller log.",

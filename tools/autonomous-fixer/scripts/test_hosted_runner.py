@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -11,6 +13,7 @@ from pathlib import Path
 from urllib.request import Request
 
 import hosted_issue
+import hosted_launch
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = "Netcracker/qubership-integration-platform"
@@ -283,6 +286,42 @@ class HostedIssueTest(unittest.TestCase):
             )
 
 
+class HostedProgressTest(unittest.TestCase):
+    def test_idle_heartbeats_keep_the_last_event_time_and_worker_exit_code(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hosted = Path(temporary)
+            result = hosted / "result"
+            result.mkdir()
+            (result / "runtime-progress.json").write_text(
+                json.dumps(
+                    {
+                        "stage": "author",
+                        "last_event_type": "tool_use",
+                        "last_tool": "private-tool-name",
+                        "last_event_at": "2026-12-01T10:01:02Z",
+                        "observed_at": "2026-12-01T10:15:00Z",
+                        "active_commands": [{"command": "private command"}],
+                    }
+                )
+            )
+            log = io.StringIO()
+            with subprocess.Popen(
+                [sys.executable, "-c", "import time; time.sleep(.15); exit(7)"]
+            ) as child:
+                with contextlib.redirect_stdout(log):
+                    self.assertEqual(
+                        hosted_launch.wait_with_progress(child, hosted, 0.01), 7
+                    )
+            lines = log.getvalue().splitlines()
+            self.assertGreater(len(lines), 1)
+            self.assertEqual(
+                set(lines),
+                {
+                    "author | last event: tool use at 10:01:02 UTC | shell command in progress"
+                },
+            )
+
+
 class HostedRunnerTest(unittest.TestCase):
     def test_prepares_and_launches_with_separate_credentials(self):
         self.run_fixture("author-reported-fixed", 0)
@@ -394,6 +433,10 @@ test "$E2E_PROVISION" = never
                 'and (.environment | has("OPENROUTER_API_KEY") | not)\' "$1"\n'
                 """result=$(jq -r '.output_directory' "$1")
 mkdir "$result"
+cat > "$result/runtime-progress.json" <<'JSON'
+{"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",
+ "last_event_at":"2026-12-01T10:01:02Z", "last_command":{"command":"private-fixture"}}
+JSON
 """
                 + f"printf '%s\\n' '{json.dumps({'status': status})}' > \"$result/report.json\"\nexit {exit_code}\n",
             )
@@ -526,7 +569,7 @@ export async function releaseUiServer(owner: number) {
                 QIP_AGENT_REVIEW_MODEL="openrouter/openai/gpt-6-luna",
                 QIP_AGENT_REVIEW_EFFORT="xhigh",
             )
-            execute(
+            log = execute(
                 "python3",
                 SCRIPTS / "hosted_launch.py",
                 workspace,
@@ -536,6 +579,8 @@ export async function releaseUiServer(owner: number) {
                 tools / "opencode",
                 expected=exit_code,
             )
+            self.assertIn("author | last event: edit at 10:01:02 UTC", log)
+            self.assertNotIn("private-fixture", log)
             self.assertEqual(
                 json.loads((hosted / "result/report.json").read_text())["status"],
                 status,
