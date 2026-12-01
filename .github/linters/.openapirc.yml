@@ -1,0 +1,8 @@
+---
+extends: spectral:oas
+overrides:
+  # Super-linter v8.3.1 validates the 3.2 version field against the OpenAPI 3.0 pattern.
+  - files:
+      - "../../schemas/src/test/resources/conformance/openapi32-same-named-nested-schemas/source.input.yaml#/openapi"
+    rules:
+      oas3-schema: "off"
