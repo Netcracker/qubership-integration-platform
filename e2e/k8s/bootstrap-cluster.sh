@@ -24,7 +24,26 @@ require() {
     done
 }
 
-require kubectl helm istioctl
+apply_gateway_api() (
+    local url manifest attempt
+    url="https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_api_version/standard-install.yaml"
+    manifest="$(mktemp "${TMPDIR:-/tmp}/qip-gateway-api.XXXXXX")"
+    trap 'rm -f -- "$manifest"' EXIT
+    for attempt in 1 2 3; do
+        # A cached GitHub redirect can point to an expired release asset URL.
+        if curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
+            --output "$manifest" "$url?download=$(date +%s)-$$-$RANDOM-$attempt"; then
+            kubectl apply --server-side --force-conflicts -f "$manifest"
+            return
+        fi
+        if ((attempt < 3)); then
+            sleep 2
+        fi
+    done
+    return 1
+)
+
+require kubectl helm istioctl curl
 
 context="$(kubectl config current-context 2> /dev/null || true)"
 if [[ "${1:-}" == "--kind" && "$#" == 1 ]]; then
@@ -75,8 +94,7 @@ EOF
 esac
 
 echo "Gateway API: applying the standard channel $gateway_api_version"
-kubectl apply --server-side --force-conflicts \
-    -f "https://github.com/kubernetes-sigs/gateway-api/releases/download/$gateway_api_version/standard-install.yaml"
+apply_gateway_api
 
 echo "Istio: installing from infrastructure/helm/cip-dev/istio.yaml"
 istioctl install -y -f "$repo_root/infrastructure/helm/cip-dev/istio.yaml"
