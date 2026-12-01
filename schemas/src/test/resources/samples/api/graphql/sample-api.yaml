@@ -5,12 +5,12 @@ name: "Sample API"
 content:
   specificationType: "graphql"
   operations:
-    - id: "generated-id"
+    - id: "customer-query"
       type: "graphql"
       name: customer
       operationType: query
       description: Optional comment
-    - id: "generated-id"
+    - id: "change-customer-mutation"
       type: "graphql"
       name: changeCustomer
       operationType: mutation

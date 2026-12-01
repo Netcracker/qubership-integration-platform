@@ -54,7 +54,7 @@ interface LegacyDocument {
     parentId?: string;
     integrationSystemType?: string;
     operations?: Array<{ id: string; name: string; path: string; method: string }>;
-    specificationSources?: Array<{ id: string; name: string; fileName: string; mainSource: boolean }>;
+    specificationSources?: Array<{ id: string; name: string; fileName: string; mainSource: boolean; sourceHash: string }>;
   };
 }
 
@@ -143,9 +143,10 @@ test.describe("service round trip", { tag: ["@catalog"] }, () => {
             id, name, $schema: `${SCHEMA_BASE_URL}api`,
             content: {
               version: content.version,
+              deprecated: content.deprecated,
               specificationType: "openapi",
-              specifications: content.specificationSources?.map(({ id, name, fileName, mainSource }) =>
-                ({ id, name, filePath: fileName, isRoot: mainSource })),
+              specifications: content.specificationSources?.map(({ id, name, fileName, mainSource, sourceHash }) =>
+                ({ id, name, sourceHash, filePath: fileName, isRoot: mainSource })),
               operations: content.operations?.map(({ id, name, method, path }) =>
                 ({ id, name, path, type: "openapi", method: method.toLowerCase() })),
             },

@@ -8,7 +8,7 @@
  *
  * Four shapes measured rather than assumed:
  *
- * - **The ids are derived, not generated.** A group is `{systemId}-{name}` and a specification is
+ * - **These fixtures have free IDs.** The preferred group ID is `{systemId}-{name}` and a specification is
  *   `{groupId}-{version}`, where the version comes from the document's own `info.version`. That is
  *   why the fixtures differ in `info.version`: two imports of one version into one group are the
  *   same specification.
@@ -22,8 +22,9 @@
  *   JSON it arrives quoted and matches no specification.
  * - **A specification cannot be deleted until it is deprecated.** `DELETE /v1/models/{id}` on a
  *   live one answers `400 Specification must be deprecated`, which is what ties the two halves of
- *   this file's last case together. Deleting a group takes its specifications whatever their
- *   state, and deleting the last specification does not take the group.
+ *   this file’s version-deletion cases together. Chain references block deletion of a group.
+ *   Deleting an unused group removes its specifications regardless of deprecation. Deleting the
+ *   last specification leaves the group in place.
  *
  * Shown failing: skip the API version reference check. REST deletion returns 204 while a chain still uses that version.
  */

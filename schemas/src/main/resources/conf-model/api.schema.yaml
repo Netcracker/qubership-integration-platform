@@ -4,6 +4,101 @@ $schema: http://json-schema.org/draft-07/schema
 type: object
 allOf:
   - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/top-level-entity-properties"
+  - if:
+      properties:
+        content:
+          type: object
+          properties:
+            specificationType:
+              const: openapi
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: openapi
+  - if:
+      properties:
+        content:
+          type: object
+          properties:
+            specificationType:
+              const: asyncapi
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: asyncapi
+  - if:
+      properties:
+        content:
+          type: object
+          properties:
+            specificationType:
+              const: graphql
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: graphql
+  - if:
+      properties:
+        content:
+          type: object
+          properties:
+            specificationType:
+              const: protobuf
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: protobuf
+  - if:
+      properties:
+        content:
+          type: object
+          properties:
+            specificationType:
+              const: wsdl
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: wsdl
 title: API
 metaInfo:
   application: Cloud Integration Platform

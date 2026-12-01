@@ -248,10 +248,9 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
         };
         await catalog.patchElementProperties(chain.id, caller.id, { systemType: "EXTERNAL", ...selection });
 
-        expect(await catalog.operationInfo(legacyOperation)).toMatchObject({
-          requestSchema: {},
-          responseSchemas: fixture.historicalResponse,
-        });
+        const historical = await catalog.operationInfo(legacyOperation);
+        expect(historical.requestSchema).toEqual({});
+        expect(historical.responseSchemas).toEqual(fixture.historicalResponse);
         const info = await catalog.operationInfo(operationId("1.1"));
         expect(info).toMatchObject({
           requestSchema: { "application/json": { properties: { quantity: { type: "integer" } } } },
@@ -1390,7 +1389,7 @@ paths:
         });
         expect(info?.requestSchema).toEqual(expected.requestSchema);
       }
-      return operations.map(({ id: operationId }) => operationId).sort();
+      return Object.fromEntries(infos.map((info) => [info.id, info.specification.bindingNamespace]));
     }
     try {
       const model = await test.step("Import the WSDL and check both XML schemas", async () => {

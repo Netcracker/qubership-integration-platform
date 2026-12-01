@@ -96,10 +96,14 @@ groups that contain it. Save the edited group files and check that the diagnosti
 
 ### API version selection
 
-OpenAPI and AsyncAPI use `info.version`. WSDL, GraphQL, and Protobuf can carry a three-part version
+OpenAPI and AsyncAPI use `info.version` when it is present. If an existing VS Code project uses a
+versioned filename, set `info.version` to the version you want to import. For example,
+`orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
+
+WSDL, GraphQL, and Protobuf can carry a three-part version
 in the source filename, such as `payments-v2.3.4.proto`. For an unversioned filename, the catalog
 assigns the next automatic version in the group. VS Code uses `1.0.0`.
 
-The catalog treats a Protobuf ZIP as one API version and uses its selected root source. VS Code
-groups independent RPC roots by filename version. Files reachable through imports accompany each
-group. Multiple independent roots with the same version produce one API version.
+The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a
+`.proto` file that declares RPC methods supplies a version unless another such file imports it
+directly or indirectly. Files with the same filename version form one API version with their dependencies.

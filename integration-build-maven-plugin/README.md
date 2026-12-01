@@ -45,6 +45,8 @@ during the walk, so a source root may contain it.
 | --- | --- |
 | Chain | `chain-*.yaml` or `*.chain.*.yaml`, `.yml` also accepted |
 | Integration service | `service-*.yaml` or `*.service.*.yaml`, `.yml` also accepted |
+| API group | `*.api-group.cip.yaml` or `*.api-group.qip.yaml` in the service directory |
+| API | `*.api.cip.yaml` or `*.api.qip.yaml` in the service directory |
 | Specification group | `specGroup-*` or `*.specification-group.*.yaml` in the service's directory |
 | Specification | `specification-*` or `*.specification.*.yaml` in the service's directory |
 
@@ -72,8 +74,8 @@ src/main/integration/
 └── services/
     └── 1acc68e3-.../
         ├── 1acc68e3-....service.cip.yaml
-        ├── <groupId>.specification-group.cip.yaml
-        ├── <specificationId>.specification.cip.yaml
+        ├── <groupId>.api-group.cip.yaml
+        ├── <apiId>.api.cip.yaml
         └── resources/
             └── openapi.json
 ```

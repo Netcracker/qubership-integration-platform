@@ -66,6 +66,16 @@ describe("Test schemas over samples", () => {
       .forEach((sch) => ajv.addSchema(sch, sch["$id"]));
   });
 
+  test("requires an address only for a manual environment", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment";
+    const environment = { id: "local", name: "Local" };
+    expect(ajv.validate(schema, environment)).toBe(false);
+    expect(ajv.errors?.map(({ params }) => params.missingProperty)).toEqual(["sourceType"]);
+    expect(ajv.validate(schema, { ...environment, sourceType: "MANUAL" })).toBe(false);
+    expect(ajv.errors).toContainEqual(expect.objectContaining({ params: { missingProperty: "address" } }));
+    expect(ajv.validate(schema, { ...environment, sourceType: "MAAS_BY_CLASSIFIER" })).toBe(true);
+  });
+
   test.each(
     getSamples().map((document) => {
       const content = parseYaml(document.content);
