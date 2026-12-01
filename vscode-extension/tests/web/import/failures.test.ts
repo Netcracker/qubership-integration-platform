@@ -12,19 +12,6 @@
 // `window.showErrorMessage` is the other half of the answer, and for a resolving refusal it is the
 // only thing the user sees, so each case asserts the text it received.
 //
-// Each resolving case also asserts which side of `ensureSystemProtocol` its refusal falls on,
-// because that call rewrites the service file before the import can fail any later. Four of them
-// are raised before it and leave the seeded tree untouched; `Failed to save specification files`
-// is raised inside `saveSpecificationFiles` and therefore after it, so that case asserts the
-// rewrite rather than an untouched disk.
-//
-// No case is written for the four branches with no product path into them, two of which carry a
-// refusal: `resolveSpecificationSourceFile` answers `undefined` only for an empty file list, which
-// `validateImportRequest` has already refused, so the warn-and-`continue` above it is dead too;
-// `Failed to convert file …` guards a `File` constructor that throws only for a detached
-// `ArrayBuffer`, which `postMessage` cannot deliver; `No base folder available` sits behind a
-// `getBaseFolder` typed `Promise<Uri>` that throws rather than answering `undefined`; and
-// `ensureInternalEnvironment`'s update arm needs a seeded environment with an empty address.
 import type { ExtensionContext, Uri } from "vscode";
 import * as yaml from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -32,6 +19,7 @@ import type { FrozenIds } from "../../helpers/freezeSourceIds";
 import {
   errorMessagesShown,
   fixtureFile,
+  fixtureText,
   postImportGroup,
   resetImportWorkspace,
   serializedFile,
@@ -136,6 +124,37 @@ describe("a refused specification import", () => {
   });
 
   describe("resolves before the service file is rewritten", () => {
+    test.each([false, true])("refuses OpenAPI and GraphQL in one group (GraphQL first: %s)", async (graphqlFirst) => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const http = fixtureFile("orders-openapi.yaml");
+      const graphql = serializedFile("orders-2.0.0.graphql", fixtureText("orders.graphql"));
+      const files = graphqlFirst ? [graphql, http] : [http, graphql];
+
+      const result = await importGroup(serviceFileUri, files);
+
+      const message = `Files "${files[0].name}" and "${files[1].name}" use different API formats. Import each format separately.`;
+      expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
+      expect(workspaceTree()).toEqual(seeded);
+      expect(errorMessagesShown()).toEqual([message]);
+    });
+
+    test("refuses OpenAPI and AsyncAPI over HTTP in one group", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const asyncApi = fixtureText("orders-asyncapi.yaml")
+        .replace("protocol: kafka", "protocol: http")
+        .replace("version: 1.0.0", "version: 2.0.0");
+
+      const result = await importGroup(serviceFileUri, [
+        fixtureFile("orders-openapi.yaml"),
+        serializedFile("orders-asyncapi.yaml", asyncApi),
+      ]);
+
+      expect(result.warningMessage).toContain('Files "orders-openapi.yaml" and "orders-asyncapi.yaml" use different API formats.');
+      expect(workspaceTree()).toEqual(seeded);
+    });
+
     test("when no protocol can be detected from the posted file", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
@@ -238,18 +257,15 @@ describe("a refused specification import", () => {
     });
   });
 
-  describe("resolves after the service file has been rewritten", () => {
+  describe("resolves without rewriting the service", () => {
     test("when the selected file is not a service file", async () => {
-      // `getBaseFolder` throws `Service file must be selected` unless `getFileType` answers
-      // `SERVICE`, and `saveSpecificationFiles` wraps that text in its own message. By then
-      // `ensureSystemProtocol` has written the service file once, so the disk is not untouched.
       seedServiceDocument({ id: SERVICE_ID });
       seedWorkspace({ "notes.txt": "not a service document\n" });
       const seededService = workspaceTree()[SERVICE_FILE];
 
       const result = await importGroup(workspaceUri("notes.txt"), [fixtureFile("orders.wsdl")]);
 
-      const message = "Failed to save specification files: Service file must be selected";
+      const message = "Service file must be selected";
       expect(result).toEqual({
         id: IMPORT_ID,
         // The group id, not an empty string: the group was created before the write failed.
@@ -263,10 +279,7 @@ describe("a refused specification import", () => {
       expect(Object.keys(tree).sort()).toEqual(
         ["notes.txt", "services", SERVICE_DIR, SERVICE_FILE].sort(),
       );
-      expect(tree[SERVICE_FILE]).not.toBe(seededService);
-      const service = yaml.parse(tree[SERVICE_FILE]);
-      expect(service.content.protocol).toBe("SOAP");
-      expect(service.content.extendedProtocol).toBe("SOAP");
+      expect(tree[SERVICE_FILE]).toBe(seededService);
       // Only the `importId`: the source ids are minted inside `saveSpecificationFiles`, after the
       // call that threw.
       expect(frozen.issued).toEqual([IMPORT_ID]);
@@ -280,8 +293,7 @@ describe("a refused specification import", () => {
       // a WSDL with nothing in it, and the import wrote the whole tree — a specification with an
       // empty operation list, its group file and the source copy — and reported neither an error
       // nor a warning. The route out is the one the proto case below takes: `runImport` turns the
-      // parser's text into the `warningMessage` and the dialog, and the only write that survives is
-      // the service file `ensureSystemProtocol` had already rewritten to `SOAP`.
+      // parser's text into the `warningMessage` and the dialog before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
       const result = await importGroup(serviceFileUri, [
@@ -302,13 +314,13 @@ describe("a refused specification import", () => {
       expect(Object.keys(tree).sort()).toEqual(
         ["services", SERVICE_DIR, SERVICE_FILE].sort(),
       );
-      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBe("SOAP");
+      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBeUndefined();
     });
 
     test("a proto with a syntax error reaches the user as the parser's own message", async () => {
       // `createOperationsFromFile` rethrows, `processSpecificationFiles` does not catch, and
       // `runImport` turns the parser's text into the `warningMessage`. The group id is already on
-      // the result, the service file has been rewritten to `GRPC`, and nothing else was written.
+      // the result. The parser fails before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
       const result = await importGroup(serviceFileUri, [
@@ -326,7 +338,7 @@ describe("a refused specification import", () => {
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(["services", SERVICE_DIR, SERVICE_FILE].sort());
-      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBe("GRPC");
+      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBeUndefined();
     });
   });
 });

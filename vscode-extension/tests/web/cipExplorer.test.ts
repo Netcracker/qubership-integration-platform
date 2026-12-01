@@ -72,7 +72,9 @@ describe("the explorer tree over a symbolic link", () => {
   });
 
   it("lists a service file reached through a link beside a plain one", async () => {
-    const services = await explorer.getChildren(category("Services"));
+    const [external] = await explorer.getChildren(category("Services"));
+    expect(external.label).toBe("External");
+    const services = await explorer.getChildren(external);
 
     expect(services.map((item) => item.label)).toEqual([
       `linked service-http-${LINKED_SERVICE_ID}`,

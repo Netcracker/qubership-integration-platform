@@ -17,6 +17,10 @@ import * as exportImagesHandlerBarrel from "../../../src/web/exportImagesHandler
 import * as exportImageUtilsBarrel from "../../../src/web/exportImageUtils";
 
 import { fileApi } from "../../../src/web/response/file/fileApiProvider";
+import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { bindFileApi } from "../../fake-vscode/fileApi";
+import { resetImportWorkspace } from "../../helpers/importHarness";
+import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 
 // The consumer implements each of these through `setFileApi`. The list is plain strings rather than
 // `keyof FileApi`, so a rename shows up as a diff here instead of as a compile error.
@@ -37,11 +41,13 @@ const fileApiMethods = [
   "getMcpService",
   "getRootDirectory",
   "getService",
+  "getServiceSpecificationFiles",
   "getSpecApiFiles",
   "getSpecificationFiles",
   "getSpecificationGroupFiles",
   "parseFile",
   "readFile",
+  "readFileBytes",
   "readFileContent",
   "removeFile",
   "writeFile",
@@ -94,10 +100,27 @@ describe("public API surface for custom actions in apps based on this extension"
 });
 
 describe("the FileApi contract the consumer implements", () => {
-  it("declares exactly the methods the consumer has to supply", () => {
+  it("exposes the required and optional file methods", () => {
     // `fileApi` is typed `FileApi` and built as an object literal, so its keys are the interface's
     // keys: a method added to or removed from `FileApi` moves this list.
     expect(Object.keys(fileApi).sort()).toEqual([...fileApiMethods]);
+  });
+
+  it("writes service parameter changes through the installed adapter", async () => {
+    const ids = resetImportWorkspace("c1f00000");
+    const id = "c1f00000-0000-4000-8000-000000000000";
+    try {
+      const uri = seedServiceDocument({ id });
+      const adapter = bindFileApi();
+      const writer = jest.spyOn(adapter, "writeMainService");
+      expect(await getApiResponse({
+        type: "updateService", requestId: "save-service",
+        payload: { id, service: { name: "Renamed service" } },
+      }, uri)).toMatchObject({ name: "Renamed service" });
+      expect(writer).toHaveBeenCalledWith(uri, expect.objectContaining({ id, name: "Renamed service" }));
+    } finally {
+      ids.restore();
+    }
   });
 });
 

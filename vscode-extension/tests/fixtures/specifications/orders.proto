@@ -10,7 +10,7 @@ syntax = "proto3";
 
 package orders.v1;
 
-option java_package = "test.orders.grpc";
+option java_package = 'test.orders.grpc';
 
 // Creates and lists orders.
 service OrderService {

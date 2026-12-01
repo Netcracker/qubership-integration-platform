@@ -24,10 +24,13 @@ import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor.Schemas;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -40,16 +43,19 @@ public class OperationService {
     private final OperationRepository operationRepository;
     private final ObjectMapper objectMapper;
     private final ElementHelperService elementHelperService;
+    private final OperationSchemaExtractor schemaExtractor;
 
     @Autowired
     public OperationService(
             OperationRepository operationRepository,
             @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
-            ElementHelperService elementHelperService
+            ElementHelperService elementHelperService,
+            OperationSchemaExtractor schemaExtractor
     ) {
         this.operationRepository = operationRepository;
         this.objectMapper = objectMapper;
         this.elementHelperService = elementHelperService;
+        this.schemaExtractor = schemaExtractor;
     }
 
     public List<Operation> getOperationsByModel(
@@ -99,48 +105,50 @@ public class OperationService {
                 .orElseThrow(() -> new EntityNotFoundException(OPERATION_WITH_ID_NOT_FOUND_MESSAGE + operationId));
     }
 
-    public Operation getOperationLight(String operationId) {
+    public record OperationWithSchemas(Operation operation, Schemas schemas) {
+    }
+
+    @Transactional(readOnly = true)
+    public OperationWithSchemas getOperationWithSchemas(String operationId, boolean light) {
         Operation operation = getOperation(operationId);
-        Map<String, JsonNode> requestLight = operation
-                .getRequestSchema()
-                .keySet()
-                .stream()
+        Schemas schemas = schemaExtractor.resolve(operation);
+        return new OperationWithSchemas(operation, light ? toLightSchemas(schemas) : schemas);
+    }
+
+    private Schemas toLightSchemas(Schemas schemas) {
+        Map<String, JsonNode> requestLight = schemas.requestSchema().keySet().stream()
                 .map(key -> new ImmutablePair<String, JsonNode>(key, objectMapper.createObjectNode()))
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        operation.setRequestSchema(requestLight);
 
-        Map<String, JsonNode> responsesLight = operation
-                .getResponseSchemas()
-                .keySet()
-                .stream()
-                .map(key -> {
-                    var fields = operation.getResponseSchemas().get(key).fields();
-                    var fieldsMap = new HashMap<>();
-                    while (fields.hasNext()) {
-                        var field = fields.next();
-                        fieldsMap.put(field.getKey(), objectMapper.createObjectNode());
-                    }
-                    JsonNode subNode = objectMapper.convertValue(fieldsMap, JsonNode.class);
-                    return new ImmutablePair<>(key, subNode);
+        Map<String, JsonNode> responsesLight = schemas.responseSchemas().entrySet().stream()
+                .map(entry -> {
+                    var fields = entry.getValue().fieldNames();
+                    var contentTypes = objectMapper.createObjectNode();
+                    fields.forEachRemaining(contentType -> contentTypes.set(contentType, objectMapper.createObjectNode()));
+                    return new ImmutablePair<String, JsonNode>(entry.getKey(), contentTypes);
                 })
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-        operation.setResponseSchemas(responsesLight);
-        return operation;
+        return new Schemas(schemas.specification(), requestLight, responsesLight);
     }
 
+    @Transactional(readOnly = true)
     public String getSpecification(String operationId) {
         Operation operation = getOperation(operationId);
-        return operation.getSpecification().toString();
+        JsonNode specification = operation.getSpecification();
+        if ((specification == null || specification.isNull()) && operation.getSystemModel().isApi()) {
+            specification = schemaExtractor.resolve(operation).specification();
+        }
+        return specification == null ? null : specification.toString();
     }
 
+    @Transactional(readOnly = true)
     public JsonNode getRequestSchema(String operationId, String contentType) {
-        Operation operation = getOperation(operationId);
-        return operation.getRequestSchema().get(contentType);
+        return schemaExtractor.resolve(getOperation(operationId)).requestSchema().get(contentType);
     }
 
+    @Transactional(readOnly = true)
     public JsonNode getResponseSchema(String operationId, String contentType, String responseCode) {
-        Operation operation = getOperation(operationId);
-        JsonNode schemas = operation.getResponseSchemas().get(responseCode);
+        JsonNode schemas = schemaExtractor.resolve(getOperation(operationId)).responseSchemas().get(responseCode);
         return schemas == null ? null : schemas.get(contentType);
     }
 

@@ -18,7 +18,6 @@ package org.qubership.integration.platform.parsers.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.swagger.parser.util.DeserializationUtils;
 import io.swagger.v3.oas.models.Components;
@@ -31,7 +30,6 @@ import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.parser.OpenAPIV3Parser;
 import io.swagger.v3.parser.converter.SwaggerConverter;
 import io.swagger.v3.parser.core.extensions.SwaggerParserExtension;
-import io.swagger.v3.parser.core.models.ParseOptions;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.MutablePair;
@@ -105,23 +103,70 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
+        return parse(sources, messageHandler, false, null, true);
+    }
+
+    public ParsedSystemModel parseUploadedSpecification(
+            Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
+        return parse(sources, messageHandler, true, null, true);
+    }
+
+    public ParsedSystemModel parseOperation(
+            Collection<SpecificationSource> sources, String path, String method, Consumer<String> messageHandler) {
+        return parse(sources, messageHandler, true, new OperationLocation(path, method.toLowerCase(Locale.ROOT)), false);
+    }
+
+    public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
+        return parse(sources, ignored -> { }, true, null, false);
+    }
+
+    record OperationLocation(String path, String method) {
+    }
+
+    public static String selectUploadRoot(Collection<SpecificationSource> sources) {
+        return OpenApiSourceFiles.selectMainSource(sources).getName();
+    }
+
+    private ParsedSystemModel parse(
+            Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
+            OperationLocation operation, boolean reportVersionBridge) {
         try {
-            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler);
-            return toSystemModel(importedOpenAPI, messageHandler);
+            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, operation, reportVersionBridge);
+            return toSystemModel(importedOpenAPI, messageHandler, operation);
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
     }
 
     /**
-     * Parses the first source into an {@link OpenAPI} model, first downgrading an unsupported 3.2
-     * version to 3.1. A caller may reuse the returned model for environment resolution.
+     * Parses the root document and its referenced files into an {@link OpenAPI} model. Treats
+     * OpenAPI 3.2 documents as 3.1 during parsing.
      */
     public OpenAPI parseOpenApi(Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
-        String specificationText = sources.stream().map(SpecificationSource::getSource).findFirst().orElse("");
-        JsonNode specificationNode = DeserializationUtils.deserializeIntoTree(specificationText, "file");
-        String parseableText = downgradeUnsupportedOpenApiVersion(specificationNode, specificationText, messageHandler.andThen(log::warn));
-        OpenAPI importedOpenAPI = getSwaggerParser(specificationNode).readContents(parseableText, null, new ParseOptions()).getOpenAPI();
+        return parseOpenApi(sources, messageHandler, false, null, true);
+    }
+
+    private OpenAPI parseOpenApi(
+            Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
+            OperationLocation operation, boolean reportVersionBridge) {
+        SpecificationSource main = sources.stream()
+                .filter(SpecificationSource::isMainSource).findFirst()
+                .or(() -> sources.stream().findFirst())
+                .orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
+        String specificationText = main.getSource();
+        if (specificationText == null) {
+            throw new SpecificationParserException("Missing OpenAPI source file '" + main.getName() + "'");
+        }
+        JsonNode specificationNode = DeserializationUtils.deserializeIntoTree(specificationText, main.getName());
+        Consumer<String> versionWarning = reportVersionBridge ? messageHandler.andThen(log::warn) : ignored -> { };
+        String parseableText = downgradeUnsupportedOpenApiVersion(specificationNode, specificationText, versionWarning);
+        OpenAPI importedOpenAPI;
+        try {
+            importedOpenAPI = OpenApiSourceFiles.read(getSwaggerParser(specificationNode),
+                    sources, main, specificationNode, parseableText, requireReferencedFiles, operation);
+        } catch (IOException e) {
+            throw new SpecificationParserException(INVALID_SWAGGER_FILE_ERROR_MESSAGE, e);
+        }
         if (importedOpenAPI == null) {
             throw new SpecificationParserException(INVALID_SWAGGER_FILE_ERROR_MESSAGE);
         }
@@ -134,8 +179,12 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * environments.
      */
     public ParsedSystemModel toSystemModel(OpenAPI importedOpenAPI, Consumer<String> messageHandler) {
+        return toSystemModel(importedOpenAPI, messageHandler, null);
+    }
+
+    private ParsedSystemModel toSystemModel(OpenAPI importedOpenAPI, Consumer<String> messageHandler, OperationLocation operation) {
         ObjectMapper specMapper = openApiMapperResolver.forVersion(importedOpenAPI.getSpecVersion());
-        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, messageHandler.andThen(log::warn));
+        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, messageHandler.andThen(log::warn), operation);
         return ParsedSystemModelImpl.builder()
                 .version(importedOpenAPI.getInfo().getVersion())
                 .operations(operationList)
@@ -216,23 +265,29 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         }
     }
 
-    private List<ParsedOperation> separate(OpenAPI importedOpenAPI, ObjectMapper specMapper, Consumer<String> messageHandler) {
+    private List<ParsedOperation> separate(
+            OpenAPI importedOpenAPI, ObjectMapper specMapper, Consumer<String> messageHandler, OperationLocation operation) {
         Map<String, PathItem> pathItems = new LinkedHashMap<>();
         if (importedOpenAPI.getPaths() != null) {
             importedOpenAPI.getPaths().forEach((pathName, pathItem) -> {
-                if (pathItem != null && !pathItem.readOperations().isEmpty()) {
-                    pathItems.put(pathName, pathItem);
+                if (operation != null && !operation.path().equals(pathName)) {
+                    return;
+                }
+                PathItem resolved = OpenApiSourceFiles.resolvePathItem(pathItem, importedOpenAPI);
+                if (resolved != null && !resolved.readOperations().isEmpty()) {
+                    pathItems.put(pathName, resolved);
                 }
             });
         }
-        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler);
+        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler, operation);
     }
 
     private List<ParsedOperation> generateOperationsList(
             Map<String, PathItem> pathItems,
             OpenAPI importedOpenAPI,
             ObjectMapper specMapper,
-            Consumer<String> messageHandler
+            Consumer<String> messageHandler,
+            OperationLocation selected
     ) {
         List<ParsedOperation> generatedOperations = new ArrayList<>();
         List<String> operationNames = new ArrayList<>();
@@ -248,28 +303,30 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             for (var pathEntry : pathItems.entrySet()) {
                 String pathName = pathEntry.getKey();
                 PathItem pathItem = pathEntry.getValue();
-                ArrayNode pathItemParams = specMapper.createArrayNode();
-                if (pathItem.getParameters() != null) {
-                    pathItemParams = (ArrayNode) specMapper.readTree(specMapper.writeValueAsString(pathItem.getParameters()));
-                }
+                List<Parameter> pathItemParams = OpenApiSourceFiles.resolveParameters(pathItem.getParameters(), importedComponents);
                 for (var method : pathItem.readOperationsMap().entrySet()) {
+                    if (selected != null && !method.getKey().name().equalsIgnoreCase(selected.method())) {
+                        continue;
+                    }
                     io.swagger.v3.oas.models.Operation operation = method.getValue();
                     ObjectNode specification = (ObjectNode) specMapper.readTree(specMapper.writeValueAsString(operation));
-                    if (!pathItemParams.isEmpty()) {
-                        ArrayNode specificationParameters = specMapper.createArrayNode();
-                        if (specification.has(PARAMETERS_NODE)) {
-                            specificationParameters.addAll((ArrayNode) specification.get(PARAMETERS_NODE));
-                        }
-                        specificationParameters.addAll(pathItemParams);
-                        specification.set(PARAMETERS_NODE, specificationParameters);
+                    List<Parameter> operationParams = OpenApiSourceFiles.resolveParameters(operation.getParameters(), importedComponents);
+                    if (!operationParams.isEmpty() || !pathItemParams.isEmpty()) {
+                        List<Parameter> allParams = new ArrayList<>(operationParams);
+                        pathItemParams.stream()
+                                .filter(parameter -> operationParams.stream().noneMatch(override ->
+                                        Objects.equals(override.getName(), parameter.getName())
+                                                && Objects.equals(override.getIn(), parameter.getIn())))
+                                .forEach(allParams::add);
+                        specification.set(PARAMETERS_NODE, specMapper.valueToTree(allParams));
                     }
                     ParsedOperation resultOperation = ParsedOperationImpl.builder()
                             .path(pathName)
                             .name(operation.getOperationId())
                             .method(method.getKey().name())
                             .specification(specification)
-                            .requestSchema(generateRequest(operation, importedComponentsString, specMapper))
-                            .responseSchemas(generateResponsesMap(operation, importedComponentsString, specMapper))
+                            .requestSchema(generateRequest(operation, operationParams, importedComponents, importedComponentsString, specMapper))
+                            .responseSchemas(generateResponsesMap(operation, importedComponents, importedComponentsString, specMapper))
                             .build();
 
                     if (resultOperation.getName() == null) {
@@ -307,34 +364,39 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         messageHandler.accept(message);
     }
 
-    private Map<String, JsonNode> generateRequest(io.swagger.v3.oas.models.Operation operation, JsonNode importedComponents, ObjectMapper specMapper) {
+    private Map<String, JsonNode> generateRequest(
+            io.swagger.v3.oas.models.Operation operation, List<Parameter> parameters,
+            Components components, JsonNode schemas, ObjectMapper specMapper) {
         Map<String, JsonNode> result = new HashMap<>();
-        if (operation.getRequestBody() != null) {
-            result = generateContentMap(operation.getRequestBody().getContent(), importedComponents, specMapper);
+        var body = OpenApiSourceFiles.resolveRequestBody(operation.getRequestBody(), components);
+        if (body != null) {
+            if (body.getContent() == null && body.get$ref() != null) {
+                throw new SpecificationParserException("Cannot resolve OpenAPI request body " + body.get$ref());
+            }
+            if (body.getContent() != null) {
+                result = generateContentMap(body.getContent(), schemas, specMapper);
+            }
         }
-        List<Parameter> parameters = operation.getParameters();
-        if (parameters != null && !parameters.isEmpty()) {
+        if (!parameters.isEmpty()) {
             result.put("parameters", specMapper.valueToTree(parameters));
         }
         return result;
     }
 
-    private Map<String, JsonNode> generateResponsesMap(io.swagger.v3.oas.models.Operation operation, JsonNode importedComponents, ObjectMapper specMapper) {
+    private Map<String, JsonNode> generateResponsesMap(
+            io.swagger.v3.oas.models.Operation operation, Components components, JsonNode schemas, ObjectMapper specMapper) {
         Map<String, JsonNode> result = new HashMap<>();
         if (operation.getResponses() != null) {
-            result = operation.getResponses()
-                    .keySet()
-                    .stream()
-                    .map(responseCode -> {
-                        Map responseCodeMap;
-                        JsonNode responseCodeMapNode = specMapper.createObjectNode();
-                        if (operation.getResponses().get(responseCode).getContent() != null) {
-                            responseCodeMap = generateContentMap(operation.getResponses().get(responseCode).getContent(), importedComponents, specMapper);
-                            responseCodeMapNode = specMapper.convertValue(responseCodeMap, JsonNode.class);
-                        }
-                        return new MutablePair<>(responseCode, responseCodeMapNode);
-                    })
-                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            operation.getResponses().forEach((status, response) -> {
+                var resolved = OpenApiSourceFiles.resolveResponse(response, components);
+                if (resolved != null && resolved.get$ref() != null) {
+                    throw new SpecificationParserException("Cannot resolve OpenAPI response " + resolved.get$ref());
+                }
+                JsonNode schema = resolved == null || resolved.getContent() == null
+                        ? specMapper.createObjectNode()
+                        : specMapper.valueToTree(generateContentMap(resolved.getContent(), schemas, specMapper));
+                result.put(status, schema);
+            });
         }
         return result;
     }

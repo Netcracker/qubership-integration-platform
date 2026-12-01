@@ -264,7 +264,7 @@ describe("extension.ts", () => {
   });
 
   describe("file watchers", () => {
-    test("watches every *.cip.yaml file with a single watcher", () => {
+    test("watches CIP project files with a single watcher", () => {
       const vscode = require("vscode");
       vscode.workspace.createFileSystemWatcher.mockClear();
 
@@ -274,7 +274,7 @@ describe("extension.ts", () => {
         vscode.workspace.createFileSystemWatcher.mock.calls.map(
           (call: unknown[]) => call[0],
         ),
-      ).toEqual(["**/*.cip.yaml"]);
+      ).toEqual(["**/*.{cip,qip}.yaml"]);
     });
   });
 

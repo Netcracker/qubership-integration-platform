@@ -36,6 +36,10 @@ export const EMPTY_CHAIN_ID = "e2e20006-0000-4000-8000-000000000001";
 export const CHECKPOINT_CHAIN_ID = "e2e20008-0000-4000-8000-000000000001";
 export const CHECKPOINT = "e2e20008-0000-4000-8000-000000000002";
 
+export const EXPORTED_API_SERVICE_ID = "fae10000-0000-4000-8000-000000000000";
+export const EXPORTED_API_CHAIN_ID = "fae10000-0000-4000-8000-000000000001";
+export const EXPORTED_API_SERVICE_CALL = "fae10000-0000-4000-8000-000000000002";
+
 /** The path of a chain file in `fixtures/vscode/workspace/`, relative to the workspace. */
 export const chainFile = (chainId: string) => `chains/${chainId}/${chainId}.chain.cip.yaml`;
 

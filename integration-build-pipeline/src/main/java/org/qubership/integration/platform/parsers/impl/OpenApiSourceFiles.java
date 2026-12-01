@@ -1,0 +1,749 @@
+package org.qubership.integration.platform.parsers.impl;
+
+import com.fasterxml.jackson.core.JsonPointer;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.swagger.parser.util.DeserializationUtils;
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
+import io.swagger.v3.oas.models.PathItem;
+import io.swagger.v3.oas.models.parameters.Parameter;
+import io.swagger.v3.oas.models.parameters.RequestBody;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.parser.core.extensions.SwaggerParserExtension;
+import io.swagger.v3.parser.core.models.ParseOptions;
+import org.apache.commons.io.FileUtils;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.SpecificationSource;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE;
+
+final class OpenApiSourceFiles {
+
+    private static final Set<String> HTTP_METHODS = Arrays.stream(PathItem.HttpMethod.values())
+            .map(method -> method.name().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+    private static final Set<String> PATH_MAPS = Set.of("paths", "pathItems", "webhooks");
+    private static final String WEBHOOKS = "webhooks";
+    private static final String EXAMPLES = "examples";
+    private static final Set<String> VALUE_FIELDS = Set.of("example", "value", "default", "const", "enum");
+    private static final Set<String> NAMED_OBJECTS = Set.of(
+            "callbacks", "content", "definitions", "$defs", "dependentSchemas", "encoding", EXAMPLES,
+            "headers", "links", "parameters", "patternProperties", "properties",
+            "requestBodies", "responses", "schemas", "securityDefinitions", "securitySchemes", "variables");
+    private static final Set<String> SCHEMA_MAPS = Set.of(
+            "schemas", "definitions", "$defs", "dependentSchemas", "patternProperties", "properties");
+    private static final Set<String> SUBSCHEMAS = Set.of(
+            "additionalItems", "additionalProperties", "allOf", "anyOf", "contains", "else", "if", "items",
+            "not", "oneOf", "prefixItems", "propertyNames", "then", "unevaluatedItems", "unevaluatedProperties");
+
+    private OpenApiSourceFiles() {
+    }
+
+    static SpecificationSource selectMainSource(Collection<SpecificationSource> sources) {
+        List<SpecificationSource> candidates = sources.stream().filter(SpecificationSource::isMainSource).toList();
+        if (candidates.size() < 2) {
+            return candidates.stream().findFirst().or(() -> sources.stream().findFirst())
+                    .orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
+        }
+        Map<Path, String> available = sources.stream().collect(Collectors.toMap(
+                source -> relativePath(source.getName()), SpecificationSource::getSource));
+        Map<Path, Set<Path>> reachable = new HashMap<>();
+        for (SpecificationSource candidate : candidates) {
+            Path path = relativePath(candidate.getName());
+            JsonNode document = DeserializationUtils.deserializeIntoTree(candidate.getSource(), candidate.getName());
+            boolean swagger = document.hasNonNull("swagger");
+            ReferenceScan scan = collectReferences(path, document, swagger, ScanPurpose.ROOT_DISCOVERY, available, null);
+            reachable.put(path, scan.documents().keySet());
+        }
+        List<SpecificationSource> roots = candidates.stream().filter(candidate -> {
+            Path path = relativePath(candidate.getName());
+            return reachable.entrySet().stream().noneMatch(other -> !path.equals(other.getKey())
+                    && other.getValue().contains(path) && !reachable.get(path).contains(other.getKey()));
+        }).toList();
+        if (roots.size() != 1) {
+            throw new SpecificationParserException(MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
+        }
+        return roots.getFirst();
+    }
+
+    static OpenAPI read(
+            SwaggerParserExtension parser,
+            Collection<SpecificationSource> sources,
+            SpecificationSource main,
+            JsonNode specification,
+            String parseableText,
+            boolean requireReferencedFiles,
+            SwaggerSpecificationParser.OperationLocation operation) throws IOException {
+        if (specification == null) {
+            return parser.readContents(parseableText, null, new ParseOptions()).getOpenAPI();
+        }
+        boolean pathsMerged = resolveLocalPathItems(specification);
+        boolean swagger = specification.hasNonNull("swagger");
+        boolean supportsReferenceSiblings = specification.path("openapi").asText().startsWith("3.1");
+        if (!requireReferencedFiles && sources.size() == 1) {
+            boolean composed = supportsReferenceSiblings && composeSchemaReferences(documentReferences(specification, swagger));
+            String text = pathsMerged || composed ? specification.toString() : parseableText;
+            return parser.readContents(text, null, new ParseOptions()).getOpenAPI();
+        }
+        Map<Path, String> available = sources.stream().filter(source -> source.getSource() != null)
+                .collect(Collectors.toMap(source -> relativePath(source.getName()), SpecificationSource::getSource));
+        Path mainPath = relativePath(main.getName());
+        ReferenceScan scan = collectReferences(mainPath, specification, swagger, ScanPurpose.OPERATION_EXTRACTION, available, operation);
+        if (!scan.hasExternalReferences()) {
+            boolean composed = supportsReferenceSiblings && composeSchemaReferences(scan.schemaReferences().getOrDefault(mainPath, List.of()));
+            String text = pathsMerged || composed || scan.rewrittenDocuments().contains(mainPath)
+                    ? specification.toString() : parseableText;
+            return parser.readContents(text, null, new ParseOptions()).getOpenAPI();
+        }
+
+        if (operation != null && !supportsReferenceSiblings) {
+            retainSelectedMethod(specification.path("paths").path(operation.path()), operation.method());
+            scan.rewrittenDocuments().add(mainPath);
+            scan.pathItems().values().forEach(target -> {
+                retainSelectedMethod(target.item(), operation.method());
+                scan.rewrittenDocuments().add(target.document());
+            });
+        }
+        Map<String, List<String>> externalPathItems = isolateExternalPathItems(specification, mainPath, scan);
+        Map<String, String> inheritedParameters = supportsReferenceSiblings ? Map.of()
+                : isolateInheritedParameters(specification, mainPath, scan, externalPathItems.keySet());
+        Path directory = Files.createTempDirectory("openapi-");
+        try {
+            for (Map.Entry<Path, JsonNode> entry : scan.documents().entrySet()) {
+                Path path = entry.getKey();
+                Path file = directory.resolve(path);
+                Files.createDirectories(file.getParent());
+                JsonNode document = entry.getValue();
+                JsonNode projected = retainWebhooks(document, scan.webhooks().getOrDefault(path, Set.of()));
+                // Swagger resolves references throughout each file, including unused components.
+                List<Reference> inactiveReferences = documentReferences(projected, swagger).stream()
+                        .filter(ref -> scan.unresolvedExamples().contains(ref.node())
+                                || !ref.value().startsWith("#") && !scan.reachable().contains(ref.node()))
+                        .toList();
+                inactiveReferences.forEach(ref -> ref.node().remove("$ref"));
+                boolean composed = supportsReferenceSiblings
+                        && composeSchemaReferences(scan.schemaReferences().getOrDefault(path, List.of()));
+                boolean changed = projected != document || !inactiveReferences.isEmpty() || composed
+                        || scan.rewrittenDocuments().contains(path)
+                        || path.equals(mainPath) && pathsMerged;
+                String original = path.equals(mainPath) ? parseableText : available.get(path);
+                Files.writeString(file, changed ? projected.toString() : original);
+            }
+            ParseOptions options = new ParseOptions();
+            options.setResolve(true);
+            OpenAPI api = parser.readLocation(directory.resolve(mainPath).toString(), null, options).getOpenAPI();
+            mergeExternalPathItems(api, externalPathItems);
+            restoreInheritedParameters(api, inheritedParameters);
+            resolveOperationBodies(api);
+            return api;
+        } finally {
+            FileUtils.deleteDirectory(directory.toFile());
+        }
+    }
+
+    private static Map<String, String> isolateInheritedParameters(
+            JsonNode specification, Path mainPath, ReferenceScan scan, Set<String> overlays) throws IOException {
+        Map<String, String> lookups = new LinkedHashMap<>();
+        if (overlays.isEmpty() || !(specification.path("paths") instanceof ObjectNode paths)) {
+            return lookups;
+        }
+        for (String path : overlays) {
+            JsonNode local = paths.path(path).path("parameters");
+            PathItemTarget inherited = scan.pathItems().get(paths.path(path));
+            Set<ObjectNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            while (!local.isArray() && inherited != null && visited.add(inherited.item())) {
+                local = inherited.item().path("parameters");
+                if (!local.isArray()) {
+                    inherited = scan.pathItems().get(inherited.item());
+                }
+            }
+            if (!local.isArray() || local.isEmpty()) {
+                continue;
+            }
+            String lookup = path + "/__cip_inherited_parameters";
+            while (paths.has(lookup)) {
+                lookup += "_";
+            }
+            ArrayNode parameters = paths.putObject(lookup).putObject("get").putArray("parameters");
+            for (int index = 0; index < local.size(); index++) {
+                if (inherited == null) {
+                    parameters.add(local.get(index));
+                } else if (local.get(index) instanceof ObjectNode parameter) {
+                    String pointer = Objects.toString(inherited.pointer(), "") + "/parameters/" + index;
+                    String reference = new PathItemTarget(inherited.document(), pointer, parameter).referenceFrom(mainPath);
+                    ObjectNode proxy = parameters.addObject().put("$ref", reference);
+                    scan.reachable().add(proxy);
+                }
+            }
+            lookups.put(path, lookup);
+        }
+        return lookups;
+    }
+
+    private static void restoreInheritedParameters(OpenAPI api, Map<String, String> lookups) {
+        if (api == null || api.getPaths() == null) {
+            return;
+        }
+        lookups.forEach((path, lookup) -> {
+            PathItem parsed = api.getPaths().remove(lookup);
+            PathItem pathItem = api.getPaths().get(path);
+            if (pathItem != null && parsed != null && parsed.getGet() != null && parsed.getGet().getParameters() != null) {
+                pathItem.setParameters(parsed.getGet().getParameters());
+            }
+        });
+    }
+
+    private static void retainSelectedMethod(JsonNode path, String method) {
+        if (path instanceof ObjectNode item) {
+            HTTP_METHODS.stream().filter(other -> !other.equals(method)).forEach(item::remove);
+        }
+    }
+
+    // Give each Path Item in an overlay its own lookup so Swagger reads its fields in their source file.
+    private static Map<String, List<String>> isolateExternalPathItems(JsonNode specification, Path mainPath, ReferenceScan scan)
+            throws IOException {
+        Map<String, List<String>> references = new LinkedHashMap<>();
+        if (specification.path("paths") instanceof ObjectNode paths) {
+            Map<String, JsonNode> externalPaths = new LinkedHashMap<>();
+            Set<ObjectNode> isolated = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Map.Entry<String, JsonNode> entry : paths.properties()) {
+                if (!entry.getKey().startsWith("/") || !(entry.getValue() instanceof ObjectNode item)) {
+                    continue;
+                }
+                List<PathItemTarget> chain = pathItemChain(item, scan.pathItems());
+                if (chain.isEmpty() || item.size() == 1 && chain.stream()
+                        .noneMatch(target -> target.item().has("$ref") && target.item().size() > 1)) {
+                    continue;
+                }
+                List<String> lookups = new ArrayList<>();
+                int number = 0;
+                for (PathItemTarget target : chain) {
+                    if (target.item().size() == 1 && target.item().has("$ref")) {
+                        continue;
+                    }
+                    String lookupPath;
+                    do {
+                        lookupPath = entry.getKey() + "/__cip_external_path_" + ++number;
+                    } while (paths.has(lookupPath) || externalPaths.containsKey(lookupPath));
+                    ObjectNode lookup = item.objectNode().put("$ref", target.referenceFrom(mainPath));
+                    externalPaths.put(lookupPath, lookup);
+                    scan.reachable().add(lookup);
+                    lookups.add(lookupPath);
+                    isolated.add(target.item());
+                    scan.rewrittenDocuments().add(target.document());
+                }
+                isolated.add(item);
+                scan.rewrittenDocuments().add(mainPath);
+                references.put(entry.getKey(), lookups);
+            }
+            isolated.forEach(item -> item.remove("$ref"));
+            paths.setAll(externalPaths);
+        }
+        return references;
+    }
+
+    private static List<PathItemTarget> pathItemChain(ObjectNode item, Map<ObjectNode, PathItemTarget> targets) {
+        List<PathItemTarget> chain = new ArrayList<>();
+        Set<ObjectNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        while (targets.containsKey(item)) {
+            if (!visited.add(item)) {
+                return List.of();
+            }
+            PathItemTarget next = targets.get(item);
+            chain.add(next);
+            item = next.item();
+        }
+        return item.has("$ref") ? List.of() : chain;
+    }
+
+    private static void mergeExternalPathItems(OpenAPI api, Map<String, List<String>> references) {
+        if (api == null || api.getPaths() == null) {
+            return;
+        }
+        references.forEach((path, lookups) -> {
+            for (String lookup : lookups) {
+                PathItem external = resolvePathItem(api.getPaths().remove(lookup), api);
+                if (external == null) {
+                    continue;
+                }
+                PathItem local = api.getPaths().computeIfAbsent(path, ignored -> new PathItem());
+                mergePathItemFields(local, external);
+            }
+        });
+    }
+
+    private static void mergePathItemFields(PathItem local, PathItem external) {
+        Map<PathItem.HttpMethod, Operation> operations = local.readOperationsMap();
+        external.readOperationsMap().forEach((method, operation) -> {
+            if (!operations.containsKey(method)) {
+                local.operation(method, operation);
+            }
+        });
+        if (local.getParameters() == null || local.getParameters().isEmpty()) {
+            local.setParameters(external.getParameters());
+        }
+        if (local.getServers() == null) {
+            local.setServers(external.getServers());
+        }
+        if (local.getSummary() == null) {
+            local.setSummary(external.getSummary());
+        }
+        if (local.getDescription() == null) {
+            local.setDescription(external.getDescription());
+        }
+        if (external.getExtensions() != null) {
+            external.getExtensions().forEach((name, value) -> {
+                if (local.getExtensions() == null || !local.getExtensions().containsKey(name)) {
+                    local.addExtension(name, value);
+                }
+            });
+        }
+    }
+
+    private static void resolveOperationBodies(OpenAPI api) {
+        if (api == null || api.getPaths() == null || api.getComponents() == null) {
+            return;
+        }
+        Components components = api.getComponents();
+        api.getPaths().values().stream().filter(Objects::nonNull).forEach(path -> path.readOperations().forEach(operation -> {
+            operation.setRequestBody(resolveRequestBody(operation.getRequestBody(), components));
+            if (operation.getResponses() != null) {
+                operation.getResponses().replaceAll((status, response) -> resolveResponse(response, components));
+            }
+        }));
+    }
+
+    static RequestBody resolveRequestBody(RequestBody body, Components components) {
+        return resolveComponent(body, components.getRequestBodies(), "#/components/requestBodies/", RequestBody::get$ref);
+    }
+
+    static ApiResponse resolveResponse(ApiResponse response, Components components) {
+        return resolveComponent(response, components.getResponses(), "#/components/responses/", ApiResponse::get$ref);
+    }
+
+    private static boolean resolveLocalPathItems(JsonNode specification) {
+        if (!(specification.get("paths") instanceof ObjectNode paths)) {
+            return false;
+        }
+        Map<String, JsonNode> resolved = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonNode> entry : paths.properties()) {
+            JsonNode path = entry.getValue();
+            if (entry.getKey().startsWith("/") && path instanceof ObjectNode item && item.path("$ref").asText().startsWith("#/")) {
+                ObjectNode merged = mergeLocalPathItem(item, specification);
+                if (merged != item) {
+                    resolved.put(entry.getKey(), merged);
+                }
+            }
+        }
+        // Swagger deserialization drops the sibling operations of a Path Item reference.
+        paths.setAll(resolved);
+        return !resolved.isEmpty();
+    }
+
+    private static ObjectNode mergeLocalPathItem(ObjectNode item, JsonNode specification) {
+        ObjectNode merged = item.objectNode();
+        JsonNode current = item;
+        Set<String> visited = new HashSet<>();
+        while (current.isObject()) {
+            for (Map.Entry<String, JsonNode> field : current.properties()) {
+                if (!"$ref".equals(field.getKey()) && !merged.has(field.getKey())) {
+                    merged.set(field.getKey(), field.getValue());
+                }
+            }
+            JsonNode reference = current.get("$ref");
+            if (reference == null) {
+                return merged;
+            }
+            String ref = reference.asText();
+            if (!ref.startsWith("#")) {
+                return merged.set("$ref", reference);
+            }
+            if (!ref.startsWith("#/") || !visited.add(ref)) {
+                return item;
+            }
+            current = specification.at(URI.create(ref).getFragment());
+        }
+        return item;
+    }
+
+    static PathItem resolvePathItem(PathItem path, OpenAPI api) {
+        return resolveReference(path, PathItem::get$ref, ref -> ref.startsWith("#/paths/")
+                ? componentAt(api.getPaths(), "#/paths/", ref)
+                : componentAt(api.getComponents() == null ? null : api.getComponents().getPathItems(),
+                        "#/components/pathItems/", ref));
+    }
+
+    static List<Parameter> resolveParameters(List<Parameter> parameters, Components components) {
+        return parameters == null ? List.of() : parameters.stream()
+                .map(parameter -> resolveComponent(parameter, components.getParameters(), "#/components/parameters/", Parameter::get$ref))
+                .toList();
+    }
+
+    private static <T> T resolveComponent(T original, Map<String, T> components, String prefix, Function<T, String> reference) {
+        return resolveReference(original, reference, ref -> componentAt(components, prefix, ref));
+    }
+
+    private static <T> T componentAt(Map<String, T> components, String prefix, String ref) {
+        if (components == null || !ref.startsWith(prefix)) {
+            return null;
+        }
+        String key = ref.substring(prefix.length()).replace("~1", "/").replace("~0", "~");
+        return components.get(key);
+    }
+
+    private static <T> T resolveReference(T original, Function<T, String> reference, Function<String, T> lookup) {
+        if (original == null) {
+            return original;
+        }
+        T current = original;
+        String ref = reference.apply(current);
+        if (ref == null) {
+            return original;
+        }
+        Set<String> visited = new HashSet<>();
+        while (ref != null && visited.add(ref)) {
+            current = lookup.apply(ref);
+            if (current == null) {
+                return original;
+            }
+            ref = reference.apply(current);
+        }
+        return ref == null ? current : original;
+    }
+
+    private static List<Reference> documentReferences(JsonNode document, boolean swagger) {
+        return references(document, swagger, NodeKind.OBJECT, null);
+    }
+
+    private static List<Reference> operationReferences(
+            JsonNode document, boolean swagger, SwaggerSpecificationParser.OperationLocation operation) {
+        JsonNode paths = document.path("paths");
+        return operation == null ? references(paths, swagger, NodeKind.PATH_MAP, null)
+                : references(paths.path(operation.path()), swagger, NodeKind.PATH_ITEM, operation.method());
+    }
+
+    private static JsonNode retainWebhooks(JsonNode document, Set<String> names) {
+        if (!(document instanceof ObjectNode root) || !root.hasNonNull("openapi")
+                || !(root.get(WEBHOOKS) instanceof ObjectNode webhooks)) {
+            return document;
+        }
+        ObjectNode view = root.objectNode().setAll(root);
+        if (names.isEmpty()) {
+            view.remove(WEBHOOKS);
+        } else {
+            ObjectNode retained = view.putObject(WEBHOOKS);
+            webhooks.properties().stream().filter(entry -> names.contains(entry.getKey()))
+                    .forEach(entry -> retained.set(entry.getKey(), entry.getValue()));
+        }
+        return view;
+    }
+
+    private static List<Reference> references(JsonNode node, boolean swagger, NodeKind kind, String method) {
+        return references(node, swagger, kind, method, null);
+    }
+
+    private static List<Reference> references(JsonNode node, boolean swagger, NodeKind kind, String method, URI resourceBase) {
+        List<Reference> refs = new ArrayList<>();
+        findReferences(node, swagger, kind, method, resourceBase, refs);
+        return refs;
+    }
+
+    private static void findReferences(
+            JsonNode node, boolean swagger, NodeKind kind, String method, URI resourceBase, List<Reference> refs) {
+        URI resource = !swagger && kind == NodeKind.SCHEMA
+                ? resolveSchemaBase(resourceBase, node) : resourceBase;
+        if (node.isArray()) {
+            NodeKind itemKind = kind == NodeKind.NAMED_MAP ? NodeKind.OBJECT : kind;
+            for (JsonNode item : node) {
+                findReferences(item, swagger, itemKind, method, resource, refs);
+            }
+            return;
+        }
+        for (Map.Entry<String, JsonNode> field : node.properties()) {
+            String name = field.getKey();
+            JsonNode value = field.getValue();
+            if (kind == NodeKind.PATH_ITEM && method != null && HTTP_METHODS.contains(name) && !name.equals(method)) {
+                continue;
+            }
+            if (!kind.isMap() && (name.startsWith("x-") || VALUE_FIELDS.contains(name)
+                    || EXAMPLES.equals(name) && (swagger || value.isArray()))) {
+                continue;
+            }
+            if (!kind.isMap() && "$ref".equals(name) && value.isTextual()) {
+                String ref = value.asText();
+                // Fragment references inside a JSON Schema resource use that resource's root.
+                if (!ref.isEmpty() && !(resource != null && kind == NodeKind.SCHEMA && ref.startsWith("#"))) {
+                    refs.add(new Reference((ObjectNode) node, ref, kind, kind == NodeKind.SCHEMA ? resource : null));
+                }
+            } else if (value.isContainerNode()) {
+                NodeKind child = kind.child(name);
+                findReferences(value, swagger, child, method, (child == NodeKind.SCHEMA || child == NodeKind.SCHEMA_MAP) ? resource : null, refs);
+            }
+        }
+    }
+
+    private enum NodeKind {
+        OBJECT, NAMED_MAP, SCHEMA, SCHEMA_MAP, EXAMPLE, EXAMPLE_MAP, PATH_ITEM, PATH_MAP;
+
+        boolean isMap() {
+            return this == NAMED_MAP || this == SCHEMA_MAP || this == EXAMPLE_MAP || this == PATH_MAP;
+        }
+
+        NodeKind child(String name) {
+            return switch (this) {
+                case NAMED_MAP -> OBJECT;
+                case SCHEMA_MAP -> SCHEMA;
+                case EXAMPLE_MAP, EXAMPLE -> EXAMPLE;
+                case PATH_MAP -> PATH_ITEM;
+                default -> {
+                    if ("schema".equals(name) || this == SCHEMA && SUBSCHEMAS.contains(name)) {
+                        yield SCHEMA;
+                    }
+                    if ("schemas".equals(name) || "definitions".equals(name) || this == SCHEMA && SCHEMA_MAPS.contains(name)) {
+                        yield SCHEMA_MAP;
+                    }
+                    if (EXAMPLES.equals(name)) {
+                        yield EXAMPLE_MAP;
+                    }
+                    if (PATH_MAPS.contains(name)) {
+                        yield PATH_MAP;
+                    }
+                    yield NAMED_OBJECTS.contains(name) ? NAMED_MAP : OBJECT;
+                }
+            };
+        }
+    }
+
+    private static boolean composeSchemaReferences(List<Reference> references) {
+        boolean changed = false;
+        for (Reference reference : references) {
+            ObjectNode schema = reference.node();
+            if (reference.kind() == NodeKind.SCHEMA && schema.has("$ref") && schema.size() > 1) {
+                // Append the reference so JSON Pointers into allOf keep their targets.
+                JsonNode target = schema.remove("$ref");
+                ArrayNode allOf = schema.get("allOf") instanceof ArrayNode existing ? existing : schema.putArray("allOf");
+                allOf.add(schema.objectNode().set("$ref", target));
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static String externalAlias(JsonNode document, String reference) {
+        Set<String> visited = new HashSet<>();
+        String target = reference;
+        while (target != null && target.startsWith("#/") && visited.add(target)) {
+            JsonNode alias = document.at(URI.create(target).getFragment());
+            target = alias.isObject() && alias.size() == 1 ? alias.path("$ref").textValue() : null;
+        }
+        return target == null || target.isEmpty() || target.startsWith("#") ? null : target;
+    }
+
+    private static ReferenceScan collectReferences(
+            Path mainPath, JsonNode root, boolean swagger, ScanPurpose purpose, Map<Path, String> available,
+            SwaggerSpecificationParser.OperationLocation operation) {
+        Map<Path, JsonNode> documents = new LinkedHashMap<>();
+        documents.put(mainPath, root);
+        Set<ReferenceTarget> fragments = new HashSet<>();
+        Map<Path, Set<String>> webhooks = new HashMap<>();
+        Map<Path, List<Reference>> schemaReferences = new HashMap<>();
+        Map<ObjectNode, PathItemTarget> pathItems = new IdentityHashMap<>();
+        Map<ObjectNode, String> aliases = new IdentityHashMap<>();
+        Set<Path> rewrittenDocuments = new HashSet<>();
+        Set<ObjectNode> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<ObjectNode> unresolvedExamples = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<DocumentReference> pending = new ArrayDeque<>();
+        boolean discoveringRoot = purpose == ScanPurpose.ROOT_DISCOVERY;
+        List<Reference> roots = discoveringRoot ? documentReferences(root, swagger) : operationReferences(root, swagger, operation);
+        roots.forEach(ref -> pending.add(new DocumentReference(mainPath, ref)));
+        boolean external = false;
+        while (!pending.isEmpty()) {
+            DocumentReference next = pending.remove();
+            Path path = next.document();
+            Reference current = next.reference();
+            String reference = current.value();
+            if (current.resourceBase() != null) {
+                URI scoped = current.resourceBase().resolve(URI.create(reference)).normalize();
+                if (scoped.equals(current.resourceBase()) || withoutFragment(scoped).equals(current.resourceBase())) {
+                    if (!discoveringRoot) {
+                        current.node().put("$ref", "#" + Objects.toString(scoped.getRawFragment(), ""));
+                        rewrittenDocuments.add(path);
+                    }
+                    continue;
+                }
+                if (!scoped.isAbsolute() && scoped.getAuthority() == null && !scoped.getPath().startsWith("/")) {
+                    reference = scoped.toString();
+                    if (!discoveringRoot) {
+                        current.node().put("$ref", reference);
+                        rewrittenDocuments.add(path);
+                    }
+                }
+            }
+            boolean example = current.kind() == NodeKind.EXAMPLE;
+            boolean local = reference.startsWith("#");
+            URI uri = URI.create(reference);
+            boolean workspaceFile = !uri.isAbsolute() && uri.getAuthority() == null && !uri.getPath().startsWith("/");
+            Path target = local ? path : workspaceFile ? path.resolveSibling(uri.getPath()).normalize() : null;
+            if (target == null || !available.containsKey(target) && !documents.containsKey(target)) {
+                if (discoveringRoot) {
+                    continue;
+                }
+                if (example) {
+                    unresolvedExamples.add(current.node());
+                    continue;
+                }
+                if (target == null) {
+                    throw new SpecificationParserException("Reference '" + reference + "' in '" + path
+                            + "' must point to an uploaded source file");
+                }
+                throw new SpecificationParserException("Missing OpenAPI source file '" + target + "' referenced by '" + path + "'");
+            }
+            if (!documents.containsKey(target)) {
+                String source = available.get(target);
+                JsonNode document = DeserializationUtils.deserializeIntoTree(source, target.toString());
+                if (document == null || document.isNull()) {
+                    if (example && !discoveringRoot) {
+                        unresolvedExamples.add(current.node());
+                        continue;
+                    }
+                    throw new SpecificationParserException("Empty OpenAPI source file '" + target + "'");
+                }
+                documents.put(target, document);
+                if (discoveringRoot) {
+                    documentReferences(document, swagger).forEach(ref -> pending.add(new DocumentReference(target, ref)));
+                }
+            }
+            JsonNode document = documents.get(target);
+            String pointer = uri.getFragment();
+            JsonPointer fragment = pointer != null && pointer.startsWith("/") ? JsonPointer.compile(pointer) : null;
+            JsonNode referencedNode = fragment == null ? document : document.at(fragment);
+            if (referencedNode.isMissingNode() || referencedNode.isNull()) {
+                if (discoveringRoot) {
+                    continue;
+                }
+                if (!example) {
+                    throw new SpecificationParserException("Cannot resolve OpenAPI reference '" + reference + "' in '" + path + "'");
+                }
+                unresolvedExamples.add(current.node());
+                continue;
+            }
+            reachable.add(current.node());
+            external |= !local;
+            if (!discoveringRoot && current.kind() == NodeKind.PATH_ITEM && referencedNode instanceof ObjectNode item) {
+                pathItems.put(current.node(), new PathItemTarget(target, pointer, item));
+            }
+            if (!discoveringRoot && local && !path.equals(mainPath) && fragment != null) {
+                String alias = externalAlias(document, reference);
+                if (alias != null) {
+                    aliases.put(current.node(), alias);
+                    rewrittenDocuments.add(path);
+                }
+            }
+            if ((fragment != null || !local) && fragments.add(new ReferenceTarget(target, pointer, current.kind()))) {
+                if (fragment != null && fragment.matchesProperty(WEBHOOKS) && !fragment.tail().matches()) {
+                    webhooks.computeIfAbsent(target, ignored -> new HashSet<>()).add(fragment.tail().getMatchingProperty());
+                }
+                String method = operation == null ? null : operation.method();
+                URI resource = !swagger && current.kind() == NodeKind.SCHEMA ? enclosingSchemaBase(document, fragment) : null;
+                references(referencedNode, swagger, current.kind(), method, resource)
+                        .forEach(ref -> pending.add(new DocumentReference(target, ref)));
+            }
+            if (current.kind() == NodeKind.SCHEMA && current.node().size() > 1) {
+                schemaReferences.computeIfAbsent(path, ignored -> new ArrayList<>()).add(current);
+            }
+        }
+        // The Swagger resolver can retain a local alias as an invalid reference after bundling.
+        aliases.forEach((node, target) -> node.put("$ref", target));
+        return new ReferenceScan(external, documents, webhooks, schemaReferences, reachable, unresolvedExamples, rewrittenDocuments, pathItems);
+    }
+
+    private static URI enclosingSchemaBase(JsonNode document, JsonPointer fragment) {
+        URI base = null;
+        for (JsonPointer pointer = fragment; pointer != null && !pointer.matches(); pointer = pointer.tail()) {
+            base = resolveSchemaBase(base, document);
+            document = document.isArray() ? document.path(pointer.getMatchingIndex()) : document.path(pointer.getMatchingProperty());
+        }
+        return base;
+    }
+
+    private static URI resolveSchemaBase(URI parent, JsonNode schema) {
+        if (!schema.path("$id").isTextual()) {
+            return parent;
+        }
+        URI id = URI.create(schema.path("$id").asText());
+        return withoutFragment((parent == null ? id : parent.resolve(id)).normalize());
+    }
+
+    private static URI withoutFragment(URI uri) {
+        String value = uri.toString();
+        int fragment = value.indexOf('#');
+        return fragment < 0 ? uri : URI.create(value.substring(0, fragment));
+    }
+
+    private enum ScanPurpose {
+        ROOT_DISCOVERY,
+        OPERATION_EXTRACTION
+    }
+
+    private record ReferenceScan(
+            boolean hasExternalReferences, Map<Path, JsonNode> documents, Map<Path, Set<String>> webhooks,
+            Map<Path, List<Reference>> schemaReferences, Set<ObjectNode> reachable, Set<ObjectNode> unresolvedExamples,
+            Set<Path> rewrittenDocuments, Map<ObjectNode, PathItemTarget> pathItems) {
+    }
+
+    private record PathItemTarget(Path document, String pointer, ObjectNode item) {
+        String referenceFrom(Path source) throws IOException {
+            if (document.equals(source)) {
+                return "#" + Objects.toString(pointer, "");
+            }
+            Path parent = source.getParent() == null ? Path.of("") : source.getParent();
+            try {
+                return new URI(null, null, "./" + parent.relativize(document), pointer).toASCIIString();
+            } catch (URISyntaxException e) {
+                throw new IOException("Cannot address OpenAPI source '" + document + "'", e);
+            }
+        }
+    }
+
+    private record DocumentReference(Path document, Reference reference) {
+    }
+
+    private record Reference(ObjectNode node, String value, NodeKind kind, URI resourceBase) {
+    }
+
+    private record ReferenceTarget(Path path, String pointer, NodeKind kind) {
+    }
+
+    private static Path relativePath(String name) {
+        Path path = Path.of(name).normalize();
+        if (path.isAbsolute() || path.startsWith("..") || path.toString().isEmpty()) {
+            throw new SpecificationParserException("Invalid OpenAPI source file name '" + name + "'");
+        }
+        return path;
+    }
+}

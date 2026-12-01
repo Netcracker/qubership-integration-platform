@@ -114,10 +114,7 @@ At the right top the next operation is available only for <ins>Web UI</ins>:
 ### View Specifications
 When particular specification group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
 
-- **Name** - specification name, which is also considered as a version. Specification name **must be unique** inside of
-  API Specification group for any type of service. For **Swagger** and **AsyncAPI** specifications, version is retrieved
-  from the appropriate _"version"_ parameter in the specification file. For **WSDL, GraphQL, Protobuf** specifications -
-  _filename_ will be considered as a specification version.
+- **Name** - the API version, which must be unique in its group. See [API version selection](../readme.md#api-version-selection).
 - **Status** - API Specification status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
   - 🟢 _**In Use**_ - status indicates that API Specification is utilized within at least one chain.
@@ -225,9 +222,10 @@ To add API specification into existing specification group:
 2. There are two options to add API Specification:
     - **Import File** - on this tab you can import file with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
     > ℹ️ **Notes:**
+    >
     > - API Specification **version must be unique inside of API Specification group for any type of service**. Import of API Specification with non-unique version will result in version duplication error.
     > - OpenAPI 3.2.0 specifications are imported using the OpenAPI 3.1 parser. Features available only in OpenAPI 3.2.0 are not supported and are dropped during import. The system shows a warning notification when this happens.
-    > - For **WSDL/GraphQL** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
+    > - See [API version selection](../readme.md#api-version-selection) for supported filenames.
 
     - **Import from Chains** - on this tab, it is possible to select existing [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) endpoint, configured within a particular chain and create API Specification from it.
     > ℹ️ Checked _**"External routes only"**_ parameter allows to create specification only from chains with external [HTTP Triggers](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md).

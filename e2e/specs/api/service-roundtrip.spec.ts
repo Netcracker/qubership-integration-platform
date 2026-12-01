@@ -1,42 +1,6 @@
 /**
- * A service archive the catalog exported imports back into the catalog.
- *
- * `fixtures/services/service-roundtrip.zip` holds the unmodified bytes `GET /v1/export/system`
- * returned on September 24, 2026, for three services created through the API:
- *
- * - an `EXTERNAL` service with the specification group `r6-adj.dotted.grp`, holding
- *   `widgets.openapi.yaml` (version `1.0.0`) and `widgets-v2.openapi.yaml` (version `2.0.0`);
- * - an `INTERNAL` service with an active environment and the group `orders`, holding
- *   `orders.openapi.yaml`. The environment comes first because a specification import into an
- *   `INTERNAL` service with none fails in `OperationParserService.resolveEnvironments`;
- * - an `IMPLEMENTED` service with no specification.
- *
- * The archive is committed rather than exported per run, so the case also checks that today's
- * importer reads an export made at the `[100, 101, 102]` service migration floor. Its ids and
- * names are fixed, so they cannot carry the run token: the case deletes whatever holds those ids
- * before importing, and that delete collects the residue of a run that died mid-case. The fixed ids
- * also make two suite runs against one stack delete and import the same services, which is one
- * more reason the suite allows one run per stack at a time.
- *
- * The archive predates the `cip` format (#839): its entries end in `.qip.yaml` and its `$schema`
- * values use the old `http://qubership.org/schemas/product/qip/` prefix. So the case also checks
- * that an archive in the old format imports, and that the export renames each entry to `.cip.yaml`
- * and moves its `$schema` to the new prefix with nothing else changed. The importer finds external
- * services by the `.service.` part of the name and does not check their `$schema`, so the case
- * does not reach the legacy name and URI checks for chains, context services, and MCP services;
- * the runtime-catalog unit tests cover those.
- *
- * The group name, the specification version, and the resource directory each put a dot into an
- * entry name, as in `<id>-r6-adj.dotted.grp.specification-group.cip.yaml`. A reader that takes the
- * text after the first dot as the type suffix reads `dotted` there, and the catalog writes such
- * entries with no extension involved.
- *
- * This is a catalog round trip; the VS Code extension takes no part in it. Whether the catalog
- * imports what the extension writes is `specs/api/extension-output.spec.ts`. That spec leaves the
- * extension's INTERNAL service golden out for the sake of this case: both files sit in the
- * parallel-safe `api` project, and a one-document service imported under this case's `INTERNAL` id
- * would race the exact 3-row import and 11-entry export asserted below, while each teardown deleted
- * the other's subject. The extension's own integration suite checks that golden instead.
+ * Imports the frozen .qip.yaml catalog export, then checks the API documents and source bytes
+ * written by the current export. The dotted group and version names exercise filename discovery.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -76,17 +40,22 @@ const ENTRIES = [
   `services/${IMPLEMENTED}/${IMPLEMENTED}.service.qip.yaml`,
 ].sort();
 
-/** The name the catalog exports a committed entry under. */
 function exportedEntry(entry: string): string {
-  return entry.replace(/\.qip\.yaml$/, ".cip.yaml");
+  return entry
+    .replace(/\.specification-group\.qip\.yaml$/, ".api-group.qip.yaml")
+    .replace(/\.specification\.qip\.yaml$/, ".api.qip.yaml")
+    .replace(/\.qip\.yaml$/, ".cip.yaml");
 }
 
-/** The text the catalog exports for a committed entry: only the `$schema` prefix moves. */
-function exportedText(text: string): string {
-  return text.replace(
-    /^(\$schema: ")http:\/\/qubership\.org\/schemas\/product\/qip\//m,
-    `$1${SCHEMA_BASE_URL}`,
-  );
+interface LegacyDocument {
+  id: string;
+  name: string;
+  content: Record<string, unknown> & {
+    parentId?: string;
+    integrationSystemType?: string;
+    operations?: Array<{ id: string; name: string; path: string; method: string }>;
+    specificationSources?: Array<{ id: string; name: string; fileName: string; mainSource: boolean }>;
+  };
 }
 
 interface ServiceWant {
@@ -146,17 +115,42 @@ test.describe("service round trip", { tag: ["@catalog"] }, () => {
         }
       }
 
-      // The export of what the import wrote matches the committed archive entry for entry, in the
-      // `cip` format, so the environments, the operations, and the specification sources came back
-      // unchanged too.
       const exported = await catalog.exportSystems(IDS);
       expect(await entryNames(exported)).toEqual(ENTRIES.map(exportedEntry).sort());
       for (const entry of ENTRIES) {
         const actual = await entryText(exported, exportedEntry(entry));
-        const expected = exportedText(await entryText(committed, entry));
-        // The catalog rewrites its own documents and may quote them differently; a specification source is copied as is.
-        if (entry.endsWith(".qip.yaml")) expect(yaml.load(actual), entry).toEqual(yaml.load(expected));
-        else expect(actual, entry).toBe(expected);
+        const original = await entryText(committed, entry);
+        if (!entry.endsWith(".qip.yaml")) {
+          expect(actual, entry).toBe(original);
+          continue;
+        }
+
+        const { id, name, content } = yaml.load(original) as LegacyDocument;
+        const doc = yaml.load(actual);
+        if (entry.endsWith(".service.qip.yaml")) {
+          const { integrationSystemType, ...kept } = content;
+          expect(doc, entry).toEqual({
+            id, name, $schema: `${SCHEMA_BASE_URL}${integrationSystemType?.toLowerCase()}-service`, content: kept,
+          });
+        } else if (entry.endsWith(".specification-group.qip.yaml")) {
+          const serviceId = content.parentId!;
+          expect(doc, entry).toMatchObject({
+            id, name, $schema: `${SCHEMA_BASE_URL}api-group`,
+            content: { ...content, apis: EXPECTED[serviceId].groups[id].models },
+          });
+        } else {
+          expect(doc, entry).toMatchObject({
+            id, name, $schema: `${SCHEMA_BASE_URL}api`,
+            content: {
+              version: content.version,
+              specificationType: "openapi",
+              specifications: content.specificationSources?.map(({ id, name, fileName, mainSource }) =>
+                ({ id, name, filePath: fileName, isRoot: mainSource })),
+              operations: content.operations?.map(({ id, name, method, path }) =>
+                ({ id, name, path, type: "openapi", method: method.toLowerCase() })),
+            },
+          });
+        }
       }
     } finally {
       // Deletes every fixed id rather than a listing, so a failed read cannot replace the case's own failure.

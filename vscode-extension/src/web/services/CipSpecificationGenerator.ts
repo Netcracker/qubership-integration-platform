@@ -1,20 +1,8 @@
 import { CIP_SCHEMA_URLS } from "./cipSchemas";
+import { OPENAPI_HTTP_METHODS, type OpenApiOperationLocation } from "../api-services/parsers/parserTypes";
+import { SUBSCHEMA_KEYWORDS } from "../api-services/parsers/openApiSubschemaKeywords";
 
 export class CipSpecificationGenerator {
-  // OpenAPI 3.0/3.1 path-item methods. `trace` matches the backend
-  // (`PathItem.readOperations()`). `query` is omitted on purpose: it is a
-  // 3.2-only method that the backend drops via swagger-parser 2.1.x.
-  private static readonly HTTP_METHODS = [
-    "get",
-    "post",
-    "put",
-    "delete",
-    "patch",
-    "head",
-    "options",
-    "trace",
-  ];
-
   private static buildSpecification(
     specId: string,
     name: string,
@@ -85,6 +73,7 @@ export class CipSpecificationGenerator {
   static buildOperationsFromOpenApi(
     openApiSpec: any,
     specificationId: string,
+    selected?: OpenApiOperationLocation,
   ): any[] {
     // Determine OpenAPI version and convert Swagger 2.0 to OpenAPI 3.0 if needed
     const isOpenApi3 =
@@ -106,10 +95,20 @@ export class CipSpecificationGenerator {
 
     if (processedSpec.paths) {
       for (const [path, pathItem] of Object.entries(processedSpec.paths)) {
-        const pathItemObj = pathItem as any;
+        if (selected && selected.path !== path) {
+          continue;
+        }
+        const pathItemObj = this.resolveReferencedObject(
+          pathItem,
+          processedSpec,
+        );
 
+        const pathParameters = (pathItemObj.parameters ?? []).map((parameter: any) =>
+          this.resolveReferencedObject(parameter, processedSpec),
+        );
         for (const [method, operation] of Object.entries(pathItemObj)) {
-          if (this.HTTP_METHODS.includes(method.toLowerCase())) {
+          const verb = method.toLowerCase();
+          if (OPENAPI_HTTP_METHODS.has(verb) && (!selected || selected.method === verb)) {
             const operationObj = operation as any;
             const cipOperation = this.createCipOperation(
               operationObj,
@@ -117,6 +116,7 @@ export class CipSpecificationGenerator {
               path,
               processedSpec,
               specificationId,
+              pathParameters,
             );
             operations.push(cipOperation);
           }
@@ -136,16 +136,32 @@ export class CipSpecificationGenerator {
     path: string,
     openApiSpec: any,
     specificationId: string,
+    pathParameters: any[],
   ): any {
+    if (Array.isArray(operation.parameters)) {
+      operation = {
+        ...operation,
+        parameters: operation.parameters.map((parameter: any) =>
+          this.resolveReferencedObject(parameter, openApiSpec),
+        ),
+      };
+    }
     const operationId =
       operation.operationId || this.generateOperationId(method, path);
+    const parameters = [...(operation.parameters ?? []), ...pathParameters.filter(
+      (parameter) => !operation.parameters?.some(
+        (override: any) => override.in === parameter.in && override.name === parameter.name,
+      ),
+    )];
 
     return {
       id: `${specificationId}-${operationId}`,
       name: operationId,
+      summary: operation.summary,
+      isDeprecated: operation.deprecated,
       method: method,
       path: path,
-      specification: this.reorderSpecificationFields(operation),
+      specification: this.reorderSpecificationFields(parameters.length ? { ...operation, parameters } : operation),
       requestSchema: this.createRequestSchema(operation, openApiSpec),
       responseSchemas: this.createResponseSchemas(operation, openApiSpec),
     };
@@ -224,8 +240,13 @@ export class CipSpecificationGenerator {
       paramObj.schema = {};
     }
 
-    paramObj.required = param.required;
-    paramObj.description = param.description;
+    const defaultStyle = param.in === "path" || param.in === "header" ? "simple" : "form";
+    paramObj.style = param.style ?? defaultStyle;
+    paramObj.explode = param.explode ?? (paramObj.style === "form");
+    paramObj.required = param.required ?? (param.in === "path");
+    if (param.description !== undefined) {
+      paramObj.description = param.description;
+    }
 
     return paramObj;
   }
@@ -265,9 +286,8 @@ export class CipSpecificationGenerator {
 
     // Handle parameters (only path, query, header parameters)
     if (operation.parameters && operation.parameters.length > 0) {
-      const nonBodyParams = operation.parameters.filter(
-        (param: any) =>
-          param.in && ["path", "query", "header"].includes(param.in),
+      const nonBodyParams = operation.parameters.filter((parameter: any) =>
+        ["path", "query", "header"].includes(parameter.in),
       );
       if (nonBodyParams.length > 0) {
         requestSchema.parameters = nonBodyParams.map((param: any) =>
@@ -277,14 +297,16 @@ export class CipSpecificationGenerator {
     }
 
     // Handle requestBody (OpenAPI 3.0)
-    if (operation.requestBody && operation.requestBody.content) {
+    const requestBody = this.resolveReferencedObject(
+      operation.requestBody,
+      openApiSpec,
+    );
+    if (requestBody?.content) {
       // Sort content types for consistent order
-      const sortedContentTypes = Object.keys(
-        operation.requestBody.content,
-      ).sort();
+      const sortedContentTypes = Object.keys(requestBody.content).sort();
 
       for (const contentType of sortedContentTypes) {
-        const content = operation.requestBody.content[contentType] as any;
+        const content = requestBody.content[contentType] as any;
         if (content.schema) {
           // For requestSchema always do full expansion
           requestSchema[contentType] = this.expandSchema(
@@ -320,7 +342,10 @@ export class CipSpecificationGenerator {
       );
 
       for (const statusCode of sortedStatusCodes) {
-        const response = operation.responses[statusCode] as any;
+        const response = this.resolveReferencedObject(
+          operation.responses[statusCode],
+          openApiSpec,
+        );
         responseSchemas[statusCode] = {};
 
         if (response.content) {
@@ -353,13 +378,16 @@ export class CipSpecificationGenerator {
     openApiSpec: any,
     schemaName?: string,
     visited: Set<string> = new Set(),
-    definitions: Record<string, any> = {},
+    definitions: Record<string, any> = Object.create(null),
   ): any {
     if (!schema) {
       return {};
     }
 
     if (schema.$ref) {
+      if (visited.has(schema.$ref)) {
+        throw new Error(`Circular OpenAPI reference "${schema.$ref}"`);
+      }
       const resolvedSchema = this.resolveRef(schema.$ref, openApiSpec);
       const refSchemaName = this.extractSchemaNameFromRef(schema.$ref);
       const newVisited = new Set(visited);
@@ -373,11 +401,17 @@ export class CipSpecificationGenerator {
       );
     }
 
+    if (schema.type === "array" && schema.items?.$ref && Object.keys(schema.items).length === 1) {
+      const itemRef = schema.items.$ref;
+      schema = { ...schema, items: this.resolveRef(itemRef, openApiSpec) };
+      schemaName = this.extractSchemaNameFromRef(itemRef) ?? "Schema";
+    }
+
     const expandedSchema = this.expandSchemaInternal(
       schema,
       openApiSpec,
       schemaName,
-      new Set(visited),
+      new Set(),
       definitions,
       true,
     );
@@ -422,52 +456,24 @@ export class CipSpecificationGenerator {
       );
     }
 
-    if (schema.properties) {
-      expanded.properties = {};
-      for (const [key, prop] of Object.entries(schema.properties)) {
-        expanded.properties[key] = this.expandProperty(
-          prop,
+    for (const key of ["properties", "patternProperties"] as const) {
+      if (schema[key]) {
+        expanded[key] = Object.fromEntries(Object.entries(schema[key]).map(([name, property]) => [
+          name,
+          this.expandProperty(property, openApiSpec, visited, definitions),
+        ]));
+      }
+    }
+
+    for (const keyword of SUBSCHEMA_KEYWORDS) {
+      if (schema[keyword] !== undefined) {
+        expanded[keyword] = this.expandProperty(
+          schema[keyword],
           openApiSpec,
           visited,
           definitions,
         );
       }
-    }
-
-    if (schema.items) {
-      expanded.items = this.expandProperty(
-        schema.items,
-        openApiSpec,
-        visited,
-        definitions,
-      );
-    }
-
-    if (schema.allOf) {
-      expanded.allOf = schema.allOf.map((item: any) =>
-        this.expandProperty(item, openApiSpec, visited, definitions),
-      );
-    }
-
-    if (schema.anyOf) {
-      expanded.anyOf = schema.anyOf.map((item: any) =>
-        this.expandProperty(item, openApiSpec, visited, definitions),
-      );
-    }
-
-    if (schema.oneOf) {
-      expanded.oneOf = schema.oneOf.map((item: any) =>
-        this.expandProperty(item, openApiSpec, visited, definitions),
-      );
-    }
-
-    if (schema.additionalProperties !== undefined) {
-      expanded.additionalProperties = this.expandProperty(
-        schema.additionalProperties,
-        openApiSpec,
-        visited,
-        definitions,
-      );
     }
 
     return expanded;
@@ -483,66 +489,13 @@ export class CipSpecificationGenerator {
       return prop;
     }
 
-    if (prop.$ref) {
-      return this.convertRefToDefinition(
-        prop.$ref,
-        openApiSpec,
-        visited,
-        definitions,
-      );
-    }
-
-    const expanded: any = { ...prop };
-
-    if (prop.properties) {
-      expanded.properties = {};
-      for (const [key, value] of Object.entries(prop.properties)) {
-        expanded.properties[key] = this.expandProperty(
-          value,
-          openApiSpec,
-          visited,
-          definitions,
-        );
-      }
-    }
-
-    if (prop.items) {
-      expanded.items = this.expandProperty(
-        prop.items,
-        openApiSpec,
-        visited,
-        definitions,
-      );
-    }
-
-    if (prop.allOf) {
-      expanded.allOf = prop.allOf.map((item: any) =>
+    if (Array.isArray(prop)) {
+      return prop.map((item: unknown) =>
         this.expandProperty(item, openApiSpec, visited, definitions),
       );
     }
 
-    if (prop.anyOf) {
-      expanded.anyOf = prop.anyOf.map((item: any) =>
-        this.expandProperty(item, openApiSpec, visited, definitions),
-      );
-    }
-
-    if (prop.oneOf) {
-      expanded.oneOf = prop.oneOf.map((item: any) =>
-        this.expandProperty(item, openApiSpec, visited, definitions),
-      );
-    }
-
-    if (prop.additionalProperties !== undefined) {
-      expanded.additionalProperties = this.expandProperty(
-        prop.additionalProperties,
-        openApiSpec,
-        visited,
-        definitions,
-      );
-    }
-
-    return expanded;
+    return this.expandSchemaInternal(prop, openApiSpec, undefined, visited, definitions, false);
   }
 
   private static convertRefToDefinition(
@@ -556,7 +509,7 @@ export class CipSpecificationGenerator {
       return { $ref: ref };
     }
 
-    if (!definitions[schemaName]) {
+    if (!Object.prototype.hasOwnProperty.call(definitions, schemaName)) {
       if (visited.has(ref)) {
         return { $ref: `#/definitions/${schemaName}` };
       }
@@ -568,13 +521,13 @@ export class CipSpecificationGenerator {
       const resolutionRef = isDefinitionRef
         ? `#/components/schemas/${schemaName}`
         : ref;
-      const resolvedSchema = this.resolveRef(resolutionRef, openApiSpec);
+      const resolvedSchema = this.findRef(resolutionRef, openApiSpec);
 
-      if (!resolvedSchema || Object.keys(resolvedSchema).length === 0) {
+      if (resolvedSchema === undefined || resolvedSchema === null) {
         return { $ref: `#/definitions/${schemaName}` };
       }
 
-      definitions[schemaName] = this.expandSchemaInternal(
+      definitions[schemaName] = typeof resolvedSchema === "boolean" ? resolvedSchema : this.expandSchemaInternal(
         resolvedSchema,
         openApiSpec,
         schemaName,
@@ -608,26 +561,52 @@ export class CipSpecificationGenerator {
     return undefined;
   }
 
+  private static resolveReferencedObject(value: any, openApiSpec: any): any {
+    const visited = new Set<string>();
+    while (typeof value?.$ref === "string" && value.$ref.startsWith("#/")) {
+      const { $ref, ...fields } = value;
+      if (visited.has($ref)) {
+        throw new Error(`Circular OpenAPI reference "${$ref}"`);
+      }
+      visited.add($ref);
+      const target = this.findRef($ref, openApiSpec);
+      if (!target || typeof target !== "object") {
+        throw new Error(`Cannot resolve OpenAPI reference "${$ref}"`);
+      }
+      value = { ...target, ...fields };
+    }
+    return value;
+  }
+
   /**
    * Resolves schema reference
    */
   private static resolveRef(ref: string, openApiSpec: any): any {
+    return this.findRef(ref, openApiSpec) ?? {};
+  }
+
+  private static findRef(ref: string, openApiSpec: any): any {
     if (!ref.startsWith("#/")) {
-      return {};
+      return undefined;
     }
 
-    const path = ref.substring(2).split("/");
+    const path = decodeURIComponent(ref.substring(2)).split("/");
     let current = openApiSpec;
 
     for (const segment of path) {
-      if (current && typeof current === "object" && segment in current) {
-        current = current[segment];
+      const key = segment.replace(/~1/g, "/").replace(/~0/g, "~");
+      if (
+        current &&
+        typeof current === "object" &&
+        Object.prototype.hasOwnProperty.call(current, key)
+      ) {
+        current = current[key];
       } else {
-        return {};
+        return undefined;
       }
     }
 
-    return current || {};
+    return current;
   }
 
   /**
@@ -672,7 +651,7 @@ export class CipSpecificationGenerator {
         const openApiPathItem: any = {};
 
         for (const [method, operation] of Object.entries(pathItem as any)) {
-          if (this.HTTP_METHODS.includes(method.toLowerCase())) {
+          if (OPENAPI_HTTP_METHODS.has(method.toLowerCase())) {
             openApiPathItem[method] = this.convertSwagger2Operation(
               operation as any,
               swagger2Spec,

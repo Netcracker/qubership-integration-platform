@@ -31,6 +31,8 @@ import org.qubership.integration.platform.runtime.catalog.model.system.Integrati
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.ImportSystemStatus;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.ChainService;
@@ -102,6 +104,8 @@ class SystemExportImportServiceTest {
     ChainService chainService;
     @Mock
     SpecificationGroupService specificationGroupService;
+    @Mock
+    ImportedOperationIds importedOperationIds;
 
     @InjectMocks
     SystemExportImportService service;
@@ -145,6 +149,32 @@ class SystemExportImportServiceTest {
         assertEquals("", result.getMessage());
         verify(systemService).update(deserialized);
         verify(systemService, never()).create(any(), anyBoolean());
+    }
+
+    @Test
+    void archiveAddsVersionToExistingGroupIdentifiedById() throws IOException {
+        File file = mock(File.class);
+        IntegrationSystem current = buildSystem(IntegrationSystemType.INTERNAL);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("payments").name("Payments").build();
+        current.addSpecificationGroup(currentGroup);
+        currentGroup.addSystemModel(SystemModel.builder().id("v1").name("Version 1").version("1").build());
+        currentGroup.addSystemModel(SystemModel.builder().id("v2").name("Version 2").version("2").api(true).build());
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.INTERNAL);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("payments").name("Payments API").build();
+        imported.addSpecificationGroup(importedGroup);
+        importedGroup.addSystemModel(SystemModel.builder().id("v3").name("Version 3").version("3").api(true).build());
+
+        when(yamlMapper.readTree(file)).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
+        when(serviceDeserializer.deserializeSystem(file)).thenReturn(imported);
+        when(systemService.getByIdOrNull(SYSTEM_ID)).thenReturn(current);
+        executeTransaction();
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        assertEquals(List.of("v1", "v2", "v3"), currentGroup.getSystemModels().stream().map(SystemModel::getId).toList());
+        assertEquals(currentGroup, currentGroup.getSystemModels().getLast().getSpecificationGroup());
     }
 
     @Test

@@ -53,9 +53,9 @@ public class ImportConfigFactory {
                     chains.put(id, configuration);
                 } else if (schemas.isService(schema)) {
                     services.put(id, configuration);
-                } else if (schemas.isSpecificationGroup(schema)) {
+                } else if (schemas.isSpecificationGroup(schema) || schemas.isApiGroup(schema)) {
                     specificationGroups.put(id, configuration);
-                } else if (schemas.isSpecification(schema)) {
+                } else if (schemas.isSpecification(schema) || schemas.isApi(schema)) {
                     specifications.put(id, configuration);
                 } else if (schemas.isContextService(schema)) {
                     contextServices.put(id, configuration);

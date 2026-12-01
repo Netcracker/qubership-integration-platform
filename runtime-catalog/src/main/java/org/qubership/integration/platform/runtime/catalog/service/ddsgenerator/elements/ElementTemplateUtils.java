@@ -22,8 +22,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.runtime.catalog.model.dds.TemplateSchema;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.service.OperationService;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor.Schemas;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -55,13 +55,13 @@ public class ElementTemplateUtils {
         if (!operationPresent) {
             return;
         }
-        Operation operation;
+        Schemas schemas;
         try {
-            operation = operationService.getOperation(operationId);
+            schemas = operationService.getOperationWithSchemas(operationId, false).schemas();
         } catch (EntityNotFoundException e) {
             return;
         }
-        Map<String, JsonNode> requestSchema = operation.getRequestSchema();
+        Map<String, JsonNode> requestSchema = schemas.requestSchema();
 
         if (requestSchema != null) {
             for (Map.Entry<String, JsonNode> entry : requestSchema.entrySet()) {
@@ -74,7 +74,7 @@ public class ElementTemplateUtils {
             }
         }
 
-        Map<String, JsonNode> responseSchema = operation.getResponseSchemas();
+        Map<String, JsonNode> responseSchema = schemas.responseSchemas();
         if (responseSchema != null) {
             for (Map.Entry<String, JsonNode> entry : responseSchema.entrySet()) {
                 String responseCode = entry.getKey();

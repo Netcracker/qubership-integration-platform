@@ -92,20 +92,15 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
   } = useAsyncRequest(async () => {
     if (!system || !systemId) throw new Error("No system");
     const values = (await form.validateFields()) as ServiceFormValues;
-    const payload = {
-      ...system,
+    const parameters = {
       name: values.name,
       description: values.description,
-      type: system.type,
       labels: [
         ...technicalLabels.map((name) => ({ name, technical: true })),
         ...userLabels.map((name) => ({ name, technical: false })),
       ],
     };
-    const updated: IntegrationSystem = await api.updateService(
-      systemId,
-      payload,
-    );
+    const updated = await api.updateService(systemId, parameters, system);
     setSystem(updated);
     serviceCache[systemId] = updated;
     return updated;

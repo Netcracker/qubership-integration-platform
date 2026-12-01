@@ -61,10 +61,17 @@ export interface FileApi {
 
   getSpecificationFiles(serviceFileUri: Uri): Promise<string[]>;
 
+  getServiceSpecificationFiles?(serviceFileUri: Uri): Promise<{
+    groups: string[];
+    apis: string[];
+  }>;
+
   // File operations
   writeFile(fileUri: Uri, data: Uint8Array): Promise<void>;
 
   readFileContent(fileUri: Uri): Promise<string>;
+
+  readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
 
   deleteFile(fileUri: Uri): Promise<void>;
 

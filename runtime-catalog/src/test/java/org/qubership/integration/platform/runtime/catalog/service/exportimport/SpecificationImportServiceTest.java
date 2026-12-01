@@ -18,7 +18,6 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ConfigParameterService;
 import org.qubership.integration.platform.runtime.catalog.service.SpecificationGroupService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemBaseService;
@@ -33,7 +32,6 @@ import static java.util.Collections.emptySet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
@@ -58,8 +56,6 @@ class SpecificationImportServiceTest {
     @Mock
     private SpecificationGroupRepository specificationGroupRepository;
     @Mock
-    private SpecificationSourceRepository specificationSourceRepository;
-    @Mock
     private ConfigParameterService configParameterService;
     @Mock
     private ProtocolExtractionService protocolExtractionService;
@@ -77,7 +73,7 @@ class SpecificationImportServiceTest {
     @BeforeEach
     void setUp() {
         importService = new SpecificationImportService(operationParserService, specificationGroupRepository,
-                specificationSourceRepository, configParameterService, protocolExtractionService,
+                configParameterService, protocolExtractionService,
                 new ObjectMapper(), systemBaseService, systemModelService, specificationGroupService,
                 transactionHandler, null);
     }
@@ -99,7 +95,7 @@ class SpecificationImportServiceTest {
     }
 
     private void givenParseFails(Throwable failure) {
-        when(operationParserService.parse(anyString(), anyString(), any(), anyBoolean(), anySet(), any()))
+        when(operationParserService.parse(anyString(), anyString(), any(), any(), anySet(), any()))
                 .thenReturn(CompletableFuture.failedFuture(failure));
     }
 
@@ -190,6 +186,7 @@ class SpecificationImportServiceTest {
 
         importService.importSpecification(GROUP_ID, specificationFiles(), true);
 
+        verify(specificationGroupService, never()).delete(anyString());
         assertThat(storedStatus())
                 .contains("1.0.0")
                 .contains("\"business\":true");
@@ -200,7 +197,7 @@ class SpecificationImportServiceTest {
     void aRollbackThatFailsDoesNotReplaceTheReportedCause() {
         SystemModel model = new SystemModel();
         model.setId("system-1-group-1.0.0");
-        when(operationParserService.parse(anyString(), anyString(), any(), anyBoolean(), anySet(), any()))
+        when(operationParserService.parse(anyString(), anyString(), any(), any(), anySet(), any()))
                 .thenReturn(CompletableFuture.completedFuture(model));
         doThrow(new SystemModelLibraryGenerationException("Failed to compile code.", new IllegalStateException("javac")))
                 .when(systemModelService).patchModelWithCompiledLibrary(model);

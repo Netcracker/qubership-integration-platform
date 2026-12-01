@@ -504,12 +504,12 @@ export class VSCodeExtensionApi implements Api {
 
   updateService = async (
     systemId: string,
-    service: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem> => {
     return <IntegrationSystem>(
       await this.sendMessageToExtension("updateService", {
         id: systemId,
-        service,
+        service: changes,
       })
     ).payload;
   };

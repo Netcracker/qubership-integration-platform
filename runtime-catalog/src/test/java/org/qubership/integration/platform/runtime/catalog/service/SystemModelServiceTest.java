@@ -11,6 +11,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,7 +44,6 @@ class SystemModelServiceTest {
         model.setId(MODEL_ID);
         group.addSystemModel(model);
         when(systemModelRepository.findById(MODEL_ID)).thenReturn(Optional.of(model));
-        when(elementHelperService.isSystemModelUsedByElement(MODEL_ID)).thenReturn(false);
 
         Optional<SystemModel> deleted = systemModelService.deleteSystemModelByIdIfExists(MODEL_ID);
 
@@ -51,6 +51,7 @@ class SystemModelServiceTest {
         assertThat(group.getSystemModels())
                 .as("a model left in the group's collection is re-persisted by the cascade")
                 .isEmpty();
+        verify(elementHelperService).isSpecificationUsedByElement(null, List.of(model));
         verify(systemModelRepository).delete(model);
     }
 

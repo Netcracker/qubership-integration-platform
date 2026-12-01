@@ -406,9 +406,16 @@ export interface Api {
 
   getService(id: string): Promise<IntegrationSystem>;
 
+  /**
+   * Update the edited fields of a service.
+   *
+   * @param changes - Every edited value. These values override any matching fields in `current`.
+   * @param current - Existing values for other fields required by the catalog PUT. VS Code uses only `changes`.
+   */
   updateService(
     id: string,
-    data: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
+    current?: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem>;
 
   getContextServices(): Promise<ContextSystem[]>;

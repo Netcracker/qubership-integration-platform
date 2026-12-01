@@ -49,6 +49,8 @@ public class ExportImportConstants {
     @Deprecated
     public static final String SPECIFICATION_FILE_PREFIX = "specification-";
     public static final String SPECIFICATION_FILE_POSTFIX = ".specification.";
+    public static final String API_GROUP_FILE_POSTFIX = ".api-group.";
+    public static final String API_FILE_POSTFIX = ".api.";
     public static final String YAML_FILE_NAME_POSTFIX = ".yaml";
     public static final String JSON_FILE_NAME_POSTFIX = ".json";
     public static final String API_SPECIFICATION_SUFFIX = "-specification-";

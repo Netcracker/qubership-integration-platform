@@ -21,6 +21,7 @@ import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
@@ -58,6 +59,9 @@ public class ExportImportUtils {
     private static final String EXPORT_FILE_APP_NAME = "cip";
     // Import also accepts this segment, which file names carried before the move to the CIP namespace.
     private static final String LEGACY_EXPORT_FILE_APP_NAME = "qip";
+
+    private static final List<String> SYSTEM_FILE_KINDS = List.of(
+            SERVICE_YAML_NAME_POSTFIX, CONTEXT_SERVICE_YAML_NAME_POSTFIX, MCP_SERVICE_YAML_NAME_POSTFIX);
 
     public static String generateArchiveExportName() {
         DateFormat dateFormat = new SimpleDateFormat(DATE_TIME_FORMAT_PATTERN);
@@ -242,6 +246,14 @@ public class ExportImportUtils {
         return SOURCE_YAML_NAME_PREFIX + id;
     }
 
+    public static String generateApiFileExportName(String id) {
+        return exportFileName(id, API_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+    }
+
+    public static String generateApiGroupFileExportName(String id) {
+        return exportFileName(id, API_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+    }
+
     public static String generateSpecificationGroupFileExportName(String id, boolean isLegacyExport) {
         return isLegacyExport
                 ? SPECIFICATION_GROUP_FILE_PREFIX + id + "." + YAML_EXTENSION
@@ -285,6 +297,9 @@ public class ExportImportUtils {
     }
 
     public static String getFullSpecificationFileName(SpecificationSource source) {
+        if (source.getArchiveFilePath() != null) {
+            return source.getArchiveFilePath();
+        }
         return generateSourceExportDir(source.getSystemModel().getId())
                + File.separator + getSpecificationFileName(source);
     }
@@ -302,9 +317,9 @@ public class ExportImportUtils {
         if (Files.exists(start)) {
             try (Stream<Path> sp = Files.walk(start)) {
                 return sp.filter(Files::isRegularFile)
+                        .filter(file -> !isResourcePath(start.relativize(file)))
                         .map(Path::toFile)
-                        .filter(f -> (f.getName().startsWith(SERVICE_YAML_NAME_PREFIX) && f.getName().endsWith(YAML_EXTENSION))
-                                     || f.getName().contains(yamlPostfix))
+                        .filter(file -> isSystemFile(file.getName(), yamlPostfix))
                         .collect(Collectors.toList());
             }
         }
@@ -312,12 +327,40 @@ public class ExportImportUtils {
         return Collections.emptyList();
     }
 
-    public static String extractSystemIdFromFileName(File systemFile) {
-        if (systemFile.getName().startsWith(SERVICE_YAML_NAME_PREFIX)) {
-            return systemFile.getName().substring(SERVICE_YAML_NAME_PREFIX.length(), systemFile.getName().lastIndexOf("."));
-        } else {
-            return systemFile.getName().substring(0, systemFile.getName().indexOf("."));
+    private static boolean isResourcePath(Path path) {
+        for (int index = 1; index < path.getNameCount() - 1; index++) {
+            String folder = path.getName(index).toString();
+            if (folder.equals("resources") || folder.startsWith(SOURCE_YAML_NAME_PREFIX)) {
+                return true;
+            }
         }
+        return false;
+    }
+
+    private static boolean isSystemFile(String fileName, String kind) {
+        if (ServiceDocument.fileKindStart(fileName, kind) >= 0) {
+            return true;
+        }
+        if (!isYamlFile(fileName)
+                || Stream.concat(SYSTEM_FILE_KINDS.stream(),
+                                Stream.of(API_GROUP_FILE_POSTFIX, API_FILE_POSTFIX,
+                                        SPECIFICATION_GROUP_FILE_POSTFIX, SPECIFICATION_FILE_POSTFIX))
+                        .anyMatch(other -> ServiceDocument.fileKindStart(fileName, other) >= 0)) {
+            return false;
+        }
+        return fileName.startsWith(SERVICE_YAML_NAME_PREFIX);
+    }
+
+    public static String extractSystemIdFromFileName(File systemFile) {
+        String name = systemFile.getName();
+        for (String kind : SYSTEM_FILE_KINDS) {
+            int suffix = ServiceDocument.fileKindStart(name, kind);
+            if (suffix >= 0) {
+                return name.substring(0, suffix);
+            }
+        }
+        String id = FilenameUtils.removeExtension(name);
+        return id.startsWith(SERVICE_YAML_NAME_PREFIX) ? id.substring(SERVICE_YAML_NAME_PREFIX.length()) : id;
     }
 
     private static void extractZip(String importFolderName, ZipInputStream inputStream) throws IOException {

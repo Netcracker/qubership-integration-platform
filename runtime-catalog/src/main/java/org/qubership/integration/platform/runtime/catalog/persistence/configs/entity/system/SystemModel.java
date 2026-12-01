@@ -48,6 +48,9 @@ public class SystemModel extends AbstractSystemEntity {
     @Column
     private boolean deprecated;
 
+    @Column(name = "is_api", nullable = false)
+    private boolean api;
+
     @Column
     private String version; // TODO version == name
 

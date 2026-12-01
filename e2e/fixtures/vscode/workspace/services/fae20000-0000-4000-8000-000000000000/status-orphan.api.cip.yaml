@@ -1,0 +1,16 @@
+id: status-orphan
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api"
+name: Status
+content:
+  version: "1.0"
+  source: MANUAL
+  specificationType: graphql
+  specifications:
+    - filePath: source-status/status.graphql
+      isRoot: true
+  operations:
+    - id: orphan-status
+      name: status
+      type: graphql
+      operationType: query
+      sdl: "status: String"

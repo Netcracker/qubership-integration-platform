@@ -17,6 +17,7 @@ import {
 } from "./response/apiRouter";
 import { setFileApi } from "./response/file";
 import { VSCodeFileApi } from "./response/file/fileApiImpl";
+import { ApiOwnershipDiagnostics } from "./response/file/apiOwnershipDiagnostics";
 import { CipExplorerProvider } from "./cipExplorer";
 import {
   VSCodeMessage,
@@ -499,13 +500,21 @@ async function enrichWebview(
 
 function setupFileWatchers(context: ExtensionContext): void {
   const cacheService = FileCacheService.getInstance();
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.cip.yaml");
-
-  watcher.onDidChange((uri) => cacheService.invalidateByUri(uri));
-  watcher.onDidDelete((uri) => cacheService.invalidateByUri(uri));
-  watcher.onDidCreate((uri) => cacheService.invalidateByUri(uri));
-
-  context.subscriptions.push(watcher);
+  const diagnostics = new ApiOwnershipDiagnostics();
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{cip,qip}.yaml");
+  const refresh = (uri: Uri) => {
+    cacheService.invalidateByUri(uri);
+    void diagnostics.refresh(uri);
+  };
+  context.subscriptions.push(
+    watcher,
+    diagnostics,
+    watcher.onDidChange(refresh),
+    watcher.onDidDelete(refresh),
+    watcher.onDidCreate(refresh),
+    vscode.workspace.onDidSaveTextDocument(({ uri }) => refresh(uri)),
+  );
+  void diagnostics.initialize().catch((error) => console.error("Cannot check API ownership", error));
 }
 
 export function activate(context: ExtensionContext): void {

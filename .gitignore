@@ -2,7 +2,7 @@ node_modules/
 target/
 dist/
 dist-lib/
-io/
+/io/
 __pycache__/
 .idea/
 *.iml

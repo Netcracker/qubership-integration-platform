@@ -1,44 +1,3 @@
-// The SOAP specification import, driven end to end through the router over the Jest fake of
-// `vscode`: the router case, `SpecificationImportApiHandler`, `SpecificationImportService`,
-// `WsdlParser`, `SoapSchemaGenerator`, `SpecificationGroupService`, `EnvironmentService` and
-// `SystemService`, with the real `VSCodeFileApi` writing into the fake's filesystem. The case
-// asserts the files that end up on disk, byte for byte, against the golden tree in
-// `src/web/test/golden/import/soap/`, which mirrors the service folder the import leaves behind and
-// is what the level-3 case posts to the catalog.
-//
-// Determinism comes from the test. `freezeSourceIds` replaces `crypto.randomUUID` with one counter
-// over all three call sites on the path: value 1 is the `importId`, which no file carries, values 2
-// and 3 are the `specificationSources[].id`s in the order the files are posted, and value 4 is the
-// environment id, which the service file also carries as `activeEnvironmentId`. The files are
-// therefore posted **WSDL first**, since the other order moves those two ids and the golden would
-// disagree with it. The clock needs no freeze: no `createdWhen` reaches a written file.
-//
-// The golden was generated from this fixture and then read against it by hand:
-//
-//   - two operations, `createOrder` and `getOrder`, in the order `wsdl:binding` declares them.
-//     `WsdlParser.collectOperationsV11` takes them from the binding alone, so the `wsdl:portType`
-//     entries contribute nothing
-//   - both carry `method: POST` and `path: ""`: a SOAP operation has neither
-//   - each request schema wraps the `wsdl:part`'s `element` — `createOrderRequest`,
-//     `getOrderRequest` — and each response the matching output part. `getOrderResponse` is
-//     declared `type="tns:Order"`, so its definition is a `$ref`
-//   - `Type_…Order` carries `orderId` and `total` from `OrderSummary` through `xsd:complexContent`
-//     as well as its own `customer` and `lines`. That is the second of the two defects Task 1 of
-//     the plan found and fixed; before the fix the two inherited fields were dropped
-//   - `Type_…Payment` comes out an `anyOf` of two objects, one carrying `card` and one
-//     `invoiceRef`. The `xsd:choice` arm reads each option with `buildSequenceElementSchema`, the
-//     reader the sequence arm uses, so an option names the element it declares. Until that repair
-//     both options were a bare `{ type: string }` and the two names reached no file
-//   - `shippingAddress` references `ext:AddressType` from the `.xsd` and comes out
-//     `{ type: string }`: `collectSchemas` walks only `wsdl:types`, so a standalone `.xsd`
-//     contributes no schema entry
-//   - `specificationSources` holds both files, `mainSource: true` on `orders.wsdl` alone, each
-//     `fileName` under `source-<specificationId>/`, and each `sourceHash` a real digest of the
-//     source — which is why the case compares the two files under `resources/` with the fixtures
-//     rather than only with the golden copies of them
-//   - the service file is written twice, by `ensureSystemProtocol` and then by the environment the
-//     `soap:address` produces, and only the second write is visible here: `protocol` and
-//     `extendedProtocol` uppercase, and an environment named after the `wsdl:port`
 import * as path from "path";
 import type { ExtensionContext } from "vscode";
 import * as yaml from "yaml";
@@ -50,10 +9,13 @@ import {
   fixtureFile,
   fixtureText,
   goldenTree,
+  postImportGroup,
   resetImportWorkspace,
+  serializedFile,
 } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { getOperationInfo } from "../../../src/web/response/serviceApiRead";
 
 // The seeded service and the frozen prefix are this protocol's own: the goldens are imported
 // into one catalog in parallel at level 3, so a shared source or environment id would collide.
@@ -79,6 +41,106 @@ describe("the SOAP import", () => {
 
   afterEach(() => {
     frozen.restore();
+  });
+
+  test.each([false, true])("imports a WSDL and an imported WSDL as one version (dependency first: %s)", async (dependencyFirst) => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const original = fixtureText(WSDL);
+    const bindingStart = original.indexOf("  <wsdl:binding");
+    const definitionsEnd = original.indexOf(">", original.indexOf("<wsdl:definitions")) + 1;
+    const dependencyPath = "orders-contract.wsdl";
+    const entryPoint = original.slice(0, definitionsEnd)
+      + `\n  <wsdl:import namespace="http://orders.qip.test/" location="./${dependencyPath}"/>\n`
+      + original.slice(bindingStart);
+    const contract = original.slice(0, bindingStart) + "</wsdl:definitions>\n";
+    const main = serializedFile(WSDL, entryPoint, "text/xml");
+    const dependency = serializedFile(dependencyPath, contract, "text/xml");
+
+    const result = await postImportGroup(service, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [...(dependencyFirst ? [dependency, main] : [main, dependency]), fixtureFile(XSD, "text/xml")],
+    });
+
+    expect(result).toEqual({
+      id: `${ID_PREFIX}-0000-4000-8000-000000000001`,
+      specificationGroupId: GROUP_ID,
+      done: true,
+    });
+    expect(errorMessagesShown()).toEqual([]);
+    const tree = workspaceTree();
+    const savedService = yaml.parse(tree[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
+    expect(savedService.content.environments).toEqual([
+      expect.objectContaining({ address: "http://orders.qip.test:8080/orders" }),
+    ]);
+    const group = yaml.parse(tree[`${SERVICE_DIR}/${GROUP_ID}.api-group.cip.yaml`]);
+    expect(group.content.apis).toEqual([SPECIFICATION_ID]);
+    const api = yaml.parse(tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    expect(api.content.operations.map(({ name }: { name: string }) => name)).toEqual(["createOrder", "getOrder"]);
+    const resources = `source-${SPECIFICATION_ID}`;
+    expect(api.content.specifications).toEqual(expect.arrayContaining([
+      expect.objectContaining({ filePath: `${resources}/${WSDL}`, isRoot: true }),
+      expect.objectContaining({ filePath: `${resources}/${dependencyPath}`, isRoot: false }),
+    ]));
+    expect(tree[`${SERVICE_DIR}/resources/${resources}/${dependencyPath}`]).toBe(contract);
+    const info = await getOperationInfo(service, api.content.operations[0].id);
+    expect(info).toMatchObject({
+      specification: { protocol: "SOAP", binding: "OrdersBinding" },
+      requestSchema: {
+        "application/xml": {
+          properties: { createOrderRequest: expect.any(Object) },
+        },
+      },
+      responseSchemas: {
+        "200": {
+          "application/xml": {
+            properties: { createOrderResponse: expect.any(Object) },
+          },
+        },
+      },
+    });
+  });
+
+  test("imports each binding of the same operation with its own ID and schema", async () => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const original = fixtureText(WSDL);
+    const portType = original.match(/<wsdl:portType [\s\S]+?<\/wsdl:portType>/)![0];
+    const binding = original.match(/<wsdl:binding [\s\S]+?<\/wsdl:binding>/)![0];
+    const port = original.match(/<wsdl:port [\s\S]+?<\/wsdl:port>/)![0];
+    const secondContract = portType
+      .replace("OrdersPortType", "OtherPortType")
+      .replace('message="tns:createOrderRequest"', 'message="tns:getOrderRequest"');
+    const source = original
+      .replace(portType, portType + "\n" + secondContract)
+      .replace(binding, binding + "\n" + binding.replace("OrdersBinding", "OtherBinding")
+        .replace("OrdersPortType", "OtherPortType"))
+      .replace(port, port + "\n" + port.replace("OrdersPort", "OtherPort")
+        .replace("OrdersBinding", "OtherBinding"));
+
+    const result = await postImportGroup(service, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile(WSDL, source, "text/xml"), fixtureFile(XSD, "text/xml")],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    expect(errorMessagesShown()).toEqual([]);
+    const api = yaml.parse(workspaceTree()[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    const first = `${SPECIFICATION_ID}-createOrder`;
+    const second = first + "-1";
+    expect(api.content.operations.filter(({ name }: { name: string }) => name === "createOrder")).toMatchObject([
+      { id: first, binding: "OrdersBinding" },
+      { id: second, binding: "OtherBinding" },
+    ]);
+    for (const [id, binding, request] of [
+      [first, "OrdersBinding", "createOrderRequest"],
+      [second, "OtherBinding", "getOrderRequest"],
+    ]) {
+      await expect(getOperationInfo(service, id)).resolves.toMatchObject({
+        specification: { protocol: "SOAP", binding },
+        requestSchema: { "application/xml": { properties: { [request]: expect.any(Object) } } },
+      });
+    }
   });
 
   test("writes the golden tree for a WSDL and its schema", async () => {
@@ -110,13 +172,13 @@ describe("the SOAP import", () => {
     // naming the operation, rather than inside a two-file diff.
     const tree = workspaceTree();
     const specification = yaml.parse(
-      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.specification.cip.yaml`],
+      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`],
     );
     expect(
-      specification.content.operations.map((operation: any) => [operation.name, operation.method]),
+      specification.content.operations.map((operation: any) => [operation.name, operation.type]),
     ).toEqual([
-      ["createOrder", "POST"],
-      ["getOrder", "POST"],
+      ["createOrder", "wsdl"],
+      ["getOrder", "wsdl"],
     ]);
 
     const golden = goldenTree(GOLDEN_DIR);

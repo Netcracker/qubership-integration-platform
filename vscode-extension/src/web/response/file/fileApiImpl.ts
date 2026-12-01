@@ -6,7 +6,7 @@ import * as path from "path";
 import { LibraryData } from "@netcracker/qip-ui";
 import { CipFileType } from "../serviceApiUtils";
 import { FileFilter } from "../fileFilteringUtils";
-import { FILE_EXTENSIONS, extractFilename } from "./fileExtensions";
+import { FILE_EXTENSIONS, extractFilename, hasFileExtension } from "./fileExtensions";
 import {
   CONF_MODEL_BASE_URL,
   CIP_SCHEMA_URLS,
@@ -21,6 +21,8 @@ import {
   MCP_SERVICE_ROUTES,
   SERVICE_ROUTES,
 } from "../apiRouter";
+import { serviceDirectory, serviceSchema } from "./serviceFiles";
+import { type YamlUpdate, writeMainServiceChanges } from "./writeYamlChanges";
 import { extractEntityId } from "../navigationUtils";
 const RESOURCES_FOLDER = "resources";
 
@@ -141,7 +143,7 @@ export class VSCodeFileApi implements FileApi {
       .filter(
         ([, type]: [string, number]) => (type & vscode.FileType.File) !== 0,
       )
-      .filter(([name]: [string, number]) => name.endsWith(extension))
+      .filter(([name]: [string, number]) => hasFileExtension(name, extension))
       .map(([name]: [string, number]) => name);
   }
 
@@ -194,7 +196,7 @@ export class VSCodeFileApi implements FileApi {
     for (const [name, type] of entries) {
       if (
         (type & vscode.FileType.File) !== 0 &&
-        name.endsWith(extensions.chain)
+        hasFileExtension(name, extensions.chain)
       ) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
 
@@ -252,7 +254,9 @@ export class VSCodeFileApi implements FileApi {
       extensions.contextService,
       extensions.service,
       extensions.chain,
+      extensions.apiGroup,
       extensions.specificationGroup,
+      extensions.api,
       extensions.specification,
     ];
 
@@ -317,11 +321,10 @@ export class VSCodeFileApi implements FileApi {
     for (const [name, type] of entries) {
       if (
         (type & vscode.FileType.File) !== 0 &&
-        name.endsWith(fileFilter.extension)
+        hasFileExtension(name, fileFilter.extension)
       ) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
-        const contentYaml = await this.parseFile(fileUri);
-        if (!fileFilter.predicate || fileFilter.predicate(contentYaml)) {
+        if (!fileFilter.predicate || fileFilter.predicate(await this.parseFile(fileUri))) {
           result.push(fileUri);
           if (fileFilter.findFirst) {
             return;
@@ -520,9 +523,8 @@ export class VSCodeFileApi implements FileApi {
     }
   }
 
-  async writeMainService(serviceFileUri: Uri, serviceData: any): Promise<void> {
-    await this.writeServiceFile(serviceFileUri, serviceData);
-    FileCacheService.getInstance().invalidateByUri(serviceFileUri);
+  async writeMainService(serviceFileUri: Uri, update: YamlUpdate): Promise<void> {
+    await writeMainServiceChanges(serviceFileUri, update, this);
   }
 
   async writeServiceFile(fileUri: Uri, serviceData: any): Promise<void> {
@@ -573,8 +575,12 @@ export class VSCodeFileApi implements FileApi {
     await vscode.workspace.fs.writeFile(fileUri, data);
   }
 
+  async readFileBytes(fileUri: Uri): Promise<Uint8Array> {
+    return await vscode.workspace.fs.readFile(fileUri);
+  }
+
   async readFileContent(fileUri: Uri): Promise<string> {
-    const bytes = await vscode.workspace.fs.readFile(fileUri);
+    const bytes = await this.readFileBytes(fileUri);
     return new TextDecoder("utf-8").decode(bytes);
   }
 
@@ -759,13 +765,12 @@ export class VSCodeFileApi implements FileApi {
                 },
               }
             : {
-                $schema: CIP_SCHEMA_URLS.SERVICE,
+                $schema: serviceSchema(serviceType.value),
                 id: serviceId,
                 name: serviceName.trim(),
                 content: {
                   description: serviceDescription?.trim() || "",
                   activeEnvironmentId: "",
-                  integrationSystemType: serviceType.value,
                   extendedProtocol: "",
                   specification: "",
                   environments: [],
@@ -781,10 +786,7 @@ export class VSCodeFileApi implements FileApi {
             : FILE_EXTENSIONS.service;
 
       // Create service file (folder will be created automatically)
-      const serviceFolderUri = vscode.Uri.joinPath(
-        workspaceFolders[0].uri,
-        serviceId,
-      );
+      const serviceFolderUri = serviceDirectory(workspaceFolders[0].uri, serviceId);
       const fileName = `${serviceId}${extension}`;
       const serviceFileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
       await this.writeServiceFile(serviceFileUri, service);
@@ -806,22 +808,22 @@ export class VSCodeFileApi implements FileApi {
 
       if ((stat.type & vscode.FileType.File) !== 0) {
         const name = extractFilename(fileUri);
-        if (name.endsWith(extensions.mcpService)) {
+        if (hasFileExtension(name, extensions.mcpService)) {
           return CipFileType.MCP_SERVICE;
         }
-        if (name.endsWith(extensions.contextService)) {
+        if (hasFileExtension(name, extensions.contextService)) {
           return CipFileType.CONTEXT_SERVICE;
         }
-        if (name.endsWith(extensions.specificationGroup)) {
+        if ((hasFileExtension(name, extensions.specificationGroup) || hasFileExtension(name, extensions.apiGroup))) {
           return CipFileType.SPECIFICATION_GROUP;
         }
-        if (name.endsWith(extensions.specification)) {
+        if ((hasFileExtension(name, extensions.specification) || hasFileExtension(name, extensions.api))) {
           return CipFileType.SPECIFICATION;
         }
-        if (name.endsWith(extensions.service)) {
+        if (hasFileExtension(name, extensions.service)) {
           return CipFileType.SERVICE;
         }
-        if (name.endsWith(extensions.chain)) {
+        if (hasFileExtension(name, extensions.chain)) {
           return CipFileType.CHAIN;
         }
         return CipFileType.UNKNOWN;
@@ -884,7 +886,7 @@ export class VSCodeFileApi implements FileApi {
   }
 
   private hasFileWithExtension(entries: [string, number][], extension: string) {
-    return entries.some(([name]: [string, number]) => name.endsWith(extension));
+    return entries.some(([name]: [string, number]) => hasFileExtension(name, extension));
   }
 
   private async readDirectoryInternal(
@@ -893,31 +895,25 @@ export class VSCodeFileApi implements FileApi {
     return await readDirectory(mainFolderUri);
   }
 
-  private async getFilesByExtension(
-    serviceFileUri: Uri,
-    extension: string,
-  ): Promise<string[]> {
+  async getServiceSpecificationFiles(serviceFileUri: Uri) {
     const serviceFolderUri = await this.getParentDirectoryUri(serviceFileUri);
-    return await this.getFilesByExtensionInDirectory(
-      serviceFolderUri,
-      extension,
-    );
+    const entries = await readDirectory(serviceFolderUri);
+    const files = entries.filter(([, type]) => (type & vscode.FileType.File) !== 0);
+    const namesFor = (extension: string) =>
+      files.filter(([name]) => hasFileExtension(name, extension)).map(([name]) => name);
+    const { specificationGroup, apiGroup, specification, api } = FILE_EXTENSIONS;
+    return {
+      groups: [...namesFor(specificationGroup), ...namesFor(apiGroup)],
+      apis: [...namesFor(specification), ...namesFor(api)],
+    };
   }
 
   async getSpecificationGroupFiles(serviceFileUri: Uri): Promise<string[]> {
-    const extensions = FILE_EXTENSIONS;
-    return await this.getFilesByExtension(
-      serviceFileUri,
-      extensions.specificationGroup,
-    );
+    return (await this.getServiceSpecificationFiles(serviceFileUri)).groups;
   }
 
   async getSpecificationFiles(serviceFileUri: Uri): Promise<string[]> {
-    const extensions = FILE_EXTENSIONS;
-    return await this.getFilesByExtension(
-      serviceFileUri,
-      extensions.specification,
-    );
+    return (await this.getServiceSpecificationFiles(serviceFileUri)).apis;
   }
 
   async getSpecApiFiles(): Promise<Uri[]> {

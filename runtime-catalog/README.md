@@ -54,6 +54,11 @@ Application parameters can be set by environment variables.
 | MCP_SERVICE_JSON_SCHEMA_URI       | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/mcp-service` | `$schema` that export writes on MCP services. |
 | SPECIFICATION_GROUP_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group` | `$schema` that export writes on specification groups. |
 | SPECIFICATION_JSON_SCHEMA_URI     | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification` | `$schema` that export writes on specifications. |
+| API_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api` | Additional schema URI the catalog recognizes for api documents on import. Export writes the default URI. |
+| API_GROUP_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group` | Additional schema URI the catalog recognizes for api-group documents on import. Export writes the default URI. |
+| EXTERNAL_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service` | Additional schema URI the catalog recognizes for external-service documents on import. Export writes the default URI. |
+| INTERNAL_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/internal-service` | Additional schema URI the catalog recognizes for internal-service documents on import. Export writes the default URI. |
+| IMPLEMENTED_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/implemented-service` | Additional schema URI the catalog recognizes for implemented-service documents on import. Export writes the default URI. |
 
 An import that checks `$schema` accepts the configured value and the value that exports wrote before the move to
 the CIP namespace, `http://qubership.org/schemas/product/qip/<type>`.

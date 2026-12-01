@@ -20,9 +20,11 @@
  * `env.restart` is `up --force-recreate`, which destroys the container, so `docker logs` on the
  * other side of one addresses a container seconds old and no window can reach back past it.
  */
+import { SCHEMA_BASE_URL } from "../../registry/discriminators.js";
 import { test, expect } from "../../support/fixtures.js";
 import JSZip from "jszip";
 import yaml from "js-yaml";
+import { readSpecificationFixture } from "../../fixtures/templating.js";
 import { logWindowStart } from "../../support/logs.js";
 import { tokenized } from "../../support/run.js";
 import { entryNames, entryText } from "../../support/zip.js";
@@ -51,17 +53,8 @@ function exportedLine(id: string): RegExp {
   return new RegExp(`Action EXPORT for \\w+ with name [^\\n]*with id: ${id}`);
 }
 
-/**
- * The two shapes, since the legacy format changes the document and not only the file name.
- *
- * Measured on this stack, the same service exports as
- * `id / $schema / name / content: {description, integrationSystemType, migrations: "[100, 101,
- * 102]"}` in the current format, and as a flat `id / name / description / integrationSystemType /
- * migrations: "[100, 102]"` with the flag on — migration 101 is the one that moved the fields under
- * `content`, and the legacy export reverts it. So the type has to be read at both levels, and a
- * reader that knows only `content` reports every legacy document as carrying no type at all.
- */
 interface ServiceDocument {
+  $schema?: string;
   id?: string;
   name?: string;
   integrationSystemType?: string;
@@ -70,6 +63,10 @@ interface ServiceDocument {
 
 /** The declared type wherever the document's migration level puts it. */
 function declaredType(document: ServiceDocument): string | undefined {
+  const schema = document.$schema?.replace(SCHEMA_BASE_URL, "");
+  if (schema === "external-service") return "EXTERNAL";
+  if (schema === "internal-service") return "INTERNAL";
+  if (schema === "implemented-service") return "IMPLEMENTED";
   return document.content?.integrationSystemType ?? document.integrationSystemType;
 }
 
@@ -78,18 +75,14 @@ async function documentIn(zip: Buffer, entry: string): Promise<ServiceDocument> 
   return yaml.load(await entryText(zip, entry)) as ServiceDocument;
 }
 
-/**
- * `<serviceId> <type>` per plain service document, read through the YAML parser.
- *
- * The current format carries the type in `content.integrationSystemType` and gives every plain
- * service the same generic `$schema`; the per-type schema stem of issue #553 is not in this build.
- */
 async function declaredTypes(zip: Buffer): Promise<string[]> {
   const archive = await JSZip.loadAsync(zip);
   const found: string[] = [];
   for (const [name, file] of Object.entries(archive.files)) {
     if (file.dir || !name.includes(".service.")) continue;
     const document = yaml.load(await file.async("string")) as ServiceDocument;
+    expect(document.content?.integrationSystemType, name).toBeUndefined();
+    expect(document.$schema, name).toBe(`${SCHEMA_BASE_URL}${declaredType(document)?.toLowerCase()}-service`);
     found.push(`${name.split("/").at(-2)} ${declaredType(document) ?? "none"}`);
   }
   return found.sort();
@@ -221,7 +214,7 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
     );
   });
 
-  test("a legacy export writes old names, only plain services import", async ({ catalog, env }) => {
+  test("a legacy export writes old names, only plain services import", async ({ catalog, env, run }) => {
     test.setTimeout(RESTART_TIMEOUT);
     // Set before the await, not after it: `restartWith` recreates the container and then waits up
     // to 180 s for its health check, so a throw in that wait would leave the catalog running in
@@ -230,6 +223,12 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
     await env.restartWith("runtime-catalog", { CIP_EXPORT_LEGACY_FORMAT: "true" });
     const began = logWindowStart();
 
+    const input = readSpecificationFixture("orders.openapi.yaml");
+    const started = await catalog.importSpecificationGroup(services.external, tokenized(run, "legacy-api"), input);
+    const { operations, specifications } = await catalog.awaitSpecificationImport(started);
+    const operation = operations[0];
+    const model = specifications.find(({ id }) => id === operation.modelId)!;
+    const originalInfo = await catalog.operationInfo(operation.id);
     const legacyPlainZip = await catalog.exportSystems(plain());
     const legacyContextZip = await catalog.download(
       `/v1/catalog/context-system/export?systemIds=${services.context}`,
@@ -239,7 +238,12 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
     const legacyMcpZip = Buffer.from(await mcpExport.body());
 
     expect(await entryNames(legacyPlainZip)).toEqual(
-      plain().map((id) => `services/${id}/service-${id}.yaml`).sort(),
+      [
+        ...plain().map((id) => `services/${id}/service-${id}.yaml`),
+        `services/${services.external}/specGroup-${started.specificationGroupId}.yaml`,
+        `services/${services.external}/specification-${model.id}.yaml`,
+        `services/${services.external}/source-${model.id}/${input.name}`,
+      ].sort(),
     );
     expect(await entryNames(legacyContextZip)).toEqual([
       `services/${services.context}/context-service-${services.context}.yaml`,
@@ -272,6 +276,7 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
     await deleteAllFive(catalog);
 
     expect(await importedIds(catalog, "/v1/import/system", legacyPlainZip)).toEqual(plain());
+    expect(await catalog.operationInfo(operation.id)).toEqual(originalInfo);
 
     // Nothing scans for context-service-<id>.yaml or mcp-service-<id>.yaml, in this version or any
     // older one. The file is written and discovered by nothing, so the import finds an empty

@@ -13,11 +13,14 @@ export interface ProtoMethod {
 export interface ProtoService {
   name: string;
   qualifiedName: string;
+  packageName?: string;
+  javaPackage?: string;
   methods: ProtoMethod[];
 }
 
 export interface ProtoData {
   type: "PROTO";
+  rootPath?: string;
   packageName: string;
   package?: string;
   javaPackage?: string;
@@ -31,6 +34,8 @@ export interface ResolvedProtoOperation {
   path: string;
   summary?: string;
   serviceName: string;
+  packageName: string;
+  javaPackage: string;
   requestStream: boolean;
   responseStream: boolean;
   requestType: string;

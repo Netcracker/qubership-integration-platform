@@ -18,6 +18,7 @@ package org.qubership.integration.platform.runtime.catalog.configuration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import graphql.parser.ParserOptions;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
@@ -25,11 +26,12 @@ import org.qubership.integration.platform.parsers.configuration.SpecificationPar
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.EnvironmentBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelBaseService;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.ImportedOperationIds;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.parsers.OperationParserService;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -44,12 +46,9 @@ import static org.mockito.Mockito.mock;
 /**
  * Verifies that the specification-parser wiring starts without a full application context.
  *
- * <p>{@link SpecificationParserConfiguration} builds the five library parsers, and
- * {@link OperationParserService} collects them by their {@code @Parser} protocol. This test loads
- * only those two, backed by lightweight beans for the parsers' collaborators and Mockito mocks for
- * the service's persistence dependencies, and confirms the context starts, every parser is present,
- * and the service is constructed. The {@code @Lazy EnvironmentBaseService} dependency breaks the
- * bean cycle, so the context must still start with a mock in its place.
+ * <p>{@link SpecificationParserConfiguration} builds the five library parsers.
+ * {@link OperationSchemaExtractor} registers them by protocol and supplies them to
+ * {@link OperationParserService}. The test uses mocks for the service's persistence dependencies.
  */
 class SpecificationParserConfigurationContextTest {
 
@@ -63,15 +62,17 @@ class SpecificationParserConfigurationContextTest {
             .withBean("graphqlOperationParserOptions", ParserOptions.class,
                     ParserOptions::getDefaultOperationParserOptions)
             .withBean(graphql.parser.Parser.class, graphql.parser.Parser::new)
-            .withBean(OperationRepository.class, () -> mock(OperationRepository.class))
+            .withBean(EntityManager.class, () -> mock(EntityManager.class))
             .withBean(SystemModelRepository.class, () -> mock(SystemModelRepository.class))
+            .withBean(OperationRepository.class, () -> mock(OperationRepository.class))
             .withBean(SpecificationGroupRepository.class, () -> mock(SpecificationGroupRepository.class))
-            .withBean(SpecificationSourceRepository.class, () -> mock(SpecificationSourceRepository.class))
             .withBean(SystemModelBaseService.class, () -> mock(SystemModelBaseService.class))
             .withBean(ActionsLogService.class, () -> mock(ActionsLogService.class))
             .withBean(TransactionHandler.class, () -> mock(TransactionHandler.class))
             .withBean(EnvironmentBaseService.class, () -> mock(EnvironmentBaseService.class))
             .withUserConfiguration(SpecificationParserConfiguration.class)
+            .withBean(ImportedOperationIds.class)
+            .withBean(OperationSchemaExtractor.class)
             .withBean(OperationParserService.class);
 
     @Test
@@ -86,6 +87,7 @@ class SpecificationParserConfigurationContextTest {
                     .collect(Collectors.toSet());
             assertThat(registeredProtocols).isEqualTo(EXPECTED_PARSER_PROTOCOLS);
 
+            assertThat(context).hasSingleBean(OperationSchemaExtractor.class);
             assertThat(context).hasSingleBean(OperationParserService.class);
         });
     }

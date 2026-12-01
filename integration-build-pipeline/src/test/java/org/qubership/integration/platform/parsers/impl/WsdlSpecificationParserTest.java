@@ -101,6 +101,26 @@ class WsdlSpecificationParserTest {
         assertEquals(1, operations.size());
         assertEquals("sayHello", operations.get(0).getName());
         assertEquals("POST", operations.get(0).getMethod());
+        assertEquals("string", operations.getFirst().getRequestSchema().get("application/xml")
+                .at("/properties/firstName/type").asText());
+        assertEquals("string", operations.getFirst().getResponseSchemas().get("200")
+                .at("/application~1xml/properties/greeting/type").asText());
+    }
+
+    @Test
+    void importsWsdlWithAnUnrelatedReadme() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var readme = new SpecificationSource("README.md", "Hello service");
+        var model = parser.parseSpecification("hello", List.of(wsdl, readme), ignored -> { });
+        assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void readsStoredWsdlWithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+        assertEquals("string", operation.getRequestSchema().get("application/xml").at("/properties/firstName/type").asText());
     }
 
     @Test

@@ -16,15 +16,7 @@
 
 package org.qubership.integration.platform.parsers;
 
-/**
- * A single specification source handed to a {@link SpecificationParser}.
- *
- * <p>Carries the fields a parser reads: the file name, which some parsers use to select or locate
- * sources; the source text itself; and whether this source is the specification's main source. The
- * WSDL parser uses the main-source flag to pick the root file among several uploaded files; other
- * parsers ignore it. The caller adapts its own storage type to this shape so the parsers stay free
- * of any persistence dependency.
- */
+/** A source with its path relative to the API source directory, including subdirectories used by references. */
 public class SpecificationSource {
 
     private final String name;

@@ -1,0 +1,543 @@
+import Ajv from "ajv";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { parse, stringify } from "yaml";
+import { getOperationInfo, getOperations } from "../../../src/web/response/serviceApiRead";
+import { seedWorkspace, workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
+import { errorMessagesShown, fixtureText, postImportGroup, resetImportWorkspace, serializedFile } from "../../helpers/importHarness";
+import { seedServiceDocument } from "../../helpers/seedServiceDocument";
+
+const SERVICE = "43700000-0000-4000-8000-000000000000";
+const BASE = `services/${SERVICE}`;
+
+function seedGraphqlOperation(
+  content: Record<string, unknown>,
+  typed: boolean,
+  explicitQuery = false,
+) {
+  const source = {
+    [`${BASE}/resources/source-customers/schema.graphql`]: `${explicitQuery ? "schema { query: Query }\n" : ""}type Query {
+  "A lookup."
+  customer(id: ID!): String
+}
+type Mutation {
+  customer(id: ID!): Int
+}
+`,
+  };
+  const metadata = typed
+    ? {
+        specificationType: "graphql",
+        specifications: [
+          { filePath: "source-customers/schema.graphql", isRoot: true },
+        ],
+      }
+    : {
+        parentId: "customers-group",
+        specificationSources: [
+          { fileName: "source-customers/schema.graphql", mainSource: true },
+        ],
+      };
+
+  seedWorkspace({
+    ...source,
+    [`${BASE}/customers.${typed ? "api" : "specification"}.cip.yaml`]:
+      stringify({
+        id: "customers",
+        name: "Customers 1.0",
+        content: {
+          ...metadata,
+          operations: [{ id: "lookup", name: "customer", ...content }],
+        },
+      }),
+  });
+}
+
+describe("operation details from existing API documents", () => {
+  let ids: ReturnType<typeof resetImportWorkspace>;
+  let service: ReturnType<typeof workspaceUri>;
+
+  beforeEach(() => {
+    ids = resetImportWorkspace("f7afe000");
+    service = seedServiceDocument({ id: SERVICE });
+  });
+
+  afterEach(() => ids.restore());
+
+  test.each([
+    { variant: "unlisted file", reference: "./details.yaml", listed: false },
+    { variant: "listed file", reference: "./details.yaml", listed: true },
+    { variant: "local body", reference: "#/components/requestBodies/Details", listed: false },
+    { variant: "local schema", reference: "#/components/schemas/Details", listed: false },
+  ])("isolates a missing OpenAPI $variant to its operation", async ({ variant, reference, listed }) => {
+    const source = stringify({
+      openapi: "3.1.0",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: {
+        "/orders": {
+          get: { responses: { "200": {
+            description: "Order number",
+            content: { "application/json": { schema: { type: "string" } } },
+          } } },
+          post: variant === "local body" ? {
+            requestBody: { $ref: reference },
+            responses: { "204": { description: "Order created" } },
+          } : { responses: { "200": {
+            description: "Order details",
+            content: { "application/json": { schema: { $ref: reference } } },
+          } } },
+        },
+      },
+    });
+    seedWorkspace({
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders",
+        name: "Orders",
+        content: {
+          specificationType: "openapi",
+          specifications: [
+            { filePath: "source-orders/openapi.yaml", isRoot: true },
+            ...(listed ? [{ filePath: "source-orders/details.yaml" }] : []),
+          ],
+          operations: [
+            { id: "list-orders", type: "openapi", path: "/orders", method: "get" },
+            { id: "create-order", type: "openapi", path: "/orders", method: "post" },
+          ],
+        },
+      }),
+      [`${BASE}/resources/source-orders/openapi.yaml`]: source,
+    });
+
+    await expect(getOperationInfo(service, "list-orders")).resolves.toMatchObject({
+      responseSchemas: { "200": { "application/json": { type: "string" } } },
+    });
+    await expect(getOperationInfo(service, "create-order")).rejects.toThrow("create-order");
+    await expect(getOperationInfo(service, "create-order")).rejects.toThrow(reference.replace("./", ""));
+  });
+
+  test.each(["$defs", "properties"])("reads a directly referenced child in %s without the parent reference", async (container) => {
+    const child = "#/components/schemas/Details/" + container + "/Code";
+    const response = (operationId: string, schema: object) => ({
+      operationId,
+      responses: { "200": {
+        description: "Order",
+        content: { "application/json": { schema } },
+      } },
+    });
+    const source = {
+      openapi: "3.1.0",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: { "/orders": {
+        get: response("listOrders", { allOf: [{ $ref: child }, { $ref: "./available.yaml#/Code" }] }),
+        post: response("createOrder", { $ref: "#/components/schemas/Details" }),
+      } },
+      components: { schemas: { Details: {
+        $ref: "./details.yaml#/Order",
+        [container]: { Code: { type: "string" } },
+      } } },
+    };
+    const imported = await postImportGroup(service, {
+      systemId: SERVICE,
+      name: "Orders",
+      files: [
+        serializedFile("orders.yaml", stringify(source)),
+        serializedFile("available.yaml", "Code: {type: string, pattern: '^ORD-'}"),
+        serializedFile("details.yaml", "Order: {type: string}"),
+      ],
+    });
+    expect(errorMessagesShown()).toEqual([]);
+    expect(imported.warningMessage).toBeUndefined();
+    const api = parse(Object.entries(workspaceTree()).find(([path]) => path.endsWith(".api.cip.yaml"))![1]);
+    const operations = await getOperations(service, api.id);
+    const list = operations.find(({ name }) => name === "listOrders")!;
+    const create = operations.find(({ name }) => name === "createOrder")!;
+    const before = await getOperationInfo(service, list.id);
+    const schema = (before.responseSchemas["200"] as Record<string, object>)["application/json"];
+    const validate = new Ajv({ strict: false }).compile(schema);
+    expect(validate("ORD-1")).toBe(true);
+    expect(validate("invalid")).toBe(false);
+    await expect(getOperationInfo(service, create.id)).resolves.toMatchObject({ id: create.id });
+
+    const dependency = api.content.specifications.find(({ filePath }: { filePath: string }) =>
+      filePath.endsWith("/details.yaml"));
+    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${dependency.filePath}`));
+    await expect(getOperationInfo(service, list.id)).resolves.toEqual(before);
+    await expect(getOperationInfo(service, create.id)).rejects.toThrow(new RegExp(`${create.id}.*details\\.yaml`));
+  });
+
+  test.each([
+    ["#/Details", 'Cannot resolve OpenAPI reference "#/Details" in "responses/nested.yaml"'],
+    ["./types.yaml", 'Referenced file "responses/types.yaml" is empty', ""],
+    ["./types.yaml", 'OpenAPI source "responses/types.yaml", referenced by "responses/nested.yaml", is invalid JSON or YAML', "["],
+  ])("reports the source path for an unresolved nested reference %s", async (reference, diagnostic, dependency = "") => {
+    const source = `${BASE}/resources/source-orders`;
+    seedWorkspace({
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders",
+        name: "Orders",
+        content: {
+          specificationType: "openapi",
+          specifications: [
+            { filePath: "source-orders/openapi.yaml", isRoot: true },
+            { filePath: "source-orders/responses/nested.yaml" },
+            { filePath: "source-orders/responses/types.yaml" },
+          ],
+          operations: [{ id: "list-orders", type: "openapi", path: "/orders", method: "get" }],
+        },
+      }),
+      [`${source}/openapi.yaml`]: stringify({
+        openapi: "3.1.0",
+        info: { title: "Orders", version: "1.0.0" },
+        paths: { "/orders": { get: { responses: { "200": { $ref: "./responses/nested.yaml#/Orders" } } } } },
+      }),
+      [`${source}/responses/nested.yaml`]: stringify({ Orders: {
+        description: "Orders",
+        content: { "application/json": { schema: { $ref: reference } } },
+      } }),
+      [`${source}/responses/types.yaml`]: dependency,
+    });
+    await expect(getOperationInfo(service, "list-orders")).rejects.toThrow(
+      `Cannot extract schemas from "source-orders/openapi.yaml" for operation list-orders: ${diagnostic}`,
+    );
+  });
+
+  test.each(["missing", "empty"])("keeps a response schema with an unavailable example file (%s)", async (variant) => {
+    const corpus = resolve(__dirname, "../../../../schemas/src/test/resources/conformance/openapi31-example-fragment");
+    const sourceDirectory = `${BASE}/resources/source-orders`;
+    seedWorkspace({
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders", name: "Orders",
+        content: {
+          specificationType: "openapi",
+          specifications: [
+            { filePath: "source-orders/orders.yaml", isRoot: true },
+            { filePath: "source-orders/types.yaml" },
+            { filePath: "source-orders/examples.yaml" },
+          ],
+          operations: [{ id: "list-orders", type: "openapi", path: "/orders", method: "get" }],
+        },
+      }),
+      [`${sourceDirectory}/orders.yaml`]: readFileSync(resolve(corpus, "source.input.yaml"), "utf8"),
+      [`${sourceDirectory}/types.yaml`]: readFileSync(resolve(corpus, "types.yaml"), "utf8"),
+      ...(variant === "empty" ? { [`${sourceDirectory}/examples.yaml`]: "" } : {}),
+    });
+    await expect(getOperationInfo(service, "list-orders")).resolves.toMatchObject({
+      responseSchemas: { "200": { "application/json": { type: "string", pattern: "^ORD-" } } },
+    });
+  });
+
+  test("reads a GraphQL operation without another version's source", async () => {
+    const imported = await postImportGroup(service, {
+      systemId: SERVICE,
+      name: "Customers",
+      files: [
+        serializedFile("customers-v1.0.0.graphql", "type Query { customer: String }"),
+        serializedFile("customers-v2.0.0.graphql", "type Query { account: String }"),
+      ],
+    });
+    expect(imported.warningMessage).toBeUndefined();
+    const api = Object.entries(workspaceTree()).filter(([path]) => path.endsWith(".api.cip.yaml"))
+      .map(([, text]) => parse(text))
+      .find((document) => document.content.version === "1.0.0");
+    const anotherVersion = api.content.specifications.find((source: { isRoot: boolean }) => !source.isRoot);
+    const operation = api.content.operations[0].id;
+    const before = await getOperationInfo(service, operation);
+
+    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${anotherVersion.filePath}`));
+
+    await expect(getOperationInfo(service, operation)).resolves.toEqual(before);
+  });
+
+  test("reads a chain's operation when an unrelated service has invalid YAML", async () => {
+    seedGraphqlOperation({ type: "graphql", operationType: "query" }, true);
+    seedWorkspace({
+      "services/draft/draft.service.cip.yaml": "name: [\n",
+      "chains/caller/caller.chain.cip.yaml": "id: caller\nname: Caller\n",
+    });
+
+    await expect(getOperationInfo(workspaceUri("chains/caller/caller.chain.cip.yaml"), "lookup"))
+      .resolves.toMatchObject({ id: "lookup", specification: { operation: '"A lookup."\ncustomer(id: ID!): String' } });
+  });
+
+  test.each(["api", "specification"])("skips a draft %s with an incomplete operation list", async (kind) => {
+    seedWorkspace({
+      [`${BASE}/a-draft.${kind}.cip.yaml`]: "id: draft\nname: Draft\ncontent:\n  operations: { id: incomplete }\n",
+    });
+    seedGraphqlOperation({ type: "graphql", operationType: "query" }, kind === "api");
+
+    await expect(getOperationInfo(service, "lookup")).resolves.toMatchObject({ id: "lookup" });
+  });
+
+  test.each([
+    [
+      "catalog SDL formatting",
+      {
+        type: "graphql",
+        operationType: "query",
+        sdl: '"A lookup."\ncustomer(\nid: ID!): String',
+      },
+      true,
+    ],
+    ["optional SDL omitted", { type: "graphql", operationType: "query" }, true],
+    ["legacy bare field path", { method: "query", path: "customer" }, false],
+  ])(
+    "resolves the GraphQL operation with %s",
+    async (_name, operation, typed) => {
+      seedGraphqlOperation(operation, typed);
+
+      await expect(getOperationInfo(service, "lookup")).resolves.toEqual({
+        id: "lookup",
+        specification: { operation: '"A lookup."\ncustomer(id: ID!): String' },
+        requestSchema: {},
+        responseSchemas: {},
+      });
+    },
+  );
+
+  test("opens a historically saved field from a non-root Mutation type", async () => {
+    const sdl = "customer(id: ID!): Int";
+    seedGraphqlOperation({
+      type: "graphql", operationType: "mutation", sdl, specification: { operation: sdl },
+    }, true, true);
+
+    await expect(getOperationInfo(service, "lookup")).resolves.toEqual({
+      id: "lookup", specification: { operation: sdl }, requestSchema: {}, responseSchemas: {},
+    });
+  });
+
+  test("keeps the historical SDL when the real root has a field with the same name", async () => {
+    const sdl = "customer(id: ID!): Int";
+    seedGraphqlOperation({
+      type: "graphql", operationType: "mutation", sdl, specification: { operation: sdl },
+    }, true);
+    seedWorkspace({
+      [`${BASE}/resources/source-customers/schema.graphql`]: `
+        schema { query: Query, mutation: Updates }
+        type Query { customer: Mutation }
+        type Mutation { customer(id: ID!): Int }
+        type Updates { customer(id: ID!): String }
+      `,
+    });
+
+    await expect(getOperationInfo(service, "lookup")).resolves.toMatchObject({
+      specification: { operation: sdl },
+    });
+  });
+
+  test.each([
+    ["an operation without saved SDL metadata", "customer(id: ID!): Int", undefined],
+    ["a saved field absent from the source", "customer(id: ID!): Boolean", "customer(id: ID!): Boolean"],
+  ])("rejects %s when it is not a root operation", async (_case, sdl, savedSdl) => {
+    seedGraphqlOperation({
+      type: "graphql", operationType: "mutation", sdl,
+      ...(savedSdl !== undefined && { specification: { operation: savedSdl } }),
+    }, true, true);
+    await expect(getOperationInfo(service, "lookup")).rejects.toThrow(
+      'Cannot extract schemas from "source-customers/schema.graphql" for operation lookup: The operation was not found in the source',
+    );
+  });
+
+  test("exposes WSDL binding details and derives the XML body schemas", async () => {
+    seedWorkspace({
+      [`${BASE}/resources/source-orders/orders.wsdl`]:
+        fixtureText("orders.wsdl"),
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders",
+        name: "Orders",
+        content: {
+          specificationType: "wsdl",
+          specifications: [
+            { filePath: "source-orders/orders.wsdl", isRoot: true },
+          ],
+          operations: [
+            {
+              type: "wsdl",
+              id: "create-order",
+              name: "createOrder",
+              protocol: "SOAP",
+              binding: "OrdersBinding",
+            },
+          ],
+        },
+      }),
+    });
+
+    await expect(getOperationInfo(service, "create-order")).resolves.toMatchObject({
+      id: "create-order",
+      specification: { protocol: "SOAP", binding: "OrdersBinding" },
+      requestSchema: {
+        "application/xml": {
+          properties: { createOrderRequest: expect.any(Object) },
+        },
+      },
+      responseSchemas: {
+        "200": {
+          "application/xml": {
+            properties: { createOrderResponse: expect.any(Object) },
+          },
+        },
+      },
+    });
+  });
+  test("returns the binding of the selected WSDL operation", async () => {
+    const first = fixtureText("orders.wsdl");
+    const secondBinding = first.match(/<wsdl:binding [\s\S]+?<\/wsdl:binding>/)![0]
+      .replace("OrdersBinding", "OtherBinding");
+    const secondPort = first.match(/<wsdl:port [\s\S]+?<\/wsdl:port>/)![0]
+      .replace("OrdersPort", "OtherPort").replace("OrdersBinding", "OtherBinding");
+
+    seedWorkspace({
+      [`${BASE}/resources/source-orders/orders.wsdl`]: first
+        .replace("</wsdl:binding>", `</wsdl:binding>\n${secondBinding}`)
+        .replace("</wsdl:port>", `</wsdl:port>\n${secondPort}`),
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders",
+        name: "Orders",
+        content: {
+          specificationType: "wsdl",
+          specifications: [{ filePath: "source-orders/orders.wsdl", isRoot: true }],
+          operations: ["OrdersBinding", "OtherBinding"].map((binding) => ({
+            id: binding,
+            type: "wsdl",
+            name: "createOrder",
+            protocol: "SOAP",
+            binding,
+          })),
+        },
+      }),
+    });
+
+    await expect(getOperationInfo(service, "OtherBinding")).resolves.toMatchObject({
+      specification: { protocol: "SOAP", binding: "OtherBinding" },
+    });
+  });
+
+  test.each([undefined, "payments"])("reads Protobuf details with javaPackage %s", async (javaPackage) => {
+    seedWorkspace({
+      [`${BASE}/resources/source-rpc/proto/payments.proto`]: `
+        syntax = "proto3";
+        package payments;
+        import "../types/messages.proto";
+        option java_package = "com.example";
+        service PaymentService { rpc Pay (common.Payment) returns (common.Payment); }
+      `,
+      [`${BASE}/resources/source-rpc/types/messages.proto`]: `
+        syntax = "proto3";
+        package common;
+        import "currency.proto";
+        message Payment { Currency currency = 1; }
+      `,
+      [`${BASE}/resources/source-rpc/types/currency.proto`]: `
+        syntax = "proto3";
+        package common;
+        message Currency { string code = 1; }
+      `,
+      [`${BASE}/rpc.api.cip.yaml`]: stringify({
+        id: "rpc",
+        name: "Payments",
+        content: {
+          specificationType: "protobuf",
+          specifications: [
+            { filePath: "source-rpc/types/messages.proto" },
+            { filePath: "source-rpc/proto/payments.proto", isRoot: true },
+            { filePath: "source-rpc/types/currency.proto" },
+          ],
+          operations: [{
+            id: "pay",
+            name: "PaymentService.Pay",
+            type: "protobuf",
+            rpcMethod: "Pay",
+            service: "PaymentService",
+            package: "payments",
+            ...(javaPackage !== undefined && { javaPackage }),
+          }],
+        },
+      }),
+    });
+
+    await expect(getOperations(service, "rpc")).resolves.toMatchObject([
+      { id: "pay", path: "com.example.PaymentService", method: "Pay" },
+    ]);
+    await expect(getOperationInfo(service, "pay")).resolves.toMatchObject({
+      specification: { "x-grpc": { servicePath: "com.example.PaymentService" } },
+      requestSchema: {
+        "application/json": {
+          $ref: "#/definitions/common.Payment",
+          definitions: {
+            "common.Payment": { properties: { currency: { $ref: "#/definitions/common.Currency" } } },
+            "common.Currency": { properties: { code: { type: "string" } } },
+          },
+        },
+      },
+    });
+  });
+
+  test("opens a historical Protobuf operation whose path starts with null", async () => {
+    seedWorkspace({
+      [`${BASE}/resources/source-payments/payments.proto`]:
+        'syntax = "proto3"; message Payment { string id = 1; } ' +
+        'service Payments { rpc Pay(Payment) returns (Payment); }',
+      [`${BASE}/payments.api.cip.yaml`]: stringify({
+        id: "payments",
+        name: "Payments",
+        content: {
+          specificationType: "protobuf",
+          specifications: [{ filePath: "source-payments/payments.proto", isRoot: true }],
+          operations: [{
+            id: "pay",
+            name: "Payments.Pay",
+            type: "protobuf",
+            package: "null",
+            javaPackage: "null",
+            service: "Payments",
+            rpcMethod: "Pay",
+          }],
+        },
+      }),
+    });
+
+    await expect(getOperationInfo(service, "pay")).resolves.toMatchObject({
+      requestSchema: { "application/json": { $ref: "#/definitions/Payment" } },
+    });
+  });
+
+  test("preserves response schemas on legacy WSDL operations", async () => {
+    const responseSchemas = {
+      "200": { "application/soap+xml": { type: "object" } },
+    };
+    seedWorkspace({
+      [`${BASE}/resources/source-legacy-orders/orders.wsdl`]:
+        fixtureText("orders.wsdl"),
+      [`${BASE}/legacy-orders.specification.cip.yaml`]: stringify({
+        id: "legacy-orders",
+        name: "Legacy orders",
+        content: {
+          specificationSources: [
+            { fileName: "source-legacy-orders/orders.wsdl", mainSource: true },
+          ],
+          operations: [
+            {
+              id: "legacy-create",
+              name: "createOrder",
+              method: "POST",
+              path: "",
+              responseSchemas,
+            },
+          ],
+        },
+      }),
+    });
+
+    const info = await getOperationInfo(service, "legacy-create");
+    expect(info).toMatchObject({
+      id: "legacy-create",
+      specification: {},
+      requestSchema: {
+        "application/xml": {
+          properties: { createOrderRequest: expect.any(Object) },
+        },
+      },
+    });
+    expect(info.responseSchemas).toEqual(responseSchemas);
+  });
+});

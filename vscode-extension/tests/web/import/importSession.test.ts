@@ -11,7 +11,6 @@
 // `importSpecificationGroup` creates the group first. It mints no environment: `runImport` creates
 // one from its `afterImport` hook, and only `importSpecificationGroup` passes one.
 import type { ExtensionContext, Uri } from "vscode";
-import * as yaml from "yaml";
 import { workspaceTree } from "../../fake-vscode";
 import type { FrozenIds } from "../../helpers/freezeSourceIds";
 import {
@@ -133,10 +132,11 @@ describe("the import session the webview polls", () => {
 });
 
 describe("a specification imported into a group that already exists", () => {
-  test("replaces the specification document and keeps the first source beside it", async () => {
+  test("rejects a duplicate version and keeps the existing files", async () => {
     const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
     await importGroup(serviceFileUri, [fixtureFile(WSDL, "text/xml")]);
 
+    const before = workspaceTree();
     const result = await getApiResponse(
       {
         type: "importSpecification",
@@ -150,40 +150,15 @@ describe("a specification imported into a group that already exists", () => {
       {} as ExtensionContext,
     );
 
+    const warningMessage = 'Version "1.0.0" already exists in API group "orders"';
     expect(result).toEqual({
       id: frozenId(4),
       specificationGroupId: GROUP_ID,
       done: true,
+      warningMessage,
     });
-    expect(errorMessagesShown()).toEqual([]);
-
-    const tree = workspaceTree();
-    const specification = yaml.parse(
-      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.specification.cip.yaml`],
-    );
-    // Both imports derive the same specification id from the system, the group name and the
-    // version, so the second document replaces the first rather than joining it.
-    expect(
-      specification.content.operations.map((operation: any) => operation.name),
-    ).toEqual(["cancelOrder"]);
-    expect(
-      specification.content.specificationSources.map((source: any) => source.name),
-    ).toEqual(["cancel.wsdl"]);
-    // The first import's source copy stays where it was written: the second import copies its own
-    // file into the same directory and removes nothing.
-    expect(Object.keys(tree).filter((each) => each.startsWith(`${SOURCE_DIR}/`)).sort()).toEqual([
-      `${SOURCE_DIR}/cancel.wsdl`,
-      `${SOURCE_DIR}/${WSDL}`,
-    ]);
-    // Five ids: the first import minted three, its `importId`, one source id and the environment
-    // id, and this one mints two. `importSpecification` passes no `afterImport`, so no environment
-    // id is minted here.
-    expect(frozen.issued).toEqual([
-      frozenId(1),
-      frozenId(2),
-      frozenId(3),
-      frozenId(4),
-      frozenId(5),
-    ]);
+    expect(errorMessagesShown()).toEqual([warningMessage]);
+    expect(workspaceTree()).toEqual(before);
+    expect(frozen.issued).toEqual([frozenId(1), frozenId(2), frozenId(3), frozenId(4)]);
   });
 });

@@ -193,7 +193,7 @@ describe("ServiceParametersTab", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("on web save sends original system.type, not form-only type", async () => {
+  it("passes the original service with the form changes", async () => {
     mockGetService.mockResolvedValue(
       makeSystem({ type: IntegrationSystemType.IMPLEMENTED }),
     );
@@ -210,9 +210,11 @@ describe("ServiceParametersTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
     await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
-    const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.type).toBe(IntegrationSystemType.IMPLEMENTED);
-    expect(payload.name).toBe("Renamed");
+    const [, changes, current] = mockUpdateService.mock.calls[0];
+    expect(changes).toMatchObject({ name: "Renamed" });
+    expect(current).toEqual(
+      makeSystem({ type: IntegrationSystemType.IMPLEMENTED }),
+    );
   });
 
   it("loads from serviceCache without calling getService", async () => {
@@ -452,24 +454,21 @@ describe("ServiceParametersTab", () => {
     expect(useBlocker).toHaveBeenLastCalledWith(true);
   });
 
-  it("VS Code save sends original system type in payload", async () => {
+  it("keeps VS Code form changes separate from the loaded service", async () => {
     isVsCodeFlag = true;
-    mockGetService.mockResolvedValue(
-      makeSystem({ type: IntegrationSystemType.IMPLEMENTED }),
-    );
+    mockUpdateService.mockResolvedValue(makeSystem({ name: "Renamed" }));
     renderTab();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: /name/i }),
-      ).toBeInTheDocument(),
-    );
+    const name = await screen.findByRole("textbox", { name: /name/i });
     expect(screen.getByText("Implemented")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: /name/i }), {
-      target: { value: "X" },
-    });
+    fireEvent.change(name, { target: { value: "Renamed" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
-    await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
-    const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.type).toBe(IntegrationSystemType.IMPLEMENTED);
+
+    await waitFor(() =>
+      expect(mockUpdateService).toHaveBeenCalledWith(
+        "sys-1",
+        { name: "Renamed", description: "d", labels: [] },
+        makeSystem(),
+      ),
+    );
   });
 });

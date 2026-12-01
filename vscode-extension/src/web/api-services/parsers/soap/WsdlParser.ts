@@ -1,5 +1,6 @@
 import { WsdlDocumentRegistry } from "./WsdlDocumentRegistry";
 import type {
+  WsdlBoundOperation,
   WsdlEndpoint,
   WsdlMessage,
   WsdlOperationDetails,
@@ -14,6 +15,9 @@ const WSDL_11_NS = "http://schemas.xmlsoap.org/wsdl/";
 const WSDL_20_NS = "http://www.w3.org/ns/wsdl";
 const SOAP_11_NS = "http://schemas.xmlsoap.org/wsdl/soap/";
 const SOAP_12_NS = "http://schemas.xmlsoap.org/wsdl/soap12/";
+const HTTP_11_NS = "http://schemas.xmlsoap.org/wsdl/http/";
+const SOAP_20_NS = "http://www.w3.org/ns/wsdl/soap";
+const HTTP_20_NS = "http://www.w3.org/ns/wsdl/http";
 const XML_SCHEMA_NS = "http://www.w3.org/2001/XMLSchema";
 
 export class WsdlParser {
@@ -46,7 +50,8 @@ export class WsdlParser {
     const targetNamespace =
       mainRoot.getAttribute("targetNamespace") || undefined;
 
-    const operations = new Set<string>();
+    const bindings = new Map<string, Element>();
+    const serviceBindings = new Set<string>();
     const endpoints: WsdlEndpoint[] = [];
     const messages = new Map<string, WsdlMessage>();
     const operationDetails = new Map<string, WsdlOperationDetails>();
@@ -58,13 +63,14 @@ export class WsdlParser {
         return;
       }
 
+      if (root.namespaceURI === WSDL_11_NS || root.namespaceURI === WSDL_20_NS) {
+        this.collectBindings(root, bindings, serviceBindings);
+      }
       if (root.namespaceURI === WSDL_11_NS) {
-        this.collectOperationsV11(root, operations);
         this.collectEndpointsV11(root, endpoints);
         this.collectMessagesV11(root, messages);
         this.collectOperationMessagesV11(root, operationDetails);
       } else if (root.namespaceURI === WSDL_20_NS) {
-        this.collectOperationsV20(root, operations);
         this.collectEndpointsV20(root, endpoints);
         this.collectOperationMessagesV20(root, operationDetails);
       }
@@ -77,15 +83,25 @@ export class WsdlParser {
         uniqueEndpoints.map((endpoint) => endpoint.serviceName).filter(Boolean),
       ),
     ) as string[];
-    const operationArray = Array.from(operations);
-
-    const operationRecord: Record<string, WsdlOperationDetails> = {};
-    operationArray.forEach((operationName) => {
-      const details = operationDetails.get(operationName) ?? {
-        name: operationName,
-      };
-      operationRecord[operationName] = details;
+    const bindingOrder = new Set([...serviceBindings, ...bindings.keys()]);
+    const boundBindings = Array.from(bindingOrder, (key) => bindings.get(key))
+      .filter((binding): binding is Element => binding !== undefined);
+    const bindingCounts = new Map<string, number>();
+    for (const binding of boundBindings) {
+      const name = binding.getAttribute("name")!;
+      bindingCounts.set(name, (bindingCounts.get(name) ?? 0) + 1);
+    }
+    const boundOperations = boundBindings.flatMap((binding) => {
+      const name = binding.getAttribute("name")!;
+      const namespace = (bindingCounts.get(name) ?? 0) > 1
+        ? (binding.parentNode as Element).getAttribute("targetNamespace") ?? ""
+        : undefined;
+      return this.bindingOperations(binding, operationDetails, namespace);
     });
+    const operationRecord: Record<string, WsdlOperationDetails> = {};
+    for (const { name, details } of boundOperations) {
+      operationRecord[name] ??= details ?? { name };
+    }
 
     const messageRecord: Record<string, WsdlMessage> = {};
     messages.forEach((value, key) => {
@@ -96,7 +112,8 @@ export class WsdlParser {
       type: "WSDL",
       version,
       targetNamespace,
-      operations: operationArray,
+      operations: Object.keys(operationRecord),
+      boundOperations,
       endpoints: uniqueEndpoints,
       serviceNames,
       operationDetails: operationRecord,
@@ -112,49 +129,100 @@ export class WsdlParser {
     return "1.1";
   }
 
-  private collectOperationsV11(root: Element, operations: Set<string>): void {
-    this.traverseElements(root, (element) => {
-      if (
-        element.namespaceURI === WSDL_11_NS &&
-        element.localName === "operation"
-      ) {
-        const parent = element.parentNode;
-        if (
-          parent &&
-          (parent as Element).namespaceURI === WSDL_11_NS &&
-          (parent as Element).localName === "binding"
-        ) {
-          const name = element.getAttribute("name");
-          if (name) {
-            operations.add(name);
-          }
-        }
+  private collectBindings(
+    root: Element,
+    bindings: Map<string, Element>,
+    serviceBindings: Set<string>,
+  ): void {
+    const namespace = root.getAttribute("targetNamespace") || undefined;
+    const wsdlNamespace = root.namespaceURI;
+    const endpointName = wsdlNamespace === WSDL_11_NS ? "port" : "endpoint";
+    this.forEachChildElement(root, (declaration) => {
+      if (declaration.namespaceURI !== wsdlNamespace) {
+        return;
       }
-    });
-  }
-
-  private collectOperationsV20(root: Element, operations: Set<string>): void {
-    this.traverseElements(root, (element) => {
-      if (
-        element.namespaceURI === WSDL_20_NS &&
-        element.localName === "binding"
-      ) {
-        this.forEachChildElement(element, (child) => {
-          if (
-            child.namespaceURI === WSDL_20_NS &&
-            child.localName === "operation"
-          ) {
-            const ref = child.getAttribute("ref");
-            if (ref) {
-              const operationName = this.extractLocalName(ref);
-              if (operationName) {
-                operations.add(operationName);
-              }
+      if (declaration.localName === "binding") {
+        const name = declaration.getAttribute("name");
+        if (name) {
+          bindings.set(this.buildQualifiedNameKey({ namespace, name }), declaration);
+        }
+      } else if (declaration.localName === "service") {
+        this.forEachChildElement(declaration, (endpoint) => {
+          if (endpoint.namespaceURI === wsdlNamespace && endpoint.localName === endpointName) {
+            const binding = this.resolveQualifiedName(endpoint, endpoint.getAttribute("binding"));
+            if (binding) {
+              serviceBindings.add(this.buildQualifiedNameKey(binding));
             }
           }
         });
       }
     });
+  }
+
+  private bindingOperations(
+    element: Element,
+    operationDetails: Map<string, WsdlOperationDetails>,
+    bindingNamespace?: string,
+  ): WsdlBoundOperation[] {
+    const operations: WsdlBoundOperation[] = [];
+    const binding = element.getAttribute("name")!;
+    const wsdl11 = element.namespaceURI === WSDL_11_NS;
+    const contract = this.buildQualifiedNameKey(this.resolveQualifiedName(
+      element, element.getAttribute(wsdl11 ? "type" : "interface"),
+    ));
+    const protocol = this.bindingProtocol(element);
+    this.forEachChildElement(element, (child) => {
+      if (child.namespaceURI === element.namespaceURI && child.localName === "operation") {
+        const name = wsdl11
+          ? child.getAttribute("name")
+          : this.extractLocalName(child.getAttribute("ref") ?? "");
+        if (name) {
+          const details = operationDetails.get(contract + ":" + name);
+          operations.push({
+            name, binding, bindingNamespace, protocol,
+            details: wsdl11 && details ? {
+              ...details,
+              inputParts: this.soapBodyParts(child, "input"),
+              outputParts: this.soapBodyParts(child, "output"),
+            } : details,
+          });
+        }
+      }
+    });
+    return operations;
+  }
+
+  private soapBodyParts(operation: Element, direction: "input" | "output"): string[] | undefined {
+    const message = this.findFirstChildElement(operation, WSDL_11_NS, direction);
+    if (!message) {
+      return undefined;
+    }
+    let parts: string[] | undefined;
+    this.traverseElements(message, (child) => {
+      if (child.localName === "body" && (child.namespaceURI === SOAP_11_NS || child.namespaceURI === SOAP_12_NS) &&
+          child.hasAttribute("parts")) {
+        parts = child.getAttribute("parts")!.trim().split(/\s+/).filter(Boolean);
+      }
+    });
+    return parts;
+  }
+
+  private bindingProtocol(binding: Element): "SOAP" | "HTTP" | undefined {
+    const type = binding.getAttribute("type");
+    let protocol: "SOAP" | "HTTP" | undefined;
+    if (type === SOAP_20_NS || type === HTTP_20_NS) {
+      protocol = type === SOAP_20_NS ? "SOAP" : "HTTP";
+    }
+    this.forEachChildElement(binding, (child) => {
+      if (child.localName === "binding") {
+        if (child.namespaceURI === SOAP_11_NS || child.namespaceURI === SOAP_12_NS) {
+          protocol = "SOAP";
+        } else if (child.namespaceURI === HTTP_11_NS) {
+          protocol = "HTTP";
+        }
+      }
+    });
+    return protocol;
   }
 
   private collectEndpointsV11(root: Element, endpoints: WsdlEndpoint[]): void {
@@ -289,6 +357,10 @@ export class WsdlParser {
         element.namespaceURI === WSDL_11_NS &&
         element.localName === "portType"
       ) {
+        const contract = this.buildQualifiedNameKey({
+          namespace: root.getAttribute("targetNamespace") || undefined,
+          name: element.getAttribute("name") ?? "",
+        });
         this.forEachChildElement(element, (operationElement) => {
           if (
             operationElement.namespaceURI === WSDL_11_NS &&
@@ -298,7 +370,8 @@ export class WsdlParser {
             if (!operationName) {
               return;
             }
-            const existing = operationDetails.get(operationName) ?? {
+            const key = contract + ":" + operationName;
+            const existing = operationDetails.get(key) ?? {
               name: operationName,
             };
             const inputElement = this.findFirstChildElement(
@@ -325,7 +398,7 @@ export class WsdlParser {
               );
             }
 
-            operationDetails.set(operationName, existing);
+            operationDetails.set(key, existing);
           }
         });
       }
@@ -341,6 +414,10 @@ export class WsdlParser {
         element.namespaceURI === WSDL_20_NS &&
         element.localName === "interface"
       ) {
+        const contract = this.buildQualifiedNameKey({
+          namespace: root.getAttribute("targetNamespace") || undefined,
+          name: element.getAttribute("name") ?? "",
+        });
         this.forEachChildElement(element, (operationElement) => {
           if (
             operationElement.namespaceURI === WSDL_20_NS &&
@@ -350,26 +427,23 @@ export class WsdlParser {
             if (!operationName) {
               return;
             }
-            const existing = operationDetails.get(operationName) ?? {
+            const key = contract + ":" + operationName;
+            const existing = operationDetails.get(key) ?? {
               name: operationName,
             };
             this.forEachChildElement(operationElement, (child) => {
               if (child.namespaceURI !== WSDL_20_NS) {
                 return;
               }
+              const reference = child.getAttribute("element");
+              const message = reference?.startsWith("#") ? undefined : this.resolveQualifiedName(child, reference);
               if (child.localName === "input") {
-                existing.input = this.resolveQualifiedName(
-                  child,
-                  child.getAttribute("element"),
-                );
+                existing.input = message;
               } else if (child.localName === "output") {
-                existing.output = this.resolveQualifiedName(
-                  child,
-                  child.getAttribute("element"),
-                );
+                existing.output = message;
               }
             });
-            operationDetails.set(operationName, existing);
+            operationDetails.set(key, existing);
           }
         });
       }
@@ -381,6 +455,10 @@ export class WsdlParser {
     uri: string | undefined,
     schemas: WsdlSchemaEntry[],
   ): void {
+    if (root.namespaceURI === XML_SCHEMA_NS && root.localName === "schema") {
+      schemas.push({ uri, targetNamespace: root.getAttribute("targetNamespace") || undefined, element: root });
+      return;
+    }
     this.forEachChildElement(root, (element) => {
       if (
         (element.namespaceURI === WSDL_11_NS ||

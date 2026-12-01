@@ -1,0 +1,86 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "HelloBinding"
+  },
+  "path": "",
+  "method": "POST",
+  "modelId": "2beb3855-c833-4ec4-be84-9f557543e891-Hello Service-1.0.0",
+  "operationId": "sayHello",
+  "specification": {
+    "protocol": "SOAP",
+    "binding": "HelloBinding"
+  },
+  "responseSchemas": {
+    "200": {
+      "application/xml": {
+        "type": "object",
+        "properties": {
+          "SayHelloResponse": {
+            "$ref": "#/definitions/Element_http_example_com_hello_SayHelloResponse"
+          }
+        },
+        "required": [
+          "SayHelloResponse"
+        ],
+        "definitions": {
+          "Element_http_example_com_hello_SayHelloResponse": {
+            "type": "object",
+            "properties": {
+              "greeting": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "greeting"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "SayHelloRequest": {
+          "code": 1,
+          "amount": 1.25
+        }
+      },
+      {
+        "SayHelloRequest": {
+          "code": 2,
+          "amount": 9.5
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "SayHelloRequest": {
+          "code": 3,
+          "amount": 1.25
+        }
+      },
+      {
+        "SayHelloRequest": {
+          "code": "1",
+          "amount": 1.25
+        }
+      },
+      {
+        "SayHelloRequest": {
+          "code": 1,
+          "amount": 8
+        }
+      },
+      {
+        "SayHelloRequest": {
+          "code": 1,
+          "amount": "1.25"
+        }
+      }
+    ]
+  }
+}

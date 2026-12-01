@@ -5,7 +5,10 @@ import io.swagger.v3.core.util.Json;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
@@ -14,9 +17,162 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParserTest {
+
+    @Test
+    void rejectsAnUnresolvedResponseReference() {
+        String source = """
+                openapi: 3.0.3
+                info: { title: Orders, version: '1.0' }
+                paths:
+                  /orders:
+                    get:
+                      operationId: listOrders
+                      responses:
+                        '200': { $ref: '#/components/responses/Missing' }
+                """;
+        SpecificationParserException error = assertThrows(SpecificationParserException.class,
+                () -> parser.parseUploadedSpecification(List.of(new SpecificationSource("openapi.yaml", source, true)),
+                        ignored -> { }));
+        assertEquals("Cannot resolve OpenAPI reference '#/components/responses/Missing' in 'openapi.yaml'",
+                error.getCause().getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"value, false", "body, true", "value, true"})
+    void resolvesExternalRequestBodyThroughNamedFragments(String fragment, boolean localAlias) {
+        String content = """
+                  content:
+                    application/json:
+                      schema: { $ref: '%s' }
+                """.formatted(localAlias ? "#/default" : "./types.yaml#/Order");
+        String bodies = fragment + ":\n" + content;
+        if (localAlias) {
+            bodies += "default: { $ref: './types.yaml#/Order' }\n";
+        }
+        String root = """
+                openapi: 3.0.3
+                info: { title: Orders, version: "1.0.0" }
+                paths:
+                  /orders:
+                    post:
+                      requestBody: { $ref: './bodies.yaml#/%s' }
+                      responses:
+                        '204': { description: Order created }
+                """.formatted(fragment);
+
+        ParsedOperation operation = parser.parseUploadedSpecification(List.of(
+                new SpecificationSource("openapi.yaml", root, true),
+                new SpecificationSource("bodies.yaml", bodies),
+                new SpecificationSource("types.yaml", "Order: { type: object, properties: { amount: { type: integer } } }")),
+                ignored -> { }).getOperations().getFirst();
+
+        assertEquals("integer", operation.getRequestSchema().get("application/json")
+                .at("/properties/amount/type").asText());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true, false", "false, true"})
+    void resolvesExternalRequestBodiesAndResponses(boolean externalRequest, boolean externalResponse) {
+        String requestBody = """
+                required: true
+                content:
+                  application/json:
+                    schema:
+                      type: object
+                      properties:
+                        quantity: { type: integer }
+                """;
+        String response = """
+                description: Order created
+                content:
+                  application/json:
+                    schema:
+                      type: object
+                      properties:
+                        orderId: { type: string }
+                """;
+        String source = """
+                openapi: 3.0.3
+                info: { title: Orders, version: "1.0.0" }
+                paths:
+                  /orders:
+                    post:
+                      operationId: createOrder
+                      requestBody:
+                """
+                + (externalRequest ? "        $ref: ./bodies.yaml#/order\n" : requestBody.indent(8))
+                + "      responses:\n        '201':\n"
+                + (externalResponse ? "          $ref: ./response.yaml\n" : response.indent(10));
+
+        ParsedOperation operation = parser.parseUploadedSpecification(List.of(
+                new SpecificationSource("openapi.yaml", source, true),
+                new SpecificationSource("bodies.yaml", "order:\n" + requestBody.indent(2)),
+                new SpecificationSource("response.yaml", response)), message -> { }).getOperations().getFirst();
+
+        JsonNode requestSchema = operation.getRequestSchema().get("application/json");
+        JsonNode responseSchema = operation.getResponseSchemas().get("201").get("application/json");
+        assertNotNull(requestSchema);
+        assertNotNull(responseSchema);
+        assertEquals("integer", requestSchema.at("/properties/quantity/type").asText());
+        assertEquals("string", responseSchema.at("/properties/orderId/type").asText());
+        assertTrue(operation.getSpecification().at("/requestBody/required").asBoolean());
+        assertEquals("Order created", operation.getSpecification().at("/responses/201/description").asText());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesLiteralReferencesInExamples(boolean externalSchema) {
+        String responseSchema = """
+                type: object
+                example:
+                  $ref: 'types.json#/definitions/Order'
+                properties:
+                  example:
+                    $ref: order.yaml
+                """;
+        String specification = """
+                openapi: 3.0.3
+                info: { title: Orders, version: "1.0.0" }
+                paths:
+                  /orders:
+                    get:
+                      operationId: listOrders
+                      x-gateway-settings: { $ref: gateway-settings.json }
+                      responses:
+                        '200':
+                          description: Schema with an example
+                          content:
+                            application/vnd.example+json:
+                              schema: { type: object }
+                              examples:
+                                order:
+                                  value:
+                                    - $ref: 'types.json#/definitions/Order'
+                            application/json:
+                              example:
+                                $ref: 'types.json#/definitions/Order'
+                              schema:
+                """ + (externalSchema ? "                $ref: response-schema.yaml\n" : responseSchema.indent(16));
+        List<SpecificationSource> sources = List.of(
+                new SpecificationSource("openapi.yaml", specification, true),
+                new SpecificationSource("order.yaml", "type: string"),
+                new SpecificationSource("response-schema.yaml", responseSchema));
+
+        ParsedOperation operation = parser.parseUploadedSpecification(sources, message -> { }).getOperations().getFirst();
+
+        JsonNode content = operation.getSpecification().at("/responses/200/content");
+        assertEquals("gateway-settings.json", operation.getSpecification().at("/x-gateway-settings/$ref").asText());
+        assertEquals("types.json#/definitions/Order", content.at("/application~1json/example/$ref").asText());
+        assertEquals("types.json#/definitions/Order",
+                content.at("/application~1vnd.example+json/examples/order/value/0/$ref").asText());
+        JsonNode schema = operation.getResponseSchemas().get("200").get("application/json");
+        assertEquals("types.json#/definitions/Order", schema.at("/example/$ref").asText());
+        assertEquals("string", schema.at("/definitions/order/type").asText());
+    }
 
     @Test
     @DisplayName("OpenAPI 3.0: scalar type and the nullable keyword import unchanged via the legacy mapper")

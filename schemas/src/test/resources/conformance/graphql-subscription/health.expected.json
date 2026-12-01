@@ -1,0 +1,15 @@
+{
+  "typed": {
+    "type": "graphql",
+    "operationType": "query",
+    "sdl": "health: String"
+  },
+  "path": "health: String",
+  "method": "query",
+  "operationId": "health",
+  "requestSchema": null,
+  "specification": {
+    "operation": "health: String"
+  },
+  "responseSchemas": null
+}

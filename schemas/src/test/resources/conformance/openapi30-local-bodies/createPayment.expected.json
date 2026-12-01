@@ -1,0 +1,52 @@
+{
+  "operationId": "createPayment",
+  "path": "/payments",
+  "method": "POST",
+  "specification": {
+    "operationId": "createPayment",
+    "requestBody": {
+      "$ref": "#/components/requestBodies/PaymentBodyAlias"
+    },
+    "responses": {
+      "default": {
+        "$ref": "#/components/responses/Error"
+      }
+    }
+  },
+  "requestSchema": {
+    "application/json": {
+      "required": [
+        "amount"
+      ],
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "integer"
+        }
+      },
+      "definitions": {},
+      "$id": "http://system.catalog/schemas/#/components/schemas/Payment",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "responseSchemas": {
+    "default": {
+      "application/json": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "definitions": {},
+        "$id": "http://system.catalog/schemas/#/components/schemas/PaymentError",
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    }
+  },
+  "typed": {
+    "type": "openapi",
+    "path": "/payments",
+    "method": "post"
+  }
+}

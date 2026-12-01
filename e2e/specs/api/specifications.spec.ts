@@ -24,6 +24,8 @@
  *   live one answers `400 Specification must be deprecated`, which is what ties the two halves of
  *   this file's last case together. Deleting a group takes its specifications whatever their
  *   state, and deleting the last specification does not take the group.
+ *
+ * Shown failing: skip the API version reference check. REST deletion returns 204 while a chain still uses that version.
  */
 import path from "node:path";
 import { test, expect } from "../../support/fixtures.js";
@@ -41,6 +43,7 @@ async function serviceWithSpecification(
   run: string,
   what: string,
   file = "widgets.openapi.yaml",
+  protocol = "http",
 ): Promise<{ systemId: string; groupId: string; modelId: string; imported: SpecificationImportView }> {
   const service = await catalog.createSystem(tokenized(run, `spec-${what}`), "EXTERNAL");
   const groupName = tokenized(run, `group-${what}`);
@@ -52,7 +55,7 @@ async function serviceWithSpecification(
       service.id,
       groupName,
       readSpecificationFixture(file),
-      "http",
+      protocol,
     );
     await catalog.awaitSpecificationImport(imported);
     return {
@@ -258,4 +261,127 @@ test.describe("specifications", { tag: ["@catalog"] }, () => {
       await catalog.deleteSystem(fixture.systemId).catch(() => {});
     }
   });
+  for (const entryPoint of ["REST", "import instructions"] as const) {
+    test(`${entryPoint} preserves an API group while a chain uses an operation`, async ({ catalog, folder, run }) => {
+      const { systemId, groupId, modelId } = await serviceWithSpecification(catalog, run, "delete-used");
+      let chainId: string | undefined;
+      const instructions = `specificationGroups:\n  delete: [${JSON.stringify(groupId)}]\n`;
+
+      try {
+        const { chain, caller, operation } = await test.step("Link a chain to the API operation", async () => {
+          const chain = await catalog.createChain(tokenized(run, "delete-used-caller"), folder.id);
+          chainId = chain.id;
+          const caller = await catalog.createElement(chain.id, "service-call");
+          const operations = await catalog.listOperations(modelId);
+          const operation = operations.find((item) => item.name === "getWidget")!;
+          await catalog.patchElementProperties(chain.id, caller.id, {
+            systemType: "EXTERNAL",
+            integrationSystemId: systemId,
+            integrationSpecificationGroupId: groupId,
+            integrationSpecificationId: modelId,
+            integrationOperationId: operation.id,
+            integrationOperationPath: operation.path,
+            integrationOperationMethod: operation.method,
+          });
+          expect((await catalog.getElement(chain.id, caller.id)).properties).toMatchObject({
+            integrationSpecificationGroupId: groupId,
+            integrationSpecificationId: modelId,
+            integrationOperationId: operation.id,
+          });
+          return { chain, caller, operation };
+        });
+
+        await test.step("Reject deletion and preserve the group and operations", async () => {
+          if (entryPoint === "REST") {
+            const result = await catalog.raw("delete", `/v1/specificationGroups/${groupId}`);
+            expect(result.status()).toBe(400);
+            expect(await result.text()).toContain("used by one or more chains");
+          } else {
+            const [result] = await catalog.uploadImportInstructions(instructions);
+            expect(result).toMatchObject({
+              id: groupId,
+              status: "ERROR_ON_DELETE",
+              errorMessage: expect.stringContaining("used by one or more chains"),
+            });
+          }
+          expect((await catalog.listSpecificationGroups(systemId)).map(({ id }) => id)).toEqual([groupId]);
+          expect((await catalog.getModel(modelId)).id).toBe(modelId);
+          expect((await catalog.getOperation(operation.id)).id).toBe(operation.id);
+        });
+
+        await test.step("Remove the reference and delete the group", async () => {
+          await catalog.deleteElement(chain.id, caller.id);
+          if (entryPoint === "REST") {
+            await catalog.deleteSpecificationGroup(groupId);
+          } else {
+            const [result] = await catalog.uploadImportInstructions(instructions);
+            expect(result).toMatchObject({ id: groupId, status: "DELETED" });
+          }
+          expect(await catalog.listSpecificationGroups(systemId)).toEqual([]);
+          expect((await catalog.raw("get", `/v1/models/${modelId}`)).status()).toBe(404);
+          expect((await catalog.raw("get", `/v1/operations/${operation.id}`)).status()).toBe(404);
+        });
+      } finally {
+        if (chainId) await catalog.deleteChain(chainId).catch(() => {});
+        await catalog.deleteSystem(systemId).catch(() => {});
+      }
+    });
+  }
+
+  for (const reference of ["operation", "version"] as const) {
+    test(`an API ${reference} reference blocks version deletion`, async ({ catalog, folder, run }) => {
+      const { systemId, groupId, modelId } = reference === "operation"
+        ? await serviceWithSpecification(catalog, run, "delete-used-operation")
+        : await serviceWithSpecification(catalog, run, "delete-used-version", "widgets.graphql", "graphql");
+      let chainId: string | undefined;
+      const config = `specifications:\n  delete: [${JSON.stringify(modelId)}]\n`;
+      try {
+        const { chain, caller, operation } = await test.step("Link a chain and deprecate the API version", async () => {
+          const chain = await catalog.createChain(tokenized(run, "delete-operation-caller"), folder.id);
+          chainId = chain.id;
+          const caller = await catalog.createElement(chain.id, "service-call");
+          const [operation] = await catalog.listOperations(modelId);
+          const selection = reference === "operation"
+            ? { integrationOperationId: operation.id }
+            : {
+                systemType: "EXTERNAL",
+                integrationSystemId: systemId,
+                integrationSpecificationGroupId: groupId,
+                integrationSpecificationId: modelId,
+                integrationOperationProtocolType: "graphql",
+                integrationGqlQuery: "query { widgets { id } }",
+              };
+          await catalog.patchElementProperties(chain.id, caller.id, selection);
+          if (reference === "version") {
+            const { properties } = await catalog.getElement(chain.id, caller.id);
+            expect(properties).toMatchObject({ integrationSpecificationId: modelId });
+            expect(properties.integrationOperationId).toBeFalsy();
+          }
+          await catalog.deprecateModel(modelId);
+          return { chain, caller, operation };
+        });
+
+        await test.step("Reject version deletion while it is referenced", async () => {
+          const rejected = await catalog.raw("delete", `/v1/models/${modelId}`);
+          expect(rejected.status()).toBe(400);
+          expect(await catalog.uploadImportInstructions(config)).toEqual([
+            expect.objectContaining({ id: modelId, status: "ERROR_ON_DELETE" }),
+          ]);
+          expect((await catalog.getOperation(operation.id)).modelId).toBe(modelId);
+        });
+
+        await test.step("Remove the reference and delete the API version", async () => {
+          await catalog.deleteElement(chain.id, caller.id);
+          expect(await catalog.uploadImportInstructions(config)).toEqual([
+            expect.objectContaining({ id: modelId, status: "DELETED" }),
+          ]);
+          expect(await catalog.listModels(groupId)).toEqual([]);
+          expect((await catalog.raw("get", `/v1/operations/${operation.id}`)).status()).toBe(404);
+        });
+      } finally {
+        if (chainId) await catalog.deleteChain(chainId).catch(() => {});
+        await catalog.deleteSystem(systemId).catch(() => {});
+      }
+    });
+  }
 });

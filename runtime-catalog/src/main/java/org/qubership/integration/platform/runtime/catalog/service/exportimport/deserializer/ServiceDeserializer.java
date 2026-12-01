@@ -20,7 +20,10 @@ import org.qubership.integration.platform.chain.model.ImportSpecificationGroup;
 import org.qubership.integration.platform.chain.model.ImportSpecificationSource;
 import org.qubership.integration.platform.chain.model.ImportSystem;
 import org.qubership.integration.platform.chain.model.ImportSystemModel;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServiceImportException;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
@@ -34,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
+import java.util.Map;
 
 /**
  * Turns an exported integration-system archive into its persistence graph.
@@ -47,6 +51,7 @@ import java.io.File;
 @Component
 public class ServiceDeserializer {
     private final IntegrationSystemReader integrationSystemReader;
+    private final ApplicationJsonSchemaProperties schemas;
     private final IntegrationSystemDtoMapper integrationSystemDtoMapper;
     private final SpecificationGroupDtoMapper specificationGroupDtoMapper;
     private final SystemModelDtoMapper systemModelDtoMapper;
@@ -54,21 +59,28 @@ public class ServiceDeserializer {
     @Autowired
     public ServiceDeserializer(
             IntegrationSystemReader integrationSystemReader,
+            ApplicationJsonSchemaProperties schemas,
             IntegrationSystemDtoMapper integrationSystemDtoMapper,
             SpecificationGroupDtoMapper specificationGroupDtoMapper,
             SystemModelDtoMapper systemModelDtoMapper
     ) {
         this.integrationSystemReader = integrationSystemReader;
+        this.schemas = schemas;
         this.integrationSystemDtoMapper = integrationSystemDtoMapper;
         this.specificationGroupDtoMapper = specificationGroupDtoMapper;
         this.systemModelDtoMapper = systemModelDtoMapper;
     }
 
+    public Map<String, String> readApiOwners(File serviceFile, String serviceId) {
+        return integrationSystemReader.readApiOwners(serviceFile, serviceId);
+    }
+
     public IntegrationSystem deserializeSystem(File serviceFile) {
         try {
-            ImportSystem importSystem = integrationSystemReader.read(serviceFile);
+            ImportSystem importSystem = integrationSystemReader.read(
+                    serviceFile, schema -> ServiceDocument.serviceType(schemas.canonicalTypedServiceSchema(schema)));
             return toPersistenceEntity(importSystem);
-        } catch (ServiceImportException e) {
+        } catch (ServiceImportException | ApiOwnershipException e) {
             throw e;
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -86,6 +98,11 @@ public class ServiceDeserializer {
                 for (ImportSpecificationSource importSource : importModel.getSpecificationSources()) {
                     SpecificationSource specificationSource =
                             SystemEntitySeam.toPersistenceSpecificationSource(importSource, importSource.getSource());
+                    String path = importSource.getFileName();
+                    if (path != null && !path.isBlank()) {
+                        specificationSource.setArchiveFilePath(path.startsWith("resources/")
+                                ? path.substring("resources/".length()) : path);
+                    }
                     systemModel.addProvidedSpecificationSource(specificationSource);
                 }
             }

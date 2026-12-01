@@ -4,6 +4,7 @@
  *
  * The tables are read again from the extension after every edit, so a row that changes shows the
  * file the extension wrote. A case reads a file as text where the file holds more than a row shows.
+ * The Payments workspace files come from the export checked by specs/api/extension-output.spec.ts.
  *
  * Three types stay uncovered, since no screen of the extension sends them: `createService` comes
  * from the services list, which is not among the extension's routes, and the editor moves between
@@ -30,19 +31,34 @@
  * - `deprecateModel` skipping its write: the status stayed `In use`, in both cases that deprecate;
  * - `deleteSpecificationModel` and `deleteSpecificationGroup` each skipping its delete: the row
  *   stayed.
+ *
+ * Shown failing: return a flat service list from `CipExplorerProvider.getServices`. The CIP Explorer has no External folder.
+ * Shown failing: change the service glob in `ApiOwnershipDiagnostics.initialize`. Problems omits the saved orphan when the workspace opens.
+ * Shown failing: skipping diagnostic deletion in `ApiOwnershipDiagnostics.refresh` left the
+ * orphan diagnostic in Problems after the group link was restored.
+ * Shown failing: returning empty response schemas for typed APIs in `getOperationInfo` left the
+ * Response schemas tab without the exported operation's `id` property.
  */
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
 import { test, expect } from "../../support/vscode-guard.js";
+import { ChainGraphPage } from "../../pages/ChainGraphPage.js";
 import { TableView } from "../../pages/TableView.js";
 import type { VsCodePage } from "../../pages/VsCodePage.js";
 import { addTag } from "../../support/pick-option.js";
 import {
+  chainFile,
+  EXPORTED_API_CHAIN_ID,
+  EXPORTED_API_SERVICE_CALL,
+  EXPORTED_API_SERVICE_ID,
+  fixture,
   fixturePath,
   parseService,
   serviceFile,
   specificationFile,
   specificationGroupFile,
+  SERVICE_CALL,
+  SERVICES_CHAIN_ID,
   type ServiceFile,
 } from "../../support/vscode-workspace.js";
 
@@ -69,6 +85,41 @@ async function readYaml<T>(vscode: VsCodePage, relativePath: string, until: (par
 }
 
 test.describe("service editor", () => {
+  test("CIP Explorer groups services by type", async ({ vscode }) => {
+    await vscode.open();
+    await vscode.page.getByRole("button", { name: /^Explorer Section:/, expanded: true }).click();
+    await vscode.page.getByRole("button", { name: "CIP Section", expanded: false }).click();
+    const explorer = vscode.page.getByRole("tree", { name: "CIP" });
+    const services = explorer.getByRole("treeitem", { name: /^Services(?:,|$)/ });
+    const setExpanded = async (item: Locator, expanded: boolean) => {
+      await item.click();
+      if (await item.getAttribute("aria-expanded") !== String(expanded)) {
+        await item.press(expanded ? "ArrowRight" : "ArrowLeft");
+      }
+      await expect(item).toHaveAttribute("aria-expanded", String(expanded));
+    };
+    await setExpanded(services, true);
+
+    const examples = {
+      External: "vsc-fixture-external",
+      Internal: "e2e-service-roundtrip-internal",
+      Implemented: "vsc-fixture-implemented",
+      Context: "vsc-fixture-context",
+      MCP: "vsc-fixture-mcp",
+    };
+    for (const [type, name] of Object.entries(examples)) {
+      await test.step(`Find ${name} under ${type}`, async () => {
+        const folder = explorer.getByRole("treeitem", { name: type, exact: true });
+        const service = explorer.getByRole("treeitem", { level: 3 }).filter({ hasText: name });
+        await expect(service).toBeHidden();
+        await setExpanded(folder, true);
+        await expect(service).toBeVisible();
+        await setExpanded(folder, false);
+        await expect(service).toBeHidden();
+      });
+    }
+  });
+
   test("the API tab opens a group down to an operation's details", async ({ vscode, messages }) => {
     await vscode.open();
     await vscode.openFile(INTERNAL);
@@ -185,6 +236,120 @@ test.describe("service editor", () => {
     );
   });
 
+  test("a legacy group keeps the chain selection after API import", async ({ vscode }) => {
+    const previousSource = `services/${INTERNAL_ID}/resources/source-${INTERNAL_ID}-orders-1.0.0/orders.openapi.yaml`;
+    const nextSource = fixture(previousSource)
+      .replace("version: 1.0.0", 'version: "1.1"')
+      .replaceAll("quantity", "itemCount");
+    await vscode.open();
+    await vscode.openFile(INTERNAL);
+    const { webview } = vscode;
+    const table = new TableView(webview);
+
+    await test.step("Import the new version and inspect its operation", async () => {
+      await webview.getByRole("tab", { name: "API Specifications" }).click();
+      await table.row("orders").getByText("orders", { exact: true }).click();
+      await webview.getByTestId("api-specs-add-specification").click();
+      const dialog = webview.getByRole("dialog", { name: "Add Specification" });
+      await dialog.locator("input[type=file]").setInputFiles({
+        name: "orders-1.1.openapi.yaml",
+        mimeType: "application/yaml",
+        buffer: Buffer.from(nextSource),
+      });
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect(table.row("1.0.0")).toBeVisible();
+      await table.row("1.1").getByText("1.1", { exact: true }).click();
+      await table.row("createOrder").getByText("createOrder", { exact: true }).click();
+      const details = webview.getByRole("dialog", { name: "Operation info" });
+      await details.getByRole("tab", { name: "Request schema" }).click();
+      await expect(details.getByRole("tabpanel", { name: "Request schema" })).toContainText('"itemCount"');
+      await details.getByRole("button", { name: "Close" }).click();
+      await expect(details).toBeHidden();
+    });
+
+    const apiId = `${INTERNAL_ID}-orders-1.1`;
+    await test.step("Verify the original group and specification files", async () => {
+      const oldGroup = load(fixture(GROUP_FILE)) as { $schema: string; name: string; content: { apis?: string[] } };
+      const group = await readYaml<typeof oldGroup>(vscode, GROUP_FILE, (each) => each.content.apis?.includes(apiId) ?? false);
+      expect(group).toEqual({ ...oldGroup, content: { ...oldGroup.content, apis: [apiId] } });
+      await vscode.openFile(SPEC_FILE);
+      expect(await vscode.readText()).toBe(fixture(SPEC_FILE));
+    });
+
+    await test.step("Read the original selection from the chain", async () => {
+      const chain = chainFile(SERVICES_CHAIN_ID);
+      await vscode.openFile(chain);
+      const call = await new ChainGraphPage(vscode.webview).openElement(SERVICE_CALL);
+      await expect(call.getByText("1.0.0", { exact: true })).toBeVisible();
+      await expect(call.getByText("createOrder", { exact: true })).toBeVisible();
+      expect(await vscode.readAsText()).toBe(fixture(chain));
+    });
+
+    await test.step("Remove and restore the link in Problems", async () => {
+      await vscode.openFile(GROUP_FILE);
+      const savedGroup = await vscode.readText();
+      const replaceGroup = async (text: string) => {
+        await vscode.lines(vscode.textEditor).click();
+        await vscode.page.keyboard.press("Control+A");
+        await vscode.page.evaluate((contents) => navigator.clipboard.writeText(contents), text);
+        await vscode.page.keyboard.press("Control+V");
+        await vscode.page.keyboard.press("Control+S");
+      };
+      await replaceGroup(fixture(GROUP_FILE));
+      await vscode.page.keyboard.press("Control+Shift+M");
+      const orphan = vscode.page.getByText(`API ${apiId} does not belong to a group.`, { exact: true });
+      await expect(orphan).toBeVisible();
+      await replaceGroup(savedGroup);
+      await expect(orphan).toHaveCount(0);
+      expect(await vscode.listsFile(`services/${INTERNAL_ID}/${apiId}.api.cip.yaml`)).toBe(true);
+    });
+  });
+
+  test("Problems reports a saved orphan when the workspace opens", async ({ vscode }) => {
+    await vscode.open();
+    await vscode.openFile(serviceFile("fae20000-0000-4000-8000-000000000000"));
+    await vscode.webview.getByRole("tab", { name: "API Specifications" }).click();
+    await vscode.page.keyboard.press("Control+Shift+M");
+    await expect(vscode.page.getByText("API status-orphan does not belong to a group.", { exact: true })).toBeVisible();
+  });
+
+  test("a catalog export opens both APIs and the bound chain", async ({ vscode }) => {
+    const service = serviceFile(EXPORTED_API_SERVICE_ID);
+    const chain = chainFile(EXPORTED_API_CHAIN_ID);
+    await vscode.open();
+
+    await test.step("Open both exported APIs and read their response schemas", async () => {
+      await vscode.openFile(service);
+      const view = vscode.webview;
+      const table = new TableView(view);
+      await view.getByRole("tab", { name: "API Specifications" }).click();
+      await table.row("Payments").getByText("Payments", { exact: true }).click();
+      for (const [name, field] of [["Payments v1", "id"], ["1.1", "customerCode"]]) {
+        const model = table.row(name).getByText(name, { exact: true });
+        await model.click();
+        const operation = table.row("get-customer").getByText("get-customer", { exact: true });
+        await operation.click();
+        const details = view.getByRole("dialog", { name: "Operation info" });
+        await details.getByRole("tab", { name: "Response schemas" }).click();
+        const schemas = details.getByRole("tabpanel", { name: "Response schemas" });
+        await expect(schemas).toContainText(`"${field}"`);
+        await details.getByRole("button", { name: "Close" }).click();
+        await expect(details).toBeHidden();
+        await view.getByRole("button", { name: "To Specifications" }).click();
+        await expect(operation).toBeHidden();
+      }
+    });
+
+    await test.step("Open the exported chain and check its saved selection", async () => {
+      await vscode.openFile(chain);
+      const call = await new ChainGraphPage(vscode.webview).openElement(EXPORTED_API_SERVICE_CALL);
+      await expect(call.getByText("Payments v1", { exact: true })).toBeVisible();
+      await expect(call.getByText("get-customer", { exact: true })).toBeVisible();
+      expect(await vscode.readAsText()).toBe(fixture(chain));
+    });
+  });
+
   test("group and specification labels and a deprecation are written", async ({ vscode, messages }) => {
     await vscode.open();
     await vscode.openFile(INTERNAL);
@@ -240,7 +405,7 @@ async function addLabel(vscode: VsCodePage, cell: Locator, label: string): Promi
   const select = cell.getByRole("combobox");
   await expect(select).toBeFocused();
   await addTag(vscode.webview, select, label);
-  await expect(cell.getByRole("button", { name: label, exact: true })).toBeVisible();
+  await expect(cell.getByText(label, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 }
 
 /** Runs a row's action from its menu and confirms it in the dialog `confirmTitle` names. */

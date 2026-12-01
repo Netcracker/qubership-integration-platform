@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.io.readers.migrations.revert.RevertMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
@@ -33,6 +34,7 @@ import java.util.*;
 @Service
 public class FileMigrationService {
 
+    @Getter
     @Value("${cip.export.legacy-format}")
     private boolean isLegacyExport;
 

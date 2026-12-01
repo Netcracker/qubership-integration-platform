@@ -15,6 +15,10 @@ const PROPERTIES_FIELD_NAME = "properties";
 const ADDITIONAL_PROPERTIES_FIELD_NAME = "additionalProperties";
 const ALL_OF_FIELD_NAME = "allOf";
 const ANY_OF_FIELD_NAME = "anyOf";
+const SUBSCHEMAS_NEXT_TO_ITEMS = [
+  "additionalItems", "contains", "if", "then", "else", "not", "propertyNames",
+  "unevaluatedItems", "unevaluatedProperties",
+];
 // The keywords that give a schema an object shape without `type`, as the backend reads them.
 const OBJECT_SHAPE_FIELD_NAMES = [
   PROPERTIES_FIELD_NAME,
@@ -159,6 +163,8 @@ export class AsyncApiSchemaResolver {
 
     const payloadNode = componentNode[PAYLOAD_FIELD_NAME];
     if (isObject(payloadNode)) {
+      delete componentNode.name;
+      delete componentNode.contentType;
       for (const [key, value] of Object.entries(payloadNode)) {
         componentNode[key] = value;
       }
@@ -240,25 +246,33 @@ export class AsyncApiSchemaResolver {
         nestedRefs.forEach((value, key) => result.set(key, value));
       }
     }
-    // Property dependencies apply next to any shape above, so they are walked
-    // whichever branch ran. Each one is read one level deep, as the backend
-    // reads it, so literal values below it stay as written.
+    if (ITEMS_FIELD_NAME in schemaNode) {
+      for (const keyword of SUBSCHEMAS_NEXT_TO_ITEMS) {
+        this.collectDirectAndIterableRefs(result, schemaNode[keyword], componentsNode, visited);
+      }
+    }
+    // Dependencies can also hold arrays of property names, which carry no schemas.
     if (isObject(schemaNode.dependencies)) {
       for (const dependency of Object.values(schemaNode.dependencies)) {
-        if (isObject(dependency)) {
-          this.getIterablePropertyRefs(
-            dependency,
-            componentsNode,
-            visited,
-          ).forEach((value, key) => result.set(key, value));
-          this.getRefs(dependency, componentsNode, visited).forEach(
-            (value, key) => result.set(key, value),
-          );
-        }
+        this.collectDirectAndIterableRefs(result, dependency, componentsNode, visited);
       }
     }
 
     return result;
+  }
+
+  private collectDirectAndIterableRefs(
+    target: Map<string, JsonValue>,
+    node: unknown,
+    componentsNode: JsonValue,
+    visited: Set<string>,
+  ): void {
+    if (isObject(node)) {
+      this.getIterablePropertyRefs(node, componentsNode, visited)
+        .forEach((value, key) => target.set(key, value));
+      this.getRefs(node, componentsNode, visited)
+        .forEach((value, key) => target.set(key, value));
+    }
   }
 
   private collectSchemaNodeProperties(
@@ -286,15 +300,7 @@ export class AsyncApiSchemaResolver {
     }
 
     if (isObject(node)) {
-      const iterableRefs = this.getIterablePropertyRefs(
-        node,
-        componentsNode,
-        visited,
-      );
-      iterableRefs.forEach((value, key) => target.set(key, value));
-
-      const directRefs = this.getRefs(node, componentsNode, visited);
-      directRefs.forEach((value, key) => target.set(key, value));
+      this.collectDirectAndIterableRefs(target, node, componentsNode, visited);
 
       Object.values(node).forEach((value) => {
         if (isObject(value)) {

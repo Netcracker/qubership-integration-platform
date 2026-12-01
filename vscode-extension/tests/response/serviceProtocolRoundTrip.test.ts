@@ -34,15 +34,12 @@ import { SystemService } from "../../src/web/api-services/SystemService";
 import { ServiceNormalizer } from "../../src/web/api-services/ServiceNormalizer";
 import { fileApi } from "../../src/web/response/file/fileApiProvider";
 
-const serviceFileUri = {} as any;
+const serviceFileUri = { path: "/workspace/services/svc-1/svc-1.service.cip.yaml" } as any;
 
 describe("getService <-> updateService – the protocol on disk", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  // ServiceParametersTab and the services tree both spread the whole system
-  // they read back into the update request, so a save that only means to
-  // change the name still carries the protocol the read reported.
-  test("renaming a SOAP service leaves the stored protocol alone", async () => {
+  test("keeps the stored SOAP protocol when a request includes HTTP", async () => {
     (fileApi.getMainService as jest.Mock).mockResolvedValue(
       buildServiceRecord("svc-1", {
         integrationSystemType: "EXTERNAL",
@@ -50,15 +47,22 @@ describe("getService <-> updateService – the protocol on disk", () => {
       }),
     );
 
+    const document = {
+      ...buildServiceRecord("svc-1", { integrationSystemType: "EXTERNAL", protocol: "SOAP" }),
+      name: "Original",
+    };
+    (fileApi.writeMainService as jest.Mock).mockImplementationOnce(async (_uri, update) => {
+      update(document);
+    });
+
     const asShownInTheUi = await getService(serviceFileUri, "svc-1");
     await updateService(serviceFileUri, "svc-1", {
       ...asShownInTheUi,
       name: "Renamed",
     });
 
-    const written = (fileApi.writeMainService as jest.Mock).mock.calls[0][1];
-    expect(written.content.protocol).toBe("SOAP");
-    expect(written.name).toBe("Renamed");
+    expect(document.content.protocol).toBe("SOAP");
+    expect(document.name).toBe("Renamed");
   });
 
   // Specification import validates the protocol being imported against this value, so it stays
@@ -89,7 +93,7 @@ describe("getService <-> updateService – the protocol on disk", () => {
   test("creating a service without a protocol stores none, and no migrations", async () => {
     await createService(
       {} as any,
-      {} as any,
+      { path: "/workspace" } as any,
       {
         name: "New",
         type: "EXTERNAL",

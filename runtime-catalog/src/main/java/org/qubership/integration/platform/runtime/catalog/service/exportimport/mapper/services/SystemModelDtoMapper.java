@@ -57,6 +57,7 @@ public class SystemModelDtoMapper {
                 .modifiedBy(toPersistenceUser(importSystemModel.getModifiedBy()))
                 .modifiedWhen(importSystemModel.getModifiedWhen())
                 .deprecated(importSystemModel.isDeprecated())
+                .api(importSystemModel.isApi())
                 .version(importSystemModel.getVersion())
                 .source(toPersistenceSource(importSystemModel.getSource()))
                 .operations(importSystemModel.getOperations().stream()

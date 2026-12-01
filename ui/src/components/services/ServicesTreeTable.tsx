@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { Button } from "antd";
+import { getErrorMessage } from "../../misc/error-utils";
 import { confirmAndRun } from "../../misc/confirm-utils.ts";
 import type {
   FilterDropdownProps,
@@ -200,6 +201,7 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
     OperationInfo | undefined
   >(undefined);
   const [loading, setLoading] = React.useState(false);
+  const [operationError, setOperationError] = React.useState<string>();
 
   const { operationId } = useParams<{
     operationId?: string;
@@ -209,12 +211,16 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
     if (isSystemOperation(record)) {
       const fetchOperationInfo = async () => {
         setLoading(true);
+        setOperationError(undefined);
         setModalOpen(true);
         try {
           const info = await api.getOperationInfo(record.id);
           setOperationInfo(info);
-        } catch {
+        } catch (error) {
           setOperationInfo(undefined);
+          setOperationError(
+            getErrorMessage(error, "Unable to read the operation"),
+          );
         } finally {
           setLoading(false);
         }
@@ -251,6 +257,7 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
           onClose={() => setModalOpen(false)}
           operationInfo={operationInfo}
           loading={loading}
+          error={operationError}
         />
       )}
     </>
@@ -645,9 +652,7 @@ export function useServicesTreeTable<T extends ServiceEntity = ServiceEntity>({
       selectionColumnWidth: enableSelection
         ? SELECTION_COLUMN_WIDTH
         : undefined,
-      expandColumnWidth: expandable
-        ? EXPAND_COLUMN_WIDTH
-        : undefined,
+      expandColumnWidth: expandable ? EXPAND_COLUMN_WIDTH : undefined,
       applyDisableResizeBeforeActions: false,
     },
     storageKey,

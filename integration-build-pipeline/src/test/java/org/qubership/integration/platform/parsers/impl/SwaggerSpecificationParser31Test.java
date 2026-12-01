@@ -205,7 +205,8 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                       },
                       "Pets": {
                         "type": "array",
-                        "items": {"$ref": "#/components/schemas/Pet"}
+                        "items": {"$ref": "#/components/schemas/Pet"},
+                        "x-response-example": {"if": {"$ref": "#/components/schemas/Pet"}}
                       }
                     }
                   }
@@ -223,6 +224,7 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
         assertEquals("array", responseSchema.at("/type").asText());
         assertTrue(responseSchema.at("/$ref").isMissingNode(), "array schema must not get a spurious $ref");
         assertEquals("#/definitions/Pet", responseSchema.at("/items/$ref").asText());
+        assertEquals("#/components/schemas/Pet", responseSchema.at("/x-response-example/if/$ref").asText());
 
         // The item component is inlined as the real object, not a copy of the array node.
         JsonNode petDef = responseSchema.at("/definitions/Pet");

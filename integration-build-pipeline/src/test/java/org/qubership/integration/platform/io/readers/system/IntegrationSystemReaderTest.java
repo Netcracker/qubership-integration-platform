@@ -26,11 +26,13 @@ import org.mockito.ArgumentCaptor;
 import org.qubership.integration.platform.chain.model.ImportEnvironment;
 import org.qubership.integration.platform.chain.model.ImportSpecificationGroup;
 import org.qubership.integration.platform.chain.model.ImportSystem;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.model.exportimport.system.IntegrationSystemDto;
 import org.qubership.integration.platform.io.model.exportimport.system.IntegrationSystemType;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -60,8 +62,10 @@ class IntegrationSystemReaderTest {
         when(fileMigrationService.migrate(any(ObjectNode.class), any())).thenAnswer(invocation -> invocation.getArgument(0));
         VersionsGetterService versionsGetterService = mock(VersionsGetterService.class);
 
-        reader = new IntegrationSystemReader(
-                new YAMLMapper(), fileMigrationService, versionsGetterService, java.util.List.of());
+        YAMLMapper yamlMapper = new YAMLMapper();
+        reader = new IntegrationSystemReader(yamlMapper, fileMigrationService, versionsGetterService, java.util.List.of(),
+                new GraphqlSpecificationParser(GraphQLCodegenConfiguration.graphqlParser(),
+                        GraphQLCodegenConfiguration.graphqlOperationParserOptions(), yamlMapper));
     }
 
     @DisplayName("read migrates the file, deserializes it, and maps the enum, audit-user, and environment fields")

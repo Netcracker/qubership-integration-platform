@@ -47,6 +47,9 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
     private static final String EMPTY_REF = "#/";
     private static final String ADDITIONAL_PROPERTIES_FIELD_NAME = "additionalProperties";
     private static final String DEPENDENCIES_FIELD_NAME = "dependencies";
+    private static final List<String> OPENAPI_SUBSCHEMAS = List.of("if", "then", "else", "not", "contains", "propertyNames");
+    private static final List<String> SUBSCHEMAS_NEXT_TO_ITEMS = List.of(
+            "additionalItems", "contains", "if", "then", "else", "not", "propertyNames", "unevaluatedItems", "unevaluatedProperties");
 
 
     @Override
@@ -120,14 +123,14 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
             getSchemaNodeProperties(componentsNode, result, schemaNode.get(ALL_OF), modelType, refList);
             getSchemaNodeProperties(componentsNode, result, schemaNode.get(ANY_OF), modelType, refList);
             getSchemaNodeProperties(componentsNode, result, schemaNode.get(ONE_OF), modelType, refList);
-        } else if (schemaNode.has(ITEMS_FIELD_NAME)) {
-            // Top-level array: resolve refs under `items`, inlining each referenced component and
-            // rewriting its $ref to #/definitions/... while the array node stays a plain array.
-            getSchemaNodeProperties(componentsNode, result, schemaNode, modelType, refList);
+        } else if (schemaNode.get(ITEMS_FIELD_NAME) instanceof ObjectNode items) {
+            addNestedRefs(result, getRefs(items, componentsNode, modelType), componentsNode, modelType, refList);
         } else if (schemaNode.has(REF_FIELD_NAME)) {
             // Resolve the component the reference names, the same way a property's reference is resolved.
             getSchemaNodeProperties(componentsNode, result, OBJECT_MAPPER.createArrayNode().add(schemaNode), modelType, refList);
         }
+        List<String> subschemas = schemaNode.has(ITEMS_FIELD_NAME) ? SUBSCHEMAS_NEXT_TO_ITEMS : openApiSubschemas(modelType);
+        addNestedRefs(result, getSubschemaRefs(schemaNode, componentsNode, modelType, subschemas), componentsNode, modelType, refList);
         // Property dependencies apply next to any shape above, so they are walked whichever branch ran.
         getSchemaNodeProperties(componentsNode, result, schemaNode.get(DEPENDENCIES_FIELD_NAME), modelType, refList);
         return result;
@@ -138,19 +141,37 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
             if (additionalPropertiesNode.elements() != null) {
                 additionalPropertiesNode.elements().forEachRemaining(property -> {
                     if (property.isObject()) {
-                        Map<String, ObjectNode> refValues = getRefs((ObjectNode) property, componentsNode, modelType);
-
-                        refValues.keySet().forEach(schemaRef -> {
-                            if (!refList.contains(schemaRef)) {
-                                refList.add(schemaRef);
-                                result.put(schemaRef, refValues.get(schemaRef));
-                                result.putAll(getNestedRefs(refValues.get(schemaRef), componentsNode, modelType, refList));
-                            }
-                        });
+                        addNestedRefs(result, getRefs((ObjectNode) property, componentsNode, modelType), componentsNode, modelType, refList);
                     }
                 });
             }
         }
+    }
+
+    private void addNestedRefs(Map<String, JsonNode> result, Map<String, ObjectNode> references,
+                               JsonNode componentsNode, String modelType, List<String> refList) {
+        references.forEach((ref, schema) -> {
+            if (!refList.contains(ref)) {
+                refList.add(ref);
+                result.put(ref, schema);
+                result.putAll(getNestedRefs(schema, componentsNode, modelType, refList));
+            }
+        });
+    }
+
+    private static List<String> openApiSubschemas(String modelType) {
+        return "swagger".equals(modelType) ? OPENAPI_SUBSCHEMAS : List.of();
+    }
+
+    private Map<String, ObjectNode> getSubschemaRefs(
+            ObjectNode schema, JsonNode componentsNode, String modelType, List<String> keywords) {
+        Map<String, ObjectNode> references = new TreeMap<>();
+        for (String keyword : keywords) {
+            if (schema.get(keyword) instanceof ObjectNode subschema) {
+                references.putAll(getRefs(subschema, componentsNode, modelType));
+            }
+        }
+        return references;
     }
 
     private Map<String, ObjectNode> getRefs(ObjectNode property, JsonNode componentsNode, String modelType) {
@@ -158,16 +179,21 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         // they carry no $ref, so treat non-object positions as having nothing to resolve.
         ObjectNode iterableProperties = property.has(ITEMS_FIELD_NAME) && property.get(ITEMS_FIELD_NAME).isObject()
                 ? (ObjectNode) property.get(ITEMS_FIELD_NAME) : property;
+        List<String> subschemas = openApiSubschemas(modelType);
+        Map<String, ObjectNode> result = getSubschemaRefs(property, componentsNode, modelType, subschemas);
+        if (iterableProperties != property) {
+            result.putAll(getSubschemaRefs(iterableProperties, componentsNode, modelType, subschemas));
+        }
         // A map's value schema can reference components too.
-        Map<String, ObjectNode> mapValueRefs = iterableProperties.get(ADDITIONAL_PROPERTIES_FIELD_NAME) instanceof ObjectNode mapValue
-                ? getRefs(mapValue, componentsNode, modelType) : Map.of();
+        if (iterableProperties.get(ADDITIONAL_PROPERTIES_FIELD_NAME) instanceof ObjectNode mapValue) {
+            result.putAll(getRefs(mapValue, componentsNode, modelType));
+        }
         Map<String, ObjectNode> iterablePropertiesRefs = getIterablePropertyRefs(iterableProperties, componentsNode, modelType);
         if (iterablePropertiesRefs != null) {
-            iterablePropertiesRefs.putAll(mapValueRefs);
+            iterablePropertiesRefs.putAll(result);
             return iterablePropertiesRefs;
         }
 
-        Map<String, ObjectNode> result = new TreeMap<>(mapValueRefs);
         String refKey = EMPTY_REF;
         String refKeyNew = EMPTY_REF;
         if (isComponentRef(property.get(REF_FIELD_NAME))) {

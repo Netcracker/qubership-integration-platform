@@ -1,0 +1,26 @@
+{
+  "operationId": "listOrders",
+  "path": "/orders",
+  "method": "GET",
+  "typed": {
+    "name": "listOrders",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "ORD-1"
+    ],
+    "rejected": [
+      "other",
+      1
+    ]
+  },
+  "parameterNames": [
+    "limit",
+    "region"
+  ]
+}

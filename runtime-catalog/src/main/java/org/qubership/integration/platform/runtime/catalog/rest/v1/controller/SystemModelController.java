@@ -111,8 +111,7 @@ public class SystemModelController {
     @Operation(description = "Delete specification")
     public ResponseEntity<Void> deleteSystemModel(@PathVariable @Parameter(description = "Specification id") String modelId) {
         log.info("Request to delete system model {}", modelId);
-        SystemModel systemModel = systemModelService.getSystemModel(modelId);
-        systemModelService.deleteSystemModel(systemModel);
+        systemModelService.deleteSystemModel(modelId);
         return ResponseEntity.noContent().build();
     }
 

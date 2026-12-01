@@ -1,0 +1,15 @@
+{
+  "typed": {
+    "type": "graphql",
+    "operationType": "query",
+    "sdl": "profile: Subscription"
+  },
+  "path": "profile: Subscription",
+  "method": "query",
+  "operationId": "profile",
+  "specification": {
+    "operation": "profile: Subscription"
+  },
+  "requestSchema": {},
+  "responseSchemas": {}
+}

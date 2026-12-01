@@ -18,6 +18,7 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport.
 
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.runtime.catalog.model.system.exportimport.*;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,16 +51,20 @@ public class ExportableObjectWriterVisitor {
     }
 
     public void visit(ExportedSpecificationGroup exportedSpecificationGroup, ZipOutputStream zipOut, String entryPath) throws IOException {
-        ExportImportUtils.writeSystemObject(zipOut,
-                entryPath
-                + ExportImportUtils.generateSpecificationGroupFileExportName(exportedSpecificationGroup.getId(), isLegacyExport),
+        String id = exportedSpecificationGroup.getId();
+        String fileName = ServiceDocument.hasSchema(exportedSpecificationGroup.getObjectNode(), ServiceDocument.API_GROUP)
+                ? ExportImportUtils.generateApiGroupFileExportName(id)
+                : ExportImportUtils.generateSpecificationGroupFileExportName(id, isLegacyExport);
+        ExportImportUtils.writeSystemObject(zipOut, entryPath + fileName,
                 yamlMapper.writeValueAsString(exportedSpecificationGroup.getObjectNode()));
     }
 
     public void visit(ExportedSpecification exportedSpecification, ZipOutputStream zipOut, String entryPath) throws IOException {
-        ExportImportUtils.writeSystemObject(zipOut,
-                entryPath
-                + ExportImportUtils.generateSpecificationFileExportName(exportedSpecification.getId(), isLegacyExport),
+        String id = exportedSpecification.getId();
+        String fileName = ServiceDocument.hasSchema(exportedSpecification.getObjectNode(), ServiceDocument.API)
+                ? ExportImportUtils.generateApiFileExportName(id)
+                : ExportImportUtils.generateSpecificationFileExportName(id, isLegacyExport);
+        ExportImportUtils.writeSystemObject(zipOut, entryPath + fileName,
                 yamlMapper.writeValueAsString(exportedSpecification.getObjectNode()));
     }
 

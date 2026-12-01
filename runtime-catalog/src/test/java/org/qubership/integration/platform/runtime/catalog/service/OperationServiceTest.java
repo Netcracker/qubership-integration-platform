@@ -10,8 +10,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -37,7 +39,7 @@ class OperationServiceTest {
 
     @BeforeEach
     void setUp() {
-        operationService = new OperationService(operationRepository, objectMapper, elementHelperService);
+        operationService = new OperationService(operationRepository, objectMapper, elementHelperService, new OperationSchemaExtractor(List.of()));
         schema = objectMapper.createObjectNode().put("type", "object");
         Operation operation = new Operation();
         operation.setResponseSchemas(Map.of(

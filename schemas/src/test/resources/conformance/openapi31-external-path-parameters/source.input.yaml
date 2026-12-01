@@ -1,0 +1,17 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+    $ref: './path.yaml#/Orders'
+    parameters:
+      - $ref: './parameters.yaml#/region'
+    get:
+      operationId: listOrders
+      parameters:
+        - $ref: './parameters.yaml#/limit'
+      responses:
+        '200':
+          description: Orders found
+          content:
+            application/json:
+              schema: {type: string, pattern: '^ORD-'}

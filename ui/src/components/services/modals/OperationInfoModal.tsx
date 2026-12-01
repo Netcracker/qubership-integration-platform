@@ -1,5 +1,5 @@
 import React from "react";
-import { Tabs } from "antd";
+import { Alert, Tabs } from "antd";
 import { OperationInfo } from "../../../api/apiTypes";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { useSyntaxHighlighterTheme } from "../../../hooks/useSyntaxHighlighterTheme";
@@ -11,6 +11,7 @@ interface OperationInfoModalProps {
   onClose: () => void;
   operationInfo?: OperationInfo;
   loading?: boolean;
+  error?: string;
 }
 
 export const OperationInfoModal: React.FC<OperationInfoModalProps> = ({
@@ -18,6 +19,7 @@ export const OperationInfoModal: React.FC<OperationInfoModalProps> = ({
   onClose,
   operationInfo,
   loading,
+  error,
 }) => {
   const syntaxTheme = useSyntaxHighlighterTheme();
 
@@ -46,27 +48,31 @@ export const OperationInfoModal: React.FC<OperationInfoModalProps> = ({
       footer={null}
       destroyOnHidden
     >
-      <Tabs
-        className={styles.tabs}
-        defaultActiveKey="specification"
-        items={[
-          {
-            key: "specification",
-            label: "Specification",
-            children: renderJsonTabContent(operationInfo?.specification),
-          },
-          {
-            key: "request",
-            label: "Request schema",
-            children: renderJsonTabContent(operationInfo?.requestSchema),
-          },
-          {
-            key: "response",
-            label: "Response schemas",
-            children: renderJsonTabContent(operationInfo?.responseSchemas),
-          },
-        ]}
-      />
+      {error ? (
+        <Alert type="error" showIcon message={error} />
+      ) : (
+        <Tabs
+          className={styles.tabs}
+          defaultActiveKey="specification"
+          items={[
+            {
+              key: "specification",
+              label: "Specification",
+              children: renderJsonTabContent(operationInfo?.specification),
+            },
+            {
+              key: "request",
+              label: "Request schema",
+              children: renderJsonTabContent(operationInfo?.requestSchema),
+            },
+            {
+              key: "response",
+              label: "Response schemas",
+              children: renderJsonTabContent(operationInfo?.responseSchemas),
+            },
+          ]}
+        />
+      )}
     </ModalWithFullscreenToggle>
   );
 };

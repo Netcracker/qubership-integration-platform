@@ -17,6 +17,7 @@
 package org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -56,6 +57,10 @@ public class SpecificationSource extends AbstractSystemEntity {
      */
     @Column()
     private String sourceHash;
+
+    @JsonIgnore
+    @Column(name = "file_path")
+    private String archiveFilePath;
 
     public void setSource(String source) {
         this.source = source;

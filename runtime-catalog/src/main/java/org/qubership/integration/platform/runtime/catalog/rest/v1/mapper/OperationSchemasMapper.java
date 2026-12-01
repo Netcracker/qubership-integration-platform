@@ -20,6 +20,7 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.OperationSchemasDTO;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor.Schemas;
 
 @Mapper(componentModel = "spring")
 public interface OperationSchemasMapper {
@@ -28,8 +29,8 @@ public interface OperationSchemasMapper {
     @Mapping(target = "name", source = "operation.name")
     @Mapping(target = "method", source = "operation.method")
     @Mapping(target = "path", source = "operation.path")
-    @Mapping(target = "requestSchema", source = "operation.requestSchema")
-    @Mapping(target = "responseSchemas", source = "operation.responseSchemas")
-    OperationSchemasDTO toOperationSchemasDTO(Operation operation);
+    @Mapping(target = "requestSchema", source = "schemas.requestSchema")
+    @Mapping(target = "responseSchemas", source = "schemas.responseSchemas")
+    OperationSchemasDTO toOperationSchemasDTO(Operation operation, Schemas schemas);
 
 }

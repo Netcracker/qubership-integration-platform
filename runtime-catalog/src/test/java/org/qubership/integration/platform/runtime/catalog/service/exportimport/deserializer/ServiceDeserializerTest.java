@@ -16,18 +16,26 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.deserializer;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
+import org.qubership.integration.platform.io.readers.migrations.revert.V101RevertMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.V100ServiceImportFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V101ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.MigrationFieldInContentStrategy;
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.MigrationFieldStrategy;
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.VersionFieldStrategy;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
@@ -46,19 +54,31 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.IntegrationSystemDtoMapper;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SpecificationGroupDtoMapper;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SystemModelDtoMapper;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ArchiveWriter;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ExportableObjectWriterVisitor;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ServiceSerializer;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SERVICE_YAML_NAME_POSTFIX;
 
 /**
  * Exercises {@link ServiceDeserializer#deserializeSystem(File)} against a real exported archive.
@@ -83,6 +103,9 @@ class ServiceDeserializerTest {
     private static final String DIRECT_SOURCE_CONTENT = "<xsd>types</xsd>";
 
     private YAMLMapper yamlMapper;
+    private FileMigrationService fileMigrationService;
+    private ApplicationJsonSchemaProperties schemas;
+    private OperationSchemaExtractor schemaExtractor;
     private ServiceSerializer serializer;
     private ServiceDeserializer deserializer;
 
@@ -91,13 +114,15 @@ class ServiceDeserializerTest {
 
     @BeforeEach
     void setUp() {
+        initializeComponents(List.of(new V100ServiceImportFileMigration()));
+    }
+
+    private void initializeComponents(List<ServiceImportFileMigration> serviceMigrations) {
         yamlMapper = new MapperAutoConfiguration().yamlExportImportMapper(true);
+        schemas = new ApplicationJsonSchemaProperties();
 
         VersionsGetterService versionsGetterService = buildVersionsGetterService();
-        FileMigrationService fileMigrationService =
-                new FileMigrationService(yamlMapper, versionsGetterService, List.of());
-        List<ServiceImportFileMigration> serviceMigrations = List.of(new V100ServiceImportFileMigration());
-
+        fileMigrationService = new FileMigrationService(yamlMapper, versionsGetterService, List.of(new V101RevertMigration()));
         IntegrationSystemDtoMapper systemMapper = new IntegrationSystemDtoMapper(
                 new ApplicationJsonSchemaProperties(), serviceMigrations);
         SpecificationGroupDtoMapper groupMapper = new SpecificationGroupDtoMapper(
@@ -106,10 +131,39 @@ class ServiceDeserializerTest {
                 new ApplicationJsonSchemaProperties());
 
         IntegrationSystemReader reader = new IntegrationSystemReader(
-                yamlMapper, fileMigrationService, versionsGetterService, serviceMigrations);
+                yamlMapper, fileMigrationService, versionsGetterService, serviceMigrations,
+                new GraphqlSpecificationParser(GraphQLCodegenConfiguration.graphqlParser(),
+                        GraphQLCodegenConfiguration.graphqlOperationParserOptions(), yamlMapper));
 
-        serializer = new ServiceSerializer(yamlMapper, systemMapper, groupMapper, modelMapper, fileMigrationService);
-        deserializer = new ServiceDeserializer(reader, systemMapper, groupMapper, modelMapper);
+        schemaExtractor = mock(OperationSchemaExtractor.class);
+        serializer = new ServiceSerializer(yamlMapper, systemMapper, groupMapper, modelMapper,
+                fileMigrationService, schemaExtractor);
+        deserializer = new ServiceDeserializer(reader, schemas, systemMapper, groupMapper, modelMapper);
+    }
+
+    @Test
+    void deserializeSystemRecognizesTheConfiguredTypedServiceSchema(@TempDir Path archiveDir) throws Exception {
+        String configured = "https://schemas.example/ExternalV1";
+        schemas.setExternalService(configured);
+        assertEquals(IntegrationSystemType.EXTERNAL,
+                deserializer.deserializeSystem(typedServiceFile(archiveDir, configured)).getIntegrationSystemType());
+    }
+
+    @Test
+    void deserializeSystemDoesNotInferTypeFromAnUnknownSchema(@TempDir Path archiveDir) throws Exception {
+        File file = typedServiceFile(archiveDir, "https://schemas.example/external-service");
+        assertNull(deserializer.deserializeSystem(file).getIntegrationSystemType());
+    }
+
+    private File typedServiceFile(Path archiveDir, String schema) throws Exception {
+        Path file = archiveDir.resolve(SYSTEM_ID + ".service.cip.yaml");
+        Files.writeString(file, """
+                $schema: %s
+                id: system-1
+                name: Payment Service
+                content: {}
+                """.formatted(schema));
+        return file.toFile();
     }
 
     @Test
@@ -226,6 +280,183 @@ class ServiceDeserializerTest {
                 "Legacy inline models are not carried into the graph");
     }
 
+    @ParameterizedTest
+    @EnumSource(IntegrationSystemType.class)
+    void ordinaryExportKeepsAnApiAndASourcelessSpecificationInOneGroup(
+            IntegrationSystemType type, @TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setIntegrationSystemType(type);
+        SpecificationGroup group = system.getSpecificationGroups().getFirst();
+        SystemModel historical = addSourcelessModel(group);
+
+        Path serviceFile = unpackSystem(system, archiveDir, false);
+        Path directory = serviceFile.getParent();
+        JsonNode service = yamlMapper.readTree(serviceFile.toFile());
+        JsonNode exportedGroup = yamlMapper.readTree(directory.resolve(GROUP_ID + ".api-group.cip.yaml").toFile());
+        JsonNode api = yamlMapper.readTree(directory.resolve(MODEL_ID + ".api.cip.yaml").toFile());
+        JsonNode specification = yamlMapper.readTree(directory.resolve(historical.getId() + ".specification.cip.yaml").toFile());
+
+        assertTrue(service.path("$schema").asText().endsWith(type.name().toLowerCase(Locale.ROOT) + "-service"));
+        assertFalse(service.path("content").has("integrationSystemType"));
+        assertEquals(MODEL_ID, exportedGroup.at("/content/apis/0").asText());
+        assertEquals(1, exportedGroup.at("/content/apis").size());
+        assertFalse(api.path("content").has("parentId"));
+        assertEquals("source-model-1/main.wsdl", api.at("/content/specifications/0/filePath").asText());
+        assertEquals(GROUP_ID, specification.at("/content/parentId").asText());
+        assertEquals(yamlMapper.createObjectNode(), specification.at("/content/operations/0/requestSchema"));
+        assertEquals("object", specification.at("/content/operations/0/responseSchemas/200/type").asText());
+
+        assertEquals(Map.of(MODEL_ID, GROUP_ID), deserializer.readApiOwners(serviceFile.toFile(), SYSTEM_ID));
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        assertEquals(type, restored.getIntegrationSystemType());
+        List<SystemModel> versions = restored.getSpecificationGroups().getFirst().getSystemModels();
+        assertEquals(2, versions.size());
+        SystemModel newApi = versions.stream().filter(SystemModel::isApi).findFirst().orElseThrow();
+        assertEquals(MODEL_ID, newApi.getId());
+        assertEquals("model-1-createPayment", newApi.getOperations().getFirst().getId());
+        SystemModel oldSpec = versions.stream().filter(version -> !version.isApi()).findFirst().orElseThrow();
+        assertEquals("historical-operation", oldSpec.getOperations().getFirst().getId());
+        assertEquals(Map.of(), oldSpec.getOperations().getFirst().getRequestSchema());
+        assertEquals(historical.getOperations().getFirst().getResponseSchemas(), oldSpec.getOperations().getFirst().getResponseSchemas());
+    }
+
+    @Test
+    void legacyExportRetainsHistoricalSchemasAndIdentifiers(@TempDir Path archiveDir) throws Exception {
+        initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
+        IntegrationSystem system = buildSystemGraph();
+        addSourcelessModel(system.getSpecificationGroups().getFirst());
+
+        Path serviceFile = unpackSystem(system, archiveDir, true);
+        Path directory = serviceFile.getParent();
+        JsonNode service = yamlMapper.readTree(serviceFile.toFile());
+        assertEquals("EXTERNAL", service.path("integrationSystemType").asText());
+        assertTrue(Files.exists(directory.resolve("specGroup-group-1.yaml")));
+        JsonNode specification = yamlMapper.readTree(directory.resolve("specification-historical-model.yaml").toFile());
+        assertEquals(GROUP_ID, specification.path("parentId").asText());
+        assertEquals(yamlMapper.createObjectNode(), specification.at("/operations/0/requestSchema"));
+
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        assertEquals(2, restored.getSpecificationGroups().getFirst().getSystemModels().size());
+        assertTrue(restored.getSpecificationGroups().getFirst().getSystemModels().stream()
+                .noneMatch(SystemModel::isApi));
+    }
+
+    @Test
+    void legacyExportWritesSchemasDerivedForAnApi(@TempDir Path archiveDir) throws Exception {
+        initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
+        IntegrationSystem system = buildSystemGraph();
+        SystemModel api = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        api.setApi(true);
+        Operation operation = api.getOperations().getFirst();
+        operation.setSpecification(null);
+        JsonNode request = yamlMapper.createObjectNode().put("type", "string");
+        JsonNode specification = yamlMapper.createObjectNode().put("summary", "Create a payment");
+        when(schemaExtractor.resolveAll(api)).thenReturn(Map.of(operation.getId(),
+                new OperationSchemaExtractor.Schemas(specification, Map.of("application/json", request), Map.of())));
+
+        Path serviceFile = unpackSystem(system, archiveDir, true);
+        JsonNode file = yamlMapper.readTree(serviceFile.resolveSibling("specification-" + MODEL_ID + ".yaml").toFile());
+        JsonNode exportedOperation = file.at("/operations/0");
+        assertEquals(operation.getId(), exportedOperation.path("id").asText());
+        assertEquals(request, exportedOperation.path("requestSchema").path("application/json"));
+        assertEquals(specification, exportedOperation.path("specification"));
+
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        SystemModel restoredSpecification = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        assertFalse(restoredSpecification.isApi());
+        assertEquals(Map.of("application/json", request), restoredSpecification.getOperations().getFirst().getRequestSchema());
+    }
+
+    @Test
+    void ownershipIsReadFromTheGroupWithOpaqueIds(@TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, """
+                id: service
+                name: Payments
+                "$schema": http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                content:
+                  protocol: HTTP
+                """);
+        writeFile(directory.resolve("payments-v2.api.cip.yaml"), """
+                id: payments-v2
+                name: 1.10
+                content:
+                  version: 1.10
+                  specificationType: openapi
+                  specifications:
+                    - filePath: source-payments-v2/openapi.yaml
+                      isRoot: true
+                  operations:
+                    - id: get-customer
+                      name: getCustomer
+                      type: openapi
+                      path: /customer
+                      method: get
+                """);
+        writeFile(directory.resolve("resources/source-payments-v2/openapi.yaml"), "openapi: 3.0.3");
+
+        ApiOwnershipException noGroup = assertThrows(ApiOwnershipException.class,
+                () -> deserializer.readApiOwners(service.toFile(), "service"));
+        assertTrue(noGroup.getMessage().contains("payments-v2"));
+        writeGroup(directory.resolve("payments.specification-group.cip.yaml"), "payments");
+        writeGroup(directory.resolve("refunds.api-group.cip.yaml"), "refunds");
+
+        ApiOwnershipException bothGroups = assertThrows(ApiOwnershipException.class,
+                () -> deserializer.deserializeSystem(service.toFile()));
+        assertTrue(bothGroups.getMessage().contains("payments-v2"));
+        assertTrue(bothGroups.getMessage().contains("payments"));
+        assertTrue(bothGroups.getMessage().contains("refunds"));
+
+        Files.delete(directory.resolve("refunds.api-group.cip.yaml"));
+        IntegrationSystem restored = deserializer.deserializeSystem(service.toFile());
+        SystemModel api = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        assertEquals("1.10", api.getVersion());
+        assertEquals("payments-v2", api.getId());
+        assertEquals("get-customer", api.getOperations().getFirst().getId());
+        assertEquals("GET", api.getOperations().getFirst().getMethod());
+        assertEquals("openapi: 3.0.3", api.getSpecificationSources().getFirst().getSource());
+        assertEquals("source-payments-v2/openapi.yaml", api.getSpecificationSources().getFirst().getArchiveFilePath());
+    }
+
+    private static void writeGroup(Path path, String id) throws Exception {
+        writeFile(path, """
+                id: %s
+                name: %s
+                content:
+                  parentId: service
+                  apis: [payments-v2]
+                """.formatted(id, id));
+    }
+
+    private SystemModel addSourcelessModel(SpecificationGroup group) {
+        SystemModel historical = SystemModel.builder()
+                .id("historical-model")
+                .name("0.9")
+                .version("0.9")
+                .build();
+        historical.addProvidedOperation(Operation.builder()
+                .id("historical-operation")
+                .name("oldOperation")
+                .method("POST")
+                .path("/historical")
+                .requestSchema(Map.of())
+                .responseSchemas(Map.of("200", yamlMapper.createObjectNode().put("type", "object")))
+                .build());
+        group.addSystemModel(historical);
+        return historical;
+    }
+
+    private Path unpackSystem(IntegrationSystem system, Path archiveDir, boolean legacy) throws Exception {
+        ReflectionTestUtils.setField(fileMigrationService, "isLegacyExport", legacy);
+        ExportableObjectWriterVisitor visitor = new ExportableObjectWriterVisitor(yamlMapper);
+        ReflectionTestUtils.setField(visitor, "isLegacyExport", legacy);
+        byte[] zip = new ArchiveWriter(visitor).writeArchive(List.of(serializer.serialize(system)));
+        List<File> files = ExportImportUtils.extractSystemsFromZip(
+                new ByteArrayInputStream(zip), archiveDir.toString(), SERVICE_YAML_NAME_POSTFIX);
+        assertEquals(1, files.size());
+        return files.getFirst().toPath();
+    }
+
     private static VersionsGetterService buildVersionsGetterService() {
         MigrationFieldStrategy migrationFieldStrategy = new MigrationFieldStrategy();
         return new VersionsGetterService(List.of(
@@ -270,6 +501,7 @@ class ServiceDeserializerTest {
                 .description("Create a payment")
                 .method("POST")
                 .path("/pay")
+                .specification(yamlMapper.createObjectNode().put("protocol", "SOAP").put("binding", "PaymentBinding"))
                 .build();
         operation.setSystemModel(model);
         model.addProvidedOperation(operation);

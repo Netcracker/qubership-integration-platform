@@ -32,10 +32,6 @@ export class WsdlLoader {
     const imports = this.extractImports(content);
 
     for (const importUri of imports) {
-      if (visited.has(importUri)) {
-        continue;
-      }
-
       const resolved = await this.resolver(importUri, uri);
       if (!resolved) {
         console.warn(

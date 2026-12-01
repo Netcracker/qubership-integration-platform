@@ -1,0 +1,179 @@
+import type { OperationInfo } from "@netcracker/qip-ui";
+import type { APIOperation } from "@netcracker/qip-schemas";
+import { SpecificationProcessorService } from "../SpecificationProcessorService";
+import { SpecificationTypeDetector } from "../../services/SpecificationTypeDetector";
+import { ApiSpecificationType } from "../importApiTypes";
+import {
+  apiRootSource,
+  apiSources,
+  isApiFile,
+  resourceUri,
+  ServiceFile,
+} from "../../response/file/serviceFiles";
+import { fileApi } from "../../response/file/fileApiProvider";
+import { hasHistoricalGraphqlOperation, sameGraphqlField } from "./GraphQLSpecificationParser";
+import {
+  deriveMethodPath,
+  isTypedOperation,
+} from "./deriveTypedMethodPath";
+
+const protocolByFormat: Record<string, ApiSpecificationType> = {
+  openapi: ApiSpecificationType.HTTP,
+  asyncapi: ApiSpecificationType.ASYNC,
+  graphql: ApiSpecificationType.GRAPHQL,
+  protobuf: ApiSpecificationType.GRPC,
+  wsdl: ApiSpecificationType.SOAP,
+};
+
+export type PersistedOperation = APIOperation | HistoricalOperation;
+
+export type HistoricalOperation = {
+  id: string;
+  name?: string;
+  description?: string;
+  method?: string;
+  path?: string;
+} & Partial<Omit<OperationInfo, "id">>;
+
+export async function extractOperationSchemas(
+  api: ServiceFile,
+  operation: PersistedOperation,
+): Promise<Omit<OperationInfo, "id">> {
+  const content = api.document.content;
+  const processor = new SpecificationProcessorService();
+  const sources = apiSources(api);
+  const root = apiRootSource(sources);
+  if (!root) {
+    throw new Error(
+      `Cannot read source "(missing)" for operation ${operation.id}`,
+    );
+  }
+  const separator = root.path.indexOf("/");
+  const directory = separator >= 0 ? root.path.slice(0, separator + 1) : "";
+  const prefix = sources.every(({ path }) => path.startsWith(directory)) ? directory : "";
+  async function readSource(source: typeof root, allowMissing = false) {
+    try {
+      const uri = resourceUri(api.uri, source.path);
+      const raw = await fileApi.readFileContent(uri);
+      return new File([raw], source.path.slice(prefix.length));
+    } catch (error) {
+      if (allowMissing && error instanceof Error && "code" in error && error.code === "FileNotFound") {
+        return undefined;
+      }
+      throw new Error(
+        `Cannot read source "${source.path}" for operation ${operation.id}` +
+          `: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  const main = (await readSource(root))!;
+  try {
+    const raw = await main.text();
+    const format = isApiFile(api)
+      ? content.specificationType
+      : processor.getSpecificationFormat(
+          main,
+          raw,
+          SpecificationTypeDetector.parse(raw),
+        );
+    const protocol = protocolByFormat[format];
+    if (!protocol) {
+      throw new Error(`Unknown specification type "${format}"`);
+    }
+    const files = format === "graphql" ? [main] : (await Promise.all(sources.map((source) => source === root
+      ? main
+      : readSource(source, protocol === ApiSpecificationType.HTTP)))).filter((file) => file !== undefined);
+    const typed = isTypedOperation(operation) ? operation : undefined;
+    const { method, path } = typed ? deriveMethodPath(typed) : {
+      method: typeof operation.method === "string" ? operation.method : undefined,
+      path: operation.path,
+    };
+    const location = protocol === ApiSpecificationType.HTTP && typeof path === "string" && method
+      ? { path, method: method.toLowerCase() } : undefined;
+    const parsed = await processor.createOperationsFromFile(
+      main,
+      protocol,
+      "extract",
+      files,
+      undefined,
+      undefined,
+      location,
+    );
+    const candidates = parsed.filter(
+      (candidate) => candidate.method?.toLowerCase() === method?.toLowerCase(),
+    );
+    if (protocol === ApiSpecificationType.GRAPHQL) {
+      const specification = typeof operation.specification === "object" && operation.specification !== null
+        ? operation.specification
+        : undefined;
+      const savedSdl = specification && "operation" in specification && typeof specification.operation === "string" &&
+        (specification.operation === path || path === operation.name)
+        ? specification.operation
+        : undefined;
+      const field = savedSdl ?? (typeof path === "string" && path !== operation.name ? path : undefined);
+      const current = candidates.find((candidate) => candidate.path === path ||
+        candidate.name === operation.name && (field === undefined || sameGraphqlField(field, candidate.path)));
+      if (savedSdl !== undefined && (current || typed?.type === "graphql" &&
+          typeof operation.name === "string" &&
+          hasHistoricalGraphqlOperation(raw, method, operation.name, savedSdl))) {
+        return { specification: { ...specification }, requestSchema: {}, responseSchemas: {} };
+      }
+      if (current) {
+        return { specification: current.specification, requestSchema: {}, responseSchemas: {} };
+      }
+      throw new Error("The operation was not found in the source");
+    }
+    const pathMatches = candidates.filter(
+      (candidate) => candidate.path === path,
+    );
+    const historicalProtoMatches = protocol === ApiSpecificationType.GRPC && pathMatches.length === 0 &&
+      typeof path === "string" && path.startsWith("null.")
+      ? candidates.filter((candidate) => candidate.path === path.slice("null.".length))
+      : [];
+    const nameMatches = [...pathMatches, ...historicalProtoMatches]
+      .filter((candidate) => candidate.name === operation.name);
+    const protobufMatch = typed?.type === "protobuf" ? candidates.find(
+      (candidate) => candidate.package === typed.package && candidate.service === typed.service &&
+        candidate.rpcMethod === typed.rpcMethod,
+    ) : undefined;
+    const wsdl = typed?.type === "wsdl" ? typed : undefined;
+    const match = protobufMatch ?? (wsdl?.binding
+      ? nameMatches.find((candidate) => candidate.binding === wsdl.binding
+        && (wsdl.bindingNamespace === undefined || candidate.bindingNamespace === wsdl.bindingNamespace)
+        && (!wsdl.protocol || candidate.protocol === wsdl.protocol))
+      : pathMatches.length === 1
+        ? pathMatches[0]
+        : nameMatches.length === 1
+          ? nameMatches[0]
+          : undefined);
+    if (!match) {
+      throw new Error("The operation was not found in the source");
+    }
+
+    if (protocol === ApiSpecificationType.SOAP) {
+      const specification = isApiFile(api) && match.protocol && match.binding
+        ? {
+            protocol: match.protocol,
+            binding: match.binding,
+            ...(match.bindingNamespace !== undefined && { bindingNamespace: match.bindingNamespace }),
+          }
+        : {};
+      return {
+        specification,
+        requestSchema: match.requestSchema ?? {},
+        responseSchemas: match.responseSchemas ?? {},
+      };
+    }
+    return {
+      specification: match.specification ?? {},
+      requestSchema: match.requestSchema ?? {},
+      responseSchemas: match.responseSchemas ?? {},
+    };
+  } catch (error) {
+    throw new Error(
+      `Cannot extract schemas from "${root.path}" for operation ${operation.id}` +
+        `: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}

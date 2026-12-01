@@ -2,6 +2,7 @@ package org.qubership.integration.platform.runtime.catalog.configuration;
 
 import lombok.Getter;
 import lombok.Setter;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +23,17 @@ public class ApplicationJsonSchemaProperties {
     private static final String LEGACY_SPECIFICATION_GROUP = LEGACY_URI_PREFIX + "specification-group";
     private static final String LEGACY_SPECIFICATION = LEGACY_URI_PREFIX + "specification";
 
+    private static final String API = ServiceDocument.schema(ServiceDocument.API);
+    private static final String API_GROUP = ServiceDocument.schema(ServiceDocument.API_GROUP);
+    private static final String EXTERNAL_SERVICE = ServiceDocument.schema("external-service");
+    private static final String INTERNAL_SERVICE = ServiceDocument.schema("internal-service");
+    private static final String IMPLEMENTED_SERVICE = ServiceDocument.schema("implemented-service");
+
+    private String api = API;
+    private String apiGroup = API_GROUP;
+    private String externalService = EXTERNAL_SERVICE;
+    private String internalService = INTERNAL_SERVICE;
+    private String implementedService = IMPLEMENTED_SERVICE;
     private String chain = URI_PREFIX + "chain";
     private String service = URI_PREFIX + "service";
     private String contextService = URI_PREFIX + "context-service";
@@ -34,7 +46,28 @@ public class ApplicationJsonSchemaProperties {
     }
 
     public boolean isService(String schema) {
-        return service.equals(schema) || LEGACY_SERVICE.equals(schema);
+        return service.equals(schema) || LEGACY_SERVICE.equals(schema) || canonicalTypedServiceSchema(schema) != null;
+    }
+
+    public boolean isApi(String schema) {
+        return api.equals(schema) || API.equals(schema);
+    }
+
+    public boolean isApiGroup(String schema) {
+        return apiGroup.equals(schema) || API_GROUP.equals(schema);
+    }
+
+    public String canonicalTypedServiceSchema(String schema) {
+        if (externalService.equals(schema) || EXTERNAL_SERVICE.equals(schema)) {
+            return EXTERNAL_SERVICE;
+        }
+        if (internalService.equals(schema) || INTERNAL_SERVICE.equals(schema)) {
+            return INTERNAL_SERVICE;
+        }
+        if (implementedService.equals(schema) || IMPLEMENTED_SERVICE.equals(schema)) {
+            return IMPLEMENTED_SERVICE;
+        }
+        return null;
     }
 
     public boolean isContextService(String schema) {

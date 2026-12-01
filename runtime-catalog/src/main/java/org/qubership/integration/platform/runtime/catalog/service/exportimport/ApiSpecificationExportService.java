@@ -37,7 +37,6 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.servers.ServerVariable;
 import io.swagger.v3.oas.models.servers.ServerVariables;
-import jakarta.persistence.EntityNotFoundException;
 import lombok.Builder;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -53,7 +52,7 @@ import org.qubership.integration.platform.runtime.catalog.exception.exceptions.W
 import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationFormat;
 import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ElementRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
+import org.qubership.integration.platform.runtime.catalog.service.OperationService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
 import org.qubership.integration.platform.util.TriggerUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -83,7 +82,6 @@ import static org.qubership.integration.platform.util.TriggerUtils.*;
 @Service
 public class ApiSpecificationExportService {
     private static final String INTERNAL_ROUTES_BASE_PATH = "/routes";
-    private static final String OPERATION_WITH_ID_NOT_FOUND_MESSAGE = "Can't find operation with id ";
 
     @Data
     @Builder
@@ -94,21 +92,21 @@ public class ApiSpecificationExportService {
 
     private final String externalRoutesBasePath;
     private final ElementRepository elementRepository;
-    private final OperationRepository operationRepository;
+    private final OperationService operationService;
     private final SystemModelService systemModelService;
 
     @Autowired
     public ApiSpecificationExportService(
             @Value("${cip.chains.external-routes.base-path}") String externalRoutesBasePath,
             ElementRepository elementRepository,
-            OperationRepository operationRepository,
+            OperationService operationService,
             SystemModelService systemModelService
     ) {
         this.externalRoutesBasePath = !externalRoutesBasePath.startsWith("/")
                 ? "/" + externalRoutesBasePath
                 : externalRoutesBasePath;
         this.elementRepository = elementRepository;
-        this.operationRepository = operationRepository;
+        this.operationService = operationService;
         this.systemModelService = systemModelService;
     }
 
@@ -484,7 +482,7 @@ public class ApiSpecificationExportService {
     private Operation buildOperationForImplementedServiceTrigger(Element element) {
         String modelId = getImplementedServiceTriggerSpecificationId(element);
         String operationId = getImplementedServiceTriggerOperationId(element);
-        String operationSpecificationText = findOperation(operationId).getSpecification().toString();
+        String operationSpecificationText = operationService.getSpecification(operationId);
         ApiSpecificationFormat format = guessFormat(operationSpecificationText);
         ObjectMapper mapper = getSpecificationMapper(format);
         try {
@@ -767,10 +765,5 @@ public class ApiSpecificationExportService {
         } catch (JsonProcessingException exception) {
             throw new ApiSpecificationExportException("Failed to parse validation schema", exception);
         }
-    }
-
-    private org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation findOperation(String operationId) {
-        return operationRepository.findById(operationId)
-                .orElseThrow(() -> new EntityNotFoundException(OPERATION_WITH_ID_NOT_FOUND_MESSAGE + operationId));
     }
 }

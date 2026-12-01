@@ -18,6 +18,11 @@ describe("cipSchemas helpers", () => {
     const base =
       "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model";
     expect(CIP_SCHEMA_URLS).toEqual({
+      API: `${base}/api`,
+      API_GROUP: `${base}/api-group`,
+      EXTERNAL_SERVICE: `${base}/external-service`,
+      INTERNAL_SERVICE: `${base}/internal-service`,
+      IMPLEMENTED_SERVICE: `${base}/implemented-service`,
       SPECIFICATION: `${base}/specification`,
       SPECIFICATION_GROUP: `${base}/specification-group`,
       SERVICE: `${base}/service`,
