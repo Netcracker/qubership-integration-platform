@@ -56,7 +56,12 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
-For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`. Each author step has a `provider-requests.json` timeline. Requests appear in start order, with UTC timestamps, duration, observed reasoning effort, upstream HTTP status, stream outcome, and token counts and cost when available. The role follows OpenCode session headers: the root session is the author, its delegated session is the reviewer, and a request without a recognizable session has an unknown role. Count overlapping intervals once when measuring elapsed time. The root `provider-usage.json` holds the billed totals across unique generations.
+For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.
+Each author step has a `provider-requests.json` timeline.
+Requests appear in start order, with UTC timestamps, duration, observed reasoning effort, upstream HTTP status, stream outcome, and token counts and cost when available.
+The role follows OpenCode session headers: the root session is the author, its delegated session is the reviewer, and a request without a recognizable session has an unknown role.
+Count overlapping intervals once when measuring elapsed time.
+The root `provider-usage.json` holds the billed totals across unique generations.
 
 If OpenCode exits with an error, open `result/step-0001-author/runtime-failure.json` in the same artifact. It records the exit code and recognized diagnostics from the captured output, including the terminal event's timestamp, HTTP status and retry delay when present. An unrecognized cause is reported as unknown.
 

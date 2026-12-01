@@ -24,14 +24,8 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
 These hosted rules take precedence over the skill's stop rules for the cases below.
-- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure.
-  Retry the live check only when there is evidence that the prerequisite has recovered.
-  Use a focused regression test or another check that exercises the affected behavior if available.
-  State what this evidence establishes and report what the live run could not verify.
-  Use Outcome: blocked if the environment still prevents verification of a required criterion.
-- After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion.
-  Complete the required final verification and reuse earlier results that still apply.
-  Finish when the evidence covers the current candidate and all review findings are resolved.
+- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Use Outcome: blocked if the environment still prevents verification of a required criterion.
+- After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
 `
 		draft = `
 If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer, immediately before the outcome line. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.

@@ -79,7 +79,10 @@ class HostedIssueTest(unittest.TestCase):
             self.assertFalse(directory.exists())
 
     def test_captures_large_unicode_requirements_from_the_issue(self):
-        body = "Open the \u201cSettings\u201d page and review the configuration.\r\n" * 1800
+        body = (
+            "Open the \u201cSettings\u201d page and review the configuration.\r\n"
+            * 1800
+        )
         checkpoint, issue = admitted_issue(body)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "assignment"
