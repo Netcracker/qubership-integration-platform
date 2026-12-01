@@ -87,8 +87,11 @@ public class GraphqlRuntimePojoGenerator {
             throw new Exception(message);
         }
 
-        String source = sources.get(0).getSource();
-        return generateCode(source);
+        CodegenSpecificationSource source = sources.stream()
+                .filter(CodegenSpecificationSource::isMainSource)
+                .findFirst()
+                .orElse(sources.getFirst());
+        return generateCode(source.getSource());
     }
 
     private Map<String, String> generateCode(String specificationSource) throws Exception {

@@ -1,5 +1,5 @@
 import type { API } from "@netcracker/qip-schemas";
-import { Uri } from "vscode";
+import { FileType, Uri, workspace as editorWorkspace } from "vscode";
 import { isScalar, parseDocument } from "yaml";
 import { CIP_SCHEMA_URLS, getCipSchemaType } from "../../services/cipSchemas";
 import {
@@ -28,10 +28,20 @@ type ApiFile = ServiceFile & {
   document: API & { content: NonNullable<API["content"]> };
 };
 
-export function serviceDirectory(workspace: Uri, serviceId: string): Uri {
-  return extractFilename(workspace) === "services"
-    ? Uri.joinPath(workspace, serviceId)
-    : Uri.joinPath(workspace, "services", serviceId);
+export async function serviceDirectory(
+  workspace: Uri,
+  serviceId: string,
+): Promise<Uri> {
+  const services = Uri.joinPath(workspace, "services");
+  if (extractFilename(workspace) !== "services") {
+    return Uri.joinPath(services, serviceId);
+  }
+  const entries = await editorWorkspace.fs.readDirectory(workspace);
+  const isProject = entries.some(
+    ([name, type]) =>
+      type === FileType.Directory && (name === "services" || name === "chains"),
+  );
+  return Uri.joinPath(isProject ? services : workspace, serviceId);
 }
 
 export function serviceSchema(serviceType: string): string {

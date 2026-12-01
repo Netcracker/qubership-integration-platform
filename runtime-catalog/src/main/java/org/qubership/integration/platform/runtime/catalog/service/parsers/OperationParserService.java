@@ -18,6 +18,7 @@ package org.qubership.integration.platform.runtime.catalog.service.parsers;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -130,6 +131,10 @@ public class OperationParserService {
         }
     }
 
+    /**
+     * Imports a specification asynchronously. A supplied protocol identifies a native upload, whose
+     * protocol assignment, API, and compiled library commit together.
+     */
     public CompletableFuture<SystemModel> parse(String parserName,
                                                 String specificationGroupId,
                                                 Collection<SpecificationSource> specificationSources,
@@ -159,17 +164,16 @@ public class OperationParserService {
                 SystemModel systemModel = buildSystemModel(
                         parsedSystemModel, specificationGroup, version, oldSystemModelsIds, messageHandler);
 
-                IntegrationSystem system = specificationGroup.getSystem();
                 if (protocol != null) {
-                    if (system.getProtocol() == null) {
-                        system.setProtocol(protocol);
-                    } else if (system.getProtocol() != protocol) {
-                        throw new SpecificationImportException(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
-                    }
+                    assignUploadProtocol(specificationGroup.getSystem(), protocol);
                 }
                 resolveEnvironments(parserName, parsedSystemModel, specificationGroup, messageHandler);
 
                 specificationSources.forEach(systemModel::addProvidedSpecificationSource);
+                if (protocol != null) {
+                    systemModel.setSpecificationGroup(specificationGroup);
+                    systemModelBaseService.patchModelWithCompiledLibrary(systemModel);
+                }
                 specificationGroup.addSystemModel(systemModel);
                 // Insert the new model and its children so an ID collision cannot update an existing API.
                 entityManager.persist(systemModel);
@@ -178,6 +182,19 @@ public class OperationParserService {
                 return systemModel;
             });
         });
+    }
+
+    private void assignUploadProtocol(IntegrationSystem system, OperationProtocol protocol) {
+        if (system.getProtocol() == null) {
+            // Read the committed protocol after waiting for any other first upload on this service.
+            entityManager.lock(system, LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(system);
+        }
+        if (system.getProtocol() == null) {
+            system.setProtocol(protocol);
+        } else if (system.getProtocol() != protocol) {
+            throw new SpecificationImportException(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
+        }
     }
 
     private SystemModel buildSystemModel(ParsedSystemModel parsedSystemModel,
@@ -231,8 +248,14 @@ public class OperationParserService {
     }
 
     private String generateVersion(String specificationGroupId) {
-        int count = systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId).size() + 1;
-        return count + ".0.0";
+        List<SystemModel> models = systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
+        Set<String> existing = new HashSet<>();
+        models.forEach(model -> existing.add(model.getVersion()));
+        int sequence = models.size() + 1;
+        while (existing.contains(sequence + ".0.0")) {
+            sequence++;
+        }
+        return sequence + ".0.0";
     }
 
     private void checkSimilarVersions(String specificationGroupId, String version) {

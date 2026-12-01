@@ -4,7 +4,7 @@ import { OPENAPI_HTTP_METHODS, type OpenApiData, type OpenApiOperationLocation }
 import { SUBSCHEMA_KEYWORDS } from "./openApiSubschemaKeywords";
 
 type Document = Record<string, any>;
-type ScanContext = "object" | "namedMap" | "schema" | "schemaMap" | "example" | "exampleMap" | "pathItem" | "pathMap";
+type ScanContext = "object" | "namedMap" | "schema" | "schemaMap" | "example" | "exampleMap" | "pathItem" | "pathMap" | "link" | "linkMap";
 type SourceDocument = { path: string; text: string };
 
 const VALUE_FIELDS = new Set(["example", "value", "default", "const", "enum"]);
@@ -32,7 +32,10 @@ export function openApiRootPaths(
   const reachable = new Map(candidatePaths.map((path) => {
     const url = sourceUrl(path);
     const root = parseStructuredContent(files.get(url)!);
-    const { sources } = readReferencedSources(root, url, files, Boolean(root.swagger), { discoverRoot: true });
+    const { sources } = readReferencedSources(root, url, files, Boolean(root.swagger), {
+      discoverRoot: true,
+      supportsReferenceSiblings: /^3\.[12]\./.test(String(root.openapi ?? "")),
+    });
     return [path, sources] as const;
   }));
   return new Set(candidatePaths.filter((path) => !candidatePaths.some((other) =>
@@ -127,6 +130,30 @@ function schemaBase(node: Document, resource: string | undefined, url: string): 
   return typeof node.$id === "string" ? new URL(node.$id, resource ?? url).href.split("#", 1)[0] : resource;
 }
 
+function indexSchemaResources(
+  node: unknown,
+  context: ScanContext,
+  url: string,
+  swagger: boolean,
+  ids: Set<string>,
+  visited: WeakMap<object, Set<ScanContext>>,
+  resource?: string,
+): void {
+  if (!node || typeof node !== "object" || alreadyVisited(node, context, visited)) {
+    return;
+  }
+  if (context === "schema" && typeof (node as Document).$id === "string") {
+    resource = schemaBase(node as Document, resource, url)!;
+    ids.add(resource);
+  }
+  for (const { child, literal, context: next } of referenceChildren(node, context, swagger)) {
+    if (!literal) {
+      indexSchemaResources(child, next, url, swagger, ids, visited,
+        next === "schema" || next === "schemaMap" ? resource : undefined);
+    }
+  }
+}
+
 function readReferencedSources(
   root: Document,
   rootUrl: string,
@@ -145,12 +172,22 @@ function readReferencedSources(
   const schemaResourceRefs = new WeakSet<object>();
   const scopedExternalRefs = new WeakSet<object>();
   const visited = new WeakMap<object, Set<ScanContext>>();
+  const indexed = new WeakMap<object, Set<ScanContext>>();
+  const resourceIds = new Map<string, Set<string>>();
   const pending: Array<{ node: unknown; url: string; context: ScanContext; resource?: string }> = [
     { node: discoverRoot ? root : operation ? root.paths?.[operation.path] : root.paths,
       url: rootUrl, context: discoverRoot ? "object" : operation ? "pathItem" : "pathMap" },
   ];
   let hasExternal = false;
   for (const { node, url, context, resource } of pending) {
+    const ids = resourceIds.get(url) ?? new Set<string>();
+    if (supportsReferenceSiblings) {
+      if (!resourceIds.has(url)) {
+        resourceIds.set(url, ids);
+        indexSchemaResources(sources.get(url), "object", url, swagger, ids, indexed);
+      }
+      indexSchemaResources(node, context, url, swagger, ids, indexed, resource);
+    }
     function scan(value: unknown, context: ScanContext, resource?: string): void {
       if (!value || typeof value !== "object" || alreadyVisited(value, context, visited)) {
         return;
@@ -158,12 +195,17 @@ function readReferencedSources(
       if (supportsReferenceSiblings && context === "schema" && !Array.isArray(value)) {
         const object = value as Document;
         resource = schemaBase(object, resource, url);
-        if (resource && typeof object.$ref === "string" &&
-            (object.$ref.startsWith("#") || new URL(object.$ref, resource).href.split("#", 1)[0] === resource)) {
-          const fragment = object.$ref.split("#", 2)[1];
-          object.$ref = "#" + (fragment ?? "");
+        const reference = typeof object.$ref === "string" ? object.$ref : undefined;
+        const referenceId = reference === undefined ? undefined : new URL(reference, resource ?? url).href.split("#", 1)[0];
+        if (reference !== undefined && resource && referenceId === resource) {
+          if (!discoverRoot) {
+            object.$ref = "#" + (reference.split("#", 2)[1] ?? "");
+          }
           schemaResourceRefs.add(value);
-        } else if (typeof object.$ref === "string" && Object.keys(object).length > 1) {
+        } else if (referenceId && ids.has(referenceId)) {
+          schemaResourceRefs.add(value);
+        }
+        if (!discoverRoot && reference !== undefined && Object.keys(object).length > 1) {
           // Append the reference so JSON Pointers into allOf keep their targets.
           object.allOf = [...(object.allOf ?? []), { $ref: object.$ref }];
           delete object.$ref;
@@ -269,6 +311,9 @@ function childContext(parent: ScanContext, key: string): ScanContext {
   if (parent === "pathMap") {
     return "pathItem";
   }
+  if (parent === "linkMap") {
+    return "link";
+  }
   if (parent === "namedMap") {
     return "object";
   }
@@ -281,6 +326,9 @@ function childContext(parent: ScanContext, key: string): ScanContext {
   if (key === "examples") {
     return "exampleMap";
   }
+  if (key === "links" && parent !== "schema") {
+    return "linkMap";
+  }
   if (PATH_MAPS.has(key)) {
     return "pathMap";
   }
@@ -288,7 +336,8 @@ function childContext(parent: ScanContext, key: string): ScanContext {
 }
 
 function isNamedMap(context: ScanContext): boolean {
-  return context === "schemaMap" || context === "namedMap" || context === "exampleMap" || context === "pathMap";
+  return context === "schemaMap" || context === "namedMap" || context === "exampleMap" || context === "pathMap" ||
+    context === "linkMap";
 }
 
 function* referenceChildren(node: object, context: ScanContext, swagger: boolean) {
@@ -300,7 +349,7 @@ function* referenceChildren(node: object, context: ScanContext, swagger: boolean
     yield {
       key,
       child,
-      literal: !namedMap && isLiteralField(key, child, swagger),
+      literal: !namedMap && (context === "link" && key === "requestBody" || isLiteralField(key, child, swagger)),
       context: arrayContext ?? childContext(context, key),
     };
   }

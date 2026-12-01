@@ -36,8 +36,10 @@ import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.CompiledLibrary;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
@@ -52,6 +54,7 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.I
 import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -62,9 +65,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE;
 
 /**
  * Covers {@link OperationParserService#parse} branches that the identity test does not: the missing
@@ -206,6 +212,19 @@ class OperationParserServiceTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"2.0.0, 3.0.0", "1.0.0 3.0.0, 4.0.0"})
+    void parseSkipsAnOccupiedAutomaticVersion(String existing, String expectedVersion) throws Exception {
+        stubHappyPersistence();
+        List<SystemModel> models = Arrays.stream(existing.split(" "))
+                .<SystemModel>map(version -> SystemModel.builder().version(version).build()).toList();
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID)).thenReturn(models);
+
+        SystemModel result = parse(new SchemaParser(ParsedSystemModelImpl.builder().build()), "graphqlschema");
+
+        assertThat(result.getVersion()).isEqualTo(expectedVersion);
+    }
+
+    @ParameterizedTest
     @CsvSource({"catalog.graphql, 1.0.0", "catalog-v2.4.1.graphql, 2.4.1"})
     void sourceUploadUsesTheFileVersionOrTheDefault(String fileName, String expectedVersion) throws Exception {
         stubHappyPersistence();
@@ -302,6 +321,65 @@ class OperationParserServiceTest {
         String base = GROUP_ID + "-" + DECLARED_VERSION + "-getPet";
         assertThat(operationIds).containsExactly(base, base + "-1");
         assertThat(messages).anyMatch(message -> message.contains("Duplicated operation identifier: getPet"));
+    }
+
+    @Test
+    void firstNativeUploadStoresItsProtocolWithTheCompiledLibrary() throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        doAnswer(invocation -> {
+            SystemModel model = invocation.getArgument(0);
+            assertThat(model.getSpecificationGroup().getSystem().getProtocol()).isEqualTo(OperationProtocol.GRAPHQL);
+            CompiledLibrary library = new CompiledLibrary();
+            library.setName("orders.jar");
+            model.setCompiledLibrary(library);
+            return null;
+        }).when(systemModelBaseService).patchModelWithCompiledLibrary(any());
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        SystemModel result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add).get();
+
+        assertThat(system.getProtocol()).isEqualTo(OperationProtocol.GRAPHQL);
+        assertThat(result.getCompiledLibrary()).extracting(CompiledLibrary::getName).isEqualTo("orders.jar");
+        verify(entityManager).persist(result);
+    }
+
+    @Test
+    void nativeUploadWithACompilationFailureDoesNotInsertTheApi() {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        doThrow(new SystemModelLibraryGenerationException("Failed to compile code.", new IllegalStateException("javac")))
+                .when(systemModelBaseService).patchModelWithCompiledLibrary(any());
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        assertThatThrownBy(() -> service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add).get())
+                .cause().isInstanceOf(SystemModelLibraryGenerationException.class)
+                .hasMessage("Failed to compile code.");
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+        verify(entityManager, never()).persist(any(SystemModel.class));
+    }
+
+    @Test
+    void nativeUploadRejectsAProtocolSetByAnotherImport() {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        doAnswer(invocation -> {
+            system.setProtocol(OperationProtocol.HTTP);
+            return null;
+        }).when(entityManager).refresh(system);
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        assertThatThrownBy(() -> service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add).get())
+                .cause().isInstanceOf(SpecificationImportException.class)
+                .hasMessage(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
+        assertThat(system.getProtocol()).isEqualTo(OperationProtocol.HTTP);
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
     }
 
     private static ParsedSystemModel modelWithOneEnvironment() {

@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -23,7 +24,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationDeleteException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
-import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractLabel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
@@ -54,6 +54,7 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
     private final SystemService systemService;
     private final ProtocolExtractionService protocolExtractionService;
     private final ElementHelperService elementHelperService;
+    private final EntityManager entityManager;
 
     @Autowired
     public SpecificationGroupService(
@@ -62,12 +63,14 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
             SystemService systemService,
             ProtocolExtractionService protocolExtractionService,
             SpecificationGroupLabelsRepository specificationGroupLabelsRepository,
-            ElementHelperService elementHelperService
+            ElementHelperService elementHelperService,
+            EntityManager entityManager
     ) {
         super(specificationGroupRepository, actionLogger, specificationGroupLabelsRepository);
         this.systemService = systemService;
         this.protocolExtractionService = protocolExtractionService;
         this.elementHelperService = elementHelperService;
+        this.entityManager = entityManager;
     }
 
     public void checkSpecificationGroupUniqueness(IntegrationSystem system) {
@@ -86,30 +89,33 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
     }
 
     @Transactional
-    public SpecificationGroup createAndSaveSpecificationGroupWithProtocol(IntegrationSystem system,
-                                                                          String specificationName,
-                                                                          OperationProtocol protocol) {
+    public SpecificationGroup createImportGroup(IntegrationSystem system, String specificationName) {
         if (system == null) {
             throw new SpecificationImportException(SYSTEM_NOT_FOUND_ERROR_MESSAGE);
         }
         if (specificationGroupRepository.findByNameAndSystem(specificationName, system) != null) {
             throw new SpecificationImportException(SPECIFICATION_GROUP_NAME_ERROR_MESSAGE);
-        } else {
-            system.setProtocol(protocol);
-
-            SpecificationGroup specificationGroup = new SpecificationGroup();
-            specificationGroup.setId(buildSpecificationGroupId(system, specificationName));
-            specificationGroup.setName(specificationName);
-
-            specificationGroup = specificationGroupRepository.save(specificationGroup);
-
-            system.addSpecificationGroup(specificationGroup);
-
-            systemService.update(system, false);
-
-            logSpecGroupAction(specificationGroup, system, LogOperation.CREATE);
-            return specificationGroup;
         }
+
+        SpecificationGroup specificationGroup = new SpecificationGroup();
+        specificationGroup.setId(buildSpecificationGroupId(system, specificationName));
+        specificationGroup.setName(specificationName);
+        specificationGroup.setSystem(entityManager.getReference(IntegrationSystem.class, system.getId()));
+        entityManager.persist(specificationGroup);
+
+        logSpecGroupAction(specificationGroup, system, LogOperation.CREATE);
+        return specificationGroup;
+    }
+
+    @Transactional
+    public void deleteEmptyImportGroup(String specificationGroupId) {
+        specificationGroupRepository.findByIdForUpdate(specificationGroupId).ifPresent(group -> {
+            // The request can still hold the empty group it created before the upload started.
+            entityManager.refresh(group);
+            if (group.getSystemModels().isEmpty()) {
+                deleteGroup(group);
+            }
+        });
     }
 
     public void lockForImport(Collection<String> ids) {
@@ -121,18 +127,20 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
     @Transactional(noRollbackFor = SpecificationDeleteException.class)
     public Optional<SpecificationGroup> deleteByIdExists(String specificationGroupId) {
         Optional<SpecificationGroup> group = specificationGroupRepository.findById(specificationGroupId);
-        group.ifPresent(specificationGroup -> {
-            if (elementHelperService.isSpecificationUsedByElement(specificationGroupId,
-                    specificationGroup.getSystemModels())) {
-                throw new SpecificationDeleteException("Specification group used by one or more chains");
-            }
-
-            IntegrationSystem system = specificationGroup.getSystem();
-            specificationGroupRepository.delete(specificationGroup);
-            system.removeSpecificationGroup(specificationGroup);
-            logSpecGroupAction(specificationGroup, system, LogOperation.DELETE);
-        });
+        group.ifPresent(this::deleteGroup);
         return group;
+    }
+
+    private void deleteGroup(SpecificationGroup specificationGroup) {
+        if (elementHelperService.isSpecificationUsedByElement(specificationGroup.getId(),
+                specificationGroup.getSystemModels())) {
+            throw new SpecificationDeleteException("Specification group used by one or more chains");
+        }
+
+        IntegrationSystem system = specificationGroup.getSystem();
+        specificationGroupRepository.delete(specificationGroup);
+        system.removeSpecificationGroup(specificationGroup);
+        logSpecGroupAction(specificationGroup, system, LogOperation.DELETE);
     }
 
     public SpecificationGroup createAndSaveSpecificationGroup(IntegrationSystem system,

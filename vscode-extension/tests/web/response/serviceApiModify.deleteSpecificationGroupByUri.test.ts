@@ -13,6 +13,8 @@ jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
     getSpecificationFiles: jest.fn(),
     findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
+    readFileBytes: jest.fn().mockResolvedValue(new Uint8Array()),
+    writeFile: jest.fn(),
     findFileById: jest.fn(),
   },
 }));

@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import * as path from "path";
 import type { ExtensionContext } from "vscode";
 import * as yaml from "yaml";
-import { workspaceTree } from "../../fake-vscode";
+import { workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import type { FrozenIds } from "../../helpers/freezeSourceIds";
 import {
   errorMessagesShown,
@@ -93,9 +93,98 @@ describe("the OpenAPI import", () => {
     const service = yaml.parse(tree[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
     const environments = service.content.environments ?? [];
     expect(environments.map(({ address }: { address: string }) => address)).toEqual(expected);
-    if (expected.length) {
-      expect(service.content.activeEnvironmentId).toBe(environments[0].id);
-    }
+    expect(service.content.activeEnvironmentId).toBe(environments[0]?.id);
+  });
+
+  test("reopens nested schemas with the same filename after importing a group and a version", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const files = (version: string, quantity: string) => [
+      serializedFile("orders.openapi.json", JSON.stringify({
+        openapi: "3.0.3",
+        info: { title: "Orders", version },
+        paths: {
+          "/orders": {
+            post: {
+              operationId: "createOrderFromFolder",
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        quantity: { $ref: "./types/code.yaml" },
+                        status: { $ref: "./alternatives/code.yaml" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: { "201": { description: "Order created" } },
+            },
+          },
+        },
+      })),
+      serializedFile("types/code.yaml", `type: ${quantity}\n`),
+      serializedFile("alternatives/code.yaml", "type: string\n"),
+    ];
+
+    const group = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: files("1.0.0", "integer"),
+    });
+    const version = await getApiResponse({
+      type: "importSpecification",
+      requestId: "add-version",
+      payload: {
+        systemId: SERVICE_ID,
+        specificationGroupId: group.specificationGroupId,
+        files: files("2.0.0", "number"),
+      },
+    }, serviceFile, {} as ExtensionContext);
+
+    expect(group.warningMessage).toBeUndefined();
+    expect(version.warningMessage).toBeUndefined();
+    const readQuantityAndStatus = async (version: string) => {
+      const apiId = `${GROUP_ID}-${version}`;
+      const [operation] = await getApiResponse({
+        type: "getOperations", requestId: version, payload: apiId,
+      }, serviceFile);
+      const operationInfo = await getApiResponse({
+        type: "getOperationInfo", requestId: version, payload: operation.id,
+      }, serviceFile);
+      const schema = operationInfo.requestSchema["application/json"];
+      const typeFor = (property: string) => {
+        const definition = schema.properties[property].$ref.split("/").at(-1);
+        return schema.definitions[definition].type;
+      };
+      return { quantity: typeFor("quantity"), status: typeFor("status") };
+    };
+
+    await expect(readQuantityAndStatus("1.0.0")).resolves.toMatchObject({
+      quantity: "integer",
+      status: "string",
+    });
+    await expect(readQuantityAndStatus("2.0.0")).resolves.toMatchObject({
+      quantity: "number",
+      status: "string",
+    });
+  });
+
+  test("copies an OpenAPI source with its UTF-8 byte order mark", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const file = serializedFile(DOCUMENT, "\uFEFF" + fixtureText(DOCUMENT));
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [file],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    const saved = Object.keys(workspaceTree()).find((path) => path.endsWith(`/${DOCUMENT}`));
+    expect(saved).toBeDefined();
+    expect(await workspace.fs.readFile(workspaceUri(saved!))).toEqual(new Uint8Array(file.content));
   });
 
   test("writes the golden tree for an OpenAPI document", async () => {
@@ -154,9 +243,6 @@ describe("the OpenAPI import", () => {
     const golden = goldenTree(GOLDEN_DIR);
     expect(tree).toEqual(expectedServiceTree(SERVICE_DIR, golden));
 
-    // The source file is copied through `file.text()` and re-encoded, so the golden copy of it has
-    // to equal the fixture: a transformation on the way would otherwise be frozen into the golden
-    // and never noticed.
     expect(golden[`resources/source-${SPECIFICATION_ID}/${DOCUMENT}`]).toBe(
       fixtureText(DOCUMENT),
     );

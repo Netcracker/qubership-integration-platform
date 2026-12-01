@@ -13,14 +13,17 @@
     "mediaType": "application/json",
     "responseStatus": "200",
     "accepted": [
-      {}
+      {},
+      {
+        "fileName": "order.proto"
+      }
     ],
     "rejected": [
       {
         "fileName": 3
       },
       {
-        "file_name": 3
+        "file_name": "order.proto"
       },
       {
         "other": "order.proto"

@@ -371,20 +371,27 @@ export class SoapSchemaGenerator {
       options.push(optionSchema);
     });
 
-    const properties = [...new Set<string>(options.flatMap((option) => this.groupProperties(option)))];
-    const maximum = choice.getAttribute("maxOccurs")?.trim();
-    if (!maximum || Number(maximum) === 1) {
+    if (options.length === 0) {
+      return undefined;
+    }
+
+    const fields = options.flatMap((option) => this.groupProperties(option));
+    const names = [...new Set(fields.map(([name]) => name))];
+    const maximum = this.occurrence(choice, "maxOccurs");
+    if (maximum === 1) {
       for (const option of options) {
-        const allowed = new Set(this.groupProperties(option));
-        this.forbidProperties(option, properties.filter((name) => !allowed.has(name)));
+        const allowed = new Set(this.groupProperties(option).map(([name]) => name));
+        this.forbidProperties(option, names.filter((name) => !allowed.has(name)));
       }
     }
-    if (properties.length > 0 && choice.getAttribute("minOccurs")?.trim() === "0") {
+    if (names.length > 0 && this.occurrence(choice, "minOccurs") === 0) {
       const absent = {};
-      this.forbidProperties(absent, properties);
+      this.forbidProperties(absent, names);
       options.push(absent);
     }
-    return options.length > 0 ? { anyOf: options } : undefined;
+    return maximum > 1
+      ? { type: "object", properties: Object.fromEntries(fields), anyOf: options }
+      : { anyOf: options };
   }
 
   private forbidProperties(schema: any, names: string[]): void {
@@ -393,9 +400,9 @@ export class SoapSchemaGenerator {
     }
   }
 
-  private groupProperties(schema: any): string[] {
+  private groupProperties(schema: any): [string, any][] {
     return [
-      ...Object.keys(schema.properties ?? {}),
+      ...Object.entries(schema.properties ?? {}),
       ...(schema.anyOf ?? []).flatMap((part: any) => this.groupProperties(part)),
       ...(schema.allOf ?? []).flatMap((part: any) => this.groupProperties(part)),
     ];
@@ -443,7 +450,21 @@ export class SoapSchemaGenerator {
     if (required.size > 0) {
       schema.required = Array.from(required);
     }
-    return groups.reduce((combined, group) => this.composeExtensionSchema(combined, group), schema);
+    const combined = groups.reduce((merged, group) => this.composeExtensionSchema(merged, group), schema);
+    return this.occurrence(sequence, "minOccurs") === 0
+      ? this.allowAbsentGroup(combined)
+      : combined;
+  }
+
+  private allowAbsentGroup(schema: any): any {
+    const { type, properties, ...present } = schema;
+    const names = [...new Set(this.groupProperties(schema).map(([name]) => name))];
+    if (names.length === 0 || Object.keys(present).length === 0) {
+      return schema;
+    }
+    const absent = {};
+    this.forbidProperties(absent, names);
+    return { type, properties, anyOf: [present, absent] };
   }
 
   private buildGroup(group: Element, context: SchemaBuildContext): any {
@@ -461,12 +482,8 @@ export class SoapSchemaGenerator {
     context: SchemaBuildContext,
     index: number,
   ): SequenceElementSchema | undefined {
-    const minOccursAttr = element.getAttribute("minOccurs");
-    const maxOccursAttr = element.getAttribute("maxOccurs");
-    const minOccurs = minOccursAttr ? parseInt(minOccursAttr, 10) : 1;
-    const isArray =
-      maxOccursAttr === "unbounded" ||
-      (maxOccursAttr ? parseInt(maxOccursAttr, 10) > 1 : false);
+    const minimum = this.occurrence(element, "minOccurs");
+    const maximum = this.occurrence(element, "maxOccurs");
 
     const elementRef = element.getAttribute("ref");
     let propertyName = element.getAttribute("name") || undefined;
@@ -487,18 +504,26 @@ export class SoapSchemaGenerator {
       return undefined;
     }
 
-    if (isArray) {
-      schema = {
-        type: "array",
-        items: schema,
-      };
+    if (maximum > 1) {
+      schema = { type: "array", items: schema };
+      if (minimum > 0) {
+        schema.minItems = minimum;
+      }
+      if (Number.isFinite(maximum)) {
+        schema.maxItems = maximum;
+      }
     }
 
     return {
       propertyName,
       schema,
-      required: minOccurs > 0,
+      required: minimum > 0,
     };
+  }
+
+  private occurrence(particle: Element, attribute: "minOccurs" | "maxOccurs"): number {
+    const value = particle.getAttribute(attribute)?.trim();
+    return value === "unbounded" ? Infinity : Number(value || "1");
   }
 
   private buildAnonymousElementSchema(
@@ -533,9 +558,7 @@ export class SoapSchemaGenerator {
       const baseType = baseAttr
         ? this.resolveQualifiedName(restriction, baseAttr, context.namespace)
         : undefined;
-      const schema = baseType
-        ? this.mapPrimitiveType(baseType)
-        : { type: "string" };
+      const schema = this.restrictionBase(baseType, context);
 
       this.forEachChildElement(restriction, (facet) => {
         if (facet.namespaceURI !== XML_SCHEMA_NS) {
@@ -600,6 +623,18 @@ export class SoapSchemaGenerator {
     }
 
     return { type: "string" };
+  }
+
+  private restrictionBase(baseType: WsdlQualifiedName | undefined, context: SchemaBuildContext): any {
+    if (!baseType) {
+      return this.mapPrimitiveType();
+    }
+    const base = this.buildSchemaForTypeReference(baseType, context);
+    if (!base.$ref) {
+      return base;
+    }
+    const resolved = this.dereferenceDefinition(base, context);
+    return resolved.type ? { type: resolved.type, allOf: [base] } : this.mapPrimitiveType(baseType);
   }
 
   // A named base type resolves to a `$ref`, and `mergeObjectSchemas` needs the fields it points at:

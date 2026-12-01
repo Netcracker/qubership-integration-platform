@@ -160,7 +160,7 @@ export async function createService(
       },
     };
 
-    const serviceFolderUri = serviceDirectory(mainFolderUri, serviceId);
+    const serviceFolderUri = await serviceDirectory(mainFolderUri, serviceId);
     const ext = FILE_EXTENSIONS;
     const serviceFileUri = vscode.Uri.joinPath(
       serviceFolderUri,
@@ -194,51 +194,28 @@ export async function updateEnvironment(
   environmentId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  const service: any = await fileApi.parseFile(serviceFileUri);
-  if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
-  }
-
-  if (!service.content) {
-    service.content = {};
-  }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
-
-  const environmentIndex = service.content.environments.findIndex(
-    (env: any) => env.id === environmentId,
-  );
-  if (environmentIndex === -1) {
-    console.error(`EnvironmentId not found`);
-    throw Error("EnvironmentId not found");
-  }
-
-  const environment = service.content.environments[environmentIndex];
-
-  if (environmentRequest.name !== undefined) {
-    environment.name = environmentRequest.name;
-  }
-  if (environmentRequest.address !== undefined) {
-    environment.address = environmentRequest.address;
-  }
-  if (environmentRequest.sourceType !== undefined) {
-    environment.sourceType = environmentRequest.sourceType;
-  }
-  if (environmentRequest.properties !== undefined) {
-    environment.properties = environmentRequest.properties;
-  }
-  if (environmentRequest.labels !== undefined) {
-    environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
-  }
-
-  await writeMainService(serviceFileUri, service);
-
-  return {
-    ...environment,
-    labels: LabelUtils.toEntityLabels(environment.labels),
-  } as Environment;
+  let updated!: Environment;
+  await fileApi.writeMainService(serviceFileUri, (service) => {
+    const environments = serviceEnvironments(service, serviceId);
+    const environment = environments[findEnvironmentIndex(environments, environmentId)];
+    if (environmentRequest.name !== undefined) {
+      environment.name = environmentRequest.name;
+    }
+    if (environmentRequest.address !== undefined) {
+      environment.address = environmentRequest.address;
+    }
+    if (environmentRequest.sourceType !== undefined) {
+      environment.sourceType = environmentRequest.sourceType;
+    }
+    if (environmentRequest.properties !== undefined) {
+      environment.properties = environmentRequest.properties;
+    }
+    if (environmentRequest.labels !== undefined) {
+      environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
+    }
+    updated = { ...environment, systemId: serviceId, labels: LabelUtils.toEntityLabels(environment.labels ?? []) };
+  });
+  return updated;
 }
 
 export async function createEnvironment(
@@ -246,19 +223,6 @@ export async function createEnvironment(
   serviceId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  const service: any = await fileApi.parseFile(serviceFileUri);
-  if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
-  }
-
-  if (!service.content) {
-    service.content = {};
-  }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
-
   const environmentId = crypto.randomUUID();
   const environment = {
     id: environmentId,
@@ -271,8 +235,9 @@ export async function createEnvironment(
     labels: LabelUtils.fromEntityLabels(environmentRequest.labels || []),
   };
 
-  service.content.environments.push(environment);
-  await writeMainService(serviceFileUri, service);
+  await fileApi.writeMainService(serviceFileUri, (service) => {
+    serviceEnvironments(service, serviceId).push(environment);
+  });
 
   return {
     ...environment,
@@ -286,34 +251,32 @@ export async function deleteEnvironment(
   serviceId: string,
   environmentId: string,
 ): Promise<void> {
-  const service: any = await fileApi.parseFile(serviceFileUri);
+  await fileApi.writeMainService(serviceFileUri, (service) => {
+    const environments = serviceEnvironments(service, serviceId);
+    environments.splice(findEnvironmentIndex(environments, environmentId), 1);
+
+    if (service.content.activeEnvironmentId === environmentId) {
+      service.content.activeEnvironmentId = "";
+    }
+  });
+}
+
+type StoredEnvironment = Omit<Environment, "labels" | "systemId"> & { labels?: string[] };
+
+function serviceEnvironments(service: ServiceDocument, serviceId: string): StoredEnvironment[] {
   if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
+    throw new Error("ServiceId mismatch");
   }
+  service.content ??= {};
+  return service.content.environments ??= [];
+}
 
-  if (!service.content) {
-    service.content = {};
+function findEnvironmentIndex(environments: StoredEnvironment[], id: string): number {
+  const index = environments.findIndex((environment) => environment.id === id);
+  if (index === -1) {
+    throw new Error("EnvironmentId not found");
   }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
-
-  const environmentIndex = service.content.environments.findIndex(
-    (env: any) => env.id === environmentId,
-  );
-  if (environmentIndex === -1) {
-    console.error(`EnvironmentId not found`);
-    throw Error("EnvironmentId not found");
-  }
-
-  service.content.environments.splice(environmentIndex, 1);
-
-  if (service.content.activeEnvironmentId === environmentId) {
-    service.content.activeEnvironmentId = "";
-  }
-
-  await writeMainService(serviceFileUri, service);
+  return index;
 }
 
 async function writeMainService(serviceFileUri: Uri, service: any) {
@@ -502,6 +465,7 @@ async function deleteSourceFilesFromSpecificationSources(
         const sourceFileUri = resourceUri(serviceFileUri, filePath);
 
         try {
+          await fileApi.validateServiceResource?.(serviceFileUri, sourceFileUri, "file");
           await fileApi.deleteFile(sourceFileUri);
           const folderPath = filePath.split("/")[0];
           if (folderPath && !foldersToCheck.includes(folderPath)) {
@@ -528,6 +492,7 @@ async function deleteSourceFilesFromSpecificationSources(
         "resources",
         folderName,
       );
+      await fileApi.validateServiceResource?.(serviceFileUri, folderUri, "directory");
       await fileApi.deleteFile(folderUri);
     } catch (error) {
       if (!(error instanceof Error && error.message.includes("not empty"))) {
@@ -639,42 +604,23 @@ export async function deleteSpecificationGroup(
     const { groupFile, groupInfo, specificationFiles, files } =
       await getSpecificationFilesByGroup(serviceFileUri, groupId);
 
+    if (files.unreadableApis.length) {
+      throw new Error(`Cannot read API version file ${files.unreadableApis[0].path}`);
+    }
+    const names = new Set(specificationFiles);
+    const members = files.apis.filter(({ uri }) => names.has(extractFilename(uri)));
+    const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
+    await deleteWithRollback(groupInfo.id, async (remove) => {
+      for (const { uri } of members) {
+        await remove(uri);
+      }
+      await remove(groupFileUri);
+    });
+
     const retainedPaths = retainedSourcePaths(files, specificationFiles);
-    for (const specFileName of retainedPaths ? specificationFiles : []) {
-      try {
-        const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-        const fileUri = vscode.Uri.joinPath(serviceFolderUri, specFileName);
-        const specInfo = await ContentParser.parseContentFromFile(fileUri);
-
-        await deleteSourceFilesFromSpecificationSources(
-          fileUri,
-          specInfo,
-          retainedPaths,
-        );
-      } catch (error) {
-        console.error(
-          `Error processing specification file ${specFileName}:`,
-          error,
-        );
-      }
+    for (const { uri, document } of members) {
+      await deleteSourceFilesFromSpecificationSources(uri, document, retainedPaths);
     }
-
-    for (const specFileName of specificationFiles) {
-      try {
-        const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-        const fileUri = vscode.Uri.joinPath(serviceFolderUri, specFileName);
-        await fileApi.deleteFile(fileUri);
-      } catch (error) {
-        console.error(
-          `Error deleting specification file ${specFileName}:`,
-          error,
-        );
-      }
-    }
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-    await fileApi.deleteFile(groupFileUri);
 
     if (!silent) {
       vscode.window.showInformationMessage(
@@ -772,23 +718,7 @@ async function deleteApiVersion(
   retained: ReadonlySet<string> | undefined,
 ): Promise<void> {
   const owners = files.owners({ uri: api, document });
-  const undo: Array<() => Promise<void>> = [];
-
-  async function remove(uri: Uri, optional = false): Promise<void> {
-    let content: Uint8Array;
-    try {
-      content = await fileApi.readFileBytes(uri);
-    } catch (error) {
-      if (optional && error instanceof Error && "code" in error && error.code === "FileNotFound") {
-        return;
-      }
-      throw error;
-    }
-    await fileApi.deleteFile(uri);
-    undo.push(() => fileApi.writeFile(uri, content));
-  }
-
-  try {
+  await deleteWithRollback(document.id, async (remove, undo) => {
     await remove(api);
     for (const { uri } of owners) {
       const original = await fileApi.readFileBytes(uri);
@@ -802,16 +732,42 @@ async function deleteApiVersion(
       const sources = new Set(apiSources({ uri: api, document }).map(({ path }) => path));
       for (const path of sources) {
         if (!retained.has(path)) {
-          await remove(resourceUri(api, path), true);
+          const resource = resourceUri(api, path);
+          try {
+            await fileApi.validateServiceResource?.(api, resource, "file");
+            await remove(resource);
+          } catch (error) {
+            if (!(error instanceof Error && "code" in error && error.code === "FileNotFound")) {
+              throw error;
+            }
+          }
         }
       }
     }
+  });
+}
+
+async function deleteWithRollback(
+  id: string,
+  apply: (
+    remove: (uri: Uri) => Promise<void>,
+    undo: Array<() => Promise<void>>,
+  ) => Promise<void>,
+): Promise<void> {
+  const undo: Array<() => Promise<void>> = [];
+  const remove = async (uri: Uri) => {
+    const content = await fileApi.readFileBytes(uri);
+    await fileApi.deleteFile(uri);
+    undo.push(() => fileApi.writeFile(uri, content));
+  };
+  try {
+    await apply(remove, undo);
   } catch (error) {
     for (const restore of undo.reverse()) {
       try {
         await restore();
       } catch (rollbackError) {
-        console.error(`Cannot restore API version "${document.id}" after deletion failed`, rollbackError);
+        console.error(`Cannot restore API files for "${id}" after deletion failed`, rollbackError);
       }
     }
     throw error;

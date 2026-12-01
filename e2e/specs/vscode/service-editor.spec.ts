@@ -39,6 +39,8 @@
  * Shown failing: returning empty response schemas for typed APIs in `getOperationInfo` left the
  * Response schemas tab without the exported operation's `id` property.
  */
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
 import { test, expect } from "../../support/vscode-guard.js";
@@ -234,6 +236,78 @@ test.describe("service editor", () => {
     expect(messages.answered()).toEqual(
       expect.arrayContaining(["getSpecApiFiles", "readSpecificationFileContent", "importSpecificationGroup", "importSpecification", "getImportSpecificationResult"]),
     );
+  });
+
+  test("an OpenAPI folder resolves same-named nested schemas", async ({ vscode }, testInfo) => {
+    const folder = testInfo.outputPath("order-api");
+    const version = "3.0.0";
+    const operation = "createOrderFromFolder";
+    const api = `openapi: 3.0.3
+info:
+  title: Order API
+  version: ${version}
+paths:
+  /orders:
+    post:
+      operationId: ${operation}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quantity:
+                  $ref: ./types/code.yaml
+                status:
+                  $ref: ./alternatives/code.yaml
+      responses:
+        "201":
+          description: Order created
+`;
+
+    try {
+      await mkdir(join(folder, "types"), { recursive: true });
+      await mkdir(join(folder, "alternatives"), { recursive: true });
+      await Promise.all([
+        writeFile(join(folder, "orders.openapi.yaml"), api),
+        writeFile(join(folder, "types", "code.yaml"), "type: integer\n"),
+        writeFile(join(folder, "alternatives", "code.yaml"), "type: string\n"),
+      ]);
+      await vscode.open();
+      await vscode.openFile(INTERNAL);
+      const { webview } = vscode;
+      const table = new TableView(webview);
+      await webview.getByRole("tab", { name: "API Specifications" }).click();
+      await table.row("orders").getByText("orders", { exact: true }).click();
+      await webview.getByTestId("api-specs-add-specification").click();
+
+      const dialog = webview.getByRole("dialog", { name: "Add Specification" });
+      const [chooser] = await Promise.all([
+        vscode.page.waitForEvent("filechooser"),
+        dialog.getByRole("button", { name: "Choose folder" }).click(),
+      ]);
+      await chooser.setFiles(folder);
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await table.row(version).getByText(version, { exact: true }).click();
+      await table.row(operation).getByText(operation, { exact: true }).click();
+      const details = webview.getByRole("dialog", { name: /Operation info/ });
+      await details.getByRole("tab", { name: "Request schema" }).click();
+      const rendered = details.getByRole("tabpanel", { name: "Request schema" }).locator("pre");
+      await expect(rendered).toContainText('"quantity"');
+
+      const schema = JSON.parse((await rendered.innerText()).trim())["application/json"];
+      const typeOf = (property: string) => {
+        const field = schema.properties[property];
+        return field.$ref ? schema.definitions[field.$ref.split("/").at(-1)].type : field.type;
+      };
+      expect({ quantity: typeOf("quantity"), status: typeOf("status") }).toEqual({
+        quantity: "integer",
+        status: "string",
+      });
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   test("a legacy group keeps the chain selection after API import", async ({ vscode }) => {

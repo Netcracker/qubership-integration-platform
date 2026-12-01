@@ -50,6 +50,7 @@ import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -80,7 +81,6 @@ import static org.qubership.integration.platform.io.model.exportimport.ExportImp
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_FILE_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_GROUP_FILE_POSTFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_GROUP_FILE_PREFIX;
-import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.API;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATION_TYPE;
 
@@ -172,7 +172,7 @@ public class IntegrationSystemReader {
                         model, dto, migratedSystemNode, migrationsOf(originalSystemNode), archiveDirectory));
             } else {
                 model.setSpecificationGroups(
-                        readSeparateGroupsAndModels(archiveDirectory, model.getId(), originalSystemNode));
+                        readSeparateGroupsAndModels(systemFile, model.getId(), originalSystemNode));
             }
             return model;
         } catch (RuntimeException e) {
@@ -362,18 +362,16 @@ public class IntegrationSystemReader {
     }
 
     private List<ImportSpecificationGroup> readSeparateGroupsAndModels(
-            File archiveDirectory,
+            File systemFile,
             String systemId,
             JsonNode originalSystemNode
-    ) {
-        Collection<File> files = listFiles(archiveDirectory);
+    ) throws IOException {
+        List<SiblingDocument> files = readSiblingDocuments(systemFile);
         String migrations = migrationsOf(originalSystemNode);
 
         GroupDocuments groupDocuments = readGroupDocuments(files, migrations);
-        Stream.concat(getFilesDataDeprecated(files, SPECIFICATION_FILE_PREFIX),
-                        getFilesData(files, SPECIFICATION_FILE_POSTFIX, API_FILE_POSTFIX))
-                .distinct()
-                .forEach(file -> readModel(file, migrations, archiveDirectory, systemId, groupDocuments));
+        files.stream().filter(file -> file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API)
+                .forEach(file -> readModel(file, migrations, systemFile.getParentFile(), systemId, groupDocuments));
 
         List<ImportSpecificationGroup> groups = new ArrayList<>(groupDocuments.groups().values());
         groups.removeIf(group -> !Objects.equals(group.getParentId(), systemId));
@@ -381,11 +379,9 @@ public class IntegrationSystemReader {
     }
 
     public Map<String, String> readApiOwners(File systemFile, String systemId) {
-        Collection<File> files = listFiles(systemFile.getParentFile());
-        List<File> apiFiles = getFilesData(files, API_FILE_POSTFIX).toList();
         try {
-            List<File> groupFiles = getFilesData(files, SPECIFICATION_GROUP_FILE_POSTFIX, API_GROUP_FILE_POSTFIX).toList();
-            if (apiFiles.isEmpty() && groupFiles.isEmpty()) {
+            List<SiblingDocument> files = readSiblingDocuments(systemFile);
+            if (files.isEmpty()) {
                 return Map.of();
             }
 
@@ -400,8 +396,8 @@ public class IntegrationSystemReader {
             });
 
             Set<String> apiIds = new HashSet<>();
-            for (File apiFile : apiFiles) {
-                String apiId = readObjectNode(apiFile).path(ID).asText();
+            for (SiblingDocument apiFile : files.stream().filter(file -> file.kind() == DocumentKind.API).toList()) {
+                String apiId = apiFile.document().path(ID).asText();
                 String owner = apiOwner(apiId, systemId, groupDocuments).getId();
                 if (!apiIds.add(apiId)) {
                     throw new ApiOwnershipException("API " + apiId + " has multiple files in group " + owner);
@@ -413,12 +409,10 @@ public class IntegrationSystemReader {
         }
     }
 
-    private GroupDocuments readGroupDocuments(Collection<File> files, String migrations) {
+    private GroupDocuments readGroupDocuments(List<SiblingDocument> files, String migrations) {
         Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
         Map<String, List<ImportSpecificationGroup>> apiOwners = new HashMap<>();
-        Stream.concat(getFilesDataDeprecated(files, SPECIFICATION_GROUP_FILE_PREFIX),
-                        getFilesData(files, SPECIFICATION_GROUP_FILE_POSTFIX, API_GROUP_FILE_POSTFIX))
-                .distinct()
+        files.stream().filter(file -> file.kind() == DocumentKind.GROUP || file.kind() == DocumentKind.API_GROUP)
                 .forEach(file -> readGroup(file, migrations, groups, apiOwners));
         apiOwners.forEach((id, owners) -> {
             if (owners.size() != 1) {
@@ -448,13 +442,13 @@ public class IntegrationSystemReader {
     }
 
     private void readGroup(
-            File file,
+            SiblingDocument file,
             String migrations,
             Map<String, ImportSpecificationGroup> groups,
             Map<String, List<ImportSpecificationGroup>> apiOwners
     ) {
         try {
-            SpecificationGroupDto dto = readGroupDto(readObjectNode(file), file, migrations);
+            SpecificationGroupDto dto = readGroupDto(file.document(), file.file(), migrations);
             ImportSpecificationGroup group = SystemImportModelMapper.toModel(dto);
             groups.putIfAbsent(group.getId(), group);
             if (dto.getContent() != null && dto.getContent().getApis() != null) {
@@ -462,32 +456,32 @@ public class IntegrationSystemReader {
                         .forEach(id -> apiOwners.computeIfAbsent(id, key -> new ArrayList<>()).add(group));
             }
         } catch (IOException | MigrationException exception) {
-            throw new ApiOwnershipException("Cannot read API group file " + file.getName(), exception);
+            throw new ApiOwnershipException("Cannot read API group file " + file.file().getName(), exception);
         }
     }
 
     private void readModel(
-            File file,
+            SiblingDocument file,
             String migrations,
             File archiveDirectory,
             String systemId,
             GroupDocuments groupDocuments
     ) {
         try {
-            ObjectNode document = readObjectNode(file);
-            if (ServiceDocument.hasSchema(document, API) || hasKind(file.getName(), API_FILE_POSTFIX)) {
+            ObjectNode document = file.document();
+            if (file.kind() == DocumentKind.API) {
                 String id = document.path(ID).asText();
                 ImportSpecificationGroup owner = apiOwner(id, systemId, groupDocuments);
-                owner.getSystemModels().add(buildApi(document, file, archiveDirectory, owner.getId()));
+                owner.getSystemModels().add(buildApi(document, file.file(), archiveDirectory, owner.getId()));
             } else {
-                ImportSystemModel model = buildModel(document, file, migrations, archiveDirectory);
+                ImportSystemModel model = buildModel(document, file.file(), migrations, archiveDirectory);
                 ImportSpecificationGroup owner = groupDocuments.groups().get(model.getParentId());
                 if (owner != null && Objects.equals(owner.getParentId(), systemId)) {
                     owner.getSystemModels().add(model);
                 }
             }
         } catch (IOException exception) {
-            throw new IllegalArgumentException("Cannot read API file " + file.getName(), exception);
+            throw new IllegalArgumentException("Cannot read API file " + file.file().getName(), exception);
         }
     }
 
@@ -651,7 +645,7 @@ public class IntegrationSystemReader {
     }
 
     /**
-     * Reads a specification source's text from the archive directory, or returns {@code null} when
+     * Reads a specification source from the archive directory, or returns {@code null} when
      * the file is missing. Falls back to the resources subfolder when the recorded file name does
      * not resolve directly, matching how the sources are laid out on export.
      *
@@ -673,6 +667,9 @@ public class IntegrationSystemReader {
             return null;
         }
         try {
+            if (XmlSourceEncoding.isXmlFile(fileName) || XmlSourceEncoding.isXmlFile(source.getName())) {
+                return XmlSourceEncoding.fromBytes(Files.readAllBytes(sourcePath));
+            }
             return Files.readString(sourcePath);
         } catch (IOException e) {
             throw new RuntimeException("Failed to read specification source", e);
@@ -697,21 +694,62 @@ public class IntegrationSystemReader {
         }
     }
 
-    @Deprecated
-    private Stream<File> getFilesDataDeprecated(Collection<File> files, String namePrefix) {
-        return files.stream().filter(file -> file.getName().startsWith(namePrefix))
-                .filter(file -> Stream.of(SPECIFICATION_GROUP_FILE_POSTFIX, API_GROUP_FILE_POSTFIX,
-                                SPECIFICATION_FILE_POSTFIX, API_FILE_POSTFIX)
-                        .noneMatch(kind -> hasKind(file.getName(), kind)));
+    private enum DocumentKind {
+        GROUP("specification-group", SPECIFICATION_GROUP_FILE_POSTFIX, SPECIFICATION_GROUP_FILE_PREFIX),
+        API_GROUP(ServiceDocument.API_GROUP, API_GROUP_FILE_POSTFIX, null),
+        MODEL("specification", SPECIFICATION_FILE_POSTFIX, SPECIFICATION_FILE_PREFIX),
+        API(ServiceDocument.API, API_FILE_POSTFIX, null);
+
+        private final String schema;
+        private final String suffix;
+        private final String legacyPrefix;
+
+        DocumentKind(String schema, String suffix, String legacyPrefix) {
+            this.schema = schema;
+            this.suffix = suffix;
+            this.legacyPrefix = legacyPrefix;
+        }
+
+        boolean matchesSuffix(String name) {
+            return ServiceDocument.fileKindStart(name, suffix) >= 0;
+        }
+
+        boolean matchesLegacyPrefix(String name) {
+            return legacyPrefix != null && name.startsWith(legacyPrefix);
+        }
     }
 
-    private Stream<File> getFilesData(Collection<File> files, String... nameInfixes) {
-        return files.stream().filter(file -> Stream.of(nameInfixes)
-                .anyMatch(infix -> hasKind(file.getName(), infix)));
-    }
+    private record SiblingDocument(File file, ObjectNode document, DocumentKind kind) { }
 
-    private static boolean hasKind(String name, String kind) {
-        return ServiceDocument.fileKindStart(name, kind) >= 0;
+    private List<SiblingDocument> readSiblingDocuments(File systemFile) throws IOException {
+        List<SiblingDocument> documents = new ArrayList<>();
+        for (File file : listFiles(systemFile.getParentFile())) {
+            String name = file.getName();
+            if (file.equals(systemFile) || !name.endsWith(".yaml") && !name.endsWith(".yml")) {
+                continue;
+            }
+
+            DocumentKind legacy = Stream.of(DocumentKind.values()).filter(kind -> kind.matchesLegacyPrefix(name))
+                    .findFirst().orElse(null);
+            DocumentKind typed = Stream.of(DocumentKind.values()).filter(kind -> kind.matchesSuffix(name))
+                    .findFirst().orElse(null);
+            if (legacy == null && typed == null) {
+                continue;
+            }
+
+            ObjectNode document = readObjectNode(file);
+            DocumentKind effective = Stream.of(DocumentKind.values())
+                    .filter(kind -> ServiceDocument.hasSchema(document, kind.schema))
+                    .findFirst().orElse(null);
+            if (effective == null) {
+                String id = document.path(ID).textValue();
+                boolean legacyName = legacy != null && (typed == null || !document.has(CONTENT)
+                        || id != null && name.substring(0, name.lastIndexOf('.')).equals(legacy.legacyPrefix + id));
+                effective = legacyName ? legacy : typed;
+            }
+            documents.add(new SiblingDocument(file, document, effective));
+        }
+        return documents;
     }
 
     private ObjectNode readObjectNode(File file) throws IOException {

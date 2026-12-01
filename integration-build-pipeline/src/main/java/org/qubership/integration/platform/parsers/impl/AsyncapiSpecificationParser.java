@@ -88,8 +88,9 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the root document into a system model, deriving the protocol from the specification's
-     * servers. The declared servers become the model's environments; the caller reconciles them
+     * Parses the first source marked as main into a system model, or the first source in iteration
+     * order if none is marked as main. The parser derives the protocol from the specification's
+     * servers and uses them as the model's environments. The caller reconciles those environments
      * against the owning system.
      *
      * @param groupId the id of the specification group the model will belong to; unused here

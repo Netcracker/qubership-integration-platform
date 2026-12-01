@@ -14,6 +14,11 @@ const additionalProtoBuiltins = new Map<string, protobuf.INamespace>([
   ["google/protobuf/type.proto", require("protobufjs/google/protobuf/type.json")],
 ]);
 
+const protoBuiltinImports = new Map<string, string[]>([
+  ["google/protobuf/api.proto", ["google/protobuf/source_context.proto", "google/protobuf/type.proto"]],
+  ["google/protobuf/type.proto", ["google/protobuf/any.proto", "google/protobuf/source_context.proto"]],
+]);
+
 type ProtoFilePackage = Required<Pick<ProtoService, "packageName" | "javaPackage">>;
 
 export function protoRpcName(packageName: string, service: string, method: string): string {
@@ -53,11 +58,12 @@ export class ProtoSpecificationParser {
       if (!entries) {
         return false;
       }
+      loadedBuiltins.add(filename);
+      protoBuiltinImports.get(filename)?.forEach(loadBuiltin);
       const namespace = root.define("google.protobuf");
       namespace.addJSON(Object.fromEntries(
         Object.entries(entries).filter(([name]) => !namespace.get(name)),
       ));
-      loadedBuiltins.add(filename);
       return true;
     };
     const serviceOwners = new Map<protobuf.Service, ProtoFilePackage>();
@@ -164,9 +170,7 @@ export class ProtoSpecificationParser {
         name: operation.operationId,
         method: operation.rpcName,
         path: operation.path,
-        // Typed fields the api writer needs to reconstruct path on import:
-        // path = (javaPackage ?? package) + "." + service. Kept alongside the
-        // flat method/path so a re-read stays consistent.
+        // The API writer joins the Java package and service, omitting an empty package.
         package: operation.packageName,
         service: operation.serviceName,
         rpcMethod: operation.rpcName,

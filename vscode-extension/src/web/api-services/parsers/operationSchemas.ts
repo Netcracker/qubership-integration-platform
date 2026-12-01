@@ -122,31 +122,36 @@ export async function extractOperationSchemas(
       if (current) {
         return { specification: current.specification, requestSchema: {}, responseSchemas: {} };
       }
-      throw new Error("The operation was not found in the source");
+      throw new Error(`No matching ${method ?? "GraphQL"} field for ${field ?? operation.name ?? path ?? operation.id}`);
     }
-    const pathMatches = candidates.filter(
-      (candidate) => candidate.path === path,
-    );
-    const historicalProtoMatches = protocol === ApiSpecificationType.GRPC && pathMatches.length === 0 &&
-      typeof path === "string" && path.startsWith("null.")
-      ? candidates.filter((candidate) => candidate.path === path.slice("null.".length))
-      : [];
-    const nameMatches = [...pathMatches, ...historicalProtoMatches]
-      .filter((candidate) => candidate.name === operation.name);
-    const protobufMatch = typed?.type === "protobuf" ? candidates.find(
-      (candidate) => candidate.package === typed.package && candidate.service === typed.service &&
-        candidate.rpcMethod === typed.rpcMethod,
-    ) : undefined;
-    const wsdl = typed?.type === "wsdl" ? typed : undefined;
-    const match = protobufMatch ?? (wsdl?.binding
-      ? nameMatches.find((candidate) => candidate.binding === wsdl.binding
-        && (wsdl.bindingNamespace === undefined || candidate.bindingNamespace === wsdl.bindingNamespace)
-        && (!wsdl.protocol || candidate.protocol === wsdl.protocol))
-      : pathMatches.length === 1
-        ? pathMatches[0]
-        : nameMatches.length === 1
-          ? nameMatches[0]
-          : undefined);
+    let match;
+    if (typed?.type === "protobuf") {
+      const rpcMatches = candidates.filter((candidate) =>
+        candidate.service === typed.service && candidate.rpcMethod === typed.rpcMethod);
+      match = rpcMatches.find((candidate) => candidate.package === typed.package);
+      // Older API files use "null" for both package fields when the source has no package.
+      if (!match && typed.package === "null" && typed.javaPackage === "null") {
+        match = rpcMatches.find((candidate) => candidate.package === "");
+      }
+    } else {
+      const pathMatches = candidates.filter((candidate) => candidate.path === path);
+      const historicalProtoMatches = protocol === ApiSpecificationType.GRPC && pathMatches.length === 0 &&
+        typeof path === "string" && path.startsWith("null.")
+        ? candidates.filter((candidate) => candidate.path === path.slice("null.".length))
+        : [];
+      const nameMatches = [...pathMatches, ...historicalProtoMatches]
+        .filter((candidate) => candidate.name === operation.name);
+      const wsdl = typed?.type === "wsdl" ? typed : undefined;
+      if (wsdl?.binding) {
+        match = nameMatches.find((candidate) => candidate.binding === wsdl.binding
+          && (wsdl.bindingNamespace === undefined || candidate.bindingNamespace === wsdl.bindingNamespace)
+          && (!wsdl.protocol || candidate.protocol === wsdl.protocol));
+      } else if (pathMatches.length === 1) {
+        match = pathMatches[0];
+      } else if (nameMatches.length === 1) {
+        match = nameMatches[0];
+      }
+    }
     if (!match) {
       throw new Error("The operation was not found in the source");
     }

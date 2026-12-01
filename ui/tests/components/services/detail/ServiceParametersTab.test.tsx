@@ -3,7 +3,13 @@
  */
 import React from "react";
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import {
   IntegrationSystem,
@@ -153,9 +159,10 @@ describe("ServiceParametersTab", () => {
     delete serviceCache["sys-1"];
     isVsCodeFlag = false;
     mockGetService.mockResolvedValue(makeSystem());
-    mockUpdateService.mockImplementation(
-      async (..._args: unknown[]) => _args[1] as IntegrationSystem,
-    );
+    mockUpdateService.mockImplementation(async (_id, changes, current) => ({
+      ...(current as IntegrationSystem),
+      ...(changes as Partial<IntegrationSystem>),
+    }));
     mockExportServices.mockResolvedValue(new File([], "x"));
     jest.mocked(useNotificationService).mockReturnValue({
       requestFailed: mockRequestFailed,
@@ -291,7 +298,9 @@ describe("ServiceParametersTab", () => {
     );
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-yes"));
@@ -314,7 +323,9 @@ describe("ServiceParametersTab", () => {
     await waitFor(() => expect(mockShowModal).toHaveBeenCalledTimes(1));
     const showModalCallsAfterFirstPrompt = mockShowModal.mock.calls.length;
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-yes"));
@@ -338,7 +349,9 @@ describe("ServiceParametersTab", () => {
     renderTab();
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-no"));
@@ -357,7 +370,9 @@ describe("ServiceParametersTab", () => {
     renderTab();
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-close"));
@@ -387,7 +402,7 @@ describe("ServiceParametersTab", () => {
     expect(screen.getByText("userL")).toBeInTheDocument();
   });
 
-  it("save maps technical and user labels in payload", async () => {
+  it("keeps technical labels when a user label is removed", async () => {
     mockGetService.mockResolvedValue(
       makeSystem({
         labels: [
@@ -397,23 +412,14 @@ describe("ServiceParametersTab", () => {
       }),
     );
     renderTab();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: /name/i }),
-      ).toBeInTheDocument(),
-    );
-    fireEvent.change(screen.getByRole("textbox", { name: /name/i }), {
-      target: { value: "N2" },
-    });
+    const userLabel = await screen.findByText("userL");
+    fireEvent.click(within(userLabel).getByRole("button"));
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
     const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.labels).toEqual(
-      expect.arrayContaining([
-        { name: "techL", technical: true },
-        { name: "userL", technical: false },
-      ]),
-    );
+    expect(payload).toEqual({
+      labels: [{ name: "techL", technical: true }],
+    });
   });
 
   it("shows save error and keeps the changes unsaved when updateService fails", async () => {
@@ -454,21 +460,50 @@ describe("ServiceParametersTab", () => {
     expect(useBlocker).toHaveBeenLastCalledWith(true);
   });
 
-  it("keeps VS Code form changes separate from the loaded service", async () => {
-    isVsCodeFlag = true;
-    mockUpdateService.mockResolvedValue(makeSystem({ name: "Renamed" }));
-    renderTab();
-    const name = await screen.findByRole("textbox", { name: /name/i });
-    expect(screen.getByText("Implemented")).toBeInTheDocument();
-    fireEvent.change(name, { target: { value: "Renamed" } });
-    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  it.each([
+    {
+      field: "Name",
+      value: "Renamed in form",
+      changes: { name: "Renamed in form" },
+    },
+    {
+      field: "Description",
+      value: "",
+      changes: { description: "" },
+    },
+  ])(
+    "saves only $field after the service changes in YAML",
+    async ({ field, value, changes }) => {
+      isVsCodeFlag = true;
+      const original = makeSystem();
+      const editedInYaml = makeSystem({
+        name: "Renamed in YAML",
+        description: "Edited in YAML",
+        labels: [{ name: "yaml-label", technical: false }],
+      });
+      mockUpdateService.mockImplementation(async (_id, patch) => ({
+        ...editedInYaml,
+        ...(patch as Partial<IntegrationSystem>),
+      }));
+      renderTab();
+      const input = await screen.findByRole("textbox", { name: field });
+      fireEvent.change(input, { target: { value } });
 
-    await waitFor(() =>
+      serviceCache["sys-1"] = editedInYaml;
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+      expect(await screen.findByText("yaml-label")).toBeInTheDocument();
       expect(mockUpdateService).toHaveBeenCalledWith(
         "sys-1",
-        { name: "Renamed", description: "d", labels: [] },
-        makeSystem(),
-      ),
-    );
-  });
+        changes,
+        original,
+      );
+      expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+        changes.name ?? editedInYaml.name,
+      );
+      expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+        changes.description ?? editedInYaml.description,
+      );
+    },
+  );
 });

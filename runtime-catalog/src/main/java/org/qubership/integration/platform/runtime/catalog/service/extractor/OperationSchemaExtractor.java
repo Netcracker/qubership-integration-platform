@@ -21,9 +21,11 @@ import org.springframework.stereotype.Service;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -96,7 +98,7 @@ public class OperationSchemaExtractor {
     public Schemas resolve(Operation operation) {
         SystemModel model = operation.getSystemModel();
         List<ParsedOperation> parsed = needsSource(operation, model) ? readOperations(model, operation, true) : List.of();
-        return resolveWithParsedOperations(operation, model, parsed);
+        return resolveWithParsedOperations(operation, model, new OperationLookup(parsed));
     }
 
     public Map<String, Schemas> resolveAll(SystemModel model) {
@@ -111,17 +113,18 @@ public class OperationSchemaExtractor {
             if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.HTTP) {
                 throw exception;
             }
-            return resolveAvailableOperations(model);
+            return resolveAvailableOperations(model, this::resolve);
         }
-        return model.getOperations().stream()
-                .collect(Collectors.toMap(Operation::getId, operation -> resolveWithParsedOperations(operation, model, parsed)));
+        OperationLookup lookup = new OperationLookup(parsed);
+        return resolveAvailableOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
     }
 
-    private Map<String, Schemas> resolveAvailableOperations(SystemModel model) {
+    private Map<String, Schemas> resolveAvailableOperations(
+            SystemModel model, Function<Operation, Schemas> resolveOperation) {
         Map<String, Schemas> schemas = new HashMap<>();
         for (Operation operation : model.getOperations()) {
             try {
-                schemas.put(operation.getId(), resolve(operation));
+                schemas.put(operation.getId(), resolveOperation.apply(operation));
             } catch (SpecificationImportException exception) {
                 log.warn("Skipping schema extraction for operation {} during legacy export: {}", operation.getId(), exception.getMessage());
             }
@@ -170,7 +173,8 @@ public class OperationSchemaExtractor {
         }
     }
 
-    private Schemas resolveWithParsedOperations(Operation operation, SystemModel model, List<ParsedOperation> parsed) {
+    private Schemas resolveWithParsedOperations(
+            Operation operation, SystemModel model, OperationLookup parsed) {
         boolean api = model != null && model.isApi();
         Map<String, JsonNode> request = api ? null : operation.getRequestSchema();
         Map<String, JsonNode> responses = api ? null : operation.getResponseSchemas();
@@ -185,7 +189,8 @@ public class OperationSchemaExtractor {
             }
             throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
         }
-        if (api && (specification == null || specification.isNull())) {
+        if (api && (specification == null || specification.isNull()
+                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP)) {
             specification = match.getSpecification();
         }
         return new Schemas(specification, request != null || match == null ? request : match.getRequestSchema(),
@@ -210,14 +215,28 @@ public class OperationSchemaExtractor {
         return sdl != null && (sdl.equals(path) || Objects.equals(path, operation.getName())) ? sdl : null;
     }
 
-    private ParsedOperation match(Operation operation, List<ParsedOperation> parsed) {
-        if (parsed.isEmpty()) {
+    private record OperationKey(String path, String method) {
+        OperationKey {
+            method = method == null ? null : method.toUpperCase(Locale.ROOT);
+        }
+    }
+
+    private record OperationLookup(List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey) {
+        OperationLookup(List<ParsedOperation> operations) {
+            this(operations, operations.stream().collect(Collectors.groupingBy(
+                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))));
+        }
+
+        List<ParsedOperation> candidates(String path, String method) {
+            return byKey.getOrDefault(new OperationKey(path, method), List.of());
+        }
+    }
+
+    private ParsedOperation match(Operation operation, OperationLookup parsed) {
+        if (parsed.operations().isEmpty()) {
             return null;
         }
-        List<ParsedOperation> candidates = parsed.stream()
-                .filter(candidate -> Objects.equals(candidate.getPath(), operation.getPath()))
-                .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
-                .toList();
+        List<ParsedOperation> candidates = parsed.candidates(operation.getPath(), operation.getMethod());
         JsonNode specification = operation.getSpecification();
         if (specification != null && specification.hasNonNull("binding")
                 && operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP) {
@@ -236,9 +255,7 @@ public class OperationSchemaExtractor {
         }
         OperationProtocol protocol = operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol();
         if (candidates.isEmpty() && protocol == OperationProtocol.GRPC && StringUtils.startsWith(operation.getPath(), "null.")) {
-            return parsed.stream()
-                    .filter(candidate -> Objects.equals(candidate.getPath(), operation.getPath().substring("null.".length())))
-                    .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
+            return parsed.candidates(operation.getPath().substring("null.".length()), operation.getMethod()).stream()
                     .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
                     .findFirst().orElse(null);
         }
@@ -246,7 +263,7 @@ public class OperationSchemaExtractor {
             String path = operation.getPath();
             String sdl = StringUtils.defaultIfEmpty(savedGraphqlField(operation),
                     Objects.equals(path, operation.getName()) ? null : path);
-            return parsed.stream()
+            return parsed.operations().stream()
                     .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
                     .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
                     .filter(candidate -> sdl == null || parsers.get(protocol.getType()) instanceof GraphqlSpecificationParser graphql

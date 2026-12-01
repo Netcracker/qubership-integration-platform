@@ -42,6 +42,7 @@ public interface ParsedSystemModel {
 
     void setVersion(String version);
 
+    /** Returns the source name to mark as the root, or {@code null} to preserve the incoming root selection. */
     default String getRootSourceName() {
         return null;
     }

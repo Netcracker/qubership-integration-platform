@@ -49,7 +49,7 @@ jest.mock("../../src/web/api-services/SpecificationGroupService", () => ({
 }));
 jest.mock("../../src/web/api-services/SpecificationProcessorService", () => ({
   SpecificationProcessorService: jest.fn().mockImplementation(() => ({
-    processSpecificationFiles: jest.fn().mockResolvedValue([]),
+    processSpecificationFilesWithSources: jest.fn().mockResolvedValue({ warnings: [], sourcesByApi: new Map() }),
     extractEnvironmentCandidates: jest.fn().mockReturnValue([]),
   })),
 }));

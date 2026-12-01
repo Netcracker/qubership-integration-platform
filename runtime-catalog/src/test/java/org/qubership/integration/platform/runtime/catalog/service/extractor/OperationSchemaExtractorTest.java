@@ -6,6 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.library.constants.CamelOptions;
+import org.qubership.integration.platform.parsers.Parser;
+import org.qubership.integration.platform.parsers.SpecificationParser;
+import org.qubership.integration.platform.parsers.model.ParsedOperation;
+import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
@@ -17,8 +22,13 @@ import org.qubership.integration.platform.runtime.catalog.service.OperationServi
 import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.ElementTemplateUtils;
 import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.JsonSchemaParser;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,6 +96,86 @@ class OperationSchemaExtractorTest {
 
         assertThat(schemas.requestSchema()).containsKey("application/json");
         assertThat(schemas.responseSchemas()).containsEntry("204", new ObjectMapper().createObjectNode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void typedOperationSpecificationUsesTheSameSourceAsTheResponseSchema(boolean typed) {
+        String source = """
+                openapi: 3.0.3
+                info: {title: Payments, version: "1.1"}
+                paths:
+                  /payments:
+                    post:
+                      operationId: createPayment
+                      summary: Revised payment
+                      responses:
+                        "200":
+                          description: Created
+                          content:
+                            application/json:
+                              schema: {type: integer}
+                """;
+        Operation operation = operation(typed, source);
+        JsonNode stored = new ObjectMapper().createObjectNode().put("summary", "Original payment");
+        operation.setSpecification(stored);
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("integer");
+        if (typed) {
+            assertThat(schemas.specification().path("summary").asText()).isEqualTo("Revised payment");
+            assertThat(schemas.specification().at("/responses/200/content/application~1json/schema/type").asText())
+                    .isEqualTo("integer");
+        } else {
+            assertThat(schemas.specification()).isEqualTo(stored);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/removed", "/payments"})
+    void legacyExportRetainsMatchedOperationsWhenAnotherNoLongerMatches(String path) {
+        Operation good = operation(true, SOURCE);
+        good.setMethod("post");
+        SystemModel model = good.getSystemModel();
+        model.addProvidedOperation(Operation.builder().id("unmatched").name("unmatched").path(path).method("GET").build());
+
+        assertThat(extractor.resolveAll(model)).containsOnlyKeys(good.getId())
+                .containsEntry(good.getId(), extractor.resolve(good));
+    }
+
+    @Test
+    void legacyExportIndexesEachParsedRouteOnce() {
+        int routeCount = 40;
+        SystemModel model = model(true, OperationProtocol.HTTP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("openapi.yaml").source(SOURCE).build());
+        var pathReads = new AtomicInteger();
+        List<ParsedOperation> routes = new ArrayList<>();
+        for (int index = 0; index < routeCount; index++) {
+            String path = "/route-" + index;
+            ParsedOperation parsed = mock(ParsedOperation.class);
+            when(parsed.getPath()).thenAnswer(invocation -> {
+                pathReads.incrementAndGet();
+                return path;
+            });
+            when(parsed.getMethod()).thenReturn("get");
+            routes.add(parsed);
+            model.addProvidedOperation(Operation.builder().id("route-" + index).path(path).method("GET").build());
+        }
+        OperationSchemaExtractor indexed = new OperationSchemaExtractor(List.of(
+                new FixedOpenApiParser(ParsedSystemModelImpl.builder().operations(routes).build())));
+
+        assertThat(indexed.resolveAll(model)).hasSize(routeCount);
+        assertThat(pathReads.get()).isEqualTo(routeCount);
+    }
+
+    @Parser("swagger")
+    private record FixedOpenApiParser(ParsedSystemModel result) implements SpecificationParser {
+        @Override
+        public ParsedSystemModel parseSpecification(String groupId,
+                Collection<org.qubership.integration.platform.parsers.SpecificationSource> sources, Consumer<String> messageHandler) {
+            return result;
+        }
     }
 
     @Test

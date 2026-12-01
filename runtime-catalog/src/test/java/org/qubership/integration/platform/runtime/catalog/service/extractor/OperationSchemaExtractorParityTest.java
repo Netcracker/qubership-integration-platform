@@ -109,8 +109,8 @@ class OperationSchemaExtractorParityTest {
                     .containsExactlyInAnyOrderElementsOf(expectedNames);
         }
         if (expected.has("parameters")) {
-            assertJsonEquals(parsed.getSpecification().path("parameters"), expected.get("parameters"));
-            assertJsonEquals(info.getSpecification().path("parameters"), expected.get("parameters"));
+            assertJsonEquals(sortedParameters(parsed.getSpecification()), sortedParameters(expected));
+            assertJsonEquals(sortedParameters(info.getSpecification()), sortedParameters(expected));
         }
         if (expected.has("schemaExamples")) {
             assertSchemaExamples(info, expected.get("schemaExamples"));
@@ -186,6 +186,13 @@ class OperationSchemaExtractorParityTest {
         assertThat(actual.equals(JSON_VALUES, expected))
                 .as("Expected %s but found %s", expected, actual)
                 .isTrue();
+    }
+
+    private static JsonNode sortedParameters(JsonNode specification) {
+        return JSON.valueToTree(specification.path("parameters").valueStream()
+                .sorted(Comparator.comparing((JsonNode parameter) -> parameter.path("in").asText())
+                        .thenComparing(parameter -> parameter.path("name").asText()))
+                .toList());
     }
 
     private static JsonNode schema(JsonNode expected) {

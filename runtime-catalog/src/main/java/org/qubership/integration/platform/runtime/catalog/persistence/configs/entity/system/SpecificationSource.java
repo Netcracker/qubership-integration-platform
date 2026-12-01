@@ -26,10 +26,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.FieldNameConstants;
 import lombok.experimental.SuperBuilder;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.proxy.HibernateProxy;
 import org.jetbrains.annotations.Nullable;
-import org.qubership.integration.platform.util.HashUtils;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 
 @Getter
 @Setter
@@ -69,7 +70,7 @@ public class SpecificationSource extends AbstractSystemEntity {
 
     @Nullable
     private static String buildHash(String source) {
-        return HashUtils.sha256hex(source);
+        return source == null ? null : DigestUtils.sha256Hex(XmlSourceEncoding.toBytes(source));
     }
 
     @Override

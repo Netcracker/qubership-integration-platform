@@ -309,39 +309,28 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
   private async getChainChildren(
     chainElement: CipExplorerItem,
   ): Promise<CipExplorerItem[]> {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders || workspaceFolders.length === 0) {
+    const { fileUri } = chainElement;
+    if (!fileUri || !vscode.workspace.workspaceFolders?.length) {
       return [];
     }
 
     const children: CipExplorerItem[] = [];
-
-    for (const folder of workspaceFolders) {
-      try {
-        const fileUri = chainElement.fileUri;
-        if (!fileUri) {
-          continue;
-        }
-
-        const chainData = await ContentParser.parseContentFromFile(fileUri);
-
-        if (chainData && chainData.content && chainData.content.elements) {
-          for (const element of chainData.content.elements) {
-            const elementItem: CipExplorerItem = {
-              id: element.id,
-              label: element.name || element.id,
-              description: `${element.type} element`,
-              iconPath: new vscode.ThemeIcon("symbol-class"),
-              contextValue: "cip-element",
-              collapsibleState: vscode.TreeItemCollapsibleState.None,
-              type: "element",
-            };
-            children.push(elementItem);
-          }
-        }
-      } catch (error) {
-        console.error("Failed to read chain file:", error);
+    try {
+      const chainData = await ContentParser.parseContentFromFile(fileUri);
+      const chainUri = fileUri.toString();
+      for (const element of chainData?.content?.elements ?? []) {
+        children.push({
+          id: `${chainUri}#${encodeURIComponent(element.id)}`,
+          label: element.name || element.id,
+          description: `${element.type} element`,
+          iconPath: new vscode.ThemeIcon("symbol-class"),
+          contextValue: "cip-element",
+          collapsibleState: vscode.TreeItemCollapsibleState.None,
+          type: "element",
+        });
       }
+    } catch (error) {
+      console.error("Failed to read chain file:", error);
     }
 
     return children.sort((a, b) => a.label.localeCompare(b.label));

@@ -124,6 +124,42 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void readsStoredWsdlV2WithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", """
+                <description xmlns="http://www.w3.org/ns/wsdl"
+                             xmlns:soap="http://www.w3.org/ns/wsdl/soap"
+                             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                             xmlns:tns="http://example.com/hello"
+                             targetNamespace="http://example.com/hello">
+                  <types>
+                    <xsd:schema targetNamespace="http://example.com/hello">
+                      <xsd:element name="firstName" type="xsd:string"/>
+                    </xsd:schema>
+                  </types>
+                  <interface name="HelloInterface">
+                    <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-only">
+                      <input messageLabel="In" element="tns:firstName"/>
+                    </operation>
+                  </interface>
+                  <binding name="HelloBinding" interface="tns:HelloInterface"
+                           type="http://www.w3.org/ns/wsdl/soap"
+                           soap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+                    <operation ref="tns:sayHello"/>
+                  </binding>
+                  <service name="HelloService" interface="tns:HelloInterface">
+                    <endpoint name="HelloEndpoint" binding="tns:HelloBinding" address="http://example.com/hello"/>
+                  </service>
+                </description>
+                """, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+
+        var requestSchema = operation.getRequestSchema().get("application/xml");
+        assertEquals("string", requestSchema.at("/definitions/Element_http_example_com_hello_firstName/type").asText());
+    }
+
+    @Test
     void surfacesServiceEndpointsForEnvironmentResolution() {
         SpecificationSource mainSource = new SpecificationSource("hello.wsdl", HELLO_WSDL);
 

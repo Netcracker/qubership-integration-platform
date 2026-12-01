@@ -33,6 +33,16 @@ export class SpecificationProcessorService {
     files: File[],
     systemId?: string,
     contentCache?: Map<string, Promise<string>>,
+  ): Promise<string[]> {
+    const { warnings } = await this.processSpecificationFilesWithSources(specificationGroup, files, systemId, contentCache);
+    return warnings;
+  }
+
+  async processSpecificationFilesWithSources(
+    specificationGroup: SpecificationGroup,
+    files: File[],
+    systemId?: string,
+    contentCache?: Map<string, Promise<string>>,
     resolveApiId = (_version: string, candidate: string) => candidate,
   ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]> }> {
     const cache = contentCache ?? new Map<string, Promise<string>>();
@@ -42,27 +52,27 @@ export class SpecificationProcessorService {
     const protoImports = protoFiles.length > 1
       ? await this.groupProtoSources(protoFiles, cache)
       : undefined;
-    const wsdlFiles = files.filter((file) => SpecificationTypeDetector.fileExtension(file.name) === ".wsdl");
+    const classified = await Promise.all(files.map(async (file) => ({
+      file,
+      type: (await SpecificationTypeDetector.detectSource(file, cache).catch(() => null))?.format,
+    })));
+    const wsdlFiles = classified.filter(({ type }) => type === ApiSpecificationType.SOAP).map(({ file }) => file);
     const wsdlDependencies = wsdlFiles.length > 1
       ? SoapSpecificationParser.importedWsdlPaths(await Promise.all(wsdlFiles.map(async (file) => ({
         uri: normalizePath(file.name),
         content: await this.getFileContentWithCache(file, cache) ?? "",
       }))))
       : undefined;
-    const candidates = files.filter((file) => !wsdlDependencies?.has(normalizePath(file.name)) &&
+    const candidates = classified.filter(({ file }) => !wsdlDependencies?.has(normalizePath(file.name)) &&
       (!protoImports || !this.isProtoFile(file) || protoImports.has(file)));
-    const types = await Promise.all(candidates.map(async (file) =>
-      (await SpecificationTypeDetector.detectSource(file, cache).catch(() => null))?.format,
-    ));
-    const openApiFiles = candidates.filter((_, index) => types[index] === ApiSpecificationType.HTTP);
+    const openApiFiles = candidates.filter(({ type }) => type === ApiSpecificationType.HTTP).map(({ file }) => file);
     const openApiRoots = openApiFiles.length > 1
       ? openApiRootPaths(await Promise.all(files.map(async (file) => ({
         path: normalizePath(file.name),
         text: await this.getFileContentWithCache(file, cache) ?? "",
       }))), openApiFiles.map((file) => normalizePath(file.name)))
       : undefined;
-    for (const [index, file] of candidates.entries()) {
-      const specificationType = types[index];
+    for (const { file, type: specificationType } of candidates) {
       if (!specificationType) {
         const extension = SpecificationTypeDetector.fileExtension(file.name);
         if (extension === ".xsd" ||
@@ -74,7 +84,7 @@ export class SpecificationProcessorService {
       if (specificationType === ApiSpecificationType.HTTP && openApiRoots && !openApiRoots.has(normalizePath(file.name))) {
         continue;
       }
-      const sources = protoImports && this.isProtoFile(file) ? protoImports.get(file)! : files;
+      const sources = specificationType === ApiSpecificationType.GRAPHQL ? [file] : protoImports?.get(file) ?? files;
       const specification = await this.processSpecificationFile(
         file,
         specificationType,
@@ -306,7 +316,7 @@ export class SpecificationProcessorService {
       }
 
       const extension = SpecificationTypeDetector.fileExtension(candidate.name);
-      if (![".wsdl", ".xsd"].includes(extension)) {
+      if (![".wsdl", ".xsd", ".xml"].includes(extension)) {
         continue;
       }
 

@@ -2,9 +2,13 @@ limit:
   in: query
   name: limit
   required: true
+  style: form
+  explode: true
   schema: {type: integer, minimum: 5}
 region:
   in: query
   name: region
   required: true
+  style: form
+  explode: true
   schema: {type: string}

@@ -4,7 +4,11 @@ import { fileApi } from "../response/file/fileApiProvider";
 import { readServiceFiles } from "../response/file/serviceFiles";
 import { writeYamlChanges } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
-import { extractFilename, FILE_EXTENSIONS } from "../response/file/fileExtensions";
+import {
+  extractFilename,
+  FILE_EXTENSIONS,
+  hasFileExtension,
+} from "../response/file/fileExtensions";
 import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
 
 export class SpecificationGroupService {
@@ -12,9 +16,18 @@ export class SpecificationGroupService {
 
   private async serviceFileFor(systemId: string): Promise<Uri> {
     if (this.serviceFile) {
-      const service = await fileApi.parseFile(this.serviceFile);
-      if (service?.id === systemId) {
-        return this.serviceFile;
+      if (hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)) {
+        if ((await fileApi.parseFile(this.serviceFile))?.id === systemId) {
+          return this.serviceFile;
+        }
+      } else {
+        const service = await fileApi.findServiceFileInDirectory?.(
+          this.serviceFile,
+          systemId,
+        );
+        if (service) {
+          return service;
+        }
       }
     }
     return await fileApi.findFileById(systemId, FILE_EXTENSIONS.service);
@@ -79,6 +92,11 @@ export class SpecificationGroupService {
         `Cannot read API group file ${files.unreadableGroups[0].path}`,
       );
     }
+    if (files.unreadableApis.length) {
+      throw new Error(
+        `Cannot read API version file ${files.unreadableApis[0].path}`,
+      );
+    }
     const versions = new Set(
       files.apis
         .filter((api) =>
@@ -92,10 +110,7 @@ export class SpecificationGroupService {
         usedIds.add(id);
       }
     }
-    const usedNames = new Set(
-      [...files.apis.map(({ uri }) => uri), ...files.unreadableApis]
-        .map(extractFilename),
-    );
+    const usedNames = new Set(files.apis.map(({ uri }) => extractFilename(uri)));
 
     const operationIds = new Set<string>();
     for (const { document } of files.apis) {

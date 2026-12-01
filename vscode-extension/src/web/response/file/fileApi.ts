@@ -45,6 +45,8 @@ export interface FileApi {
   removeFile(mainFolderUri: Uri, propertyFilename: string): Promise<void>;
 
   // Service-related methods
+  findServiceFileInDirectory?(directory: Uri, id: string): Promise<Uri | undefined>;
+
   getMainService(serviceFileUri: Uri): Promise<any>;
 
   getService(serviceFileUri: Uri, serviceId: string): Promise<any>;
@@ -74,6 +76,8 @@ export interface FileApi {
   readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
 
   deleteFile(fileUri: Uri): Promise<void>;
+
+  validateServiceResource?(serviceFile: Uri, resource: Uri, kind: "file" | "directory"): Promise<void>;
 
   getFileType(fileUri: Uri): Promise<string>;
 

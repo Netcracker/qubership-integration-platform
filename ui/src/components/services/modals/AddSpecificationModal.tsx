@@ -16,7 +16,6 @@ import {
 } from "antd";
 import type { TabsProps } from "antd";
 import { message } from "../../../misc/antd-app.ts";
-import type { RcFile } from "antd/es/upload";
 import { useModalContext } from "../../../ModalContextProvider";
 import { api } from "../../../api/api";
 import { getErrorMessage } from "../../../misc/error-utils";
@@ -71,6 +70,8 @@ interface Props {
   isImplementedService?: boolean;
 }
 
+type SelectedFile = File & { uid: string };
+
 const AddSpecificationModal: React.FC<Props> = ({
   systemId,
   specificationGroupId,
@@ -80,7 +81,7 @@ const AddSpecificationModal: React.FC<Props> = ({
 }) => {
   const { closeContainingModal } = useModalContext();
   const notify = useNotificationService();
-  const [files, setFiles] = useState<RcFile[]>([]);
+  const [files, setFiles] = useState<SelectedFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [polling, setPolling] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
@@ -162,7 +163,7 @@ const AddSpecificationModal: React.FC<Props> = ({
     }
   };
 
-  const handleFilesChange = (fileList: RcFile[]) => {
+  const handleFilesChange = (fileList: SelectedFile[]) => {
     const validation = validateFiles(fileList, supportedExtensions);
     if (!validation.valid) {
       message.warning(validation.message);
@@ -174,6 +175,23 @@ const AddSpecificationModal: React.FC<Props> = ({
       const base = fileList[0].name.replace(/\.[^.]+$/, "");
       setName(base);
     }
+  };
+
+  const chooseFolder = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.setAttribute("webkitdirectory", "");
+    input.addEventListener("change", () => {
+      const selectedFiles = Array.from(input.files ?? [])
+        .filter((file) =>
+          supportedExtensions.some((extension) =>
+            file.name.toLowerCase().endsWith(extension),
+          ),
+        )
+        .map((file) => Object.assign(file, { uid: crypto.randomUUID() }));
+      handleFilesChange(selectedFiles);
+    });
+    input.click();
   };
 
   const handleNameChange = (value: string) => {
@@ -278,7 +296,7 @@ const AddSpecificationModal: React.FC<Props> = ({
         type: "text/yaml",
         lastModified: Date.now(),
       });
-      const fileList: RcFile[] = [file as RcFile];
+      const fileList = [file];
       setProgressText("Uploading...");
       let res;
       if (isGroupMode) {
@@ -514,7 +532,10 @@ const AddSpecificationModal: React.FC<Props> = ({
           setFiles((prev) => prev.filter((f) => f.uid !== file.uid));
           return true;
         }}
-        fileList={files}
+        fileList={files.map(({ uid, name, webkitRelativePath }) => ({
+          uid,
+          name: webkitRelativePath || name,
+        }))}
       >
         <p className="ant-upload-drag-icon">
           <OverridableIcon name="inbox" />
@@ -523,6 +544,15 @@ const AddSpecificationModal: React.FC<Props> = ({
           Drag one or more specification files or click to choose
         </p>
       </Upload.Dragger>
+      {isVsCodeContext && (
+        <Button
+          style={{ marginTop: 8 }}
+          disabled={loading || polling}
+          onClick={chooseFolder}
+        >
+          Choose folder
+        </Button>
+      )}
       {(loading || polling) && (
         <div className={styles.loadingContainer}>
           <Spin />

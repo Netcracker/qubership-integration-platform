@@ -22,6 +22,60 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParserTest {
 
+    @ParameterizedTest(name = "local component reference: {0}")
+    @ValueSource(booleans = {false, true})
+    void retainsLocalPathParametersWhenMethodsAreExternal(boolean localReference) throws Exception {
+        String tenant = "{ in: query, name: tenant, required: true, schema: { type: string } }";
+        String source = """
+                openapi: 3.0.3
+                info: { title: Orders, version: '1.0' }
+                paths:
+                  /orders:
+                    $ref: './overlay.yaml#/Orders'
+                    parameters:
+                      - %s
+                components:
+                  parameters:
+                    Tenant: %s
+                """.formatted(localReference ? "{ $ref: '#/components/parameters/Tenant' }" : tenant, tenant);
+        String overlay = """
+                Orders:
+                  get:
+                    operationId: listOrders
+                    parameters:
+                      - { in: query, name: limit, required: true, style: form, explode: true, schema: { type: integer, minimum: 5 } }
+                    responses:
+                      '204': { description: Orders read }
+                  post:
+                    operationId: createOrder
+                    parameters:
+                      - { in: query, name: limit, required: true, style: form, explode: true, schema: { type: integer, minimum: 5 } }
+                    responses:
+                      '204': { description: Order created }
+                """;
+        List<SpecificationSource> sources = List.of(
+                new SpecificationSource("openapi.yaml", source, true),
+                new SpecificationSource("overlay.yaml", overlay));
+        JsonNode expected = Json.mapper().readTree("""
+                [
+                  {"in":"query","name":"limit","required":true,"schema":{"type":"integer","minimum":5},"style":"form","explode":true},
+                  {"in":"query","name":"tenant","required":true,"schema":{"type":"string"},"style":"form","explode":true}
+                ]
+                """);
+
+        List<ParsedOperation> operations = parser.parseUploadedSpecification(sources, ignored -> { }).getOperations();
+
+        assertEquals(List.of("GET", "POST"), operations.stream().map(ParsedOperation::getMethod).toList());
+        for (ParsedOperation operation : operations) {
+            assertEquals(expected, Json.mapper().readTree(operation.getSpecification().path("parameters").toString()),
+                    operation.getMethod());
+            ParsedOperation selected = parser.parseOperation(sources, "/orders", operation.getMethod(), ignored -> { })
+                    .getOperations().getFirst();
+            assertEquals(expected, Json.mapper().readTree(selected.getSpecification().path("parameters").toString()),
+                    operation.getMethod());
+        }
+    }
+
     @Test
     void rejectsAnUnresolvedResponseReference() {
         String source = """
@@ -171,6 +225,7 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
                 content.at("/application~1vnd.example+json/examples/order/value/0/$ref").asText());
         JsonNode schema = operation.getResponseSchemas().get("200").get("application/json");
         assertEquals("types.json#/definitions/Order", schema.at("/example/$ref").asText());
+        assertEquals("#/definitions/order", schema.at("/properties/example/$ref").asText());
         assertEquals("string", schema.at("/definitions/order/type").asText());
     }
 

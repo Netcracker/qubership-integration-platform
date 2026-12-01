@@ -1,0 +1,8 @@
+syntax = "proto3";
+package registry;
+import "google/protobuf/api.proto";
+
+message Lookup {}
+service Registry {
+  rpc GetApi(Lookup) returns (google.protobuf.Api);
+}

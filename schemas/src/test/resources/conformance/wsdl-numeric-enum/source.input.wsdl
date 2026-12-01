@@ -8,12 +8,21 @@
 
   <types>
     <xsd:schema targetNamespace="http://example.com/hello">
+      <xsd:simpleType name="IntegerBase">
+        <xsd:restriction base="xsd:int"/>
+      </xsd:simpleType>
+      <xsd:simpleType name="CodeBase">
+        <xsd:restriction base="tns:IntegerBase"/>
+      </xsd:simpleType>
+      <xsd:simpleType name="DecimalBase">
+        <xsd:restriction base="xsd:decimal"/>
+      </xsd:simpleType>
       <xsd:element name="SayHelloRequest">
         <xsd:complexType>
           <xsd:sequence>
             <xsd:element name="code">
               <xsd:simpleType>
-                <xsd:restriction base="xsd:int">
+                <xsd:restriction base="tns:CodeBase">
                   <xsd:enumeration value="1"/>
                   <xsd:enumeration value="2"/>
                 </xsd:restriction>
@@ -24,6 +33,13 @@
                 <xsd:restriction base="xsd:decimal">
                   <xsd:enumeration value="1.25"/>
                   <xsd:enumeration value="9.50"/>
+                </xsd:restriction>
+              </xsd:simpleType>
+            </xsd:element>
+            <xsd:element name="tax">
+              <xsd:simpleType>
+                <xsd:restriction base="tns:DecimalBase">
+                  <xsd:enumeration value="0.25"/>
                 </xsd:restriction>
               </xsd:simpleType>
             </xsd:element>

@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.runtime.catalog.util;
 
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
@@ -25,6 +26,7 @@ import org.qubership.integration.platform.io.model.exportimport.system.ServiceDo
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -33,6 +35,7 @@ import org.springframework.util.CollectionUtils;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -62,6 +65,10 @@ public class ExportImportUtils {
 
     private static final List<String> SYSTEM_FILE_KINDS = List.of(
             SERVICE_YAML_NAME_POSTFIX, CONTEXT_SERVICE_YAML_NAME_POSTFIX, MCP_SERVICE_YAML_NAME_POSTFIX);
+    private static final List<String> SERVICE_DOCUMENT_KINDS = Stream.concat(SYSTEM_FILE_KINDS.stream(),
+            Stream.of(API_GROUP_FILE_POSTFIX, API_FILE_POSTFIX, SPECIFICATION_GROUP_FILE_POSTFIX, SPECIFICATION_FILE_POSTFIX))
+            .toList();
+    private static final YAMLMapper SERVICE_FILE_MAPPER = new YAMLMapper();
 
     public static String generateArchiveExportName() {
         DateFormat dateFormat = new SimpleDateFormat(DATE_TIME_FORMAT_PATTERN);
@@ -169,9 +176,10 @@ public class ExportImportUtils {
     }
 
     public static String generateSpecificationFileExportName(String id, boolean isLegacyExport) {
+        String name = archiveNameForId(id);
         return isLegacyExport
-                ? SPECIFICATION_FILE_PREFIX + id + "." + YAML_EXTENSION
-                : exportFileName(id, SPECIFICATION_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+                ? SPECIFICATION_FILE_PREFIX + name + "." + YAML_EXTENSION
+                : exportFileName(name, SPECIFICATION_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static void writeZip(ZipOutputStream zipOut, SystemModel systemModel) {
@@ -187,14 +195,17 @@ public class ExportImportUtils {
 
             ZipEntry sourceEntry = generateSourceEntry(specificationSource, dirPrefix);
             try {
-                zipOut.putNextEntry(sourceEntry);
-                byte[] sources = specificationSource.getSource().getBytes();
-                zipOut.write(sources, 0, sources.length);
-                zipOut.closeEntry();
+                writeSourceEntry(zipOut, sourceEntry, specificationSource.getSource());
             } catch (IOException e) {
                 throw new RuntimeException("Unknown exception while archive creation: " + e.getMessage());
             }
         }
+    }
+
+    public static void writeSourceEntry(ZipOutputStream zipOut, ZipEntry entry, String source) throws IOException {
+        zipOut.putNextEntry(entry);
+        zipOut.write(XmlSourceEncoding.toBytes(source));
+        zipOut.closeEntry();
     }
 
     public static String getSpecificationFileName(SpecificationSource source) {
@@ -225,39 +236,43 @@ public class ExportImportUtils {
     }
 
     public static String generateMainSystemFileExportName(String id, boolean isLegacyExport) {
+        String name = archiveNameForId(id);
         return isLegacyExport
-                ? SERVICE_YAML_NAME_PREFIX + id + "." + YAML_EXTENSION
-                : exportFileName(id, SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
+                ? SERVICE_YAML_NAME_PREFIX + name + "." + YAML_EXTENSION
+                : exportFileName(name, SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateMainContextServiceFileExportName(String id, boolean isLegacyExport) {
+        String name = archiveNameForId(id);
         return isLegacyExport
-                ? CONTEXT_SERVICE_YAML_NAME_PREFIX + id + "." + YAML_EXTENSION
-                : exportFileName(id, CONTEXT_SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
+                ? CONTEXT_SERVICE_YAML_NAME_PREFIX + name + "." + YAML_EXTENSION
+                : exportFileName(name, CONTEXT_SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateMCPServiceFileExportName(String id, boolean isLegacyExport) {
+        String name = archiveNameForId(id);
         return isLegacyExport
-                ? MCP_SERVICE_YAML_NAME_PREFIX + id + "." + YAML_EXTENSION
-                : exportFileName(id, MCP_SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
+                ? MCP_SERVICE_YAML_NAME_PREFIX + name + "." + YAML_EXTENSION
+                : exportFileName(name, MCP_SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateSourceExportDir(String id) {
-        return SOURCE_YAML_NAME_PREFIX + id;
+        return SOURCE_YAML_NAME_PREFIX + archiveNameForId(id);
     }
 
     public static String generateApiFileExportName(String id) {
-        return exportFileName(id, API_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return exportFileName(archiveNameForId(id), API_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateApiGroupFileExportName(String id) {
-        return exportFileName(id, API_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return exportFileName(archiveNameForId(id), API_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateSpecificationGroupFileExportName(String id, boolean isLegacyExport) {
+        String name = archiveNameForId(id);
         return isLegacyExport
-                ? SPECIFICATION_GROUP_FILE_PREFIX + id + "." + YAML_EXTENSION
-                : exportFileName(id, SPECIFICATION_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+                ? SPECIFICATION_GROUP_FILE_PREFIX + name + "." + YAML_EXTENSION
+                : exportFileName(name, SPECIFICATION_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
     }
 
     public static String generateChainFileExportName(String id, boolean isLegacyExport) {
@@ -289,11 +304,39 @@ public class ExportImportUtils {
 
     public static void writeSystemObject(ZipOutputStream zipOut, String filepath, String contentString) throws IOException {
         zipOut.putNextEntry(new ZipEntry(filepath));
-        if (!StringUtils.isBlank(contentString)) {
-            byte[] content = contentString.getBytes();
-            zipOut.write(content, 0, content.length);
+        if (contentString != null) {
+            zipOut.write(contentString.getBytes(StandardCharsets.UTF_8));
         }
         zipOut.closeEntry();
+    }
+
+    public static String archiveNameForId(String id) {
+        if (id.isEmpty()) {
+            throw new IllegalArgumentException("A service archive document must have a nonempty ID");
+        }
+        StringBuilder name = new StringBuilder(id.length());
+        for (int i = 0; i < id.length(); i++) {
+            char character = id.charAt(i);
+            if ("%/\\:*?\"<>|".indexOf(character) >= 0 || character < 32
+                    || i == id.length() - 1 && (character == '.' || character == ' ')) {
+                name.append('%').append(String.format("%02X", (int) character));
+            } else {
+                name.append(character);
+            }
+        }
+        return name.toString();
+    }
+
+    public static Path resolveServiceArchivePath(Path serviceDirectory, String relativeName) {
+        if (StringUtils.isBlank(relativeName) || relativeName.indexOf('\\') >= 0 || relativeName.indexOf(':') >= 0) {
+            throw new IllegalArgumentException("Invalid relative service file path '" + relativeName + "'");
+        }
+        Path relative = Path.of(relativeName);
+        Path path = serviceDirectory.resolve(relative).normalize();
+        if (relative.isAbsolute() || path.equals(serviceDirectory) || !path.startsWith(serviceDirectory)) {
+            throw new IllegalArgumentException("File '" + relativeName + "' is outside the service directory");
+        }
+        return path;
     }
 
     public static String getFullSpecificationFileName(SpecificationSource source) {
@@ -319,7 +362,7 @@ public class ExportImportUtils {
                 return sp.filter(Files::isRegularFile)
                         .filter(file -> !isResourcePath(start.relativize(file)))
                         .map(Path::toFile)
-                        .filter(file -> isSystemFile(file.getName(), yamlPostfix))
+                        .filter(file -> isSystemFile(file, yamlPostfix))
                         .collect(Collectors.toList());
             }
         }
@@ -337,30 +380,63 @@ public class ExportImportUtils {
         return false;
     }
 
-    private static boolean isSystemFile(String fileName, String kind) {
-        if (ServiceDocument.fileKindStart(fileName, kind) >= 0) {
-            return true;
-        }
-        if (!isYamlFile(fileName)
-                || Stream.concat(SYSTEM_FILE_KINDS.stream(),
-                                Stream.of(API_GROUP_FILE_POSTFIX, API_FILE_POSTFIX,
-                                        SPECIFICATION_GROUP_FILE_POSTFIX, SPECIFICATION_FILE_POSTFIX))
-                        .anyMatch(other -> ServiceDocument.fileKindStart(fileName, other) >= 0)) {
+    private static boolean isSystemFile(File file, String kind) {
+        return isLegacySystemFile(file) ? SERVICE_YAML_NAME_POSTFIX.equals(kind)
+                : ServiceDocument.fileKindStart(file.getName(), kind) >= 0;
+    }
+
+    private static boolean isLegacySystemFile(File file) {
+        String name = file.getName();
+        if (!isYamlFile(name) || !name.startsWith(SERVICE_YAML_NAME_PREFIX)) {
             return false;
         }
-        return fileName.startsWith(SERVICE_YAML_NAME_PREFIX);
+        String legacyId = extractLegacySystemId(name);
+        if (legacyId.equals(file.getParentFile() == null ? null : file.getParentFile().getName())) {
+            return true;
+        }
+        if (SERVICE_DOCUMENT_KINDS.stream().noneMatch(kind -> ServiceDocument.fileKindStart(name, kind) >= 0)) {
+            return true;
+        }
+        String declaredId = readDeclaredServiceId(file);
+        return declaredId != null && archiveNameForId(declaredId).equals(legacyId);
     }
 
     public static String extractSystemIdFromFileName(File systemFile) {
         String name = systemFile.getName();
+        if (isLegacySystemFile(systemFile)) {
+            return restoreArchiveId(systemFile, extractLegacySystemId(name));
+        }
         for (String kind : SYSTEM_FILE_KINDS) {
             int suffix = ServiceDocument.fileKindStart(name, kind);
             if (suffix >= 0) {
-                return name.substring(0, suffix);
+                return restoreArchiveId(systemFile, name.substring(0, suffix));
             }
         }
-        String id = FilenameUtils.removeExtension(name);
-        return id.startsWith(SERVICE_YAML_NAME_PREFIX) ? id.substring(SERVICE_YAML_NAME_PREFIX.length()) : id;
+        return FilenameUtils.removeExtension(name);
+    }
+
+    private static String extractLegacySystemId(String name) {
+        return FilenameUtils.removeExtension(name).substring(SERVICE_YAML_NAME_PREFIX.length());
+    }
+
+    private static String restoreArchiveId(File file, String fileId) {
+        if (fileId.indexOf('%') >= 0) {
+            String id = readDeclaredServiceId(file);
+            if (id != null && archiveNameForId(id).equals(fileId)) {
+                return id;
+            }
+        }
+        return fileId;
+    }
+
+    private static String readDeclaredServiceId(File file) {
+        try {
+            var document = SERVICE_FILE_MAPPER.readTree(file);
+            String id = document == null ? null : document.path("id").textValue();
+            return StringUtils.isEmpty(id) ? null : id;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private static void extractZip(String importFolderName, ZipInputStream inputStream) throws IOException {

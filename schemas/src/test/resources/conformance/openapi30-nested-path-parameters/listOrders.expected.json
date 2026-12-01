@@ -19,8 +19,27 @@
       1
     ]
   },
-  "parameterNames": [
-    "limit",
-    "region"
+  "parameters": [
+    {
+      "in": "query",
+      "name": "limit",
+      "required": true,
+      "schema": {
+        "type": "integer",
+        "minimum": 5
+      },
+      "style": "form",
+      "explode": true
+    },
+    {
+      "in": "query",
+      "name": "region",
+      "required": true,
+      "schema": {
+        "type": "string"
+      },
+      "style": "form",
+      "explode": true
+    }
   ]
 }

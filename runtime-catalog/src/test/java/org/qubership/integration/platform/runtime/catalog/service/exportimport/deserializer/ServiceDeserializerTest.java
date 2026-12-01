@@ -17,12 +17,14 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.deserializer;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.revert.V101RevertMigration;
@@ -63,12 +65,16 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -341,6 +347,68 @@ class ServiceDeserializerTest {
                 .noneMatch(SystemModel::isApi));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"payments.api.v2", "payments.api-group.v2", "payments.service.v2"})
+    void legacyNamesCanIncludeDocumentSuffixes(String serviceId, @TempDir Path archiveDir) throws Exception {
+        initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
+        IntegrationSystem system = buildSystemGraph();
+        system.setId(serviceId);
+        SpecificationGroup group = system.getSpecificationGroups().getFirst();
+        group.setId("orders.api.v2");
+        group.setName("orders.api.v2");
+
+        Path serviceFile = unpackSystem(system, archiveDir, true);
+
+        assertEquals(serviceId, ExportImportUtils.extractSystemIdFromFileName(serviceFile.toFile()));
+        assertThat(deserializer.readApiOwners(serviceFile.toFile(), serviceId)).isEmpty();
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        SpecificationGroup restoredGroup = restored.getSpecificationGroups().getFirst();
+        assertEquals(group.getId(), restoredGroup.getId());
+        assertEquals(MODEL_ID, restoredGroup.getSystemModels().getFirst().getId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void serviceArchiveKeepsWhitespaceOnlySourceBytes(boolean legacy, @TempDir Path archiveDir) throws Exception {
+        initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
+        IntegrationSystem system = buildSystemGraph();
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        String whitespace = " \r\n";
+        model.getSpecificationSources().getLast().setSource(whitespace);
+
+        Path serviceFile = unpackSystem(system, archiveDir, legacy);
+
+        String path = (legacy ? "" : "resources/") + "source-model-1/types.xsd";
+        assertArrayEquals(whitespace.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(serviceFile.resolveSibling(path)));
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        assertThat(restored.getSpecificationGroups().getFirst().getSystemModels().getFirst().getSpecificationSources())
+                .anySatisfy(source -> {
+                    assertEquals(DIRECT_SOURCE_NAME, source.getName());
+                    assertEquals(whitespace, source.getSource());
+                });
+    }
+
+    @Test
+    void archiveFileNamesPreserveIdsWithPunctuationInTheDocuments(@TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setId("payments:eu");
+        SpecificationGroup group = system.getSpecificationGroups().getFirst();
+        group.setId("payments:apis");
+        SystemModel model = group.getSystemModels().getFirst();
+        model.setId("payments:v2");
+
+        Path serviceFile = unpackSystem(system, archiveDir, false);
+
+        assertEquals(archiveDir.resolve("services/payments%3Aeu/payments%3Aeu.service.cip.yaml"), serviceFile);
+        assertTrue(Files.isRegularFile(serviceFile.resolveSibling("payments%3Aapis.api-group.cip.yaml")));
+        assertTrue(Files.isRegularFile(serviceFile.resolveSibling("payments%3Av2.api.cip.yaml")));
+        assertEquals(system.getId(), ExportImportUtils.extractSystemIdFromFileName(serviceFile.toFile()));
+        IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
+        SpecificationGroup restoredGroup = restored.getSpecificationGroups().getFirst();
+        assertEquals(group.getId(), restoredGroup.getId());
+        assertEquals(model.getId(), restoredGroup.getSystemModels().getFirst().getId());
+    }
+
     @Test
     void legacyExportWritesSchemasDerivedForAnApi(@TempDir Path archiveDir) throws Exception {
         initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
@@ -350,15 +418,18 @@ class ServiceDeserializerTest {
         Operation operation = api.getOperations().getFirst();
         operation.setSpecification(null);
         JsonNode request = yamlMapper.createObjectNode().put("type", "string");
+        JsonNode response = yamlMapper.createObjectNode().put("type", "integer");
+        JsonNode responseMedia = yamlMapper.createObjectNode().set("application/json", response);
         JsonNode specification = yamlMapper.createObjectNode().put("summary", "Create a payment");
         when(schemaExtractor.resolveAll(api)).thenReturn(Map.of(operation.getId(),
-                new OperationSchemaExtractor.Schemas(specification, Map.of("application/json", request), Map.of())));
+                new OperationSchemaExtractor.Schemas(specification, Map.of("application/json", request), Map.of("201", responseMedia))));
 
         Path serviceFile = unpackSystem(system, archiveDir, true);
         JsonNode file = yamlMapper.readTree(serviceFile.resolveSibling("specification-" + MODEL_ID + ".yaml").toFile());
         JsonNode exportedOperation = file.at("/operations/0");
         assertEquals(operation.getId(), exportedOperation.path("id").asText());
         assertEquals(request, exportedOperation.path("requestSchema").path("application/json"));
+        assertEquals(response, exportedOperation.at("/responseSchemas/201/application~1json"));
         assertEquals(specification, exportedOperation.path("specification"));
 
         IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
@@ -366,6 +437,55 @@ class ServiceDeserializerTest {
         assertFalse(restoredSpecification.isApi());
         assertEquals(Map.of("application/json", request), restoredSpecification.getOperations().getFirst().getRequestSchema());
     }
+
+    @ParameterizedTest
+    @EnumSource(value = OperationProtocol.class, names = {"HTTP", "KAFKA"})
+    void editedOperationMetadataSurvivesProjectImportAndExport(OperationProtocol protocol, @TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(protocol);
+        ModelFiles files = prepareOperationMetadataProject(system, archiveDir);
+        files.operation().put("summary", "Revised summary");
+        if (protocol == OperationProtocol.HTTP) {
+            files.operation().put("isDeprecated", true);
+        }
+        yamlMapper.writeValue(files.apiFile().toFile(), files.document());
+
+        IntegrationSystem restored = deserializer.deserializeSystem(files.serviceFile().toFile());
+        Path exported = unpackSystem(restored, archiveDir.resolve("reexport"), false);
+        JsonNode operation = yamlMapper.readTree(exported.resolveSibling(MODEL_ID + ".api.cip.yaml").toFile())
+                .at("/content/operations/0");
+
+        assertEquals("Revised summary", operation.path("summary").asText());
+        assertEquals("Revised summary", operation.at("/specification/summary").asText());
+        if (protocol == OperationProtocol.HTTP) {
+            assertTrue(operation.path("isDeprecated").asBoolean());
+            assertTrue(operation.at("/specification/deprecated").asBoolean());
+        }
+    }
+
+    @Test
+    void reportsTheExpectedAndActualOperationTypesOnApiImport(@TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        ModelFiles files = prepareOperationMetadataProject(system, archiveDir);
+        files.operation().put("type", "graphql");
+        yamlMapper.writeValue(files.apiFile().toFile(), files.document());
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(files.serviceFile().toFile()))
+                .hasCauseInstanceOf(IllegalArgumentException.class)
+                .hasMessageContainingAll("openapi", "graphql", files.operation().path("id").asText());
+    }
+
+    private ModelFiles prepareOperationMetadataProject(IntegrationSystem system, Path archiveDir) throws Exception {
+        Operation operation = system.getSpecificationGroups().getFirst().getSystemModels().getFirst().getOperations().getFirst();
+        operation.setSpecification(yamlMapper.createObjectNode().put("summary", "Original summary").put("deprecated", false));
+        Path serviceFile = unpackSystem(system, archiveDir, false);
+        Path apiFile = serviceFile.resolveSibling(MODEL_ID + ".api.cip.yaml");
+        ObjectNode document = (ObjectNode) yamlMapper.readTree(apiFile.toFile());
+        return new ModelFiles(serviceFile, apiFile, document, (ObjectNode) document.at("/content/operations/0"));
+    }
+
+    private record ModelFiles(Path serviceFile, Path apiFile, ObjectNode document, ObjectNode operation) { }
 
     @Test
     void ownershipIsReadFromTheGroupWithOpaqueIds(@TempDir Path directory) throws Exception {
@@ -398,16 +518,14 @@ class ServiceDeserializerTest {
         ApiOwnershipException noGroup = assertThrows(ApiOwnershipException.class,
                 () -> deserializer.readApiOwners(service.toFile(), "service"));
         assertTrue(noGroup.getMessage().contains("payments-v2"));
-        writeGroup(directory.resolve("payments.specification-group.cip.yaml"), "payments");
-        writeGroup(directory.resolve("refunds.api-group.cip.yaml"), "refunds");
+        writeGroup(directory.resolve("checkout-group.specification-group.cip.yaml"), "checkout-group");
+        writeGroup(directory.resolve("refunds-group.api-group.cip.yaml"), "refunds-group");
 
         ApiOwnershipException bothGroups = assertThrows(ApiOwnershipException.class,
                 () -> deserializer.deserializeSystem(service.toFile()));
-        assertTrue(bothGroups.getMessage().contains("payments-v2"));
-        assertTrue(bothGroups.getMessage().contains("payments"));
-        assertTrue(bothGroups.getMessage().contains("refunds"));
+        assertThat(bothGroups).hasMessageContainingAll("payments-v2", "checkout-group", "refunds-group");
 
-        Files.delete(directory.resolve("refunds.api-group.cip.yaml"));
+        Files.delete(directory.resolve("refunds-group.api-group.cip.yaml"));
         IntegrationSystem restored = deserializer.deserializeSystem(service.toFile());
         SystemModel api = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst();
         assertEquals("1.10", api.getVersion());

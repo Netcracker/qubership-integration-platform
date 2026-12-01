@@ -166,10 +166,10 @@ describe("operation details from existing API documents", () => {
   });
 
   test.each([
-    ["#/Details", 'Cannot resolve OpenAPI reference "#/Details" in "responses/nested.yaml"'],
-    ["./types.yaml", 'Referenced file "responses/types.yaml" is empty', ""],
-    ["./types.yaml", 'OpenAPI source "responses/types.yaml", referenced by "responses/nested.yaml", is invalid JSON or YAML', "["],
-  ])("reports the source path for an unresolved nested reference %s", async (reference, diagnostic, dependency = "") => {
+    ["missing fragment", "#/Details", 'Cannot resolve OpenAPI reference "#/Details" in "responses/nested.yaml"', ""],
+    ["empty document", "./types.yaml", 'Referenced file "responses/types.yaml" is empty', ""],
+    ["malformed document", "./types.yaml", 'OpenAPI source "responses/types.yaml", referenced by "responses/nested.yaml", is invalid JSON or YAML', "["],
+  ])("reports the source path for an unresolved nested reference (%s)", async (_failure, reference, diagnostic, dependency) => {
     const source = `${BASE}/resources/source-orders`;
     seedWorkspace({
       [`${BASE}/orders.api.cip.yaml`]: stringify({
@@ -226,7 +226,7 @@ describe("operation details from existing API documents", () => {
     });
   });
 
-  test("reads a GraphQL operation without another version's source", async () => {
+  test("stores only the source for each imported GraphQL version", async () => {
     const imported = await postImportGroup(service, {
       systemId: SERVICE,
       name: "Customers",
@@ -236,16 +236,36 @@ describe("operation details from existing API documents", () => {
       ],
     });
     expect(imported.warningMessage).toBeUndefined();
-    const api = Object.entries(workspaceTree()).filter(([path]) => path.endsWith(".api.cip.yaml"))
-      .map(([, text]) => parse(text))
-      .find((document) => document.content.version === "1.0.0");
-    const anotherVersion = api.content.specifications.find((source: { isRoot: boolean }) => !source.isRoot);
-    const operation = api.content.operations[0].id;
-    const before = await getOperationInfo(service, operation);
+    const tree = workspaceTree();
+    const sourcesByVersion = Object.fromEntries(Object.entries(tree)
+      .filter(([path]) => path.endsWith(".api.cip.yaml"))
+      .map(([, text]) => parse(text).content)
+      .map(({ version, specifications }) => [version, specifications.map(({ filePath, isRoot }: { filePath: string; isRoot: boolean }) => ({
+        name: filePath.slice(filePath.lastIndexOf("/") + 1), isRoot,
+      }))]));
+    expect(sourcesByVersion).toEqual({
+      "1.0.0": [{ name: "customers-v1.0.0.graphql", isRoot: true }],
+      "2.0.0": [{ name: "customers-v2.0.0.graphql", isRoot: true }],
+    });
+  });
 
-    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${anotherVersion.filePath}`));
+  test("reads the GraphQL field from an existing API after removing another version's source", async () => {
+    seedGraphqlOperation({ type: "graphql", operationType: "query" }, true);
+    const apiPath = `${BASE}/customers.api.cip.yaml`;
+    const otherSource = "source-customers/version-2.graphql";
+    const resourcePath = `${BASE}/resources/${otherSource}`;
+    const api = parse(workspaceTree()[apiPath]);
+    api.content.specifications.unshift({ filePath: otherSource, isRoot: false });
+    seedWorkspace({
+      [apiPath]: stringify(api),
+      [resourcePath]: "type Query { account: String }",
+    });
 
-    await expect(getOperationInfo(service, operation)).resolves.toEqual(before);
+    await workspace.fs.delete(workspaceUri(resourcePath));
+
+    await expect(getOperationInfo(service, "lookup")).resolves.toMatchObject({
+      specification: { operation: '"A lookup."\ncustomer(id: ID!): String' },
+    });
   });
 
   test("reads a chain's operation when an unrelated service has invalid YAML", async () => {
@@ -333,7 +353,7 @@ describe("operation details from existing API documents", () => {
       ...(savedSdl !== undefined && { specification: { operation: savedSdl } }),
     }, true, true);
     await expect(getOperationInfo(service, "lookup")).rejects.toThrow(
-      'Cannot extract schemas from "source-customers/schema.graphql" for operation lookup: The operation was not found in the source',
+      `Cannot extract schemas from "source-customers/schema.graphql" for operation lookup: No matching mutation field for ${sdl}`,
     );
   });
 
@@ -499,6 +519,38 @@ describe("operation details from existing API documents", () => {
     await expect(getOperationInfo(service, "pay")).resolves.toMatchObject({
       requestSchema: { "application/json": { $ref: "#/definitions/Payment" } },
     });
+  });
+
+  test("rejects a replacement RPC with the same Java service path and method", async () => {
+    const api = await postImportGroup(service, {
+      systemId: SERVICE,
+      name: "Payments",
+      files: [serializedFile("payments.proto", `
+        syntax = "proto3";
+        package payments;
+        option java_package = "com.example";
+        message Payment { string id = 1; }
+        service Payments { rpc Pay(Payment) returns (Payment); }
+      `)],
+    });
+    expect(api.warningMessage).toBeUndefined();
+    const saved = parse(Object.entries(workspaceTree()).find(([path]) => path.endsWith(".api.cip.yaml"))![1]);
+    const [operation] = saved.content.operations;
+    const [source] = saved.content.specifications;
+    await expect(getOperationInfo(service, operation.id)).resolves.toMatchObject({
+      requestSchema: { "application/json": { $ref: "#/definitions/payments.Payment" } },
+    });
+    seedWorkspace({
+      [`${BASE}/resources/${source.filePath}`]: `
+        syntax = "proto3";
+        package replacement;
+        option java_package = "com.example";
+        message Payment { int32 priority = 1; }
+        service Payments { rpc Pay(Payment) returns (Payment); }
+      `,
+    });
+
+    await expect(getOperationInfo(service, operation.id)).rejects.toThrow("The operation was not found in the source");
   });
 
   test("preserves response schemas on legacy WSDL operations", async () => {

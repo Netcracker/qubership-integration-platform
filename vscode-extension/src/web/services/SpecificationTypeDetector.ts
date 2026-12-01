@@ -1,3 +1,4 @@
+import { DOMParser } from "@xmldom/xmldom";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { normalizePath } from "../api-services/pathUtils";
 import { parseStructuredContent } from "../api-services/parsers/structuredContentParser";
@@ -47,9 +48,15 @@ export class SpecificationTypeDetector {
   }
 
   static isWsdlContent(content: string): boolean {
-    const snippet = content.slice(0, 512).toLowerCase();
-    return snippet.includes("http://schemas.xmlsoap.org/wsdl") ||
-      snippet.includes("http://www.w3.org/ns/wsdl");
+    const wsdl11 = "http://schemas.xmlsoap.org/wsdl/";
+    const wsdl20 = "http://www.w3.org/ns/wsdl";
+    if (!content.trimStart().startsWith("<") ||
+        !(content.includes(wsdl11) || content.includes(wsdl20))) {
+      return false;
+    }
+    const document = new DOMParser({ errorHandler: () => {} }).parseFromString(content, "text/xml");
+    const namespace = document?.documentElement?.namespaceURI;
+    return namespace === wsdl11 || namespace === wsdl20;
   }
 
   static async detectSource(

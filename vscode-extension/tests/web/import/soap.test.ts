@@ -43,17 +43,21 @@ describe("the SOAP import", () => {
     frozen.restore();
   });
 
-  test.each([false, true])("imports a WSDL and an imported WSDL as one version (dependency first: %s)", async (dependencyFirst) => {
+  test.each([
+    { dependencyFirst: false, mainPath: WSDL, dependencyPath: "orders-contract.wsdl" },
+    { dependencyFirst: true, mainPath: WSDL, dependencyPath: "orders-contract.wsdl" },
+    { dependencyFirst: false, mainPath: WSDL, dependencyPath: "orders-contract.xml" },
+    { dependencyFirst: true, mainPath: "orders.xml", dependencyPath: "orders-contract.wsdl" },
+  ])("imports $mainPath with $dependencyPath as one version (dependency first: $dependencyFirst)", async ({ dependencyFirst, mainPath, dependencyPath }) => {
     const service = seedServiceDocument({ id: SERVICE_ID });
     const original = fixtureText(WSDL);
     const bindingStart = original.indexOf("  <wsdl:binding");
     const definitionsEnd = original.indexOf(">", original.indexOf("<wsdl:definitions")) + 1;
-    const dependencyPath = "orders-contract.wsdl";
     const entryPoint = original.slice(0, definitionsEnd)
       + `\n  <wsdl:import namespace="http://orders.qip.test/" location="./${dependencyPath}"/>\n`
       + original.slice(bindingStart);
     const contract = original.slice(0, bindingStart) + "</wsdl:definitions>\n";
-    const main = serializedFile(WSDL, entryPoint, "text/xml");
+    const main = serializedFile(mainPath, entryPoint, "text/xml");
     const dependency = serializedFile(dependencyPath, contract, "text/xml");
 
     const result = await postImportGroup(service, {
@@ -79,7 +83,7 @@ describe("the SOAP import", () => {
     expect(api.content.operations.map(({ name }: { name: string }) => name)).toEqual(["createOrder", "getOrder"]);
     const resources = `source-${SPECIFICATION_ID}`;
     expect(api.content.specifications).toEqual(expect.arrayContaining([
-      expect.objectContaining({ filePath: `${resources}/${WSDL}`, isRoot: true }),
+      expect.objectContaining({ filePath: `${resources}/${mainPath}`, isRoot: true }),
       expect.objectContaining({ filePath: `${resources}/${dependencyPath}`, isRoot: false }),
     ]));
     expect(tree[`${SERVICE_DIR}/resources/${resources}/${dependencyPath}`]).toBe(contract);

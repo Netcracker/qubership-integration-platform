@@ -6,6 +6,36 @@ jest.mock("../../response/file/fileApiProvider", () => ({
 
 import { OpenApiSpecificationParser } from "./OpenApiSpecificationParser";
 
+test.each(["inline", "referenced"] as const)("preserves literal request bodies in %s OpenAPI links", async (location) => {
+  const body = { $ref: "invoice" };
+  const nestedBody = { items: [body] };
+  const link = { operationId: "createOrder", requestBody: nestedBody };
+  const source = {
+    openapi: "3.1.0",
+    info: { title: "Orders", version: "1.0.0" },
+    paths: { "/orders": { post: {
+      operationId: "createOrder",
+      requestBody: { $ref: "body.yaml" },
+      responses: { "201": {
+        description: "Order created",
+        links: {
+          reorder: { operationId: "createOrder", requestBody: body },
+          reorderItems: location === "inline" ? link : { $ref: "link.yaml" },
+        },
+      } },
+    } } },
+  };
+  const parsed = await OpenApiSpecificationParser.parseOpenApiContent(JSON.stringify(source), [], "openapi.yaml", [
+    { path: "body.yaml", text: "content: { application/json: { schema: { type: integer } } }" },
+    { path: "link.yaml", text: JSON.stringify(link) },
+  ]);
+  const [operation] = OpenApiSpecificationParser.createOperationsFromOpenApi(parsed, "orders");
+
+  expect(operation.specification.responses["201"].links.reorder.requestBody).toEqual(body);
+  expect(operation.specification.responses["201"].links.reorderItems.requestBody).toEqual(nestedBody);
+  expect(operation.requestSchema["application/json"]).toMatchObject({ type: "integer" });
+});
+
 test.each(["inline response", "external response", "no external references"])("preserves literal references in OpenAPI examples with %s", async (scenario) => {
   const example = { $ref: "types.json#/definitions/Order" };
   const property = scenario === "no external references" ? { type: "string" } : { $ref: "order.yaml" };

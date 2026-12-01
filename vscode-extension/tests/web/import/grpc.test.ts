@@ -31,6 +31,15 @@ const GOLDEN_DIR = path.join(__dirname, "../../../src/web/test/golden/import/grp
 
 const PROTO = "orders.proto";
 
+function protoWithMissingImport(qualifier = ""): string {
+  return `
+    syntax = "proto3";
+    import ${qualifier}"absent.proto";
+    message Order { string id = 1; }
+    service Orders { rpc Read(Order) returns (Order); }
+  `;
+}
+
 describe("the gRPC import", () => {
   let frozen: FrozenIds;
 
@@ -40,6 +49,34 @@ describe("the gRPC import", () => {
 
   afterEach(() => {
     frozen.restore();
+  });
+
+  test("rejects a missing required dependency even when the RPC uses local messages", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile(PROTO, protoWithMissingImport())],
+    });
+
+    expect(result.warningMessage).toContain('Missing Protobuf source "absent.proto" imported by "orders.proto"');
+    expect(workspaceTree()[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]).toBeUndefined();
+  });
+
+  test("imports a local RPC with a missing unused weak dependency", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile(PROTO, protoWithMissingImport("weak "))],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    expect(errorMessagesShown()).toEqual([]);
+    const api = yaml.parse(workspaceTree()[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    expect(api.content.operations).toEqual([
+      expect.objectContaining({ type: "protobuf", service: "Orders", rpcMethod: "Read" }),
+    ]);
   });
 
   test("writes the golden tree for a proto file", async () => {

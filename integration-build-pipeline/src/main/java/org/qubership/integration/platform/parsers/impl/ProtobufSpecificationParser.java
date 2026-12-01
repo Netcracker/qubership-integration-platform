@@ -20,6 +20,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.protobuf.Descriptors;
+import com.google.protobuf.SourceContext;
 import com.google.protobuf.Value;
 import com.squareup.wire.schema.Field;
 import com.squareup.wire.schema.Location;
@@ -210,11 +212,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
                 .forEach(entry -> {
                     ObjectNode definition = (ObjectNode) entry.getValue();
                     definition.remove("description");
-                    if (Value.getDescriptor().getFullName().equals(entry.getKey())) {
-                        // Match the names in protobufjs's bundled Struct definitions.
-                        ObjectNode properties = (ObjectNode) definition.get("properties");
-                        Value.getDescriptor().getFields().forEach(field ->
-                                properties.set(field.getJsonName(), properties.remove(field.getName())));
+                    switch (entry.getKey()) {
+                        case "google.protobuf.Value" -> useJsonFieldNames(definition, Value.getDescriptor());
+                        case "google.protobuf.SourceContext" -> useJsonFieldNames(definition, SourceContext.getDescriptor());
+                        default -> { }
                     }
                     definitions.set(entry.getKey(), definition);
                 });
@@ -222,6 +223,11 @@ public class ProtobufSpecificationParser implements SpecificationParser {
                 .flatMap(file -> buildFileDefinitions(file, typeNames))
                 .forEach(entry -> definitions.set(entry.getKey(), entry.getValue()));
         return definitions;
+    }
+
+    private static void useJsonFieldNames(ObjectNode definition, Descriptors.Descriptor descriptor) {
+        ObjectNode properties = (ObjectNode) definition.get("properties");
+        descriptor.getFields().forEach(field -> properties.set(field.getJsonName(), properties.remove(field.getName())));
     }
 
     private static Stream<String> typeNames(TypeElement type, String scope) {
@@ -397,7 +403,7 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     }
 
     private static boolean isProtobufFile(SpecificationSource source) {
-        return source.getName().endsWith(".proto");
+        return source.getName().toLowerCase(Locale.ROOT).endsWith(".proto");
     }
 
     private static ProtoFileElement parseProtobuf(SpecificationSource source) {

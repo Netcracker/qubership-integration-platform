@@ -476,7 +476,7 @@ describe("SoapSchemaGenerator", () => {
         {
           type: "object",
           properties: {
-            codes: { type: "array", items: { type: "string" } },
+            codes: { type: "array", items: { type: "string" }, minItems: 1 },
           },
           required: ["codes"],
           not: { anyOf: [{ required: ["card"] }, { required: ["voucher"] }, { required: ["note"] }] },

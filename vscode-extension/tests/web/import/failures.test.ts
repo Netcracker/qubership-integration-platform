@@ -155,6 +155,25 @@ describe("a refused specification import", () => {
       expect(workspaceTree()).toEqual(seeded);
     });
 
+    test("refuses Kafka and AMQP AsyncAPI versions in one group", async () => {
+      const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+      const before = workspaceTree();
+      const kafka = fixtureText("orders-asyncapi.yaml");
+      const amqp = kafka
+        .replace("protocol: kafka", "protocol: amqp")
+        .replace("version: 1.0.0", "version: 2.0.0");
+
+      const result = await importGroup(serviceFile, [
+        serializedFile("orders-kafka.yaml", kafka),
+        serializedFile("orders-amqp.yaml", amqp),
+      ]);
+
+      const message = 'Files "orders-kafka.yaml" and "orders-amqp.yaml" use different API protocols. Select files for one protocol.';
+      expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
+      expect(errorMessagesShown()).toEqual([message]);
+      expect(workspaceTree()).toEqual(before);
+    });
+
     test("when no protocol can be detected from the posted file", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();

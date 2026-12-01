@@ -129,6 +129,10 @@ public final class ServiceDocument {
             ObjectNode operation, String specificationType, ServicePackages protobufPackages) {
         operation.remove(List.of("requestSchema", "responseSchemas"));
         String type = operation.path("type").asText(specificationType);
+        if (specificationType != null && !specificationType.equals(type)) {
+            throw new IllegalArgumentException("Expected " + specificationType + " operation for API operation "
+                    + operation.path("id").asText() + ", found " + type);
+        }
         if (type == null) {
             return;
         }
@@ -138,8 +142,13 @@ public final class ServiceDocument {
                 if (method != null) {
                     operation.put(METHOD, method.toUpperCase(Locale.ROOT));
                 }
+                readOperationMetadata(operation, "summary", "summary");
+                readOperationMetadata(operation, "isDeprecated", "deprecated");
             }
-            case "asyncapi" -> copy(operation, PATH, operation, "channel");
+            case "asyncapi" -> {
+                copy(operation, PATH, operation, "channel");
+                readOperationMetadata(operation, "summary", "summary");
+            }
             case "graphql" -> {
                 copy(operation, METHOD, operation, "operationType");
                 copy(operation, PATH, operation, "sdl");
@@ -172,6 +181,14 @@ public final class ServiceDocument {
             }
             default -> throw new IllegalArgumentException("Unknown API operation type " + type
                     + " on operation " + operation.path("id").asText());
+        }
+    }
+
+    private static void readOperationMetadata(ObjectNode operation, String field, String metadataField) {
+        if (operation.hasNonNull(field)) {
+            ObjectNode specification = operation.get(SPECIFICATION) instanceof ObjectNode metadata
+                    ? metadata : operation.putObject(SPECIFICATION);
+            specification.set(metadataField, operation.get(field));
         }
     }
 

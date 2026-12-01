@@ -59,6 +59,7 @@ import org.qubership.integration.platform.parsers.model.wsdl.WsdlEndpoint;
 import org.qubership.integration.platform.parsers.model.wsdl.WsdlParseResult;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersion;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -170,11 +171,21 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
     private WsdlParseResult parse(
             Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
-        WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(mainSource.getSource());
+        SpecificationSource root = parserSource(mainSource);
+        List<SpecificationSource> decoded = sources.stream()
+                .map(source -> source == mainSource ? root : parserSource(source))
+                .toList();
+        WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(root.getSource());
         if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
-            return parseWsdlV2(sources, mainSource, historical, storedSourcesOnly);
+            return parseWsdlV2(decoded, root, historical, storedSourcesOnly);
         }
-        return parseWsdlV1(sources, mainSource, historical, storedSourcesOnly);
+        return parseWsdlV1(decoded, root, historical, storedSourcesOnly);
+    }
+
+    private static SpecificationSource parserSource(SpecificationSource source) {
+        String content = source.getSource();
+        return content == null ? source
+                : new SpecificationSource(source.getName(), XmlSourceEncoding.parserText(content), source.isMainSource());
     }
 
     private WsdlParseResult parseWsdlV1(

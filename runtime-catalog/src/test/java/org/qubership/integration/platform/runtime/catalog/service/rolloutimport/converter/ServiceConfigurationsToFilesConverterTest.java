@@ -9,14 +9,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ServiceConfigurationsToFilesConverterTest {
 
@@ -144,9 +147,45 @@ class ServiceConfigurationsToFilesConverterTest {
                 directory.resolve(SPEC_GROUP_ID + ".api-group.cip.yaml"),
                 directory.resolve(SPEC_ID + ".api.cip.yaml"),
                 directory.resolve("resources/" + resource));
+        assertThat(files.get(directory.resolve("resources/" + resource)))
+                .isEqualTo("openapi: 3.1.0".getBytes(StandardCharsets.UTF_8));
         assertThat(objectMapper.readTree(files.get(directory.resolve(SERVICE_ID + ".service.cip.yaml")))
                 .path("$schema").asText()).isEqualTo(ServiceDocument.schema("internal-service"));
         assertThat(service.getSchema()).isEqualTo(schemas.getInternalService());
+    }
+
+    @Test
+    void rejectsAnApiWithoutAGroup() {
+        RolloutImportConfigurationItem api = item(SPEC_ID, objectMapper.createObjectNode());
+        api.setSchema(schemas.getApi());
+
+        assertThatThrownBy(() -> converter.convert(
+                Map.of(), Map.of(SPEC_ID, api), Map.of(), Map.of(), Map.of()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll(SPEC_ID, "has no group");
+    }
+
+    @Test
+    void reportsBothGroupsThatListTheSameApi() {
+        RolloutImportConfigurationItem api = item(SPEC_ID, objectMapper.createObjectNode());
+        api.setSchema(schemas.getApi());
+        String paymentsId = "payments-group";
+        String refundsId = "refunds-group";
+        Map<String, RolloutImportConfigurationItem> groups = Map.of(paymentsId, owningGroup(paymentsId),
+                refundsId, owningGroup(refundsId));
+
+        assertThatThrownBy(() -> converter.convert(
+                Map.of(), Map.of(SPEC_ID, api), groups, Map.of(), Map.of()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll(SPEC_ID, paymentsId, refundsId);
+    }
+
+    private RolloutImportConfigurationItem owningGroup(String id) {
+        ObjectNode content = objectMapper.createObjectNode().put("parentId", SERVICE_ID);
+        content.putArray("apis").add(SPEC_ID);
+        RolloutImportConfigurationItem group = item(id, content);
+        group.setSchema(schemas.getApiGroup());
+        return group;
     }
 
     @Test

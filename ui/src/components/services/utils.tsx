@@ -6,7 +6,6 @@ import {
   IntegrationSystem,
   Specification,
 } from "../../api/apiTypes.ts";
-import { RcFile } from "antd/es/upload";
 import { SOLID_TAG_TONES } from "../../theme/semanticColors";
 
 export type UsageStatus = "Deprecated" | "In use" | "New";
@@ -50,7 +49,7 @@ export function prepareFile(file: File) {
 }
 
 export function validateFiles(
-  fileList: RcFile[],
+  fileList: File[],
   supportedExtensions: string[],
 ): { valid: boolean; message?: string } {
   if (fileList.length === 0) {

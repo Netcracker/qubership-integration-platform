@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.readers.migrations.common.MigrationUtil;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
@@ -16,23 +17,25 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import java.util.stream.StreamSupport;
 
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SCHEMA;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.ImportFileMigration.IMPORT_MIGRATIONS_FIELD;
+import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.archiveNameForId;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateApiFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateApiGroupFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainContextServiceFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainSystemFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationGroupFileExportName;
+import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.resolveServiceArchivePath;
 
 @Slf4j
 @Component
@@ -84,7 +87,7 @@ public class ServiceConfigurationsToFilesConverter {
             }
 
             String serviceId = serviceConfig.getKey();
-            Path serviceDirectory = Path.of(serviceId);
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
             String serviceFileName = fileNameBuilder.apply(serviceId);
             RolloutImportConfigurationItem item = serviceConfig.getValue();
             Path serviceFile = serviceDirectory.resolve(serviceFileName);
@@ -117,7 +120,7 @@ public class ServiceConfigurationsToFilesConverter {
                 continue;
             }
 
-            Path serviceDirectory = Path.of(serviceId);
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
             String specGroupFileName = schemas.isApiGroup(specGroupConfig.getValue().getSchema())
                     ? generateApiGroupFileExportName(specGroupId)
                     : generateSpecificationGroupFileExportName(specGroupId, false);
@@ -164,22 +167,24 @@ public class ServiceConfigurationsToFilesConverter {
                 continue;
             }
 
-            Path serviceDirectory = Path.of(serviceId);
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
             String specificationFileName = isApi ? generateApiFileExportName(specificationId)
                     : generateSpecificationFileExportName(specificationId, false);
             putYaml(files, serviceDirectory.resolve(specificationFileName), item);
 
-            List<Path> specPaths = isApi
+            List<String> specPaths = isApi
                     ? StreamSupport.stream(item.getContent().path(SPECIFICATIONS).spliterator(), false)
-                            .map(resource -> Paths.get(resource.path("filePath").asText())).toList()
-                    : item.getContent().findValuesAsText(SPECIFICATION_FILE_NAME_FIELD_KEY)
-                            .stream().map(Paths::get).toList();
-            for (Path specPath : specPaths) {
-                String specFileName = specPath.getFileName().toString();
-                String resource = resources.getOrDefault(specPath.toString(), resources.get(specFileName));
+                            .map(resource -> resource.path("filePath").asText()).toList()
+                    : item.getContent().findValuesAsText(SPECIFICATION_FILE_NAME_FIELD_KEY);
+            for (String specPath : specPaths) {
+                Path target = isApi
+                        ? resolveServiceArchivePath(serviceDirectory.resolve("resources"),
+                                StringUtils.removeStart(specPath, RESOURCES_FOLDER_PREFIX))
+                        : resolveServiceArchivePath(serviceDirectory, specPath);
+                String specFileName = target.getFileName().toString();
+                String resource = resources.getOrDefault(specPath, resources.get(specFileName));
                 if (resource != null) {
-                    Path relative = isApi && !specPath.startsWith("resources") ? Path.of("resources").resolve(specPath) : specPath;
-                    files.put(serviceDirectory.resolve(relative), resource.getBytes(StandardCharsets.UTF_8));
+                    files.put(target, resource.getBytes(StandardCharsets.UTF_8));
                 } else {
                     log.error("Specification file name {} does not exist in package resources", specFileName);
                 }

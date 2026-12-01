@@ -26,6 +26,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
@@ -74,11 +76,9 @@ public class ExportableObjectWriterVisitor {
             return;
         }
 
-        String fileName = isLegacyExport
-                ? exportedSpecificationSource.getName()
-                : RESOURCES_FOLDER_PREFIX + exportedSpecificationSource.getName();
-        ExportImportUtils.writeSystemObject(zipOut, entryPath + fileName,
-                exportedSpecificationSource.getSource());
+        String sourceDirectory = isLegacyExport ? entryPath : entryPath + RESOURCES_FOLDER_PREFIX;
+        String fileName = sourceEntryPath(sourceDirectory, exportedSpecificationSource.getName());
+        ExportImportUtils.writeSourceEntry(zipOut, new ZipEntry(fileName), exportedSpecificationSource.getSource());
     }
 
     public void visit(ExportedContextService exportedContextService, ZipOutputStream zipOut, String entryPath) throws IOException {
@@ -91,5 +91,11 @@ public class ExportableObjectWriterVisitor {
         ExportImportUtils.writeSystemObject(zipOut,
                 entryPath + ExportImportUtils.generateMCPServiceFileExportName(exportedMCPSystemObject.getId(), isLegacyExport),
                 yamlMapper.writeValueAsString(exportedMCPSystemObject.getObjectNode()));
+    }
+
+    private static String sourceEntryPath(String directory, String name) {
+        Path base = Path.of(directory).toAbsolutePath().normalize();
+        Path source = ExportImportUtils.resolveServiceArchivePath(base, name);
+        return directory + base.relativize(source).toString().replace('\\', '/');
     }
 }

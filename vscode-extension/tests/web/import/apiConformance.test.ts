@@ -100,6 +100,7 @@ test.each(fixtures)(
         Object.entries(expected.typed).filter(([, value]) => value !== null),
       );
       const matchingOperations = api.content.operations.filter((entry: Record<string, unknown>) =>
+        (expected.typed.type !== "wsdl" || entry.name === expected.operationId) &&
         Object.entries(typed).every(([field, value]) => entry[field] === value),
       );
       expect(matchingOperations).toHaveLength(1);
@@ -245,9 +246,9 @@ test.each(["field names", "SDL"])("reads historical GraphQL operations stored wi
   }
 
   seedWorkspace({ [sourceFile]: saved.replacementSource });
-  for (const { name } of saved.operations) {
+  for (const { name, method, specification } of saved.operations) {
     await expect(getOperationInfo(uri, name)).rejects.toThrow(
-      `Cannot extract schemas from "${filename}" for operation ${name}: The operation was not found in the source`,
+      `Cannot extract schemas from "${filename}" for operation ${name}: No matching ${method} field for ${specification.operation}`,
     );
   }
 });

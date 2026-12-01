@@ -462,6 +462,27 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
     });
   }
 
+  test("a failed first import leaves the service protocol unset", async ({ catalog, run }) => {
+    const service = await catalog.createSystem(tokenized(run, "failed-first-import"), "EXTERNAL");
+    const name = tokenized(run, "retry-group");
+    try {
+      const job = await catalog.importSpecificationGroup(service.id, name, {
+        name: "broken.graphql", mimeType: "application/graphql", buffer: Buffer.from("type Query {"),
+      });
+      await expect.poll(async () => (await catalog.raw("get", `/v1/import/${job.id}`)).status()).toBe(400);
+      await expect.poll(() => catalog.listSpecificationGroups(service.id)).toEqual([]);
+      expect(await catalog.getSystem(service.id)).not.toHaveProperty("protocol");
+
+      const result = await catalog.awaitSpecificationImport(
+        await catalog.importSpecificationGroup(service.id, name, orderSpecification("1.0.0", "payments")),
+      );
+      expect(result.operations).toContainEqual(expect.objectContaining({ path: "/payments" }));
+      expect(await catalog.getSystem(service.id)).toMatchObject({ protocol: "http" });
+    } finally {
+      await catalog.deleteSystem(service.id);
+    }
+  });
+
   test("a rejected source upload leaves the new group name available", async ({ catalog, run }) => {
     const service = await catalog.createSystem(tokenized(run, "rejected-source"), "EXTERNAL");
     const groupName = tokenized(run, "source-retry");

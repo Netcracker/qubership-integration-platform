@@ -223,10 +223,14 @@ export class VSCodeFileApi implements FileApi {
     if (cachedUri) {
       try {
         await vscode.workspace.fs.stat(cachedUri);
-        return cachedUri;
+        const api = extension === FILE_EXTENSIONS.api || extension === FILE_EXTENSIONS.specification;
+        if (!api || (await this.parseFile(cachedUri))?.id === id) {
+          return cachedUri;
+        }
       } catch {
-        cacheService.invalidateByUri(cachedUri);
+        // Search the workspace when the cached document cannot be read.
       }
+      cacheService.invalidateByUri(cachedUri);
     }
 
     if (extension) {
@@ -243,7 +247,7 @@ export class VSCodeFileApi implements FileApi {
 
       const uri = await this.findFile(extension, (fileContent: any) => {
         return fileContent?.id === id;
-      });
+      }, true);
       cacheService.setFileUri(id, extension, uri);
       return uri;
     }
@@ -264,7 +268,7 @@ export class VSCodeFileApi implements FileApi {
       try {
         const uri = await this.findFile(ext, (fileContent: any) => {
           return fileContent?.id === id;
-        });
+        }, true);
         cacheService.setFileUri(id, ext, uri);
         return uri;
       } catch (e) {
@@ -278,13 +282,14 @@ export class VSCodeFileApi implements FileApi {
   async findFile(
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
+    skipUnreadable = false,
   ): Promise<Uri> {
     const result: Uri[] = [];
     const folderUri = this.getRootDirectory();
 
     await this.collectFiles(
       folderUri,
-      { extension: extension, predicate: filterPredicate, findFirst: true },
+      { extension, predicate: filterPredicate, findFirst: true, skipUnreadable },
       result,
     );
 
@@ -324,15 +329,30 @@ export class VSCodeFileApi implements FileApi {
         hasFileExtension(name, fileFilter.extension)
       ) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
-        if (!fileFilter.predicate || fileFilter.predicate(await this.parseFile(fileUri))) {
-          result.push(fileUri);
-          if (fileFilter.findFirst) {
-            return;
+        if (fileFilter.predicate) {
+          let document;
+          try {
+            document = await this.parseFile(fileUri);
+          } catch (error) {
+            if (fileFilter.skipUnreadable) {
+              continue;
+            }
+            throw error;
           }
+          if (!fileFilter.predicate(document)) {
+            continue;
+          }
+        }
+        result.push(fileUri);
+        if (fileFilter.findFirst) {
+          return;
         }
       } else if (type === vscode.FileType.Directory) {
         const subFolderUri = vscode.Uri.joinPath(folderUri, name);
         await this.collectFiles(subFolderUri, fileFilter, result);
+        if (fileFilter.findFirst && result.length) {
+          return;
+        }
       }
     }
   }
@@ -452,6 +472,27 @@ export class VSCodeFileApi implements FileApi {
   }
 
   // Service-related methods
+  async findServiceFileInDirectory(
+    directory: Uri,
+    id: string,
+  ): Promise<Uri | undefined> {
+    const { type } = await vscode.workspace.fs.stat(directory);
+    if ((type & vscode.FileType.Directory) === 0) {
+      return undefined;
+    }
+    const names = await this.getFilesByExtensionInDirectory(directory, FILE_EXTENSIONS.service);
+    for (const name of names) {
+      const file = Uri.joinPath(directory, name);
+      try {
+        if ((await this.parseFile(file))?.id === id) {
+          return file;
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+
   async getMainService(serviceFileUri: Uri): Promise<any> {
     try {
       const parsed = await ContentParser.parseContentFromFile(serviceFileUri);
@@ -582,6 +623,32 @@ export class VSCodeFileApi implements FileApi {
   async readFileContent(fileUri: Uri): Promise<string> {
     const bytes = await this.readFileBytes(fileUri);
     return new TextDecoder("utf-8").decode(bytes);
+  }
+
+  async validateServiceResource(
+    serviceFile: Uri,
+    resource: Uri,
+    kind: "file" | "directory",
+  ): Promise<void> {
+    const root = vscode.workspace.getWorkspaceFolder(serviceFile)?.uri;
+    const directory = Uri.joinPath(serviceFile, "..", RESOURCES_FOLDER);
+    if (!root || !resource.path.startsWith(directory.path + "/") ||
+        !resource.path.startsWith(root.path.endsWith("/") ? root.path : root.path + "/") ||
+        resource.scheme !== root.scheme || resource.authority !== root.authority) {
+      throw new Error(`Resource is outside the service workspace: ${resource.path}`);
+    }
+
+    const parts = resource.path.slice(root.path.length).split("/").filter(Boolean);
+    let entry = root;
+    for (const [index, part] of parts.entries()) {
+      entry = Uri.joinPath(entry, part);
+      const expected = index === parts.length - 1 && kind === "file"
+        ? vscode.FileType.File
+        : vscode.FileType.Directory;
+      if ((await vscode.workspace.fs.stat(entry)).type !== expected) {
+        throw new Error(`Cannot delete service resource ${resource.path}: unexpected file type at ${entry.path}`);
+      }
+    }
   }
 
   async deleteFile(fileUri: Uri): Promise<void> {
@@ -786,7 +853,7 @@ export class VSCodeFileApi implements FileApi {
             : FILE_EXTENSIONS.service;
 
       // Create service file (folder will be created automatically)
-      const serviceFolderUri = serviceDirectory(workspaceFolders[0].uri, serviceId);
+      const serviceFolderUri = await serviceDirectory(workspaceFolders[0].uri, serviceId);
       const fileName = `${serviceId}${extension}`;
       const serviceFileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
       await this.writeServiceFile(serviceFileUri, service);

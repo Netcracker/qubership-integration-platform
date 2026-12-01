@@ -2,7 +2,7 @@ import { Chain, LibraryData } from "@netcracker/qip-ui";
 import { FileApi } from "./fileApi";
 import { Uri } from "vscode";
 import { Chain as ChainSchema } from "@netcracker/qip-schemas";
-import { createWriteQueue, type YamlUpdate } from "./writeYamlChanges";
+import { copyYamlValue, createWriteQueue, type YamlUpdate } from "./writeYamlChanges";
 
 const queueServiceWrite = createWriteQueue();
 
@@ -139,6 +139,9 @@ export const fileApi = {
   removeFile: async (mainFolderUri, propertyFilename: string): Promise<void> =>
     current.removeFile(mainFolderUri, propertyFilename),
   // Service-related methods
+  get findServiceFileInDirectory() {
+    return current.findServiceFileInDirectory?.bind(current);
+  },
   getMainService: async (serviceFileUri: Uri): Promise<any> =>
     current.getMainService(serviceFileUri),
   getService: async (serviceFileUri: Uri, serviceId: string): Promise<any> =>
@@ -157,7 +160,7 @@ export const fileApi = {
     await queueServiceWrite(serviceFileUri, async () => {
       let document = update;
       if (typeof update === "function") {
-        document = await adapter.parseFile(serviceFileUri);
+        document = copyYamlValue(await adapter.parseFile(serviceFileUri));
         update(document);
       }
       await adapter.writeMainService(serviceFileUri, document);
@@ -185,6 +188,9 @@ export const fileApi = {
   },
   deleteFile: async (fileUri: Uri): Promise<void> =>
     current.deleteFile(fileUri),
+  get validateServiceResource() {
+    return current.validateServiceResource?.bind(current);
+  },
   getFileType: async (fileUri: Uri): Promise<string> =>
     current.getFileType(fileUri),
   getFileCreatedWhen: async (fileUri: Uri): Promise<number> =>

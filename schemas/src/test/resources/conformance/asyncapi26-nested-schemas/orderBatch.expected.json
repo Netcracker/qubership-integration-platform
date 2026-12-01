@@ -1,0 +1,57 @@
+{
+  "operationId": "orderBatch",
+  "method": "subscribe",
+  "path": "order-batches",
+  "typed": {
+    "name": "orderBatch",
+    "type": "asyncapi",
+    "method": "subscribe",
+    "channel": "order-batches"
+  },
+  "requestSchema": {},
+  "responseSchemas": {
+    "payload": {
+      "type": "object",
+      "properties": {
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "contains": {
+            "$ref": "#/definitions/Priority"
+          },
+          "default": [
+            {
+              "$ref": "#/components/schemas/Priority"
+            }
+          ]
+        },
+        "batches": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "labels": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "contains": {
+                  "$ref": "#/definitions/Priority"
+                }
+              }
+            }
+          }
+        }
+      },
+      "definitions": {
+        "Priority": {
+          "const": "priority"
+        }
+      },
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

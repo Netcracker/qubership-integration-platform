@@ -6,6 +6,7 @@ import {
   getOperationInfo,
   getOperations,
 } from "../../../src/web/response/serviceApiRead";
+import { SpecificationGroupService } from "../../../src/web/api-services/SpecificationGroupService";
 import { IntegrationSystemType } from "../../../src/web/api-services/servicesTypes";
 import { fileApi, setFileApi } from "../../../src/web/response/file/fileApiProvider";
 import { VSCodeFileApi } from "../../../src/web/response/file/fileApiImpl";
@@ -319,6 +320,46 @@ content:
     expect(group.content.apis).toEqual([`${SERVICE_ID}-Orders-1.1`]);
   });
 
+  test.each([
+    { type: "createEnvironment", changes: { environment: { name: "Local" } }, names: ["Test", "Local"], active: "test" },
+    { type: "updateEnvironment", changes: { environmentId: "test", environment: { name: "Staging" } }, names: ["Staging"], active: "test" },
+    { type: "deleteEnvironment", changes: { environmentId: "test" }, names: [], active: "" },
+  ])("preserves a concurrent rename during $type", async ({ type, changes, names, active }) => {
+    seedWorkspace({
+      [SERVICE_FILE]: workspaceTree()[SERVICE_FILE] +
+        "  activeEnvironmentId: test\n  environments: [{ id: test, name: Test, labels: [] }]\n",
+    });
+    let pause!: () => void;
+    let resume!: () => void;
+    const paused = new Promise<void>((resolve) => { pause = resolve; });
+    const resumeWrite = new Promise<void>((resolve) => { resume = resolve; });
+    const write = fileApi.writeMainService.bind(fileApi);
+    const writer = jest.spyOn(fileApi, "writeMainService").mockImplementationOnce(async (uri, update) => {
+      pause();
+      await resumeWrite;
+      await write(uri, update);
+    });
+    const service = workspaceUri(SERVICE_FILE);
+    const pending = getApiResponse({ type, requestId: "environment", payload: { serviceId: SERVICE_ID, ...changes } }, service);
+    try {
+      await paused;
+      await getApiResponse({
+        type: "updateService",
+        requestId: "rename",
+        payload: { id: SERVICE_ID, service: { name: "Renamed payments" } },
+      }, service);
+    } finally {
+      resume();
+      writer.mockRestore();
+      await pending;
+    }
+
+    const saved = parse(workspaceTree()[SERVICE_FILE]);
+    expect(saved.name).toBe("Renamed payments");
+    expect(saved.content.activeEnvironmentId).toBe(active);
+    expect(saved.content.environments.map(({ name }: { name: string }) => name)).toEqual(names);
+  });
+
   test("reads groups and API versions from one service directory listing", async () => {
     await importVersion("1.1");
     seedWorkspace({
@@ -362,7 +403,10 @@ content:
     });
   });
 
-  test.each(["", ","])("keeps a flow mapping comment on its original field", async (comma) => {
+  test.each([
+    { form: "without a trailing comma", comma: "" },
+    { form: "with a trailing comma", comma: "," },
+  ])("keeps a flow mapping comment on its original field $form", async ({ comma }) => {
     const header = workspaceTree()[GROUP_FILE].split("content:")[0];
     const lastField = "  synchronization: false";
     const comment = " # preserve this comment\n";
@@ -446,31 +490,36 @@ content:
 
   test.each([
     {
+      form: "block sequence",
       labels: '    labels:\n      - internal # keep\n      - temporary # remove\n      - stable\n',
       expected: '    labels:\n      - internal # keep\n      - stable\n',
       retained: ["internal", "stable"],
     },
     {
+      form: "single-line flow sequence",
       labels: '    labels: [ "internal",   temporary,    stable ] # keep\n',
       expected: '    labels: [ "internal",    stable ] # keep\n',
       retained: ["internal", "stable"],
     },
     {
+      form: "multiline flow sequence",
       labels: '    labels: ["internal", # keep\n      temporary, # remove\n      stable, # keep\n    ]\n',
       expected: '    labels: ["internal", # keep\n      stable, # keep\n    ]\n',
       retained: ["internal", "stable"],
     },
     {
+      form: "last item in a multiline flow sequence",
       labels: '    labels: ["internal", # keep\n      temporary # remove\n    ]\n',
       expected: '    labels: ["internal" # keep\n    ]\n',
       retained: ["internal"],
     },
     {
+      form: "only item in an indentless block sequence",
       labels: "    labels: # keep\n    - temporary # remove\n",
       expected: "    labels: # keep\n      []\n",
       retained: [],
     },
-  ])("removes service labels without changing neighboring fields", async ({ labels, expected, retained }) => {
+  ])("removes service labels from $form without changing neighboring fields", async ({ labels, expected, retained }) => {
     const header = `$schema: ${SCHEMA}/service\nid: ${SERVICE_ID}\nname: Payments\ncontent:\n`;
     const protocol = "    protocol:    HTTP # keep spacing\n";
     seedWorkspace({ [SERVICE_FILE]: header + labels + protocol });
@@ -483,13 +532,17 @@ content:
   });
 
   test.each([
-    { links: `  apis: [ ${API_V2_ID} ]\n`, expected: `  apis: [ ${API_V2_ID}, ${SERVICE_ID}-Payments-1.2 ]\n` },
-    { links: `  apis:\n    - ${API_V2_ID} # first API\n`, expected: `  apis:\n    - ${API_V2_ID} # first API\n    - ${SERVICE_ID}-Payments-1.2\n` },
-    ...["", ","].map((comma) => ({
+    { form: "single-line flow sequence", links: `  apis: [ ${API_V2_ID} ]\n`, expected: `  apis: [ ${API_V2_ID}, ${SERVICE_ID}-Payments-1.2 ]\n` },
+    { form: "block sequence", links: `  apis:\n    - ${API_V2_ID} # first API\n`, expected: `  apis:\n    - ${API_V2_ID} # first API\n    - ${SERVICE_ID}-Payments-1.2\n` },
+    ...[
+      { form: "multiline flow sequence without a trailing comma", comma: "" },
+      { form: "multiline flow sequence with a trailing comma", comma: "," },
+    ].map(({ form, comma }) => ({
+      form,
       links: `  apis: [\n    '${API_V2_ID}'${comma} # first API\n  ]\n`,
       expected: `  apis: [\n    '${API_V2_ID}', # first API\n    ${SERVICE_ID}-Payments-1.2${comma}\n  ]\n`,
     })),
-  ])("appends a version without reformatting the group", async ({ links, expected }) => {
+  ])("appends a version to $form without reformatting the group", async ({ links, expected }) => {
     expect(await importVersion("1.1")).toMatchObject({ done: true, specificationGroupId: "payments" });
     expect(errorMessagesShown()).toEqual([]);
     const group = workspaceTree()[GROUP_FILE].split("  apis:")[0] +
@@ -580,6 +633,164 @@ content:
     const updated = parse(workspaceTree()[GROUP_FILE]);
     expect(updated.versions).toEqual([API_V2_ID]);
     expect(updated.content.apis).toEqual([API_V2_ID, `${SERVICE_ID}-Payments-1.2`]);
+  });
+
+  test("looks up and saves a group from its service directory", async () => {
+    const groups = new SpecificationGroupService(workspaceUri(SERVICE));
+    const group = await groups.getSpecificationGroupById("payments", SERVICE_ID);
+    expect(group).toMatchObject({ name: "Payments", systemId: SERVICE_ID });
+
+    const newGroup = { ...group!, id: "refunds", name: "Refunds" };
+    await groups.saveSpecificationGroupFile(SERVICE_ID, newGroup);
+
+    expect(await groups.getSpecificationGroupById("refunds", SERVICE_ID)).toMatchObject({
+      id: "refunds", name: "Refunds", systemId: SERVICE_ID,
+    });
+  });
+
+  test("adds a group label through an alias and leaves the version links intact", async () => {
+    const original = workspaceTree()[GROUP_FILE] +
+      '  apis: &versions [payments-v2] # keep\n  labels: *versions\n';
+    seedWorkspace({ [GROUP_FILE]: original });
+
+    await getApiResponse({
+      type: "updateApiSpecificationGroup",
+      requestId: "labels",
+      payload: {
+        id: "payments",
+        group: { labels: [
+          { name: "payments-v2", technical: false },
+          { name: "active", technical: false },
+        ] },
+      },
+    }, workspaceUri(SERVICE_FILE));
+
+    const saved = workspaceTree()[GROUP_FILE];
+    expect(parse(saved).content).toMatchObject({
+      apis: ["payments-v2"],
+      labels: ["payments-v2", "active"],
+    });
+    expect(saved).toContain("  apis: &versions [payments-v2] # keep\n");
+  });
+
+  test("edits a description through aliased service content", async () => {
+    const original = `id: ${SERVICE_ID}
+name: Payments
+defaults: &defaults { description: 'Original', protocol: HTTP }
+content: *defaults
+`;
+    seedWorkspace({ [SERVICE_FILE]: original });
+
+    await updateService(workspaceUri(SERVICE_FILE), SERVICE_ID, { description: "New description" });
+
+    const saved = workspaceTree()[SERVICE_FILE];
+    expect(parse(saved)).toMatchObject({
+      content: { description: "New description", protocol: "HTTP" },
+      defaults: { description: "Original", protocol: "HTTP" },
+    });
+    expect(saved).toContain("defaults: &defaults { description: 'Original', protocol: HTTP }");
+  });
+
+  test.each([
+    { kind: "legacy specification", file: API_V1_FILE, version: "1.0" },
+    { kind: "typed API", file: API_V2_FILE, version: "1.1" },
+  ])("blocks a duplicate import while the existing $kind cannot be read", async ({ file, version }) => {
+    expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+    const before = workspaceTree();
+    const read = workspace.fs.readFile.bind(workspace.fs);
+    const unavailable = jest.spyOn(workspace.fs, "readFile").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(file)) {
+        throw new Error("Cannot read file");
+      }
+      return read(uri);
+    });
+
+    try {
+      expect((await importVersion(version)).warningMessage).toBe(
+        `Cannot read API version file ${workspaceUri(file).path}`,
+      );
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      unavailable.mockRestore();
+    }
+
+    expect((await importVersion(version)).warningMessage).toBe(
+      `Version "${version}" already exists in API group "Payments"`,
+    );
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  test.each([
+    { kind: "API version", file: API_V2_FILE },
+    { kind: "group document", file: GROUP_FILE },
+  ])("keeps the group and its APIs when the $kind cannot be deleted", async ({ file }) => {
+    expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+    const before = workspaceTree();
+    const remove = fileApi.deleteFile.bind(fileApi);
+    const denied = jest.spyOn(fileApi, "deleteFile").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(file)) {
+        throw new Error("File is read-only");
+      }
+      await remove(uri);
+    });
+
+    try {
+      await expect(getApiResponse({
+        type: "deleteSpecificationGroup",
+        requestId: "delete-group",
+        payload: "payments",
+      }, workspaceUri(SERVICE_FILE))).rejects.toThrow("File is read-only");
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      denied.mockRestore();
+    }
+  });
+
+  test("keeps the group and its APIs when an API version cannot be read", async () => {
+    expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+    const before = workspaceTree();
+    const read = workspace.fs.readFile.bind(workspace.fs);
+    const denied = jest.spyOn(workspace.fs, "readFile").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(API_V2_FILE)) {
+        throw new Error("File is unreadable");
+      }
+      return read(uri);
+    });
+
+    try {
+      await expect(getApiResponse({
+        type: "deleteSpecificationGroup",
+        requestId: "delete-group",
+        payload: "payments",
+      }, workspaceUri(SERVICE_FILE))).rejects.toThrow(
+        `Cannot read API version file ${workspaceUri(API_V2_FILE).path}`,
+      );
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      denied.mockRestore();
+    }
+  });
+
+  test("preserves the service's UTF-8 byte order mark when editing a description", async () => {
+    const original = workspaceTree()[SERVICE_FILE];
+    seedWorkspace({ [SERVICE_FILE]: "\uFEFF" + original });
+
+    await updateService(workspaceUri(SERVICE_FILE), SERVICE_ID, { description: "New description" });
+
+    expect(await workspace.fs.readFile(workspaceUri(SERVICE_FILE))).toEqual(
+      new TextEncoder().encode("\uFEFF" + original.replace("Before editing", "New description")),
+    );
+  });
+
+  test("preserves the group's UTF-8 byte order mark when adding a version", async () => {
+    const original = workspaceTree()[GROUP_FILE];
+    seedWorkspace({ [GROUP_FILE]: "\uFEFF" + original });
+
+    expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+
+    expect(await workspace.fs.readFile(workspaceUri(GROUP_FILE))).toEqual(
+      new TextEncoder().encode("\uFEFF" + original + `  apis:\n    - ${API_V2_ID}\n`),
+    );
   });
 
   test("removes new API files when saving the group fails", async () => {
@@ -685,7 +896,10 @@ content:
     });
   });
 
-  test.each(["\n", "\r\n"])("edits a YAML block scalar and preserves nearby fields", async (newline) => {
+  test.each([
+    { lines: "LF", newline: "\n" },
+    { lines: "CRLF", newline: "\r\n" },
+  ])("edits a YAML block scalar with $lines line endings and preserves nearby fields", async ({ newline }) => {
     const original = [
       "id: " + SERVICE_ID,
       "name: Payment service",
@@ -708,7 +922,10 @@ content:
     expect(workspaceTree()[SERVICE_FILE]).toBe(original.replace("Second paragraph.", "Updated paragraph."));
   });
 
-  test.each(["\n", "\r\n"])("fills an empty YAML description and preserves nearby fields", async (newline) => {
+  test.each([
+    { lines: "LF", newline: "\n" },
+    { lines: "CRLF", newline: "\r\n" },
+  ])("fills an empty YAML description with $lines line endings and preserves nearby fields", async ({ newline }) => {
     const original = [
       `id: ${SERVICE_ID}`,
       "name:   'Catalog'",
@@ -790,17 +1007,19 @@ content:
 
   test.each([
     {
+      form: "block mapping",
       fields: '  labels: [ "internal",    shared ]\n  protocol:    HTTP # keep the spacing\n',
       description: "New description\nSecond line",
       expected: '  labels: [ "internal",    shared ]\n  protocol:    HTTP # keep the spacing\n'
         + '  description: |-\n    New description\n    Second line\n',
     },
     {
+      form: "flow mapping",
       fields: ' { labels: [ "internal",    shared ], protocol:    HTTP } # keep this comment\n',
       description: "New description",
       expected: ' { labels: [ "internal",    shared ], protocol:    HTTP, description: New description } # keep this comment\n',
     },
-  ])("adds a description without changing surrounding YAML", async ({ fields, description, expected }) => {
+  ])("adds a description to a $form without changing surrounding YAML", async ({ fields, description, expected }) => {
     const header = `$schema: ${SCHEMA}/service\nid: ${SERVICE_ID}\nname: Payment service\ncontent:`;
     const separator = fields.startsWith("  ") ? "\n" : "";
     seedWorkspace({ [SERVICE_FILE]: header + separator + fields });

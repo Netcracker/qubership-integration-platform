@@ -16,8 +16,11 @@ import * as chainDiffEditorBarrel from "../../../src/web/chainDiffEditor";
 import * as exportImagesHandlerBarrel from "../../../src/web/exportImagesHandler";
 import * as exportImageUtilsBarrel from "../../../src/web/exportImageUtils";
 
-import { fileApi } from "../../../src/web/response/file/fileApiProvider";
+import type { FileApi } from "../../../src/web/response/file/fileApi";
+import { fileApi, setFileApi } from "../../../src/web/response/file/fileApiProvider";
+import { SpecificationGroupService } from "../../../src/web/api-services/SpecificationGroupService";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { seedWorkspace, workspaceUri } from "../../fake-vscode";
 import { bindFileApi } from "../../fake-vscode/fileApi";
 import { resetImportWorkspace } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
@@ -31,6 +34,7 @@ const fileApiMethods = [
   "findFileById",
   "findFileByNavigationPath",
   "findFiles",
+  "findServiceFileInDirectory",
   "getContextService",
   "getDirectoriesToRemove",
   "getFileCreatedWhen",
@@ -50,6 +54,7 @@ const fileApiMethods = [
   "readFileBytes",
   "readFileContent",
   "removeFile",
+  "validateServiceResource",
   "writeFile",
   "writeMainChain",
   "writeMainService",
@@ -104,6 +109,35 @@ describe("the FileApi contract the consumer implements", () => {
     // `fileApi` is typed `FileApi` and built as an object literal, so its keys are the interface's
     // keys: a method added to or removed from `FileApi` moves this list.
     expect(Object.keys(fileApi).sort()).toEqual([...fileApiMethods]);
+  });
+
+  it("finds a service directory's API group through an older adapter", async () => {
+    const ids = resetImportWorkspace("c1f00000");
+    const id = "c1f00000-0000-4000-8000-000000000000";
+    try {
+      seedServiceDocument({ id });
+      const serviceDir = `services/${id}`;
+      seedWorkspace({
+        [`${serviceDir}/orders.api-group.cip.yaml`]:
+          `id: orders\nname: Orders\ncontent: { parentId: "${id}" }\n`,
+      });
+      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "validateServiceResource"> =
+        Object.assign(Object.create(bindFileApi()), {
+          findServiceFileInDirectory: undefined,
+          validateServiceResource: undefined,
+        });
+      setFileApi(adapter);
+      const groups = new SpecificationGroupService(workspaceUri(serviceDir));
+
+      await expect(groups.getSpecificationGroupById("orders", id)).resolves.toMatchObject({
+        id: "orders",
+        name: "Orders",
+        systemId: id,
+      });
+    } finally {
+      ids.restore();
+      bindFileApi();
+    }
   });
 
   it("writes service parameter changes through the installed adapter", async () => {

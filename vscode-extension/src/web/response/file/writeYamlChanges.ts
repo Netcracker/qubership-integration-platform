@@ -5,7 +5,7 @@ import { fileApi } from "./fileApiProvider";
 import { FileCacheService } from "../../services/FileCacheService";
 
 export type YamlUpdate = object | ((document: any) => void);
-type YamlFiles = Pick<FileApi, "readFileContent" | "writeFile">;
+type YamlFiles = Pick<FileApi, "readFileContent" | "readFileBytes" | "writeFile">;
 
 export function createWriteQueue() {
   const pendingWrites = new Map<string, Promise<void>>();
@@ -48,25 +48,26 @@ async function patchYaml(
   update: YamlUpdate,
   files: YamlFiles,
 ): Promise<boolean> {
-  const original = await files.readFileContent(uri);
+  const source = files.readFileBytes
+    ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(
+        await files.readFileBytes(uri),
+      )
+    : await files.readFileContent(uri);
+  const original = source.startsWith("\uFEFF") ? source.slice(1) : source;
   const document = parseDocument(original, { keepSourceTokens: true });
   if (document.errors.length) {
     throw document.errors[0];
   }
   const before = document.toJS();
-  const updated = typeof update === "function" ? document.toJS() : update;
+  const updated = typeof update === "function" ? copyYamlValue(before) : update;
   if (typeof update === "function") {
     update(updated);
   }
-  let changes = changedPaths(before, updated);
-  const links = ["content", "apis"];
-  if (isAlias(document.getIn(links, true)) &&
-      changes.some(({ path }) => path[0] === "content" && path[1] === "apis")) {
-    changes = [
-      ...changes.filter(({ path }) => path[0] !== "content" || path[1] !== "apis"),
-      { path: links, value: updated.content.apis },
-    ];
-  }
+  const changes = collapseAliasEdits(
+    document,
+    changedPaths(before, updated),
+    updated,
+  );
   if (changes.length === 0) {
     return false;
   }
@@ -75,8 +76,17 @@ async function patchYaml(
     if (value === undefined) {
       updatedDocument.deleteIn(path);
     } else {
-      updatedDocument.setIn(path, value);
       const before = document.getIn(path, true);
+      if (isAlias(before)) {
+        const node = updatedDocument.createNode(value);
+        node.comment = before.comment;
+        if (isMap(node) || isSeq(node)) {
+          node.flow = true;
+        }
+        updatedDocument.setIn(path, node);
+      } else {
+        updatedDocument.setIn(path, value);
+      }
       const after = updatedDocument.getIn(path, true);
       if ((isScalar(before) || isAlias(before)) && isScalar(after) && typeof value === "string" &&
           (isScalar(before) && isBlockScalar(before) ? value === "" : value.includes("\n"))) {
@@ -114,30 +124,70 @@ async function patchYaml(
   if (!original.endsWith("\n")) {
     result = result.replace(/\r?\n$/, "");
   }
-  await files.writeFile(uri, new TextEncoder().encode(result));
+  const bom = source === original ? "" : "\uFEFF";
+  await files.writeFile(uri, new TextEncoder().encode(bom + result));
   return true;
 }
 
 type YamlPath = Array<string | number>;
 type YamlEdit = { start: number; end: number; text: string };
 
+export function copyYamlValue(value: any): any {
+  if (Array.isArray(value)) {
+    return value.map(copyYamlValue);
+  }
+  if (isObject(value) && Object.getPrototypeOf(value) === Object.prototype) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, copyYamlValue(child)]),
+    );
+  }
+  return value;
+}
+
+function collapseAliasEdits(
+  document: Document,
+  changes: ReturnType<typeof changedPaths>,
+  updated: object,
+): ReturnType<typeof changedPaths> {
+  const unique = new Map<string, { path: YamlPath; value: any }>();
+  for (const change of changes) {
+    const alias = aliasPath(document, change.path);
+    const path = alias ?? change.path;
+    const value = alias ? valueAt(updated, alias) : change.value;
+    unique.set(JSON.stringify(path), { path, value });
+  }
+  return [...unique.values()];
+}
+
+function aliasPath(document: Document, path: YamlPath): YamlPath | undefined {
+  for (let length = 1; length <= path.length; length++) {
+    const prefix = path.slice(0, length);
+    if (isAlias(document.getIn(prefix, true))) {
+      return prefix;
+    }
+  }
+}
+
+function valueAt(value: object, path: YamlPath): any {
+  return path.reduce<any>((node, key) => node[key], value);
+}
+
 function preserveAliasValues(document: Document, updated: object): YamlPath[] {
   const paths: YamlPath[] = [];
   for (const { path } of changedPaths(document.toJS(), updated)) {
-    for (let length = 1; length <= path.length; length++) {
-      const prefix = path.slice(0, length);
+    const prefix = aliasPath(document, path);
+    if (prefix) {
       const alias = document.getIn(prefix, true);
+      const value = valueAt(updated, prefix);
+      const replacement = document.createNode(value);
       if (isAlias(alias)) {
-        const value = prefix.reduce<any>((node, key) => node[key], updated);
-        const replacement = document.createNode(value);
         replacement.comment = alias.comment;
-        if (isScalar(replacement) && typeof value === "string" && value.includes("\n")) {
-          replacement.type = "QUOTE_DOUBLE";
-        }
-        document.setIn(prefix, replacement);
-        paths.push(prefix);
-        break;
       }
+      if (isScalar(replacement) && typeof value === "string" && value.includes("\n")) {
+        replacement.type = "QUOTE_DOUBLE";
+      }
+      document.setIn(prefix, replacement);
+      paths.push(prefix);
     }
   }
   return paths;
@@ -155,7 +205,9 @@ function yamlEdit(
   if (isSeq(before) && isSeq(after) && before.items.length > after.items.length) {
     return deleteSequenceItems(original, document, path, before, after);
   }
-  if ((isScalar(before) || isAlias(before)) && before.range && isScalar(after) && after.range) {
+  if ((isScalar(before) || isAlias(before)) && before.range && after &&
+      (isScalar(after) || (isAlias(before) && (isMap(after) || isSeq(after)) && after.flow)) &&
+      after.range) {
     const [start, end] = before.range;
     const [newStart, newEnd] = after.range;
     const value = serialized.slice(newStart, newEnd);
@@ -165,11 +217,11 @@ function yamlEdit(
       const suffix = start === end && original[end] === "#" ? " " : "";
       return { start, end, text: prefix + value + suffix };
     }
-    if (isScalar(before) && isBlockScalar(before) && !isBlockScalar(after)) {
+    if (isScalar(before) && isBlockScalar(before) && isScalar(after) && !isBlockScalar(after)) {
       const line = serialized.slice(newStart, after.range[2]).replace(/\n$/, "");
       return { start, end, text: line + (oldValue.endsWith("\n") ? "\n" : "") };
     }
-    if (isScalar(before) && isBlockScalar(before) && isBlockScalar(after)) {
+    if (isScalar(before) && isBlockScalar(before) && isScalar(after) && isBlockScalar(after)) {
       const indentAt = (source: string, offset: number) =>
         source.slice(source.lastIndexOf("\n", offset - 1) + 1).match(/^ */)![0];
       const beforeIndent = indentAt(original, start);

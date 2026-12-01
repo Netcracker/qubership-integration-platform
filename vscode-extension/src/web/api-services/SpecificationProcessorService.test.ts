@@ -39,13 +39,13 @@ describe("SpecificationProcessorService", () => {
     const service = new SpecificationProcessorService();
     const target = group();
 
-    const { warnings } = await service.processSpecificationFiles(
+    const warnings = await service.processSpecificationFiles(
       target,
       [specFile(OPENAPI_32, "api.json")],
       "sys1",
     );
 
-    expect(warnings.some((w) => w.includes("3.2"))).toBe(true);
+    expect(warnings).toEqual(expect.arrayContaining([expect.stringContaining("3.2")]));
     expect(target.specifications).toHaveLength(1);
 
     const specification = target.specifications[0];
@@ -78,7 +78,7 @@ describe("SpecificationProcessorService", () => {
     const service = new SpecificationProcessorService();
     const target = group();
 
-    const { warnings } = await service.processSpecificationFiles(
+    const warnings = await service.processSpecificationFiles(
       target,
       [
         specFile(
@@ -95,7 +95,7 @@ describe("SpecificationProcessorService", () => {
       "sys1",
     );
 
-    expect(warnings).toHaveLength(0);
+    expect(warnings).toEqual([]);
     expect(target.specifications).toHaveLength(1);
   });
 });

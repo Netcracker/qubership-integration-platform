@@ -202,7 +202,7 @@ export class SpecificationImportService {
       const { resolveApiId, resolveOperationId } = await this.specificationGroupService.prepareVersionImport(params.systemId, specificationGroup);
 
       const { warnings: importWarnings, sourcesByApi } =
-        await this.specificationProcessorService.processSpecificationFiles(
+        await this.specificationProcessorService.processSpecificationFilesWithSources(
           specificationGroup,
           extractedFiles,
           params.systemId,
@@ -870,7 +870,7 @@ export class SpecificationImportService {
         continue;
       }
       const extension = SpecificationTypeDetector.fileExtension(candidate.name);
-      if (![".wsdl", ".xsd"].includes(extension)) {
+      if (![".wsdl", ".xsd", ".xml"].includes(extension)) {
         continue;
       }
       try {

@@ -222,8 +222,7 @@ final class WsdlBodySchemas {
     }
 
     private ObjectNode extend(ObjectNode base, ObjectNode extension, Context context) {
-        String pointer = base.path("$ref").textValue();
-        JsonNode inherited = pointer == null ? base : context.definitions().path(pointer.substring("#/definitions/".length()));
+        JsonNode inherited = dereference(base, context);
         var constraints = JSON.arrayNode();
         List<ObjectNode> fields = new ArrayList<>();
         for (ObjectNode part : List.of(inherited instanceof ObjectNode resolved ? resolved : base, extension)) {
@@ -280,13 +279,21 @@ final class WsdlBodySchemas {
             String name = entry.hasAttribute("name") ? entry.getAttribute("name")
                     : target == null ? "field" + (index + 1) : target.getLocalPart();
             JsonNode property = target == null ? elementSchema(entry, context) : reference(target, true, context);
-            String maximum = entry.getAttribute("maxOccurs").trim();
-            if ("unbounded".equals(maximum) || !maximum.isEmpty() && new BigInteger(maximum).compareTo(BigInteger.ONE) > 0) {
-                property = JSON.objectNode().put("type", "array").set("items", property);
+            BigInteger minimum = occurrence(entry, "minOccurs");
+            BigInteger maximum = occurrence(entry, "maxOccurs");
+            if (maximum == null || maximum.compareTo(BigInteger.ONE) > 0) {
+                var array = JSON.objectNode().put("type", "array");
+                array.set("items", property);
+                if (minimum.signum() > 0) {
+                    array.put("minItems", minimum);
+                }
+                if (maximum != null) {
+                    array.put("maxItems", maximum);
+                }
+                property = array;
             }
             ObjectNode member = choice ? object() : schema;
-            String minimum = entry.getAttribute("minOccurs").trim();
-            addProperty(member, name, property, minimum.isEmpty() || new BigInteger(minimum).signum() > 0);
+            addProperty(member, name, property, minimum.signum() > 0);
             if (choice) {
                 schema.withArrayProperty("anyOf").add(member);
             }
@@ -294,21 +301,60 @@ final class WsdlBodySchemas {
         for (ObjectNode groupSchema : nested) {
             schema = extend(schema, groupSchema, context);
         }
-        if (choice && schema.has("anyOf")) {
-            List<String> properties = groupProperties(schema).distinct().toList();
-            var alternatives = schema.withArrayProperty("anyOf");
-            String maximum = group.getAttribute("maxOccurs").trim();
-            if (maximum.isEmpty() || !"unbounded".equals(maximum) && BigInteger.ONE.equals(new BigInteger(maximum))) {
-                for (JsonNode alternative : alternatives) {
-                    Set<String> allowed = groupProperties(alternative).collect(Collectors.toSet());
-                    forbidProperties((ObjectNode) alternative, properties.stream().filter(name -> !allowed.contains(name)).toList());
-                }
+        boolean optional = BigInteger.ZERO.equals(occurrence(group, "minOccurs"));
+        if (choice) {
+            if (schema.has("anyOf")) {
+                constrainChoice(schema, occurrence(group, "maxOccurs"), optional);
             }
-            if (!properties.isEmpty() && "0".equals(group.getAttribute("minOccurs").trim())) {
-                forbidProperties(alternatives.addObject(), properties);
-            }
+        } else if (optional) {
+            allowAbsentGroup(schema);
         }
         return schema;
+    }
+
+    private static BigInteger occurrence(Element particle, String attribute) {
+        String value = particle.getAttribute(attribute).trim();
+        return switch (value) {
+            case "" -> BigInteger.ONE;
+            case "unbounded" -> null;
+            default -> new BigInteger(value);
+        };
+    }
+
+    private static void constrainChoice(ObjectNode schema, BigInteger maximum, boolean optional) {
+        List<String> properties = groupProperties(schema).map(Map.Entry::getKey).distinct().toList();
+        var alternatives = schema.withArrayProperty("anyOf");
+        if (BigInteger.ONE.equals(maximum)) {
+            for (JsonNode alternative : alternatives) {
+                Set<String> allowed = groupProperties(alternative).map(Map.Entry::getKey).collect(Collectors.toSet());
+                forbidProperties((ObjectNode) alternative, properties.stream().filter(name -> !allowed.contains(name)).toList());
+            }
+        } else if (maximum == null || maximum.compareTo(BigInteger.ONE) > 0) {
+            ObjectNode fields = JSON.objectNode();
+            groupProperties(schema).forEach(field -> fields.set(field.getKey(), field.getValue()));
+            schema.put("type", "object").set("properties", fields);
+        }
+        if (optional && !properties.isEmpty()) {
+            forbidProperties(alternatives.addObject(), properties);
+        }
+    }
+
+    private static void allowAbsentGroup(ObjectNode schema) {
+        List<String> properties = groupProperties(schema).map(Map.Entry::getKey).distinct().toList();
+        if (properties.isEmpty()) {
+            return;
+        }
+        var present = JSON.objectNode();
+        for (String keyword : List.of("required", "anyOf", "allOf")) {
+            JsonNode constraint = schema.remove(keyword);
+            if (constraint != null) {
+                present.set(keyword, constraint);
+            }
+        }
+        if (!present.isEmpty()) {
+            var alternatives = schema.putArray("anyOf").add(present);
+            forbidProperties(alternatives.addObject(), properties);
+        }
     }
 
     private static void forbidProperties(ObjectNode schema, List<String> names) {
@@ -318,8 +364,8 @@ final class WsdlBodySchemas {
         }
     }
 
-    private static Stream<String> groupProperties(JsonNode schema) {
-        return Stream.concat(schema.path("properties").propertyStream().map(Map.Entry::getKey),
+    private static Stream<Map.Entry<String, JsonNode>> groupProperties(JsonNode schema) {
+        return Stream.concat(schema.path("properties").propertyStream(),
                 Stream.concat(schema.path("anyOf").valueStream(), schema.path("allOf").valueStream())
                         .flatMap(WsdlBodySchemas::groupProperties));
     }
@@ -327,7 +373,7 @@ final class WsdlBodySchemas {
     private ObjectNode simpleType(Element type, Context context) {
         Element restriction = child(type, "restriction");
         if (restriction != null) {
-            ObjectNode schema = primitive(resolveName(restriction, "base", context.namespace()));
+            ObjectNode schema = restrictionBase(resolveName(restriction, "base", context.namespace()), context);
             children(restriction).filter(facet -> facet.hasAttribute("value")).forEach(facet -> {
                 String value = facet.getAttribute("value");
                 switch (facet.getLocalName()) {
@@ -350,6 +396,28 @@ final class WsdlBodySchemas {
                     .set("items", itemType == null ? primitive(null) : reference(itemType, false, context));
         }
         return primitive(null);
+    }
+
+    private ObjectNode restrictionBase(QName name, Context context) {
+        if (name == null) {
+            return primitive(null);
+        }
+        ObjectNode base = reference(name, false, context);
+        if (!base.has("$ref")) {
+            return base;
+        }
+        String type = dereference(base, context).path("type").textValue();
+        if (type == null) {
+            return primitive(name);
+        }
+        var schema = JSON.objectNode().put("type", type);
+        schema.putArray("allOf").add(base);
+        return schema;
+    }
+
+    private static JsonNode dereference(ObjectNode schema, Context context) {
+        String pointer = schema.path("$ref").textValue();
+        return pointer == null ? schema : context.definitions().path(pointer.substring("#/definitions/".length()));
     }
 
     private static JsonNode enumerationValue(String type, String value) {

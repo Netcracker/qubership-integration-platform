@@ -22,12 +22,46 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
+
+    @Test
+    void resolvesComponentReferencesInPrefixItems() {
+        String spec = """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: getOrders
+                      responses:
+                        '200':
+                          description: Orders
+                          content:
+                            application/json:
+                              schema:
+                                type: array
+                                prefixItems:
+                                  - $ref: '#/components/schemas/OrderId'
+                                items: false
+                components:
+                  schemas:
+                    OrderId: {type: integer}
+                """;
+
+        JsonNode response = parse(spec).getOperations().getFirst()
+                .getResponseSchemas().get("200").get("application/json");
+
+        assertAll(
+                () -> assertEquals("#/definitions/OrderId", response.at("/prefixItems/0/$ref").asText()),
+                () -> assertEquals("integer", response.at("/definitions/OrderId/type").asText()),
+                () -> assertEquals("false", response.at("/items").asText()));
+    }
 
     @Test
     @DisplayName("OpenAPI 3.1: `type` is preserved on properties and $ref is inlined into definitions")

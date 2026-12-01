@@ -307,7 +307,7 @@ export class CipSpecificationGenerator {
 
       for (const contentType of sortedContentTypes) {
         const content = requestBody.content[contentType] as any;
-        if (content.schema) {
+        if (content.schema || content.schema === false) {
           // For requestSchema always do full expansion
           requestSchema[contentType] = this.expandSchema(
             content.schema,
@@ -354,7 +354,7 @@ export class CipSpecificationGenerator {
 
           for (const contentType of sortedContentTypes) {
             const content = response.content[contentType] as any;
-            if (content.schema) {
+            if (content.schema || content.schema === false) {
               // For responseSchemas always do full expansion
               responseSchemas[statusCode][contentType] = this.expandSchema(
                 content.schema,
@@ -380,7 +380,9 @@ export class CipSpecificationGenerator {
     visited: Set<string> = new Set(),
     definitions: Record<string, any> = Object.create(null),
   ): any {
-    if (!schema) {
+    if (schema === false) {
+      schema = { not: {} };
+    } else if (!schema) {
       return {};
     }
 
@@ -446,7 +448,7 @@ export class CipSpecificationGenerator {
     const expanded: any = { ...schema };
 
     if (isRoot) {
-      expanded.$id = `http://system.catalog/schemas/#/components/schemas/${schemaName || schema.title || "Schema"}`;
+      expanded.$id ??= `http://system.catalog/schemas/#/components/schemas/${schemaName || schema.title || "Schema"}`;
       expanded.$schema = "http://json-schema.org/draft-07/schema#";
     }
 

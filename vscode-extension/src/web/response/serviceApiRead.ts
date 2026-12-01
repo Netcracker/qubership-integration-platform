@@ -413,10 +413,25 @@ async function findOperation(service: Uri, operationId: string): Promise<Operati
     }
     const operation = operations.find((entry) => entry?.id === operationId);
     if (operation) {
+      requireUniqueOperationIds(api, operations);
       return isApiFile(api)
         ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
         : await readHistoricalOperationInfo(api, operation);
     }
+  }
+}
+
+function requireUniqueOperationIds(api: ServiceFile, operations: Array<{ id?: unknown } | null>): void {
+  const ids = new Set<string>();
+  for (const operation of operations) {
+    const id = operation?.id;
+    if (typeof id !== "string") {
+      continue;
+    }
+    if (ids.has(id)) {
+      throw new Error(`Duplicate operation ID "${id}" in API "${api.document.id}" (${api.uri.path})`);
+    }
+    ids.add(id);
   }
 }
 
@@ -443,6 +458,8 @@ async function parseOperations(api: ServiceFile | undefined): Promise<SystemOper
   if (!Array.isArray(operations) || operations.length === 0) {
     return [];
   }
+
+  requireUniqueOperationIds(api, operations);
 
   const protoPaths = isApiFile(api) && api.document.content.specificationType === "protobuf"
     ? await readProtoPaths(api)
