@@ -18,7 +18,6 @@ package org.qubership.integration.platform.engine.configuration;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.rabbitmq.client.LongString;
-import org.jetbrains.annotations.NotNull;
 import org.postgresql.jdbc.PgArray;
 import org.qubership.integration.platform.engine.camel.components.rabbitmq.serializers.LongStringSerializer;
 import org.qubership.integration.platform.engine.camel.processors.serializers.PgArraySerializer;
@@ -37,7 +36,7 @@ import tools.jackson.databind.module.SimpleModule;
 public class MapperConfiguration {
     @Bean(name = {"objectMapper", "jsonMapper"})
     public ObjectMapper objectMapper() {
-        return buildObjectMapper();
+        return buildObjectMapper(false);
     }
 
     @Bean("checkpointMapper")
@@ -45,22 +44,10 @@ public class MapperConfiguration {
         return buildObjectMapper(true);
     }
 
-    @NotNull
-    private static ObjectMapper buildObjectMapper() {
-        SimpleModule serializeModule = new SimpleModule();
-        serializeModule.addSerializer(LongString.class, new LongStringSerializer(LongString.class));
-        serializeModule.addSerializer(PgArray.class, new PgArraySerializer(PgArray.class));
-        return buildObjectMapper(false, serializeModule);
-    }
-
     private static ObjectMapper buildObjectMapper(boolean allowEmptyBeans) {
         SimpleModule serializeModule = new SimpleModule();
         serializeModule.addSerializer(LongString.class, new LongStringSerializer(LongString.class));
         serializeModule.addSerializer(PgArray.class, new PgArraySerializer(PgArray.class));
-        return buildObjectMapper(allowEmptyBeans, serializeModule);
-    }
-
-    private static ObjectMapper buildObjectMapper(boolean allowEmptyBeans, SimpleModule serializeModule) {
         JsonMapper.Builder builder = JsonMapper.builder()
                 .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                 .enable(SerializationFeature.INDENT_OUTPUT)
