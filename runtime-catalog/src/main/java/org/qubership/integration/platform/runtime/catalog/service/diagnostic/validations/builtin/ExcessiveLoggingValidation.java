@@ -18,9 +18,9 @@ package org.qubership.integration.platform.runtime.catalog.service.diagnostic.va
 
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
+import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulService;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
-import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.model.diagnostic.ValidationImplementationType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;

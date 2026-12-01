@@ -12,9 +12,9 @@ public interface ChainRuntimeConfiguration {
 
     SessionLogDetails getSessionLogDetails();
 
-    boolean isDptEventsEnabled();
+    Boolean getDptEventsEnabled();
 
-    boolean isMaskingEnabled();
+    Boolean getMaskingEnabled();
 
     Collection<MaskedField> getMaskedFields();
 }

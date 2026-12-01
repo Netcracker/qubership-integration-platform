@@ -1,0 +1,209 @@
+package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.tuple.Pair;
+import org.jetbrains.annotations.Nullable;
+import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
+import org.qubership.integration.platform.chain.model.runtimecfg.*;
+import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
+import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
+import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
+import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
+import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.ActionLog;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.EntityType;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
+import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
+import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
+
+@Slf4j
+@Service
+public class ChainRuntimeConfigurationService {
+    private static final String WAIT_TIMEOUT_STRING = "20s";
+    private static final String DEFAULT_CONSUL_SETTING_KEY = "default-settings";
+    private static final ChainRuntimeConfiguration DEFAULT_CHAIN_RUNTIME_CONFIGURATION =
+        ChainRuntimeConfigurationImpl.builder()
+            .sessionsLoggingLevel(SessionsLoggingLevel.OFF)
+            .logLoggingLevel(LogLoggingLevel.ERROR)
+            .logPayload(Set.of(LogPayload.HEADERS, LogPayload.PROPERTIES))
+            .dptEventsEnabled(false)
+            .maskingEnabled(true)
+            .sessionLogDetails(SessionLogDetails.OFF)
+            .maskedFields(Collections.emptySet())
+            .build();
+
+    private record VersionedValue<T>(T value, long version) {}
+
+    private VersionedValue<Map<String, VersionedValue<ChainRuntimeConfiguration>>> cache
+        = new VersionedValue<>(Collections.emptyMap(), 0L);
+
+    private final ChainFinderService chainFinderService;
+    private final ConsulClient consulClient;
+    private final ObjectMapper objectMapper;
+    private final ActionsLogService actionLogger;
+    private final ConsulKeysProperties consulKeysProperties;
+    private final ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
+
+    @Autowired
+    public ChainRuntimeConfigurationService(
+        ChainFinderService chainFinderService,
+        ConsulClient consulClient,
+        @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
+        ActionsLogService actionLogger,
+        ConsulKeysProperties consulKeysProperties,
+        ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner
+    ) {
+        this.chainFinderService = chainFinderService;
+        this.consulClient = consulClient;
+        this.objectMapper = objectMapper;
+        this.actionLogger = actionLogger;
+        this.consulKeysProperties = consulKeysProperties;
+        this.chainRuntimeConfigurationCombiner = chainRuntimeConfigurationCombiner;
+    }
+
+    public ChainRuntimeConfigurations getRuntimeConfigurations(String chainId) {
+        ensureChainExists(chainId);
+        return ChainRuntimeConfigurations.builder()
+            .fallbackDefault(DEFAULT_CHAIN_RUNTIME_CONFIGURATION)
+            .consulDefault(getFromCache(DEFAULT_CONSUL_SETTING_KEY))
+            .custom(getFromCache(chainId))
+            .build();
+    }
+
+    public ChainRuntimeConfiguration getEffectiveRuntimeConfiguration(String chainId) {
+        ChainRuntimeConfigurations chainRuntimeConfigurations = getRuntimeConfigurations(chainId);
+        return chainRuntimeConfigurationCombiner.merge(
+            chainRuntimeConfigurations.getFallbackDefault(),
+            chainRuntimeConfigurations.getConsulDefault(),
+            chainRuntimeConfigurations.getCustom()
+        );
+    }
+
+    public void updateRuntimeConfiguration(
+        String chainId,
+        ChainRuntimeConfiguration chainRuntimeConfiguration
+    ) {
+        Chain chain = chainFinderService.findById(chainId);
+        writeConfiguration(chainId, chainRuntimeConfiguration);
+        logAction(chain, LogOperation.CREATE_OR_UPDATE);
+    }
+
+    public void deleteRuntimeConfiguration(String chainId) {
+        consulClient.deleteKey(buildChainRuntimeConfigKey(chainId));
+    }
+
+    // Consul is not transactional: a rolled-back deletion must keep the properties of the chains it restores.
+    @TransactionalEventListener
+    public void onChainsDeleted(ChainsDeletedEvent event) {
+        event.chainIds().forEach(this::deleteRuntimeConfiguration);
+    }
+
+    public Map<String, ChainRuntimeConfiguration> getCachedConfigurations() {
+        return cache.value().entrySet().stream().collect(Collectors.toMap(
+            Map.Entry::getKey,
+            entry -> entry.getValue().value())
+        );
+    }
+
+    public void updateRuntimeConfigurationCache() {
+        Pair<Long, List<KeyResponse>> response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
+            false, cache.version(), WAIT_TIMEOUT_STRING);
+        long version = response.getLeft();
+        boolean hasChanges = version != cache.version();
+        if (!hasChanges) {
+            return;
+        }
+        cache = new VersionedValue<>(
+            response.getRight().stream()
+                .map(this::processKeyResponse)
+                .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
+                .collect(Collectors.toMap(Pair::getKey, Pair::getValue)),
+            version
+        );
+    }
+
+    private Pair<String, VersionedValue<ChainRuntimeConfiguration>> processKeyResponse(KeyResponse keyResponse) {
+        String chainId = parseChainId(keyResponse);
+        if (isNull(chainId)) {
+            log.debug("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
+            return Pair.of(null, null);
+        }
+        String value = keyResponse.getDecodedValue();
+        try {
+            ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(value, ChainRuntimeConfiguration.class);
+            return Pair.of(chainId, new VersionedValue<>(chainRuntimeConfiguration, keyResponse.getModifyIndex()));
+        } catch (Exception e) {
+            log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
+            return Pair.of(chainId, cache.value().get(chainId));
+        }
+    }
+
+    private @Nullable String parseChainId(KeyResponse k) {
+        String[] keys = k.getKey().split("/");
+        int keyIndex = getKeyIndex(keys, consulKeysProperties.getRuntimeConfigurations());
+        int chainIdTargetIndex = keyIndex + 2;
+        boolean keyIsValid = keyIndex != -1 && keys.length > chainIdTargetIndex && StringUtils.isNotEmpty(keys[chainIdTargetIndex]);
+        return keyIsValid ? keys[chainIdTargetIndex] : null;
+    }
+
+    private int getKeyIndex(String[] keys, String targetKey) {
+        int startIndex = -1;
+        for (int i = 0; i < keys.length; i++) {
+            String key = keys[i];
+            if (("/" + key).equals(targetKey)) {
+                startIndex = i;
+                break;
+            }
+        }
+        return startIndex;
+    }
+
+    private void ensureChainExists(String chainId) {
+        chainFinderService.findById(chainId);
+    }
+
+    private ChainRuntimeConfiguration getFromCache(String chainId) {
+        return Optional.ofNullable(cache.value().get(chainId)).map(VersionedValue::value).orElse(null);
+    }
+
+    private void writeConfiguration(
+        String chainId,
+        ChainRuntimeConfiguration chainRuntimeConfiguration
+    ) {
+        consulClient.createOrUpdateKV(buildChainRuntimeConfigKey(chainId), chainRuntimeConfiguration);
+    }
+
+    private String buildRuntimeConfigKeyPrefix() {
+        return consulKeysProperties.getPrefix()
+            + consulKeysProperties.getEngineConfigRoot()
+            + consulKeysProperties.getRuntimeConfigurations()
+            + consulKeysProperties.getChains();
+    }
+
+    private String buildChainRuntimeConfigKey(String chainId) {
+        return buildRuntimeConfigKeyPrefix() + "/" + chainId;
+    }
+
+    private void logAction(Chain chain, LogOperation operation) {
+        actionLogger.logAction(ActionLog.builder()
+            .entityType(EntityType.CHAIN_RUNTIME_PROPERTIES)
+            .parentType(EntityType.CHAIN)
+            .parentId(chain.getId())
+            .parentName(chain.getName())
+            .operation(operation)
+            .build());
+    }
+}

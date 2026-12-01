@@ -14,7 +14,7 @@ public class ChainRuntimeConfigurationImpl implements ChainRuntimeConfiguration 
     private LogLoggingLevel logLoggingLevel;
     private Set<LogPayload> logPayload;
     private SessionLogDetails sessionLogDetails;
-    private boolean dptEventsEnabled;
-    private boolean maskingEnabled;
+    private Boolean dptEventsEnabled;
+    private Boolean maskingEnabled;
     private Collection<MaskedField> maskedFields;
 }

@@ -42,6 +42,7 @@ import org.qubership.integration.platform.runtime.catalog.service.filter.complex
 import org.qubership.integration.platform.runtime.catalog.service.filter.complex.LoggingFilter;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 import org.qubership.integration.platform.runtime.catalog.service.migration.element.MigrationContext;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.ChainUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -76,7 +77,7 @@ public class ChainService extends ChainBaseService {
     private final ElementService elementService;
     private final DeploymentService deploymentService;
     private final RuntimeDeploymentService runtimeDeploymentService;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final ActionsLogService actionLogger;
     private final ChainFilterSpecificationBuilder chainFilterSpecificationBuilder;
     private final AuditingHandler auditingHandler;
@@ -96,7 +97,7 @@ public class ChainService extends ChainBaseService {
             @Lazy DeploymentService deploymentService,
             RuntimeDeploymentService runtimeDeploymentService,
             ActionsLogService actionLogger,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             ChainFilterSpecificationBuilder chainFilterSpecificationBuilder,
             AuditingHandler auditingHandler,
             ChainFinderService chainFinderService,
@@ -115,7 +116,7 @@ public class ChainService extends ChainBaseService {
         this.deploymentService = deploymentService;
         this.runtimeDeploymentService = runtimeDeploymentService;
         this.actionLogger = actionLogger;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.chainFilterSpecificationBuilder = chainFilterSpecificationBuilder;
         this.auditingHandler = auditingHandler;
         this.chainFinderService = chainFinderService;
@@ -266,7 +267,7 @@ public class ChainService extends ChainBaseService {
 
         chains = new ChainStatusFilters(runtimeDeploymentService).apply(chains, filters);
         chains = new ElementFilter().apply(chains, filters);
-        chains = new LoggingFilter(chainRuntimePropertiesService).apply(chains, filters);
+        chains = new LoggingFilter(chainRuntimeConfigurationService).apply(chains, filters);
 
         return chains;
     }
