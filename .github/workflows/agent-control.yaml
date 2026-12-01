@@ -2,6 +2,7 @@ name: QIP agent control
 run-name: >-
   ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request &&
       github.event.comment.user.type == 'User' &&
+      github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
       (startsWith(github.event.comment.body, '/agent revise ') || github.event.comment.body == '/agent revise') &&
       format('qip-agent-revise|{0}|{1}', github.event.issue.number, github.event.comment.id) ||
       format('QIP agent control | {0}', github.event.pull_request.title || github.event.issue.title || inputs.operation || github.event_name) }}
@@ -96,9 +97,11 @@ jobs:
       ${{ vars.AGENT_ENABLED == 'true' && github.event_name != 'pull_request' &&
           inputs.operation != 'check' && inputs.operation != 'prewarm-revision-cache' &&
           (github.event_name != 'issues' || (github.event.sender.type == 'User' &&
+            github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN &&
             (github.event.action == 'edited' || github.event.label.name == 'ready-for-agent'))) &&
           (github.event_name != 'issue_comment' ||
            (!github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+            github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
             (contains(fromJSON('["/agent fix","/agent status","/agent stop","/agent resume","/agent retry"]'), github.event.comment.body) ||
              startsWith(github.event.comment.body, '/agent answer ')))) &&
           (github.event_name != 'workflow_run' ||
@@ -190,6 +193,7 @@ jobs:
     if: >-
       ${{ github.event_name == 'issue_comment' && vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
           github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
+          github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&
           (startsWith(github.event.comment.body, '/agent revise ') || github.event.comment.body == '/agent revise') &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     concurrency:
@@ -252,7 +256,8 @@ jobs:
   docs-command:
     if: >-
       ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request == null &&
-          github.event.comment.user.type == 'User' && github.event.comment.body == '/agent docs' &&
+          github.event.comment.user.type == 'User' &&
+          github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN && github.event.comment.body == '/agent docs' &&
           vars.AGENT_DOCS_ENABLED == 'true' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     permissions:

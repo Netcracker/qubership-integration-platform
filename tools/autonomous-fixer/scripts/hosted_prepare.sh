@@ -89,7 +89,8 @@ bootstrap_pid=$!
 
 provisioner="$trusted/tools/autonomous-fixer/scripts/hosted_provision.mjs"
 if [[ -n "${QIP_PUBLIC_MAVEN_REPOSITORY:-}" ]]; then
-    printf '%s\n' 'Revision preparation uses the restored Maven cache and public repositories. Run QIP agent revision cache on the default branch if a private dependency is missing.'
+    printf '%s %s\n' 'Revision preparation uses the restored Maven cache and public repositories.' \
+        'Select prewarm-revision-cache in QIP agent control on the default branch if a private dependency is missing.'
     MAVEN_ARGS="$maven_args" node --experimental-transform-types "$provisioner" stand "$candidate" 2>&1 | tee "$hosted/preparation/stand.log"
 else
     MAVEN_ARGS="$maven_args" MAVEN_GITHUB_USERNAME="$maven_user" MAVEN_GITHUB_PASSWORD="$maven_token" \

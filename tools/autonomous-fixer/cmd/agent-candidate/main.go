@@ -50,9 +50,15 @@ func run(ctx context.Context, args []string) error {
 		if err := fixer.DecodeJSON([]byte(*patchScope), &paths); err != nil {
 			return fmt.Errorf("invalid --scope-paths-json: %w", err)
 		}
-		patch, err := hc.RecoveryPatch(ctx, *workspace, *base, paths)
-		if err != nil || len(patch) == 0 {
+		patch, omitted, err := hc.RecoveryPatch(ctx, *workspace, *base, paths)
+		if err != nil {
 			return err
+		}
+		if omitted > 0 {
+			fmt.Fprintf(os.Stderr, "Recovery excluded %d of the changed paths under the scope policy.\n", omitted)
+		}
+		if len(patch) == 0 {
+			return nil
 		}
 		return writeNewFile(*output, func(file *os.File) error {
 			_, err := file.Write(patch)

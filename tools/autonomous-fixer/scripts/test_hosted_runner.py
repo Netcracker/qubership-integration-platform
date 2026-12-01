@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 from urllib.request import Request
 
 import hosted_issue
@@ -307,22 +308,15 @@ class HostedProgressTest(unittest.TestCase):
                     }
                 )
             )
+            child = Mock(spec=subprocess.Popen, returncode=7)
+            child.poll.side_effect = [None, None, 7]
+            child.wait.side_effect = [subprocess.TimeoutExpired("worker", 60), 7]
             log = io.StringIO()
-            with subprocess.Popen(
-                [sys.executable, "-c", "import time; time.sleep(.15); exit(7)"]
-            ) as child:
-                with contextlib.redirect_stdout(log):
-                    self.assertEqual(
-                        hosted_launch.wait_with_progress(child, hosted, 0.01), 7
-                    )
-            lines = log.getvalue().splitlines()
-            self.assertGreater(len(lines), 1)
-            self.assertEqual(
-                set(lines),
-                {
-                    "author | last event: tool use at 10:01:02 UTC | shell command in progress"
-                },
-            )
+            with contextlib.redirect_stdout(log):
+                self.assertEqual(hosted_launch.wait_with_progress(child, hosted), 7)
+
+            heartbeat = "author | last event: tool use at 10:01:02 UTC | shell command in progress"
+            self.assertEqual(log.getvalue().splitlines(), [heartbeat, heartbeat])
 
 
 class HostedRunnerTest(unittest.TestCase):

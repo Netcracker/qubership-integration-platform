@@ -135,9 +135,9 @@ maintainer's permission and publishes with the configured account.
 
 Human reviewers can append documentation-only corrections to the published branch. The gate and merge reconciliation check ancestry and the complete PR file list, including rename origins. The original candidate identity remains recorded, with the later merge head marked separately; added commits are an observation, not automatically a classifier error. A rewritten unrelated head or a product-code change needs separate validation.
 
-When a publisher-owned documentation PR merges into the default branch, **Reconcile merged documentation** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge workflow uses default-branch code and no model credentials.
+When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials.
 
-The workflow updates the issue and its project item once. If a merge check fails, inspect the workflow log and use the manual `reconcile` operation after resolving the failure.
+The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
 
 `docs-feedback import --run <completed-directory> --output <new-record.json>` validates a completed archive. `docs-feedback adjudicate` adds an explicit later judgment with actor, basis and evidence. `summary` separates independent observations of one dataset case from corrections to the same observation. Human and model judgments remain separate. Records use the current `docs-feedback-v2` schema and never overwrite earlier exports. Standalone downloaded archives can be validated after controlled path relocation; relocated resume chains need their original evidence layout.
 

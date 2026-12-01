@@ -152,7 +152,7 @@ def last_opencode_error(data):
             elif message.startswith("Session interrupted: "):
                 result["reason"] = "session-interrupted"
             else:
-                lowered = message.lower().encode()
+                lowered = message.lower().encode(errors="replace")
                 signals = [
                     signal
                     for marker, signal in STDERR_SIGNALS.items()

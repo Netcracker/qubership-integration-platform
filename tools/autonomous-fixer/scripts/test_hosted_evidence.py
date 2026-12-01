@@ -170,6 +170,24 @@ class HostedEvidenceTest(unittest.TestCase):
                     },
                 )
 
+    def test_stages_failure_with_an_unpaired_surrogate_in_the_error_message(self):
+        step = "result/step-0001-author"
+        self.file(
+            f"{step}/process.json", b'{"ExitCode":1,"Classification":"process_error"}'
+        )
+        self.file(
+            f"{step}/stdout.jsonl",
+            b'{"type":"error","error":{"message":"\\ud800 private text"}}\n',
+        )
+
+        hosted_evidence.stage(self.hosted, self.archive)
+
+        diagnostic = json.loads(
+            (self.archive / step / "runtime-failure.json").read_text()
+        )
+        self.assertEqual(diagnostic["stdout"]["last_error"], {"type": "unknown"})
+        self.assertEqual(diagnostic["reason"], "unknown")
+
     def test_exports_separate_provider_timelines_for_author_attempts(self):
         for n in (1, 2):
             self.file(

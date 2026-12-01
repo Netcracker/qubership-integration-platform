@@ -55,6 +55,10 @@ func gitWithEnv(ctx context.Context, dir, index string, input []byte, environmen
 }
 
 func Pack(ctx context.Context, workspace, base string) (Candidate, error) {
+	return pack(ctx, workspace, base, nil)
+}
+
+func pack(ctx context.Context, workspace, base string, include func(string) bool) (Candidate, error) {
 	c := Candidate{Version: 1, BaseSHA: base}
 	if !sha.MatchString(base) {
 		return c, fmt.Errorf("invalid base commit")
@@ -68,6 +72,13 @@ func Pack(ctx context.Context, workspace, base string) (Candidate, error) {
 		for _, p := range strings.Split(string(data), "\x00") {
 			if p != "" {
 				paths[p] = true
+			}
+		}
+	}
+	if include != nil {
+		for path := range paths {
+			if !include(path) {
+				delete(paths, path)
 			}
 		}
 	}
@@ -110,32 +121,40 @@ func Pack(ctx context.Context, workspace, base string) (Candidate, error) {
 	return c, nil
 }
 
-// RecoveryPatch returns a Git patch against base for regular-file changes within scope, or nil for a clean checkout.
-func RecoveryPatch(ctx context.Context, workspace, base string, scope []string) ([]byte, error) {
-	candidate, err := Pack(ctx, workspace, base)
+// RecoveryPatch returns a Git patch against base and the count of changed paths excluded by the scope policy.
+// The patch contains regular-file changes and is nil when no changes qualify.
+func RecoveryPatch(ctx context.Context, workspace, base string, scope []string) ([]byte, int, error) {
+	omitted := 0
+	candidate, err := pack(ctx, workspace, base, func(path string) bool {
+		if len(fixer.CheckPaths([]string{path}, scope, false)) == 0 {
+			return true
+		}
+		omitted++
+		return false
+	})
 	if errors.Is(err, errNoChanges) {
-		return nil, nil
+		return nil, omitted, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, omitted, err
 	}
 	if err := Validate(candidate, base, scope); err != nil {
-		return nil, err
+		return nil, omitted, err
 	}
 	tree, err := candidateTree(ctx, workspace, candidate)
 	if err != nil {
-		return nil, err
+		return nil, omitted, err
 	}
 	diff, err := git(ctx, workspace, "", nil, "diff-tree", "-r", "--binary", "--full-index", "--no-color",
 		"--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
 	if err != nil {
-		return nil, err
+		return nil, omitted, err
 	}
 	patch := append([]byte("Base-Commit: "+base+"\n\n"), diff...)
 	if len(patch) > fixer.MaxHostedCandidateBytes {
-		return nil, fmt.Errorf("the recovery patch exceeds the hosted artifact limit")
+		return nil, omitted, fmt.Errorf("the recovery patch exceeds the hosted artifact limit")
 	}
-	return patch, nil
+	return patch, omitted, nil
 }
 
 func Read(path, digest string) (Candidate, error) {

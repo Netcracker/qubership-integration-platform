@@ -19,7 +19,7 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `QIP_AGENT_REVIEW_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_REVIEW_EFFORT` (default) | `xhigh` |
 | `AGENT_USE_ORG_BOT` | Set to `true` to publish from the organization account. |
-| `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. |
+| `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. The fixer skips commands, issue events and submitted reviews from this login before allocating a runner. |
 | `AGENT_AUTO_PUBLISH` | Set to `true` for label-to-draft-PR operation. Leave unset for manual publication of the selected worker run and attempt. |
 
 | Repository secret | Where it is used |
@@ -65,7 +65,11 @@ The root `provider-usage.json` holds the billed totals across unique generations
 
 If OpenCode exits with an error, open `result/step-0001-author/runtime-failure.json` in the same artifact. It records the exit code and recognized diagnostics from the captured output, including the terminal event's timestamp, HTTP status and retry delay when present. An unrecognized cause is reported as unknown.
 
-If a failed worker left a valid set of changes, download `agent-hosted-recovery-<run-id>-<run-attempt>`. Its `candidate.patch` starts with a `Base-Commit` line. To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`. The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
+If a failed worker left changes within the admitted scope, download `agent-hosted-recovery-<run-id>-<run-attempt>`.
+The recovery step logs the count of changed paths excluded by the scope policy.
+The artifact's `candidate.patch` starts with a `Base-Commit` line.
+To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
+The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
 
 The draft PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the draft says so and links to the worker evidence. A publication retry keeps edits to an existing draft description.
 
