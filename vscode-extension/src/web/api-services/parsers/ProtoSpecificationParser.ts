@@ -67,7 +67,7 @@ export class ProtoSpecificationParser {
       return true;
     };
     const serviceOwners = new Map<protobuf.Service, ProtoFilePackage>();
-    const rootCandidates = new Map<string, ProtoFilePackage>();
+    let primary: { path: string; owner: ProtoFilePackage } | undefined;
 
     for (const [filename, text] of documents) {
       const { parsed, owner } = this.parseFile(text, root);
@@ -87,8 +87,8 @@ export class ProtoSpecificationParser {
       for (const service of this.collectServices(root)) {
         if (!serviceOwners.has(service)) {
           serviceOwners.set(service, owner);
-          if (service.methodsArray.length > 0) {
-            rootCandidates.set(filename, owner);
+          if (service.methodsArray.length > 0 && (!primary || filename < primary.path)) {
+            primary = { path: filename, owner };
           }
         }
       }
@@ -99,25 +99,24 @@ export class ProtoSpecificationParser {
         "Proto specification must declare at least one service definition",
       );
     }
-    if (rootCandidates.size === 0) {
+    if (!primary) {
       throw new Error(
         "Proto specification must declare at least one RPC method",
       );
     }
 
     root.resolveAll();
-    const rootPath = [...rootCandidates.keys()].sort()[0];
     const services = Array.from(serviceOwners, ([service, owner]) =>
       this.convertService(service, owner),
     );
-    const { packageName, javaPackage } = rootCandidates.get(rootPath)!;
+    const { packageName, javaPackage } = primary.owner;
 
     return {
       type: "PROTO",
       packageName,
       package: packageName,
       javaPackage,
-      rootPath,
+      rootPath: primary.path,
       services,
       typeDefinitions: ProtoTypeDefinitionBuilder.build(root),
     };

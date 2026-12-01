@@ -621,18 +621,21 @@ export class SpecificationProcessorService {
     }
     const independentRoots = rpcFiles.filter((file) => !imported.has(file));
     const roots = independentRoots.length ? independentRoots : rpcFiles;
-    const versions = new Map<string, File[]>();
+    const versions = new Map<string, [File, ...File[]]>();
     for (const root of roots) {
       const version = await this.extractVersionFromFile(root, cache);
-      const entry = versions.get(version) ?? [];
-      entry.push(root);
-      versions.set(version, entry);
+      const entry = versions.get(version);
+      if (entry) {
+        entry.push(root);
+      } else {
+        versions.set(version, [root]);
+      }
     }
 
     const importsByRoot = new Map<File, File[]>();
     for (const versionRoots of versions.values()) {
       const primary = versionRoots.reduce((first, file) =>
-        normalizePath(file.name) < normalizePath(first.name) ? file : first);
+        normalizePath(file.name) < normalizePath(first.name) ? file : first, versionRoots[0]);
       const sources = files.filter((file) => versionRoots.some((root) => sourcesByRoot.get(root)?.has(file)));
       importsByRoot.set(primary, sources);
     }

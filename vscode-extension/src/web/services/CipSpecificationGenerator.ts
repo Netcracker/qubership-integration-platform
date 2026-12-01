@@ -2,6 +2,13 @@ import { CIP_SCHEMA_URLS } from "./cipSchemas";
 import { OPENAPI_HTTP_METHODS, type OpenApiOperationLocation } from "../api-services/parsers/parserTypes";
 import { SUBSCHEMA_KEYWORDS } from "../api-services/parsers/openApiSubschemaKeywords";
 
+function compareMediaTypes(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+}
+
 export class CipSpecificationGenerator {
   private static buildSpecification(
     specId: string,
@@ -303,7 +310,7 @@ export class CipSpecificationGenerator {
     );
     if (requestBody?.content) {
       // Sort content types for consistent order
-      const sortedContentTypes = Object.keys(requestBody.content).sort();
+      const sortedContentTypes = Object.keys(requestBody.content).sort(compareMediaTypes);
 
       for (const contentType of sortedContentTypes) {
         const content = requestBody.content[contentType] as any;
@@ -350,7 +357,7 @@ export class CipSpecificationGenerator {
 
         if (response.content) {
           // Sort content types for consistent order
-          const sortedContentTypes = Object.keys(response.content).sort();
+          const sortedContentTypes = Object.keys(response.content).sort(compareMediaTypes);
 
           for (const contentType of sortedContentTypes) {
             const content = response.content[contentType] as any;
