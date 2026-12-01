@@ -78,7 +78,7 @@ Engineering and pre-ready triage run in these workflows.
 | `.github/workflows/agent-outcome.yaml` | Records the final patch comparison when an engineering PR closes. |
 | `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |
 
-Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins and `AGENT_SCOPE_PATHS` as comma-separated permitted product paths. An empty or malformed allowlist denies every actor. Missing or invalid scope prevents execution. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.
+Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins. An empty or malformed allowlist denies every actor. New tasks default to the QIP product modules, end-to-end tests, and shared root build files. Set `AGENT_SCOPE_PATHS` to a comma-separated list to override that scope. Invalid settings block new tasks. Existing tasks keep their assigned paths. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.
 
 Trusted engineering jobs use the configured publisher credential to read repository variables before admission and publication. Grant Variables read access to `GH_ACCESS_TOKEN` in organization mode or to `AGENT_PUBLICATION_TOKEN` on a standalone repository.
 The worker receives the configured values through the workflow environment. [GitHub repository variables API](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable)

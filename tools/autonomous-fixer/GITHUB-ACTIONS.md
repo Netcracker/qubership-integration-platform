@@ -13,7 +13,7 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `AGENT_ENABLED` | `true` |
 | `AGENT_MODE` | `hosted`. The default is the model-free `fake` worker. |
 | `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer and stop work |
-| `AGENT_SCOPE_PATHS` | Paths the candidate may change, including relevant tests. For a UI issue, for example, use `ui,e2e` if both are in scope. |
+| `AGENT_SCOPE_PATHS` | Optional comma-separated paths for new tasks. Defaults to the QIP product modules, including help, infrastructure and end-to-end tests, plus the root Maven, npm and Lombok build files. Set `ui,e2e` to limit changes to the UI and its end-to-end tests. |
 | `QIP_AGENT_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_EFFORT` (default) | `high` |
 | `QIP_AGENT_REVIEW_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
