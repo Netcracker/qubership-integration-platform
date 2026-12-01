@@ -2,7 +2,6 @@ package org.qubership.integration.platform.runtime.catalog.adapters;
 
 import org.qubership.integration.platform.chain.impl.LabelImpl;
 import org.qubership.integration.platform.chain.model.*;
-import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -70,11 +69,6 @@ public class SnapshotAdapter implements Snapshot {
     public Optional<Element> getReuseSwimlane() {
         return Optional.ofNullable(snapshot.getReuseSwimlane())
             .map(ChainElementAdapter::new);
-    }
-
-    @Override
-    public Collection<MaskedField> getMaskedFields() {
-        return snapshot.getMaskedFields().stream().<MaskedField>map(MaskedFieldAdapter::new).toList();
     }
 
     @Override

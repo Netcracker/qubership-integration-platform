@@ -4,7 +4,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.Label;
-import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Dependency;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Folder;
@@ -89,22 +88,6 @@ class SnapshotAdapterTest {
 
         assertEquals(2, adapter.getLabels().size());
         assertTrue(adapter.getLabels().stream().map(Label::getName).toList().containsAll(List.of("label-a", "label-b")));
-    }
-
-    @DisplayName("Should wrap masked fields")
-    @Test
-    void shouldWrapMaskedFields() {
-        Chain chain = Chain.builder().id("chain-1").build();
-        Snapshot snapshot = Snapshot.builder().id("snap-1").chain(chain).build();
-        snapshot.addMaskedField(org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField.builder()
-                .id("mf-1")
-                .name("secret")
-                .build());
-
-        SnapshotAdapter adapter = new SnapshotAdapter(snapshot);
-
-        assertEquals(1, adapter.getMaskedFields().size());
-        assertEquals("secret", adapter.getMaskedFields().stream().findFirst().map(MaskedField::getName).orElseThrow());
     }
 
     @DisplayName("Should wrap its own default and reuse swimlanes when present")

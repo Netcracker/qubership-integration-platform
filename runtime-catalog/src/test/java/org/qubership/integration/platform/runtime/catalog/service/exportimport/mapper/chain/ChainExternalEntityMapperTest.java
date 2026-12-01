@@ -8,14 +8,12 @@ import org.qubership.integration.platform.chain.impl.ConnectionImpl;
 import org.qubership.integration.platform.chain.impl.ElementImpl;
 import org.qubership.integration.platform.chain.impl.FolderImpl;
 import org.qubership.integration.platform.chain.impl.LabelImpl;
-import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
 import org.qubership.integration.platform.chain.model.Connection;
 import org.qubership.integration.platform.chain.model.Label;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalContentEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.DependencyExternalEntity;
-import org.qubership.integration.platform.io.model.exportimport.chain.MaskedFieldExternalEntity;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ChainElementsExternalMapperEntity;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ChainExternalMapperEntity;
@@ -23,7 +21,6 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.ChainLabel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Dependency;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Folder;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ContainerChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.SwimlaneChainElement;
@@ -212,30 +209,6 @@ class ChainExternalEntityMapperTest {
                 "Imported labels must not be marked technical");
         assertTrue(result.getLabels().stream().allMatch(label -> label.getChain() == result),
                 "Every imported label must reference the resulting chain");
-    }
-
-    @DisplayName("Import should turn each masked-field name into a MaskedField bound to the chain")
-    @Test
-    void shouldImportMaskedFieldsBoundToChain() {
-        ChainExternalContentEntity content = ChainExternalContentEntity.builder()
-                .maskedFields(Set.of(
-                        new MaskedFieldExternalEntity(null, "password"),
-                        new MaskedFieldExternalEntity(null, "token")))
-                .build();
-        ChainExternalEntity externalEntity = ChainExternalEntity.builder()
-                .id("chain-1")
-                .name("Payments")
-                .content(content)
-                .build();
-
-        Chain result = mapper.toInternalEntity(mapperEntity(externalEntity));
-
-        Set<String> maskedNames = result.getMaskedFields().stream()
-                .map(MaskedField::getName)
-                .collect(Collectors.toSet());
-        assertEquals(Set.of("password", "token"), maskedNames);
-        assertTrue(result.getMaskedFields().stream().allMatch(field -> field.getChain() == result),
-                "Every masked field must reference the resulting chain");
     }
 
     @DisplayName("Import should clear overriddenByChainId when the content is not marked as overridden")
@@ -452,9 +425,6 @@ class ChainExternalEntityMapperTest {
         importChain.setLabels(content.getLabels() == null
                 ? List.of()
                 : content.getLabels().stream().map(name -> (Label) new LabelImpl(name, false)).toList());
-        importChain.setMaskedFields(content.getMaskedFields() == null
-                ? List.of()
-                : content.getMaskedFields().stream().<org.qubership.integration.platform.chain.model.runtimecfg.MaskedField>map(this::toModelMaskedField).toList());
         importChain.setElements(new ArrayList<>());
         importChain.setConnections(content.getDependencies() == null
                 ? List.of()
@@ -467,13 +437,6 @@ class ChainExternalEntityMapperTest {
             importChain.setReuseSwimlane(modelElement(content.getReuseSwimlaneId()));
         }
         return importChain;
-    }
-
-    private MaskedFieldImpl toModelMaskedField(MaskedFieldExternalEntity external) {
-        MaskedFieldImpl maskedField = new MaskedFieldImpl();
-        maskedField.setId(external.getId());
-        maskedField.setName(external.getName());
-        return maskedField;
     }
 
     private ConnectionImpl toConnection(DependencyExternalEntity dependency) {
