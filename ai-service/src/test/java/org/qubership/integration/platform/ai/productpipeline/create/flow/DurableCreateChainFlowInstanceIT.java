@@ -98,6 +98,9 @@ class DurableCreateChainFlowInstanceIT {
   @BeforeEach
   void keepScriptedWaitsActive() {
     when(tasks.stillWaiting(any())).thenReturn(true);
+    var claims = new ProvidedIdsFlowTasks(mock(ProductPipelineRunSupport.class));
+    when(tasks.acceptCommand(any(), any()))
+        .thenAnswer(call -> claims.acceptCommand(call.getArgument(0), call.getArgument(1)));
   }
 
   @Test
