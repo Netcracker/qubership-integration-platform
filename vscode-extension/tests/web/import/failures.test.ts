@@ -2,16 +2,9 @@
 // router over the Jest fake of `vscode`, as `tests/web/import/soap.test.ts` drives a successful
 // SOAP import.
 //
-// The split this file pins: `runImport` catches everything and resolves with
-// `{ id, specificationGroupId, done: true, warningMessage }`, so a refusal reaches the caller as an
-// exception only where it is raised ahead of `runImport`. Three messages reject, and each has a
-// case here: `Invalid import request: …` and `System with id … not found` in
-// `importSpecificationGroup`, and `Specification group with id … not found` in
-// `importSpecification`. A case that expected a rejection for any other refusal would assert a
-// behavior the code does not have.
-// `window.showErrorMessage` is the other half of the answer, and for a resolving refusal it is the
-// only thing the user sees, so each case asserts the text it received.
-//
+// Once an import ID exists, refusals return a terminal result that polling can retrieve. The
+// webview shows the failure reason and lets the user correct the input. Request validation and
+// service or group lookup can also reject before an import ID exists.
 import type { ExtensionContext, Uri } from "vscode";
 import * as yaml from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -48,6 +41,14 @@ function importGroup(
   systemId = SERVICE_ID,
 ) {
   return postImportGroup(serviceFileUri, { systemId, name: GROUP_NAME, files });
+}
+
+function pollImport(serviceFileUri: Uri, importId: string) {
+  return getApiResponse(
+    { type: "getImportSpecificationResult", payload: { importId } } as any,
+    serviceFileUri,
+    {} as ExtensionContext,
+  );
 }
 
 describe("a refused specification import", () => {
@@ -134,9 +135,13 @@ describe("a refused specification import", () => {
       const result = await importGroup(serviceFileUri, files);
 
       const message = `Files "${files[0].name}" and "${files[1].name}" use different API formats. Import each format separately.`;
+      await expect(pollImport(serviceFileUri, result.id)).resolves.toEqual({
+        ...result,
+        errorMessage: message,
+      });
       expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
       expect(workspaceTree()).toEqual(seeded);
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("refuses OpenAPI and AsyncAPI over HTTP in one group", async () => {
@@ -169,8 +174,12 @@ describe("a refused specification import", () => {
       ]);
 
       const message = 'Files "orders-kafka.yaml" and "orders-amqp.yaml" use different API protocols. Select files for one protocol.';
+      await expect(pollImport(serviceFile, result.id)).resolves.toEqual({
+        ...result,
+        errorMessage: message,
+      });
       expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
       expect(workspaceTree()).toEqual(before);
     });
 
@@ -187,15 +196,11 @@ describe("a refused specification import", () => {
         // Empty, not the group id: `runImport` raised this before the group was created.
         specificationGroupId: "",
         done: true,
+        errorMessage: "Unsupported specification format: unable to detect protocol",
         warningMessage: "Unsupported specification format: unable to detect protocol",
       });
       expect(workspaceTree()).toEqual(seeded);
-      // Twice: `runImport` shows the message itself and then throws, and its `catch` shows the
-      // message it built from that exception.
-      expect(errorMessagesShown()).toEqual([
-        "Unsupported specification format: unable to detect protocol",
-        "Unsupported specification format: unable to detect protocol",
-      ]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("when a .zip is posted, which no picker in this context offers", async () => {
@@ -217,15 +222,11 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
+        errorMessage: "Unsupported specification format: unable to detect protocol",
         warningMessage: "Unsupported specification format: unable to detect protocol",
       });
       expect(workspaceTree()).toEqual(seeded);
-      // Twice, as for any undetected protocol: `runImport` shows the message and then throws, and
-      // its `catch` shows the message it built from that exception.
-      expect(errorMessagesShown()).toEqual([
-        "Unsupported specification format: unable to detect protocol",
-        "Unsupported specification format: unable to detect protocol",
-      ]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("when the service protocol differs from the imported one", async () => {
@@ -244,10 +245,11 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("when an IMPLEMENTED service does not allow the imported protocol", async () => {
@@ -269,10 +271,11 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
     });
   });
 
@@ -290,9 +293,10 @@ describe("a refused specification import", () => {
         // The group id, not an empty string: the group was created before the write failed.
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(
@@ -312,7 +316,7 @@ describe("a refused specification import", () => {
       // a WSDL with nothing in it, and the import wrote the whole tree — a specification with an
       // empty operation list, its group file and the source copy — and reported neither an error
       // nor a warning. The route out is the one the proto case below takes: `runImport` turns the
-      // parser's text into the `warningMessage` and the dialog before writing any files.
+      // parser's text into the error returned to the webview before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
       const result = await importGroup(serviceFileUri, [
@@ -325,9 +329,10 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(
@@ -338,7 +343,7 @@ describe("a refused specification import", () => {
 
     test("a proto with a syntax error reaches the user as the parser's own message", async () => {
       // `createOperationsFromFile` rethrows, `processSpecificationFiles` does not catch, and
-      // `runImport` turns the parser's text into the `warningMessage`. The group id is already on
+      // The import result carries the parser's error. The group id is already on
       // the result. The parser fails before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
@@ -351,9 +356,10 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(["services", SERVICE_DIR, SERVICE_FILE].sort());

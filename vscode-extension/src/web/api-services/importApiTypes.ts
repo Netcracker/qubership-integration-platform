@@ -1,5 +1,6 @@
 export type ImportSpecificationResult = {
   id: string;
+  errorMessage?: string;
   warningMessage?: string;
   done: boolean;
   specificationGroupId: string;

@@ -43,7 +43,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
-import { test, expect } from "../../support/vscode-guard.js";
+import { test, expect, extensionHostErrors, withAnyStack } from "../../support/vscode-guard.js";
 import { ChainGraphPage } from "../../pages/ChainGraphPage.js";
 import { TableView } from "../../pages/TableView.js";
 import type { VsCodePage } from "../../pages/VsCodePage.js";
@@ -236,6 +236,52 @@ test.describe("service editor", () => {
     expect(messages.answered()).toEqual(
       expect.arrayContaining(["getSpecApiFiles", "readSpecificationFileContent", "importSpecificationGroup", "importSpecification", "getImportSpecificationResult"]),
     );
+  });
+
+  test("a mixed-format import can be corrected in the same dialog", async ({ vscode, expectConsoleError }) => {
+    const group = "widgets-openapi-32";
+    const openapi = {
+      name: "widgets-32.openapi.yaml",
+      mimeType: "text/yaml",
+      buffer: Buffer.from(fixture("apis/widgets-v2.openapi.yaml").replace("openapi: 3.0.3", "openapi: 3.2.0")),
+    };
+    const graphql = {
+      name: "status.graphql",
+      mimeType: "text/plain",
+      buffer: Buffer.from(fixture("services/fae20000-0000-4000-8000-000000000000/resources/source-status/status.graphql")),
+    };
+    const reason = 'Files "widgets-32.openapi.yaml" and "status.graphql" use different API formats. Import each format separately.';
+    for (const error of extensionHostErrors("[SpecificationImportService] Specification import failed:", `Error: ${reason}`)) {
+      expectConsoleError(withAnyStack(error));
+    }
+
+    await vscode.open();
+    await vscode.openFile(EXTERNAL);
+    const { webview } = vscode;
+    const table = new TableView(webview);
+    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByTestId("api-specs-add-group").click();
+    const dialog = webview.getByRole("dialog", { name: "Add Specification Group" });
+    await dialog.getByRole("tab", { name: "From File" }).click();
+    const input = dialog.locator("input[type=file]");
+    await input.setInputFiles([openapi, graphql]);
+    const name = dialog.getByRole("textbox", { name: "Enter group name" });
+    await name.fill(group);
+    const add = dialog.getByRole("button", { name: "Add", exact: true });
+    await add.click();
+    await expect(webview.getByText(reason, { exact: true })).toBeVisible();
+    await expect(webview.getByText("Request failed", { exact: true })).toHaveCount(1);
+    await expect(name).toHaveValue(group);
+    await expect(table.row(group)).toHaveCount(0);
+
+    await input.setInputFiles(openapi);
+    await add.click();
+    await expect(dialog).toBeHidden();
+    await expect(webview.getByText("Import completed with warnings", { exact: true })).toBeVisible();
+    await expect(webview.getByText("OpenAPI 3.2.0 imported with the 3.1 parser. 3.2-only features may be dropped.", { exact: true })).toBeVisible();
+    await table.row(group).getByText(group, { exact: true }).click();
+    await table.row("2.0.0").getByText("2.0.0", { exact: true }).click();
+    await expect(table.row("listWidgets")).toBeVisible();
   });
 
   test("an OpenAPI folder resolves same-named nested schemas", async ({ vscode }, testInfo) => {

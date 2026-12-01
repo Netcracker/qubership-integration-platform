@@ -385,7 +385,7 @@ content:
 
     expect(first.warningMessage).toBeUndefined();
     expect(second.warningMessage).toBe('Version "1.1" already exists in API group "Payments"');
-    expect(errorMessagesShown()).toEqual([second.warningMessage]);
+    expect(errorMessagesShown()).toEqual([]);
     expect(workspaceTree()[SOURCE_V2_FILE]).toBe(source("1.1", "First response"));
     expect(parse(workspaceTree()[GROUP_FILE]).content.apis).toEqual([API_V2_ID]);
   });

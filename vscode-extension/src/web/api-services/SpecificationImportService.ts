@@ -1,4 +1,4 @@
-import { Uri, window } from "vscode";
+import { Uri } from "vscode";
 import * as yaml from "yaml";
 import { SpecificationTypeDetector, type SourceProtocol } from "../services/SpecificationTypeDetector";
 import {
@@ -168,6 +168,7 @@ export class SpecificationImportService {
   }): Promise<ImportSpecificationResult> {
     const importId = crypto.randomUUID();
     let specificationGroupId = params.specificationGroupIdHint || "";
+    this.progressTracker.startImportSession(importId, specificationGroupId);
 
     try {
       const files = await this.convertSerializedFilesToFiles(
@@ -179,10 +180,7 @@ export class SpecificationImportService {
       const importingProtocol =
         await this.detectImportingProtocol(extractedFiles, contentCache);
       if (!importingProtocol) {
-        const errorMessage =
-          "Unsupported specification format: unable to detect protocol";
-        window.showErrorMessage(errorMessage);
-        throw new Error(errorMessage);
+        throw new Error("Unsupported specification format: unable to detect protocol");
       }
       validateAllowedSystemProtocol(params.system.type, importingProtocol);
       const systemProtocol = this.convertToApiSpecificationType(
@@ -196,8 +194,6 @@ export class SpecificationImportService {
       const specificationGroup =
         await params.specificationGroupResolver(importingProtocol);
       specificationGroupId = specificationGroup.id;
-
-      this.progressTracker.startImportSession(importId, specificationGroup.id);
 
       const { resolveApiId, resolveOperationId } = await this.specificationGroupService.prepareVersionImport(params.systemId, specificationGroup);
 
@@ -252,16 +248,17 @@ export class SpecificationImportService {
         `[SpecificationImportService] Specification import failed:`,
         error,
       );
-      const warningMessage = this.buildImportErrorMessage(error);
-      window.showErrorMessage(warningMessage);
+      const errorMessage = this.buildImportErrorMessage(error);
       const result: ImportSpecificationResult = {
         id: importId,
         specificationGroupId,
         done: true,
-        warningMessage: warningMessage,
+        errorMessage,
+        // Keep the failure reason for clients that only read warningMessage.
+        warningMessage: errorMessage,
       };
 
-      this.progressTracker.failImportSession(importId, warningMessage);
+      this.progressTracker.completeImportSession(importId, result);
       return result;
     }
   }
@@ -274,11 +271,13 @@ export class SpecificationImportService {
   ): Promise<ImportSpecificationResult> {
     const result = this.progressTracker.getImportSession(importId);
     if (!result) {
+      const errorMessage = `Import session ${importId} not found. It may have expired or been cleaned up.`;
       return {
         id: importId,
         done: true,
         specificationGroupId: "",
-        warningMessage: `Import session ${importId} not found. It may have expired or been cleaned up.`,
+        errorMessage,
+        warningMessage: errorMessage,
       };
     }
     return result;

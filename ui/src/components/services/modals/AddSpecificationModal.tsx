@@ -149,15 +149,13 @@ const AddSpecificationModal: React.FC<Props> = ({
 
   const pollStatus = async (importId: string) => {
     while (true) {
-      try {
-        const result = await api.getImportSpecificationResult(importId);
-        if (result.done) {
-          setProgressText("Import complete");
-          return result;
-        }
-      } catch (e: unknown) {
-        handleError(e, "Failed to get import status");
-        throw e;
+      const result = await api.getImportSpecificationResult(importId);
+      if (result.errorMessage) {
+        throw new Error(result.errorMessage);
+      }
+      if (result.done) {
+        setProgressText("Import complete");
+        return result;
       }
       await new Promise((res) => setTimeout(res, POLLING_INTERVAL));
     }

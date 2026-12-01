@@ -121,12 +121,13 @@ describe("the import session the webview polls", () => {
       {} as ExtensionContext,
     );
 
+    const errorMessage = "Import session no-such-import not found. It may have expired or been cleaned up.";
     expect(polled).toEqual({
       id: "no-such-import",
       specificationGroupId: "",
       done: true,
-      warningMessage:
-        "Import session no-such-import not found. It may have expired or been cleaned up.",
+      errorMessage,
+      warningMessage: errorMessage,
     });
   });
 });
@@ -150,14 +151,15 @@ describe("a specification imported into a group that already exists", () => {
       {} as ExtensionContext,
     );
 
-    const warningMessage = 'Version "1.0.0" already exists in API group "orders"';
+    const errorMessage = 'Version "1.0.0" already exists in API group "orders"';
     expect(result).toEqual({
       id: frozenId(4),
       specificationGroupId: GROUP_ID,
       done: true,
-      warningMessage,
+      errorMessage,
+      warningMessage: errorMessage,
     });
-    expect(errorMessagesShown()).toEqual([warningMessage]);
+    expect(errorMessagesShown()).toEqual([]);
     expect(workspaceTree()).toEqual(before);
     expect(frozen.issued).toEqual([frozenId(1), frozenId(2), frozenId(3), frozenId(4)]);
   });
