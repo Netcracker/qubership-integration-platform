@@ -50,7 +50,8 @@ func (s *actionSession) completion(ctx context.Context) error {
 		}
 		expected := s.adapter.expected(*execution)
 		expected.RunID, expected.RunAttempt = runID, int(attempt)
-		if !MatchWorkerRun(run, expected) || (execution.Run != nil && *execution.Run != (RunIdentity{RunID: runID, RunAttempt: int(attempt)})) {
+		retry := execution.Mode == "hosted" && execution.Run != nil && execution.Run.RunID == runID && int(attempt) > execution.Run.RunAttempt
+		if !MatchWorkerRun(run, expected) || (execution.Run != nil && !retry && *execution.Run != (RunIdentity{RunID: runID, RunAttempt: int(attempt)})) {
 			return fmt.Errorf("the selected run does not match the recorded execution")
 		}
 		if run.Status == "completed" {

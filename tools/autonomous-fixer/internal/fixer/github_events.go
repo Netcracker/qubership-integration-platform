@@ -41,18 +41,19 @@ type Comment struct {
 	UpdatedAt string     `json:"updated_at"`
 }
 type WorkflowRun struct {
-	ID             int64      `json:"id"`
-	RunAttempt     int        `json:"run_attempt"`
-	WorkflowID     int64      `json:"workflow_id"`
-	HeadRepository Repository `json:"head_repository"`
-	Event          string     `json:"event"`
-	Path           string     `json:"path"`
-	HeadSHA        string     `json:"head_sha"`
-	HeadBranch     string     `json:"head_branch"`
-	DisplayTitle   string     `json:"display_title"`
-	Status         string     `json:"status"`
-	Conclusion     string     `json:"conclusion"`
-	CreatedAt      string     `json:"created_at"`
+	TriggeringActor GitHubUser `json:"triggering_actor"`
+	ID              int64      `json:"id"`
+	RunAttempt      int        `json:"run_attempt"`
+	WorkflowID      int64      `json:"workflow_id"`
+	HeadRepository  Repository `json:"head_repository"`
+	Event           string     `json:"event"`
+	Path            string     `json:"path"`
+	HeadSHA         string     `json:"head_sha"`
+	HeadBranch      string     `json:"head_branch"`
+	DisplayTitle    string     `json:"display_title"`
+	Status          string     `json:"status"`
+	Conclusion      string     `json:"conclusion"`
+	CreatedAt       string     `json:"created_at"`
 }
 type GitHubPayload struct {
 	Repository  Repository                 `json:"repository"`

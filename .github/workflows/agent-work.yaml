@@ -63,7 +63,8 @@ jobs:
   admit:
     if: >-
       ${{ vars.AGENT_ENABLED == 'true' &&
-          github.event_name == 'workflow_dispatch' && inputs.auto_pr == '' && inputs.auto_request == '' &&
+          github.event_name == 'workflow_dispatch' && (inputs.mode != 'hosted' || github.run_attempt == 1) &&
+          inputs.auto_pr == '' && inputs.auto_request == '' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -161,7 +162,7 @@ jobs:
     needs: [admit, admit-revision]
     if: >-
       ${{ !cancelled() && vars.AGENT_ENABLED == 'true' &&
-          (needs.admit.outputs.admitted == 'true' ||
+          ((needs.admit.outputs.admitted == 'true' && (inputs.mode != 'hosted' || github.run_attempt == 1)) ||
             (needs.admit-revision.outputs.admitted == 'true' && github.run_attempt == 1)) &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
@@ -381,7 +382,9 @@ jobs:
   notify:
     needs: [admit, work]
     if: >-
-      ${{ always() && needs.admit.outputs.admitted == 'true' && vars.AGENT_ENABLED == 'true' &&
+      ${{ always() && vars.AGENT_ENABLED == 'true' &&
+          (needs.admit.outputs.admitted == 'true' || (github.run_attempt > 1 && github.event_name == 'workflow_dispatch' &&
+            inputs.mode == 'hosted' && inputs.issue != '' && inputs.auto_pr == '')) &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

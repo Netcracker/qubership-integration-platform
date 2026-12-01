@@ -32,7 +32,12 @@ for new issue comments, labels, branches, and PRs. Existing GitHub Actions comme
 original author when the fixer edits them. Actions still uses its workflow token to dispatch
 work. Grant the organization token Variables read access. Trusted jobs reread the settings before admission
 and publication. Initial fixes and revisions share a workflow queue before admission.
-The worker prepares its checkpoint on the runner that consumes it. Finish active engineering runs and their PRs
+The worker prepares its checkpoint on the runner that consumes it.
+
+For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
+The controller checks the failed attempt, current issue, settings, and operator before dispatching a fresh worker.
+The rerun notifies the controller. The replacement execution appears as a separate Actions run with its own admission and checkpoint. A stop, a changed issue,
+or an outstanding product decision still requires action on the issue. PR revisions use their existing revision flow. Finish active engineering runs and their PRs
 before changing the organization login or turning organization mode off. Model jobs receive neither the organization's publication credential nor the project PAT.
 See [documentation credentials](DOCS-GITHUB.md#repository-setup) before changing the publisher.
 
