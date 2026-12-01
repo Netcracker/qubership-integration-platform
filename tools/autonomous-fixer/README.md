@@ -76,11 +76,12 @@ Engineering and pre-ready triage run in these workflows.
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
 | `.github/workflows/agent-ci.yaml` | Reports CI and batches actionable failures with requested review changes for the current PR head. |
 | `.github/workflows/agent-outcome.yaml` | Records the final patch comparison when an engineering PR closes. |
-| `.github/workflows/agent-pre-ready.yaml` | Offers read-only triage on issue opening and in authorized manual runs |
+| `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |
 
 Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins and `AGENT_SCOPE_PATHS` as comma-separated permitted product paths. An empty or malformed allowlist denies every actor. Missing or invalid scope prevents execution. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.
 
-The controller reads `AGENT_ENABLED` and `AGENT_ALLOWED_ACTORS` before each transition. In organization account mode, it uses `GH_ACCESS_TOKEN`. Otherwise, set the repository secret `AGENT_VARIABLES_READ_TOKEN`. The token needs Variables read access on this repository. [GitHub repository variables API](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable)
+Trusted engineering jobs use the configured publisher credential to read repository variables before admission and publication. Grant Variables read access to `GH_ACCESS_TOKEN` in organization mode or to `AGENT_PUBLICATION_TOKEN` on a standalone repository.
+The worker receives the configured values through the workflow environment. [GitHub repository variables API](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable)
 
 The CLI supports `demo`, `authorize`, `route`, `control`, `admit`, `work`, and `publish`. `authorize` checks the pre-ready workflow operators against the job's allowlist. `route` selects supported events and checkpoint downloads. `control` applies commands or completed-run observations. `admit` records run admission. `work` writes checkpoint metadata to `AGENT_CHECKPOINT_PATH`. `publish` authorizes publication of the selected hosted artifact. In fake mode publication stays disabled.
 

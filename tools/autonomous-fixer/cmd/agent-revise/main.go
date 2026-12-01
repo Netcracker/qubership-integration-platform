@@ -18,17 +18,17 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/hostedrevision"
 )
 
-func controller(ctx context.Context) (*hostedrevision.Controller, error) {
-	token, reader := os.Getenv("GITHUB_TOKEN"), os.Getenv("AGENT_VARIABLES_READ_TOKEN")
-	if token == "" || reader == "" {
-		return nil, fmt.Errorf("the revision requires GITHUB_TOKEN and AGENT_VARIABLES_READ_TOKEN")
+func controller(ctx context.Context, worker bool) (*hostedrevision.Controller, error) {
+	token := os.Getenv("GITHUB_TOKEN")
+	if token == "" {
+		return nil, fmt.Errorf("the revision requires GITHUB_TOKEN")
 	}
 	repo := os.Getenv("GITHUB_REPOSITORY")
 	client, err := fixer.EngineeringClientFromEnv(repo, token, "")
 	if err != nil {
 		return nil, err
 	}
-	variables, err := fixer.NewGitHubClient(repo, reader, nil, "")
+	variables, err := fixer.EngineeringVariables(repo, "", worker)
 	if err != nil {
 		return nil, err
 	}
@@ -84,7 +84,7 @@ func run(ctx context.Context, args []string) error {
 	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish") {
 		return fmt.Errorf("usage: agent-revise admit|work|publish")
 	}
-	c, err := controller(ctx)
+	c, err := controller(ctx, args[0] == "work")
 	if err != nil {
 		return err
 	}

@@ -30,16 +30,16 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return fmt.Errorf("INPUT_PULL_REQUEST must be a positive pull request number")
 	}
-	token, reader := os.Getenv("GITHUB_TOKEN"), os.Getenv("AGENT_VARIABLES_READ_TOKEN")
-	if token == "" || reader == "" {
-		return fmt.Errorf("automatic follow-up requires GITHUB_TOKEN and AGENT_VARIABLES_READ_TOKEN")
+	token := os.Getenv("GITHUB_TOKEN")
+	if token == "" {
+		return fmt.Errorf("automatic follow-up requires GITHUB_TOKEN")
 	}
 	repo := os.Getenv("GITHUB_REPOSITORY")
 	client, err := fixer.EngineeringClientFromEnv(repo, token, "")
 	if err != nil {
 		return err
 	}
-	variables, err := fixer.NewGitHubClient(repo, reader, nil, "")
+	variables, err := fixer.EngineeringVariables(repo, "", false)
 	if err != nil {
 		return err
 	}

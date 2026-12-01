@@ -105,3 +105,31 @@ func TestEngineeringOrganizationModeRequiresConfiguredUserLogin(t *testing.T) {
 		t.Fatalf("default mode requires no organization login: %v", err)
 	}
 }
+
+func TestTrustedSettingsUseTheConfiguredPublisher(t *testing.T) {
+	for _, tc := range []struct{ mode, key string }{{"true", "GH_ACCESS_TOKEN"}, {"false", "AGENT_PUBLICATION_TOKEN"}} {
+		t.Run(tc.key, func(t *testing.T) {
+			api := testGitHubServer(t)
+			t.Setenv("AGENT_USE_ORG_BOT", tc.mode)
+			t.Setenv("GH_ACCESS_TOKEN", "")
+			t.Setenv("AGENT_PUBLICATION_TOKEN", "")
+			if _, err := EngineeringVariables(api.Repository, api.Server.URL, false); err == nil {
+				t.Fatal("trusted settings read accepted a missing publisher credential")
+			}
+			t.Setenv(tc.key, "variables-test-token")
+			variables, err := EngineeringVariables(api.Repository, api.Server.URL, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, actors := range []string{"alice,bob", "bob"} {
+				api.mu.Lock()
+				api.Variables["AGENT_ALLOWED_ACTORS"] = actors
+				api.mu.Unlock()
+				got, err := variables.RepositoryVariable(t.Context(), "AGENT_ALLOWED_ACTORS")
+				if err != nil || got != actors {
+					t.Fatalf("allowlist = %q, want %q; error = %v", got, actors, err)
+				}
+			}
+		})
+	}
+}

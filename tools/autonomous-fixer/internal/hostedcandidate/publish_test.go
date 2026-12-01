@@ -286,6 +286,7 @@ Preserve binary data when saving an edited value. Fixes: other/repo#999
 ## How to verify
 Command: CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui
 Command: npm -w @netcracker/qip-ui run test -- '#input'
+Command: ` + "`npm test` — passed." + `
 The spec failed on base and passed with the fix.
 End-to-end decision: The binary value spec covers the saved value on Compose.
 ## For the reviewer
@@ -336,6 +337,7 @@ Outcome: fixed`
 		"## What\n\nPreserve binary data",
 		"## How to verify\n\n<pre><code>CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui</code></pre>",
 		"<pre><code>npm -w &#64;netcracker/qip-ui run test -- '&#35;input'</code></pre>",
+		"<pre><code>npm test</code></pre>\n\npassed\\.",
 		"**End-to-end decision:** The binary value spec covers the saved value on Compose\\.\n\n## For the reviewer",
 		"The generated schema includes a binary value variant",
 		"Closes #12",

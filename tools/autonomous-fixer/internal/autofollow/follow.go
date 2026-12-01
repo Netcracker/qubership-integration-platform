@@ -42,16 +42,17 @@ type Report struct {
 }
 
 type controller struct {
-	client, variables *fixer.GitHubClient
-	options           Options
-	repo              fixer.Repository
-	authors           fixer.EngineeringAuthors
-	pr                agentpr.PullRequest
-	state             *fixer.State
-	issue             fixer.Issue
+	client    *fixer.GitHubClient
+	variables fixer.RepositoryVariables
+	options   Options
+	repo      fixer.Repository
+	authors   fixer.EngineeringAuthors
+	pr        agentpr.PullRequest
+	state     *fixer.State
+	issue     fixer.Issue
 }
 
-func Reconcile(ctx context.Context, client, variables *fixer.GitHubClient, options Options) (Report, error) {
+func Reconcile(ctx context.Context, client *fixer.GitHubClient, variables fixer.RepositoryVariables, options Options) (Report, error) {
 	c := controller{client: client, variables: variables, options: options}
 	report := Report{PullRequest: options.PullRequest, Status: "ineligible"}
 	if client == nil || variables == nil || options.PullRequest <= 0 {
