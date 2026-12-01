@@ -34,6 +34,7 @@ import org.codehaus.groovy.control.CompilationFailedException;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
+import org.qubership.integration.platform.engine.camel.components.rabbitmq.RabbitMqSnapshotRetryCompatibility;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
@@ -611,7 +612,8 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
 
         deploymentProcessingService.processAfterContextCreated(context, deploymentInfo, deploymentConfiguration);
 
-        this.loadRoutes(context, configurationXml, GroovyLanguageWithResettableCache.bindTo(context));
+        this.loadRoutes(context, configurationXml, deploymentConfiguration.getProperties(),
+            GroovyLanguageWithResettableCache.bindTo(context));
         return context;
     }
 
@@ -654,6 +656,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     private void loadRoutes(
         SpringCamelContext context,
         String xmlConfiguration,
+        List<ElementProperties> properties,
         GroovyLanguageWithResettableCache groovyLanguage
     ) throws Exception {
         if (log.isDebugEnabled()) {
@@ -663,6 +666,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         byte[] configurationBytes = xmlConfiguration.getBytes();
         ByteArrayInputStream configInputStream = new ByteArrayInputStream(configurationBytes);
         RoutesDefinition routesDefinition = loadRoutesDefinition(context, configInputStream);
+        RabbitMqSnapshotRetryCompatibility.apply(routesDefinition, properties);
 
         // xml routes must be marked as un-prepared as camel-core
         // must do special handling for XML DSL
