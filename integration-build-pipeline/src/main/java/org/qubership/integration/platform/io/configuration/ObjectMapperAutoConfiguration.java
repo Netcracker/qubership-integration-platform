@@ -1,6 +1,5 @@
 package org.qubership.integration.platform.io.configuration;
 
-import io.swagger.v3.core.util.Json;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
@@ -32,13 +31,11 @@ public class ObjectMapperAutoConfiguration {
             .build();
     }
 
-    /**
-     * The swagger-core OpenAPI mapper. The Swagger specification parser serializes schemas with it,
-     * so it must be the swagger-core mapper rather than the primary one.
-     */
     @Bean("openApiObjectMapper")
     @ConditionalOnMissingBean(name = "openApiObjectMapper")
-    public com.fasterxml.jackson.databind.ObjectMapper openApiObjectMapper() {
-        return Json.mapper();
+    public ObjectMapper openApiObjectMapper() {
+        return JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+            .build();
     }
 }
