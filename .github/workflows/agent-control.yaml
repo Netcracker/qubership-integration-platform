@@ -217,7 +217,7 @@ jobs:
       actions: write
       checks: read
       contents: read
-      issues: write
+      issues: read
       pull-requests: write
       statuses: read
     uses: ./.github/workflows/agent-ci.yaml
@@ -241,8 +241,7 @@ jobs:
       contents: read
       checks: read
       statuses: read
-      # The called workflow declares issues: write for its PR closure job.
-      issues: write
+      issues: read
       pull-requests: write
       actions: write
     uses: ./.github/workflows/agent-ci.yaml

@@ -206,8 +206,8 @@ jobs:
       actions: read
       checks: read
       contents: read
-      issues: write
-      pull-requests: read
+      issues: read
+      pull-requests: write
       statuses: read
     concurrency:
       group: qip-agent-outcome-${{ github.event.pull_request.number }}
