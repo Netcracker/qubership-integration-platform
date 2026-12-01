@@ -38,8 +38,10 @@ import org.qubership.integration.platform.io.readers.migrations.versions.strateg
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
+import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.model.system.SystemModelSource;
@@ -324,6 +326,109 @@ class ServiceDeserializerTest {
         assertEquals("historical-operation", oldSpec.getOperations().getFirst().getId());
         assertEquals(Map.of(), oldSpec.getOperations().getFirst().getRequestSchema());
         assertEquals(historical.getOperations().getFirst().getResponseSchemas(), oldSpec.getOperations().getFirst().getResponseSchemas());
+    }
+
+    @Test
+    void wsdlExportMatchesSavedSchemasWhenBindingsShareAnOperationName() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
+        Map<String, JsonNode> request = Map.of("body", yamlMapper.createObjectNode().put("type", "string"));
+        Map<String, JsonNode> response = Map.of("200", yamlMapper.createObjectNode().put("type", "boolean"));
+        saved.setRequestSchema(request);
+        saved.setResponseSchemas(response);
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+                wsdlCandidate("OtherRequest", Map.of(), response),
+                wsdlCandidate("OtherResponse", request, Map.of()),
+                wsdlCandidate("PaymentBinding", request, response)));
+
+        JsonNode operation = serializer.serialize(model).getObjectNode().at("/content/operations/0");
+        assertEquals(saved.getId(), operation.path("id").asText());
+        assertEquals("PaymentBinding", operation.path("binding").asText());
+        assertEquals("urn:payments", operation.path("bindingNamespace").asText());
+    }
+
+    private ParsedOperationImpl wsdlCandidate(String binding, Map<String, JsonNode> request, Map<String, JsonNode> response) {
+        return ParsedOperationImpl.builder().name("createPayment").requestSchema(request).responseSchemas(response)
+                .specification(yamlMapper.createObjectNode().put("binding", binding).put("bindingNamespace", "urn:payments"))
+                .build();
+    }
+
+    @Test
+    void ambiguousHistoricalWsdlKeepsItsSpecificationDocument() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+                wsdlCandidate("First", Map.of(), Map.of()), wsdlCandidate("Second", Map.of(), Map.of())));
+
+        JsonNode content = serializer.serialize(model).getObjectNode().path("content");
+        assertEquals(GROUP_ID, content.path("parentId").asText());
+        assertEquals(saved.getName(), content.at("/operations/0/specification/operationId").asText());
+    }
+
+    @Test
+    void wsdlExportRestoresTheBindingByNameForAnOpaqueId() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        saved.setId("imported-id");
+        saved.setSpecification(null);
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources()))
+                .thenReturn(List.of(wsdlCandidate("PaymentBinding", Map.of(), Map.of())));
+
+        JsonNode operation = serializer.serialize(model).getObjectNode().at("/content/operations/0");
+        assertEquals("imported-id", operation.path("id").asText());
+        assertEquals("PaymentBinding", operation.path("binding").asText());
+        assertEquals("SOAP", operation.path("protocol").asText());
+    }
+
+    @Test
+    void unreadableHistoricalWsdlKeepsTheSavedOperation() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources()))
+                .thenThrow(new SpecificationImportException("Invalid WSDL"));
+
+        JsonNode content = serializer.serialize(model).getObjectNode().path("content");
+        assertEquals(saved.getId(), content.at("/operations/0/id").asText());
+        assertEquals(GROUP_ID, content.path("parentId").asText());
+    }
+
+    @Test
+    void sharedArchivePathRequiresIdenticalSourceBytes() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        SpecificationSource first = model.getSpecificationSources().getFirst();
+        SpecificationSource second = model.getSpecificationSources().getLast();
+        first.setArchiveFilePath("shared/types.xsd");
+        second.setArchiveFilePath("shared/types.xsd");
+
+        assertThatThrownBy(() -> serializer.serialize(model)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("shared/types.xsd");
+        second.setSource(first.getSource());
+        assertEquals(1, serializer.serialize(model).getSpecificationSources().size());
+    }
+
+    @Test
+    void apiWithoutSourcesReportsItsId() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.setApi(true);
+        model.getSpecificationSources().clear();
+        assertThatThrownBy(() -> serializer.serialize(model)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(MODEL_ID);
+    }
+
+    @Test
+    void apiExportReadsTheSpecificationVersionFromTheRootSource() {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.getSpecificationSources().getFirst().setMainSource(false);
+        SpecificationSource root = model.getSpecificationSources().getLast();
+        root.setMainSource(true);
+        root.setSource("swagger: '2.0'");
+
+        assertEquals("2.0", serializer.serialize(model).getObjectNode().at("/content/specificationVersion").asText());
     }
 
     @Test

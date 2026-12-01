@@ -216,6 +216,24 @@ class OperationSchemaExtractorTest {
     }
 
     @Test
+    void apiWithNoSourcesReportsTheOperationWhenResolvingItsSchema() {
+        Operation operation = operation(true, null);
+        assertThatThrownBy(() -> extractor.resolve(operation)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("create-payment").hasMessageContaining("<missing>");
+    }
+
+    @Test
+    void missingProtobufSourceReportsItsArchivePathDuringLegacyExport() {
+        SystemModel model = model(true, OperationProtocol.GRPC);
+        model.addProvidedSpecificationSource(SpecificationSource.builder()
+                .name("types.proto").archiveFilePath("shared/types.proto").build());
+        model.addProvidedOperation(Operation.builder().id("payment").name("Create").build());
+
+        assertThatThrownBy(() -> extractor.resolveAll(model)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("payment").hasMessageContaining("Missing source file 'shared/types.proto'");
+    }
+
+    @Test
     void legacyExportCanReadAnOperationWithABrokenNeighbor() {
         Operation good = operation(true, SOURCE + """
                   /other:
