@@ -32,7 +32,6 @@ import org.qubership.integration.platform.runtime.catalog.model.deployment.updat
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Deployment;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Snapshot;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.DeploymentRouteMapper;
@@ -105,9 +104,8 @@ public class DeploymentBuilderService {
                             .containsCheckpointElements(containsCheckpointsElements(config.getProperties()))
                             .containsSchedulerElements(containsSchedulerElements(config.getProperties()))
                             .build())
-                    .maskedFields(chain.getMaskedFields().stream()
-                                    .map(MaskedField::getName)
-                                    .collect(Collectors.toSet()))
+                    // FIXME remove or leave empty?
+                    .maskedFields(Collections.emptySet())
                     .configuration(config)
                     .build());
         }

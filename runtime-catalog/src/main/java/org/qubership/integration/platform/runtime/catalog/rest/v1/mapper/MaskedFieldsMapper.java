@@ -18,29 +18,26 @@ package org.qubership.integration.platform.runtime.catalog.rest.v1.mapper;
 
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.masking.MaskedFieldDTO;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.masking.MaskedFieldsResponse;
-import org.qubership.integration.platform.runtime.catalog.util.MapperUtils;
 
-@Mapper(componentModel = "spring", uses = { MapperUtils.class })
+import java.util.Collection;
+import java.util.stream.Collectors;
+
+@Mapper(componentModel = "spring")
 public interface MaskedFieldsMapper {
-    @Mapping(source = "maskedFields", target = "fields")
-    MaskedFieldsResponse asResponse(Chain entity);
+    default MaskedFieldsResponse asResponse(Collection<MaskedField> entities) {
+        return new MaskedFieldsResponse(entities.stream()
+            .map(this::asDto).collect(Collectors.toSet()));
+    }
 
+    @Mapping(source = "name", target = "name")
+    @Mapping(source = "name", target = "id")
+    @Mapping(target = "createdBy", ignore = true)
+    @Mapping(target = "createdWhen", ignore = true)
+    @Mapping(target = "modifiedBy", ignore = true)
+    @Mapping(target = "modifiedWhen", ignore = true)
     MaskedFieldDTO asDto(MaskedField entity);
-
-    @Mapping(source = "chain", target = "chain")
-    @Mapping(source = "dto.name", target = "name")
-    @Mapping(source = "dto.createdBy", target = "createdBy")
-    @Mapping(source = "dto.createdWhen", target = "createdWhen")
-    @Mapping(source = "dto.modifiedBy", target = "modifiedBy")
-    @Mapping(source = "dto.modifiedWhen", target = "modifiedWhen")
-    @Mapping(target = "id", ignore = true)
-    @Mapping(target = "description", ignore = true)
-    MaskedField asEntity(Chain chain, MaskedFieldDTO dto);
-
-    MaskedField asEntity(MaskedFieldDTO dto);
 
 }

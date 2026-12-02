@@ -1,13 +1,17 @@
 package org.qubership.integration.platform.chain.impl.runtimecfg;
 
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 import org.qubership.integration.platform.chain.model.runtimecfg.*;
 
 import java.util.Collection;
 import java.util.Set;
 
 @Data
+@NoArgsConstructor
+@AllArgsConstructor
 @Builder(toBuilder = true)
 public class ChainRuntimeConfigurationImpl implements ChainRuntimeConfiguration {
     private SessionsLoggingLevel sessionsLoggingLevel;
@@ -17,4 +21,6 @@ public class ChainRuntimeConfigurationImpl implements ChainRuntimeConfiguration 
     private Boolean dptEventsEnabled;
     private Boolean maskingEnabled;
     private Collection<MaskedField> maskedFields;
+
+    public static class ChainRuntimeConfigurationImplBuilder implements ChainRuntimeConfigurationBuilder {}
 }

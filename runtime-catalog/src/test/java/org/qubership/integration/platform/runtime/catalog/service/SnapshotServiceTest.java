@@ -84,8 +84,6 @@ class SnapshotServiceTest {
     @Mock
     private ElementPropertiesVerificationService elementPropertiesVerificationService;
     @Mock
-    private MaskedFieldsService maskedFieldsService;
-    @Mock
     private TransactionHandler transactionHandler;
     @Mock
     private SnapshotWriterFactory snapshotWriterFactory;
@@ -99,7 +97,7 @@ class SnapshotServiceTest {
         service = new SnapshotService(
                 snapshotRepository, elementRepository, chainRepository, elementService, chainFinderService,
                 dependencyRepository, deploymentService, self, actionLogger, elementPropertiesVerificationService,
-                maskedFieldsService, transactionHandler, snapshotWriterFactory);
+                transactionHandler, snapshotWriterFactory);
     }
 
     @Test

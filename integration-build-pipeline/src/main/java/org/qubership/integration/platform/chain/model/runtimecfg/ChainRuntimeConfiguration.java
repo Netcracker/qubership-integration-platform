@@ -17,4 +17,24 @@ public interface ChainRuntimeConfiguration {
     Boolean getMaskingEnabled();
 
     Collection<MaskedField> getMaskedFields();
+
+    ChainRuntimeConfigurationBuilder toBuilder();
+
+    interface ChainRuntimeConfigurationBuilder {
+        ChainRuntimeConfigurationBuilder sessionsLoggingLevel(SessionsLoggingLevel sessionsLoggingLevel);
+
+        ChainRuntimeConfigurationBuilder logLoggingLevel(LogLoggingLevel logLoggingLevel);
+
+        ChainRuntimeConfigurationBuilder logPayload(Set<LogPayload> logPayload);
+
+        ChainRuntimeConfigurationBuilder sessionLogDetails(SessionLogDetails sessionLogDetails);
+
+        ChainRuntimeConfigurationBuilder dptEventsEnabled(Boolean dptEventsEnabled);
+
+        ChainRuntimeConfigurationBuilder maskingEnabled(Boolean maskingEnabled);
+
+        ChainRuntimeConfigurationBuilder maskedFields(Collection<MaskedField> maskedFields);
+
+        ChainRuntimeConfiguration build();
+    }
 }

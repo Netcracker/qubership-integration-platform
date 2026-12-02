@@ -140,7 +140,7 @@ public class ConsulClient {
     }
 
     public void checkAndSetKV(String key, Object value, long index) {
-        HttpEntity<Object> entity = new HttpEntity<>(buildCommonHeaders());
+        HttpEntity<Object> entity = new HttpEntity<>(value, buildCommonHeaders());
         ResponseEntity<String> response = restTemplate.exchange(
             consulUrl + CONSUL_KV_PATH + key + CONSUL_KV_CAS_PARAMS,
             HttpMethod.PUT,

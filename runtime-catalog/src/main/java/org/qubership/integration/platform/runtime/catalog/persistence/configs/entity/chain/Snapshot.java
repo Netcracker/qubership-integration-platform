@@ -73,12 +73,6 @@ public class Snapshot extends AbstractEntity {
     private SwimlaneChainElement reuseSwimlane;
 
     @Builder.Default
-    @OnDelete(action = OnDeleteAction.CASCADE)
-    @OneToMany(mappedBy = "snapshot", fetch = FetchType.LAZY, cascade = { PERSIST, MERGE, REFRESH, DETACH, REMOVE })
-    @Column
-    private Set<MaskedField> maskedFields = new LinkedHashSet<>();
-
-    @Builder.Default
     @OneToMany(mappedBy = "snapshot",
             orphanRemoval = true,
             cascade = {PERSIST, REMOVE, MERGE}
@@ -98,11 +92,6 @@ public class Snapshot extends AbstractEntity {
     public void addElement(ChainElement element) {
         getElements().add(element);
         element.setSnapshot(this);
-    }
-
-    public void addMaskedField(MaskedField maskedField) {
-        getMaskedFields().add(maskedField);
-        maskedField.setSnapshot(this);
     }
 
     public void clearLabels() {

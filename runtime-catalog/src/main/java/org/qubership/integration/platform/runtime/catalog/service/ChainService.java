@@ -70,7 +70,6 @@ public class ChainService extends ChainBaseService {
 
     private final ChainRepository chainRepository;
     private final ElementRepository elementRepository;
-    private final MaskedFieldRepository maskedFieldRepository;
     private final DependencyRepository dependencyRepository;
     private final ChainLabelsRepository chainLabelsRepository;
     private final FolderService folderService;
@@ -90,7 +89,6 @@ public class ChainService extends ChainBaseService {
             ChainRepository chainRepository,
             ElementService elementService,
             ElementRepository elementRepository,
-            MaskedFieldRepository maskedFieldRepository,
             DependencyRepository dependencyRepository,
             ChainLabelsRepository chainLabelsRepository,
             FolderService folderService,
@@ -108,7 +106,6 @@ public class ChainService extends ChainBaseService {
         super(chainRepository, elementService, contextBaseService);
         this.chainRepository = chainRepository;
         this.elementRepository = elementRepository;
-        this.maskedFieldRepository = maskedFieldRepository;
         this.dependencyRepository = dependencyRepository;
         this.chainLabelsRepository = chainLabelsRepository;
         this.folderService = folderService;
@@ -369,7 +366,6 @@ public class ChainService extends ChainBaseService {
         chainCopy.setLabels(chainLabelsCopy);
 
         chainCopy.getDependencies().forEach(dependencyRepository::saveEntity);
-        chainCopy.getMaskedFields().forEach(maskedFieldRepository::saveEntity);
         chainCopy.getElements().forEach(elementRepository::saveEntity);
         chainRepository.saveEntity(chainCopy);
         return chainCopy;

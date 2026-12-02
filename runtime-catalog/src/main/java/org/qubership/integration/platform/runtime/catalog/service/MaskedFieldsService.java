@@ -19,101 +19,97 @@ package org.qubership.integration.platform.runtime.catalog.service;
 import jakarta.persistence.EntityExistsException;
 import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.runtime.catalog.configuration.aspect.ChainModification;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.ActionLog;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.EntityType;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.MaskedFieldRepository;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 @Slf4j
 @Service
-@Transactional
+@Deprecated(since = "2027.1")
 public class MaskedFieldsService {
-    private static final String MASKED_FIELD_WITH_ID_NOT_FOUND_MESSAGE = "Can't find masked field with id: ";
+    private static final String MASKED_FIELD_EXISTS_MESSAGE = "Masked field already exists: ";
+    private static final String MASKED_FIELD_NOT_FOUND_MESSAGE = "Can't find masked field: ";
 
-    private final MaskedFieldRepository maskedRepository;
-    private final ActionsLogService actionLogger;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @Autowired
-    public MaskedFieldsService(MaskedFieldRepository maskedRepository,
-                               ActionsLogService actionLogger) {
-        this.maskedRepository = maskedRepository;
-        this.actionLogger = actionLogger;
+    public MaskedFieldsService(ChainRuntimeConfigurationService chainRuntimeConfigurationService) {
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
     }
 
-    public MaskedField findById(String fieldId) {
-        return maskedRepository.findById(fieldId).orElseThrow(() -> new EntityNotFoundException(MASKED_FIELD_WITH_ID_NOT_FOUND_MESSAGE + fieldId));
+    public Collection<MaskedField> getByChainId(String chainId) {
+        return chainRuntimeConfigurationService.getRuntimeConfiguration(chainId)
+            .map(ChainRuntimeConfiguration::getMaskedFields)
+            .orElse(Collections.emptyList());
     }
 
-    public MaskedField save(MaskedField maskedField) {
-        return maskedRepository.save(maskedField);
+    public MaskedField create(String chainId, String name) {
+        MaskedField newMaskedField = MaskedFieldImpl.builder().name(name).build();
+        chainRuntimeConfigurationService.checkAndSet(chainId, chainRuntimeConfiguration -> {
+            if (maskedFieldExists(chainRuntimeConfiguration, name)) {
+                throw new EntityExistsException(MASKED_FIELD_EXISTS_MESSAGE + name);
+            }
+            ArrayList<MaskedField> updatedMaskedFields =
+                new ArrayList<>(getMaskedFields(chainRuntimeConfiguration));
+            updatedMaskedFields.add(newMaskedField);
+            return chainRuntimeConfiguration.toBuilder()
+                .maskedFields(updatedMaskedFields)
+                .build();
+        });
+        return newMaskedField;
     }
 
-    public void deleteAllByChainIdAndFlush(String chainId) {
-        maskedRepository.deleteAllByChainId(chainId);
-        maskedRepository.flush();
-    }
-
-    public void setActualizedMaskedFields(Set<MaskedField> currentMaskedFieldStates, Set<MaskedField> newMaskedFieldStates) {
-        maskedRepository.actualizeCollectionState(currentMaskedFieldStates, newMaskedFieldStates);
-    }
-
-    @ChainModification
-    public MaskedField delete(String fieldId) {
-        MaskedField field = findById(fieldId);
-        maskedRepository.deleteById(fieldId);
-        logMaskedFieldsAction(field, LogOperation.DELETE);
-        return field;
-    }
-
-    @ChainModification
-    public void deleteAllByIds(List<String> ids) {
-        Collection<MaskedField> maskedFields = maskedRepository.findAllById(ids);
-        maskedRepository.deleteAllByIdInBatch(ids);
-        maskedFields.forEach(maskedField -> logMaskedFieldsAction(maskedField, LogOperation.DELETE));
-    }
-
-    @ChainModification
-    public MaskedField create(MaskedField maskedField) {
-        maskedField = createOrUpdate(maskedField);
-        logMaskedFieldsAction(maskedField, LogOperation.CREATE);
-        return maskedField;
-    }
-
-    @ChainModification
-    public MaskedField update(MaskedField maskedField) {
-        maskedField = createOrUpdate(maskedField);
-        logMaskedFieldsAction(maskedField, LogOperation.UPDATE);
-        return maskedField;
-    }
-
-    private MaskedField createOrUpdate(MaskedField maskedField) {
-        Optional<MaskedField> existingEntity =
-                maskedRepository.findFirstByChainIdAndName(maskedField.getChain().getId(), maskedField.getName());
-        if (existingEntity.isPresent() && !existingEntity.get().getId().equals(maskedField.getId())) {
-            throw new EntityExistsException("Field with name " + maskedField.getName() + " already exist");
-        }
-        return maskedRepository.save(maskedField);
-    }
-
-    private void logMaskedFieldsAction(MaskedField field, LogOperation operation) {
-        actionLogger.logAction(ActionLog.builder()
-                .entityType(EntityType.MASKED_FIELD)
-                .entityId(field.getId())
-                .entityName(field.getName())
-                .parentType(field.getChain() == null ? null : EntityType.CHAIN)
-                .parentId(field.getChain() == null ? null : field.getChain().getId())
-                .parentName(field.getChain() == null ? null : field.getChain().getName())
-                .operation(operation)
+    public void delete(String chainId, String name) {
+        chainRuntimeConfigurationService.checkAndSet(chainId, chainRuntimeConfiguration ->
+            chainRuntimeConfiguration.toBuilder()
+                .maskedFields(Optional.ofNullable(chainRuntimeConfiguration.getMaskedFields())
+                    .orElse(Collections.emptyList())
+                    .stream()
+                    .filter(maskedField -> !Objects.equals(name, maskedField.getName()))
+                    .toList())
                 .build());
+    }
+
+    public void delete(String chainId, Collection<String> names) {
+        chainRuntimeConfigurationService.checkAndSet(chainId, chainRuntimeConfiguration ->
+            chainRuntimeConfiguration.toBuilder()
+                .maskedFields(Optional.ofNullable(chainRuntimeConfiguration.getMaskedFields())
+                    .orElse(Collections.emptyList())
+                    .stream()
+                    .filter(maskedField -> !names.contains(maskedField.getName())).toList())
+                .build());
+    }
+
+    public MaskedField update(String chainId, String oldName, String newName) {
+        MaskedField updatedMaskedField = MaskedFieldImpl.builder().name(newName).build();
+        chainRuntimeConfigurationService.checkAndSet(chainId, chainRuntimeConfiguration -> {
+            if (!maskedFieldExists(chainRuntimeConfiguration, oldName)) {
+                throw new EntityNotFoundException(MASKED_FIELD_NOT_FOUND_MESSAGE + oldName);
+            }
+            return chainRuntimeConfiguration.toBuilder()
+                .maskedFields(Optional.ofNullable(chainRuntimeConfiguration.getMaskedFields())
+                    .orElse(Collections.emptyList())
+                    .stream()
+                    .map(maskedField -> Objects.equals(oldName, maskedField.getName())
+                            ? updatedMaskedField : maskedField)
+                    .toList())
+                .build();
+        });
+        return updatedMaskedField;
+    }
+
+    private boolean maskedFieldExists(ChainRuntimeConfiguration runtimeConfiguration, String name) {
+        return getMaskedFields(runtimeConfiguration)
+            .stream()
+            .anyMatch(m -> Objects.equals(name, m.getName()));
+    }
+
+    private Collection<MaskedField> getMaskedFields(ChainRuntimeConfiguration runtimeConfiguration) {
+        return Optional.ofNullable(runtimeConfiguration.getMaskedFields()).orElse(Collections.emptyList());
     }
 }

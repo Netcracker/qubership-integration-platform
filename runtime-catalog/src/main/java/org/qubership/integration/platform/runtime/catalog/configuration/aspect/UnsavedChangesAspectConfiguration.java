@@ -22,7 +22,6 @@ import org.aspectj.lang.annotation.Pointcut;
 import org.qubership.integration.platform.runtime.catalog.model.ChainDiff;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Dependency;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ContainerChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ChainRepository;
@@ -93,12 +92,6 @@ public class UnsavedChangesAspectConfiguration {
 
             if (returningValue instanceof ChainDiff) {
                 chainId = extractChainIdFromChainDiff((ChainDiff) returningValue);
-            }
-
-            if (returningValue instanceof MaskedField) {
-                if (((MaskedField) returningValue).getChain() != null) {
-                    chainId = ((MaskedField) returningValue).getChain().getId();
-                }
             }
 
             if (returningValue instanceof MigratedChain migratedChain && migratedChain.chain() != null) {

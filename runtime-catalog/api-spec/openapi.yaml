@@ -6446,11 +6446,6 @@ components:
           uniqueItems: true
         lastImportHash:
           type: string
-        maskedFields:
-          type: array
-          items:
-            $ref: "#/components/schemas/MaskedField"
-          uniqueItems: true
         modifiedBy:
           $ref: "#/components/schemas/User"
         modifiedWhen:
@@ -10060,11 +10055,6 @@ components:
           type: array
           items:
             type: string
-          uniqueItems: true
-        maskedFields:
-          type: array
-          items:
-            $ref: "#/components/schemas/MaskedField"
           uniqueItems: true
         modifiedBy:
           $ref: "#/components/schemas/User"

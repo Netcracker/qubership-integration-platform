@@ -711,11 +711,6 @@ public class ChainImportService {
     }
 
     private void finalizeImportedChainPersistence(Chain currentChainState, Chain newChainState) {
-        maskedFieldsService.setActualizedMaskedFields(
-                currentChainState != null ? currentChainState.getMaskedFields() : Collections.emptySet(),
-                newChainState.getMaskedFields()
-        );
-
         if (newChainState.getParentFolder() != null) {
             newChainState.setParentFolder(folderService.setActualizedFolderState(newChainState.getParentFolder()));
         }

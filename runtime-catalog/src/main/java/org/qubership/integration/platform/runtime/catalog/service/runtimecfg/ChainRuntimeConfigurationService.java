@@ -75,22 +75,18 @@ public class ChainRuntimeConfigurationService {
         this.chainRuntimeConfigurationCombiner = chainRuntimeConfigurationCombiner;
     }
 
+    public Optional<ChainRuntimeConfiguration> getRuntimeConfiguration(String chainId) {
+        ensureChainExists(chainId);
+        return getFromCache(chainId);
+    }
+
     public ChainRuntimeConfigurations getRuntimeConfigurations(String chainId) {
         ensureChainExists(chainId);
         return ChainRuntimeConfigurations.builder()
             .fallbackDefault(DEFAULT_CHAIN_RUNTIME_CONFIGURATION)
-            .consulDefault(getFromCache(DEFAULT_CONSUL_SETTING_KEY))
-            .custom(getFromCache(chainId))
+            .consulDefault(getFromCache(DEFAULT_CONSUL_SETTING_KEY).orElse(null))
+            .custom(getFromCache(chainId).orElse(null))
             .build();
-    }
-
-    public ChainRuntimeConfiguration getEffectiveRuntimeConfiguration(String chainId) {
-        ChainRuntimeConfigurations chainRuntimeConfigurations = getRuntimeConfigurations(chainId);
-        return chainRuntimeConfigurationCombiner.merge(
-            chainRuntimeConfigurations.getFallbackDefault(),
-            chainRuntimeConfigurations.getConsulDefault(),
-            chainRuntimeConfigurations.getCustom()
-        );
     }
 
     public void updateRuntimeConfiguration(
@@ -109,14 +105,13 @@ public class ChainRuntimeConfigurationService {
     ) {
         checkAndSet(
             chainId,
-            value -> ChainRuntimeConfigurationImpl.builder()
+            value -> value.toBuilder()
                 .logLoggingLevel(deploymentRuntimeProperties.getLogLoggingLevel())
                 .sessionsLoggingLevel(deploymentRuntimeProperties.getSessionsLoggingLevel())
                 .logPayload(deploymentRuntimeProperties.getLogPayload())
                 .sessionLogDetails(deploymentRuntimeProperties.getSessionLogDetails())
                 .dptEventsEnabled(deploymentRuntimeProperties.isDptEventsEnabled())
                 .maskingEnabled(deploymentRuntimeProperties.isMaskingEnabled())
-                .maskedFields(value.getMaskedFields())
                 .build()
         );
     }
@@ -132,15 +127,16 @@ public class ChainRuntimeConfigurationService {
     }
 
     @Deprecated(since = "2027.1")
-    private void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
+    public void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
         Chain chain = chainFinderService.findById(chainId);
-        VersionedValue<ChainRuntimeConfiguration> versionedValue = cache.value().get(chainId);
-        if (isNull(versionedValue)) {
-            return;
-        }
-        ChainRuntimeConfiguration value = modifier.apply(versionedValue.value());
-        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chainId), value, versionedValue.version());
-        logAction(chain, LogOperation.UPDATE);
+        Optional<VersionedValue<ChainRuntimeConfiguration>> versionedValue =
+            Optional.ofNullable(cache.value().get(chainId));
+        long version = versionedValue.map(VersionedValue::version).orElse(0L);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = versionedValue.map(VersionedValue::value)
+            .orElseGet(ChainRuntimeConfigurationImpl::new);
+        ChainRuntimeConfiguration value = modifier.apply(chainRuntimeConfiguration);
+        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chainId), value, version);
+        logAction(chain, version == 0 ? LogOperation.CREATE : LogOperation.UPDATE);
     }
 
     public void deleteRuntimeConfiguration(String chainId) {
@@ -185,11 +181,15 @@ public class ChainRuntimeConfigurationService {
         }
         String value = keyResponse.getDecodedValue();
         try {
-            ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(value, ChainRuntimeConfiguration.class);
+            ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(value, ChainRuntimeConfigurationImpl.class);
             return Pair.of(chainId, new VersionedValue<>(chainRuntimeConfiguration, keyResponse.getModifyIndex()));
         } catch (Exception e) {
             log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
-            return Pair.of(chainId, cache.value().get(chainId));
+            return Pair.of(chainId, new VersionedValue<>(
+                Optional.ofNullable(cache.value().get(chainId))
+                    .map(VersionedValue::value)
+                    .orElseGet(ChainRuntimeConfigurationImpl::new),
+                keyResponse.getModifyIndex()));
         }
     }
 
@@ -217,8 +217,8 @@ public class ChainRuntimeConfigurationService {
         chainFinderService.findById(chainId);
     }
 
-    private ChainRuntimeConfiguration getFromCache(String chainId) {
-        return Optional.ofNullable(cache.value().get(chainId)).map(VersionedValue::value).orElse(null);
+    private Optional<ChainRuntimeConfiguration> getFromCache(String chainId) {
+        return Optional.ofNullable(cache.value().get(chainId)).map(VersionedValue::value);
     }
 
     private void writeConfiguration(

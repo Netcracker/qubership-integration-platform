@@ -20,17 +20,16 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.masking.MaskedFieldDTO;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.masking.MaskedFieldsResponse;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.MaskedFieldsMapper;
 import org.qubership.integration.platform.runtime.catalog.service.MaskedFieldsService;
-import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
+import java.util.*;
 
 @Slf4j
 @RestController
@@ -39,39 +38,51 @@ import java.util.List;
 @Tag(name = "masked-fields-controller", description = "Masked Fields Controller")
 @Deprecated(since = "2027.1")
 public class MaskedFieldsController {
-    private final ChainFinderService chainFinderService;
-    private final MaskedFieldsService maskedService;
     private final MaskedFieldsMapper mapper;
+    private final MaskedFieldsService maskedFieldsService;
 
     @Autowired
-    public MaskedFieldsController(MaskedFieldsService maskedService, ChainFinderService chainFinderService, MaskedFieldsMapper mapper) {
-        this.maskedService = maskedService;
-        this.chainFinderService = chainFinderService;
+    public MaskedFieldsController(
+        MaskedFieldsMapper mapper,
+        MaskedFieldsService maskedFieldsService
+    ) {
         this.mapper = mapper;
+        this.maskedFieldsService = maskedFieldsService;
     }
 
     @GetMapping()
     @Operation(description = "Get masked fields for specified chain")
-    public ResponseEntity<MaskedFieldsResponse> findByChainId(@PathVariable @Parameter(description = "Chain id") String chainId) {
-        if (log.isDebugEnabled()) {
-            log.debug("Request to find masked fields for chain: {}", chainId);
-        }
-        return ResponseEntity.ok(mapper.asResponse(chainFinderService.findById(chainId)));
+    public ResponseEntity<MaskedFieldsResponse> findByChainId(
+        @PathVariable
+        @Parameter(description = "Chain id")
+        String chainId
+    ) {
+        log.debug("Request to find masked fields for chain: {}", chainId);
+        Collection<MaskedField> maskedFields = maskedFieldsService.getByChainId(chainId);
+        return ResponseEntity.ok(mapper.asResponse(maskedFields));
     }
 
     @PostMapping()
     @Operation(description = "Create new masked field for specified chain")
-    public ResponseEntity<MaskedFieldDTO> createField(@PathVariable @Parameter(description = "Chain id") String chainId,
-                                                      @RequestBody @Parameter(description = "Masked field data") MaskedFieldDTO maskedField) {
+    public ResponseEntity<MaskedFieldDTO> createField(
+        @PathVariable
+        @Parameter(description = "Chain id")
+        String chainId,
+
+        @RequestBody
+        @Parameter(description = "Masked field data")
+        MaskedFieldDTO maskedField
+    ) {
         log.info("Request to create masked fields for chain: {}", chainId);
-        return ResponseEntity.ok(mapper.asDto(maskedService.create(mapper.asEntity(chainFinderService.findById(chainId), maskedField))));
+        MaskedField createdField = maskedFieldsService.create(chainId, maskedField.getName());
+        return ResponseEntity.ok(mapper.asDto(createdField));
     }
 
     @PostMapping("/field")
     @Operation(description = "Bulk delete masked fields from a chain")
     public ResponseEntity<Void> deleteFields(@PathVariable @Parameter(description = "Chain id") String chainId, @RequestBody @Parameter(description = "Masked field IDs") List<String> maskedFieldIds) {
         log.info("Request to delete masked fields for chain: {}, field IDs: {}", chainId, maskedFieldIds);
-        maskedService.deleteAllByIds(maskedFieldIds);
+        maskedFieldsService.delete(chainId, maskedFieldIds);
         return ResponseEntity.noContent().build();
     }
 
@@ -80,7 +91,7 @@ public class MaskedFieldsController {
     public ResponseEntity<Void> deleteField(@PathVariable @Parameter(description = "Chain id") String chainId,
                                             @PathVariable @Parameter(description = "Masked field id") String fieldId) {
         log.info("Request to delete masked field {} for chain: {}", fieldId, chainId);
-        maskedService.delete(fieldId);
+        maskedFieldsService.delete(chainId, fieldId);
         return ResponseEntity.noContent().build();
     }
 
@@ -91,8 +102,7 @@ public class MaskedFieldsController {
             @PathVariable @Parameter(description = "Masked field id") String fieldId,
             @RequestBody @Parameter(description = "Masked field data") MaskedFieldDTO maskedField) {
         log.info("Request to update masked field {} for chain: {}", fieldId, chainId);
-        MaskedField entity = maskedService.findById(fieldId);
-        entity.merge(mapper.asEntity(maskedField));
-        return ResponseEntity.ok(mapper.asDto(maskedService.update(entity)));
+        MaskedField updatedMaskedField = maskedFieldsService.update(chainId, fieldId, maskedField.getName());
+        return ResponseEntity.ok(mapper.asDto(updatedMaskedField));
     }
 }
