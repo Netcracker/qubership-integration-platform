@@ -30,9 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Optional;
 
-
-
-
 public class IndexStateManagementClient {
     private final OpenSearchGenericClient client;
 

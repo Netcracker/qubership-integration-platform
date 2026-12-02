@@ -29,7 +29,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.*;
 
-
 public abstract class AbstractAsyncApiSpecificationResolver implements AsyncApiSpecificationResolver {
 
     private static final String PAYLOAD_FIELD_NAME = "payload";

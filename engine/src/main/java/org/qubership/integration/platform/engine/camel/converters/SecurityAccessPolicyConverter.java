@@ -30,9 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
-
-
-
 @Component
 public class SecurityAccessPolicyConverter implements TypeConverter {
     private static final TypeReference<List<String>> STRING_LIST_TYPE_REFERENCE = new TypeReference<>() {};

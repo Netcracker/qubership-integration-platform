@@ -9,7 +9,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.Map;
 import java.util.Objects;
 
-
 public class EnvironmentAdapter implements ServiceEnvironment {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 

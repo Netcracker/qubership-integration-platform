@@ -27,9 +27,6 @@ import tools.jackson.databind.ser.std.StdSerializer;
 import java.sql.SQLException;
 import java.util.stream.IntStream;
 
-
-
-
 @Slf4j
 public class PgArraySerializer extends StdSerializer<PgArray> {
 

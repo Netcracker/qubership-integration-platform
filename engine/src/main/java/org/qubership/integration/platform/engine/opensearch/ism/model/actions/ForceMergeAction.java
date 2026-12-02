@@ -27,9 +27,6 @@ import tools.jackson.databind.annotation.JsonDeserialize;
 import tools.jackson.databind.annotation.JsonNaming;
 import tools.jackson.databind.annotation.JsonSerialize;
 
-
-
-
 @EqualsAndHashCode(callSuper = true)
 @Data
 @NoArgsConstructor

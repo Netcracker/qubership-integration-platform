@@ -27,9 +27,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-
-
-
 @Component
 public class GraphQLVariablesProcessor implements Processor {
     private final ObjectMapper objectMapper;

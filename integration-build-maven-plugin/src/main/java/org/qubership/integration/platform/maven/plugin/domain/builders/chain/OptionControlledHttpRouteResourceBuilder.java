@@ -14,7 +14,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.util.List;
 
-
 @Component
 public class OptionControlledHttpRouteResourceBuilder extends HttpRouteResourceBuilder {
     @Autowired

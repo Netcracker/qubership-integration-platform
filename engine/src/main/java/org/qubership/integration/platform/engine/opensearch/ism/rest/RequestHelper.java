@@ -37,9 +37,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 
-
-
-
 public class RequestHelper {
     private static final String ISM_ENDPOINT_BASE = "_plugins/_ism";
 

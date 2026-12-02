@@ -28,7 +28,6 @@ import tools.jackson.databind.JsonNode;
 import java.io.Serializable;
 import java.util.List;
 
-
 /**
  * Serialization value of an integration-system environment.
  *

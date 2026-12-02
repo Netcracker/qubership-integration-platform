@@ -22,10 +22,6 @@ import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueSerializer;
 
-
-
-
-
 public class TimeValueSerializer extends ValueSerializer<TimeValue> {
     @Override
     public void serialize(TimeValue timeValue, JsonGenerator jsonGenerator, SerializationContext serializerProvider) throws JacksonException {

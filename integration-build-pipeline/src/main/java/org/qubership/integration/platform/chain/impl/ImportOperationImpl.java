@@ -22,7 +22,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-
 @Data
 public class ImportOperationImpl implements ImportOperation {
     private String id;

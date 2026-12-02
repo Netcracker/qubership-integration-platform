@@ -25,9 +25,6 @@ import tools.jackson.databind.annotation.JsonNaming;
 
 import java.util.Map;
 
-
-
-
 @EqualsAndHashCode(callSuper = true)
 @Data
 @NoArgsConstructor
