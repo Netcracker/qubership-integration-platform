@@ -24,9 +24,13 @@ func (c Contract) matchesRequirements(requirements string) bool {
 	return c.RequirementsSHA256 == requirementsSHA256(requirements)
 }
 
+func errIssueCommentsTooLarge() error {
+	return fmt.Errorf("authorized issue comments exceed the %d KiB task state limit. Move longer requirements into the issue description, shorten the comments, and start again", maxIssueCommentBytes/1024)
+}
+
 func NewState(seed Seed, actor string) (*State, error) {
 	if !issueCommentsFit(seed.issueComments) {
-		return nil, fmt.Errorf("authorized issue comments exceed the %d KiB task state limit. Move longer requirements into the issue description, shorten the comments, and start again", maxIssueCommentBytes/1024)
+		return nil, errIssueCommentsTooLarge()
 	}
 	contract := Contract{
 		Version: 1, BaseSHA: seed.BaseSHA, TrustedSHA: seed.TrustedSHA,

@@ -91,7 +91,11 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		return hostedrevision.AuthorizeCacheWarm(ctx, client, repo, os.Getenv("GITHUB_REF"), os.Getenv("GITHUB_SHA"), parent)
+		sha, err := hostedrevision.AuthorizeCacheWarm(ctx, client, repo, os.Getenv("GITHUB_REF"), parent)
+		if err != nil {
+			return err
+		}
+		return writeOutput("source_sha=" + sha + "\n")
 	}
 	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish" && args[0] != "recheck") {
 		return fmt.Errorf("usage: agent-revise admit|work|publish|recheck|authorize-cache")
@@ -120,20 +124,23 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "publish" {
 		return publish(ctx, c, a)
 	}
-	a, checkpoint, err := c.VerifyWork(ctx, a)
-	if err != nil {
-		return err
-	}
-	if _, err = c.CheckHead(ctx, a, ""); err != nil {
-		return err
+	work, checkpoint, err := c.VerifyWork(ctx, a)
+	if err == nil {
+		_, err = c.CheckHead(ctx, a, "")
 	}
 	if args[0] == "recheck" {
-		return nil
+		if err == nil {
+			return nil
+		}
+		return reportRejectedRecheck(err, func(result hostedrevision.Result) error { return c.Report(ctx, a, result) })
+	}
+	if err != nil {
+		return err
 	}
 	if err = writeJSON(os.Getenv("AGENT_CHECKPOINT_PATH"), checkpoint); err != nil {
 		return err
 	}
-	if err = writeJSON(os.Getenv("AGENT_REVISION_ASSIGNMENT_PATH"), a); err != nil {
+	if err = writeJSON(os.Getenv("AGENT_REVISION_ASSIGNMENT_PATH"), work); err != nil {
 		return err
 	}
 	return writeOutput(fmt.Sprintf("base_sha=%s\nissue=%d\n", checkpoint.Contract.BaseSHA, checkpoint.IssueNumber))
@@ -188,6 +195,13 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	tip, err := publishCandidate(ctx, c, a, sealed.Checkpoint, candidate)
 	result.Status, result.Commit = "published", tip
 	return finishRevision(result, err, report)
+}
+
+func reportRejectedRecheck(err error, report func(hostedrevision.Result) error) error {
+	if errors.Is(err, hostedrevision.ErrUnauthorized) || errors.Is(err, hostedrevision.ErrStale) || errors.Is(err, hostedrevision.ErrClosed) {
+		return errors.Join(err, finishRevision(hostedrevision.Result{}, err, report))
+	}
+	return err
 }
 
 func finishRevision(result hostedrevision.Result, err error, report func(hostedrevision.Result) error) error {

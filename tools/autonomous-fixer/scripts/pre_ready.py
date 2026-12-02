@@ -65,14 +65,27 @@ def repository_context(task):
     identifiers = set(re.findall(r"\b[a-z]+(?:[A-Z][a-zA-Z0-9]*)+\b", task))
     if identifiers:
         schema_dir = repo / "schemas/src/main/resources/conf-model/element"
+        locations = {}
         for schema in sorted(schema_dir.glob("*.schema.yaml")):
             keys = set(
                 re.findall(r"^ +([A-Za-z][A-Za-z0-9]*):", schema.read_text(), re.M)
             )
-            matches = sorted(identifiers & keys)
-            if matches:
-                facts.append(f"{schema.name} declares: " + ", ".join(matches))
-    return "\n".join(facts)
+            for key in sorted(identifiers & keys):
+                locations.setdefault(key, []).append(schema.name)
+        for key, files in sorted(locations.items()):
+            if len(files) == 1:
+                facts.append(f"{files[0]} declares: {key}")
+            else:
+                facts.append(f"{key} occurs in {len(files)} element schemas, including {files[0]}")
+    # selectAdvisory accepts at most 2000 UTF-8 bytes of context.
+    selected = []
+    remaining = 2000
+    for fact in facts:
+        size = len(fact.encode()) + bool(selected)
+        if size <= remaining:
+            selected.append(fact)
+            remaining -= size
+    return "\n".join(selected)
 
 
 def json_bytes(value):

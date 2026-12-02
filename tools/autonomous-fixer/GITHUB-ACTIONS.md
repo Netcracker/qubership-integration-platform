@@ -36,7 +36,7 @@ The worker prepares its checkpoint on the runner that consumes it.
 
 Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
-The saved text accompanies the issue in retries and pull request revisions. Answer an open agent question with its versioned `/agent answer` command.
+When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with its versioned `/agent answer` command.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
@@ -99,7 +99,7 @@ Keep the existing behavior for a chain opened directly from a link.
 
 Select up to five feedback messages from that PR. A link to a submitted review includes its summary and inline comments. Link individual comments to request a smaller batch. Put any extra instruction on the next line. The operator needs repository write access and a place in `AGENT_ALLOWED_ACTORS`. Keep the source issue open and labeled `ready-for-agent`.
 
-Manual and automatic revisions check for a Maven cache matching the default branch's POM files. An exact match proceeds directly to the worker. On a miss, the admission job dispatches **QIP agent control** once and links the cache run in its summary. The cache job verifies the active revision receipt, builds the four Java services on the trusted default branch and saves their Maven repository. It can reuse dependencies from an older cache.
+Manual and automatic revisions check for a Maven cache matching the default branch's POM files. An exact match proceeds directly to the worker. On a miss, the admission job dispatches **QIP agent control** once and links the cache run in its summary. The cache job verifies the active revision receipt, checks out the default-branch commit recorded at admission, builds the four Java services and saves their Maven repository. It can reuse dependencies from an older cache.
 
 After recovery, the original run rereads repository settings and checks the request and PR head before starting work. A failed warm, changed head, closed PR or withdrawn authorization stops the revision before model use. Cancelling the parent also stops it from starting the author. A cache job already building dependencies can finish independently.
 

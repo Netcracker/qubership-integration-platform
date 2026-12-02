@@ -103,6 +103,11 @@ class IntakeTest(unittest.TestCase):
         )
         self.assertNotIn("Missing Command", packet["context"])
 
+    def test_common_schema_names_fit_the_classifier_context(self):
+        context = pre_ready.repository_context("Preserve additionalProperties")
+        self.assertIn("additionalProperties", context)
+        self.assertLessEqual(len(context.encode()), 2000)
+
     def test_skip_before_call(self):
         for change in [
             {"state": "closed"},

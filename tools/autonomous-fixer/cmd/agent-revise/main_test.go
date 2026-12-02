@@ -41,3 +41,19 @@ func TestConfirmedStalePublicationClosesTheRequestWithTheWorkerSignature(t *test
 		t.Fatal(err)
 	}
 }
+
+func TestRecheckReportsWithdrawalAndStopsWork(t *testing.T) {
+	var statuses []string
+	report := func(result hostedrevision.Result) error {
+		statuses = append(statuses, result.Status)
+		return nil
+	}
+	err := reportRejectedRecheck(hostedrevision.ErrUnauthorized, report)
+	if !errors.Is(err, hostedrevision.ErrUnauthorized) || len(statuses) != 1 || statuses[0] != "withdrawn" {
+		t.Fatalf("recheck returned %v and reported %v", err, statuses)
+	}
+	unavailable := errors.New("GitHub unavailable")
+	if err := reportRejectedRecheck(unavailable, report); !errors.Is(err, unavailable) || len(statuses) != 1 {
+		t.Fatalf("temporary error returned %v and reported %v", err, statuses)
+	}
+}

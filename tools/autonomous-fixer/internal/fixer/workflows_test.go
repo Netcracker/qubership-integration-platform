@@ -115,7 +115,7 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 		}
 	}
 	for _, required := range []string{"github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache'", "github.event.repository.default_branch", "persist-credentials: false",
-		`"$RUNNER_TEMP/qip-agent" authorize`, "working-directory: trusted", "packages: read",
+		`"$RUNNER_TEMP/qip-agent" authorize`, "working-directory: trusted", "packages: read", "ref: ${{ steps.revision.outputs.source_sha }}",
 		"-pl runtime-catalog,engine,sessions-management,micro-engine -am clean install"} {
 		if !strings.Contains(prewarm, required) {
 			t.Errorf("the trusted prewarm needs %q", required)

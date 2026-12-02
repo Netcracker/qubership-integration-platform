@@ -228,11 +228,17 @@ func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	api := testGitHubServer(t)
 	body := strings.Repeat("Details about the reported behavior.\r\n", 1400)
 	api.Issue.Body = &body
+	actionComment(api, actionConfig(t, api), 9, "alice", "First clarification.")
 	cfg, first := actionStartHosted(t, api)
 	if first.Contract.Requirements != "" || first.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the checkpoint does not contain compact issue requirements")
 	}
 
+	if len(first.Contract.IssueComments) != 1 {
+		t.Fatal("missing initial comment")
+	}
+	api.Comments[0].Body = "Corrected clarification."
+	api.Comments[0].UpdatedAt = "2026-11-06T10:03:00Z"
 	revised := "Updated acceptance criteria.\n" + body
 	api.Issue.Body = &revised
 	if result, err := RunAction(context.Background(), "work", cfg); err == nil || result.Checkpoint != nil {
@@ -258,6 +264,9 @@ func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	resume := actionComment(api, cfg, 12, "alice", "/agent resume")
 	actionCall(t, "control", resume)
 	_, next := actionHostedWorker(t, api, resume)
+	if len(next.Contract.IssueComments) != 1 || next.Contract.IssueComments[0].Body != "Corrected clarification." {
+		t.Fatalf("revised comments = %+v", next.Contract.IssueComments)
+	}
 	if next.ContractVersion != first.ContractVersion+1 ||
 		next.Contract.Requirements != "" || next.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the resumed checkpoint does not match the revised requirements")

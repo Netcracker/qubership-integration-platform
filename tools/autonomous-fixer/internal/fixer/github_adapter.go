@@ -72,7 +72,8 @@ func (a *GitHubAdapter) Context(ctx context.Context, event *Event) (TransitionCo
 	result := TransitionContext{Task: a.Task, WorkflowSHA: a.Task.TrustedSHA, AllowedActors: actors, Mode: a.Mode,
 		IssueUnavailable:    issue.Number != a.Task.IssueNumber || issue.State != "open" || !issue.ReadyForAgent(),
 		RequirementsCurrent: a.state != nil && a.state.Contract.matchesRequirements(issue.Requirements())}
-	if event != nil && !event.admissionTime.IsZero() && a.state == nil && !result.IssueUnavailable && Allowed(actors, event.Actor) {
+	if event != nil && !event.admissionTime.IsZero() && Allowed(actors, event.Actor) &&
+		((a.state == nil && !result.IssueUnavailable) || (event.Type == "requirements" && !result.RequirementsCurrent)) {
 		items, err := a.Client.List(ctx, fmt.Sprintf("/issues/%d/comments", issue.Number), "")
 		if err != nil {
 			return result, err

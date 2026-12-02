@@ -214,6 +214,10 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if s.Contract.matchesRequirements(event.Requirements) {
 			return reject("Requirements already match the contract.")
 		}
+		if !issueCommentsFit(context.Task.issueComments) {
+			return Result{}, errIssueCommentsTooLarge()
+		}
+		s.Contract.IssueComments = context.Task.issueComments
 		s.Contract.Version++
 		s.Contract.Requirements = ""
 		s.Contract.RequirementsSHA256 = requirementsSHA256(event.Requirements)

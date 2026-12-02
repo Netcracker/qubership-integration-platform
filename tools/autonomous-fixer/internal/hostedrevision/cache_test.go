@@ -16,7 +16,11 @@ func TestCacheWarmRequiresAnActiveAdmittedRevision(t *testing.T) {
 				f = revisionFixture(t)
 			}
 			check := func() error {
-				return AuthorizeCacheWarm(t.Context(), f.cfg.Client, f.cfg.Repository, f.cfg.Ref, f.cfg.WorkflowSHA, 123)
+				sha, err := AuthorizeCacheWarm(t.Context(), f.cfg.Client, f.cfg.Repository, f.cfg.Ref, 123)
+				if err == nil && sha != f.cfg.WorkflowSHA {
+					t.Fatalf("warm SHA = %q, want admitted SHA %q", sha, f.cfg.WorkflowSHA)
+				}
+				return err
 			}
 			if err := check(); err == nil {
 				t.Fatal("missing admission authorized a cache warm")
@@ -49,7 +53,7 @@ func TestCacheWarmRejectsACompletedRevisionOnAnActiveRun(t *testing.T) {
 	if err := c.Report(t.Context(), a, Result{Status: "failed"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := AuthorizeCacheWarm(t.Context(), f.cfg.Client, f.cfg.Repository, f.cfg.Ref, f.cfg.WorkflowSHA, a.Run.RunID); err == nil {
+	if _, err := AuthorizeCacheWarm(t.Context(), f.cfg.Client, f.cfg.Repository, f.cfg.Ref, a.Run.RunID); err == nil {
 		t.Fatal("terminal receipt authorized a cache warm")
 	}
 }

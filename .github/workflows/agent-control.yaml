@@ -311,6 +311,7 @@ jobs:
           go build -trimpath -o "$RUNNER_TEMP/qip-agent" ./cmd/agent
           "$RUNNER_TEMP/qip-agent" authorize
       - name: Verify the requesting revision
+        id: revision
         if: inputs.worker_run != ''
         working-directory: trusted/tools/autonomous-fixer
         env:
@@ -320,6 +321,13 @@ jobs:
           AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}
           PARENT_RUN: ${{ inputs.worker_run }}
         run: go run ./cmd/agent-revise authorize-cache
+      - name: Check out the admitted Maven sources
+        if: inputs.worker_run != ''
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ steps.revision.outputs.source_sha }}
+          path: trusted
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin

@@ -9,43 +9,45 @@ import (
 )
 
 // AuthorizeCacheWarm checks the parent run against its revision receipt before building default-branch dependencies.
-func AuthorizeCacheWarm(ctx context.Context, client *fixer.GitHubClient, repository, ref, sha string, parent int64) error {
+func AuthorizeCacheWarm(ctx context.Context, client *fixer.GitHubClient, repository, ref string, parent int64) (string, error) {
 	var repo fixer.Repository
 	if err := client.Request(ctx, "GET", "", nil, &repo); err != nil {
-		return err
+		return "", err
 	}
 	if parent <= 0 || repo.ID <= 0 || repo.FullName != repository || ref != "refs/heads/"+repo.DefaultBranch {
-		return ErrUnauthorized
+		return "", ErrUnauthorized
 	}
 	var run fixer.WorkflowRun
 	if err := client.Request(ctx, "GET", fmt.Sprintf("/actions/runs/%d/attempts/1", parent), nil, &run); err != nil {
-		return err
+		return "", err
 	}
 	identity, err := run.RevisionIdentity()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if run.ID != parent || run.RunAttempt != 1 || run.Status != "in_progress" || run.HeadSHA != sha ||
+	if run.ID != parent || run.RunAttempt != 1 || run.Status != "in_progress" || !commitSHA.MatchString(run.HeadSHA) ||
 		run.HeadBranch != repo.DefaultBranch || !agentpr.SameRepository(run.HeadRepository, repo) {
-		return ErrUnauthorized
+		return "", ErrUnauthorized
 	}
 	authors, err := client.EngineeringAuthors(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	c := Controller{cfg: Config{Client: client}, repo: repo, authors: authors, pullNumber: identity.PullNumber}
 	comments, err := c.trustedComments(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	receipts, err := Assignments(comments, authors, repo.ID, identity.PullNumber)
 	if err != nil {
-		return err
+		return "", err
 	}
 	a, ok := receipts[identity.RequestID]
-	if !ok || a.Run != (fixer.RunIdentity{RunID: parent, RunAttempt: 1}) || a.WorkflowSHA != sha || a.Automatic != identity.Automatic || RevisionResultRecorded(comments, authors, a) {
-		return ErrUnauthorized
+	if !ok || a.Run != (fixer.RunIdentity{RunID: parent, RunAttempt: 1}) || a.WorkflowSHA != run.HeadSHA || a.Automatic != identity.Automatic || RevisionResultRecorded(comments, authors, a) {
+		return "", ErrUnauthorized
 	}
-	_, err = c.CheckHead(ctx, a, "")
-	return err
+	if _, err := c.CheckHead(ctx, a, ""); err != nil {
+		return "", err
+	}
+	return a.WorkflowSHA, nil
 }
