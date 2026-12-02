@@ -81,8 +81,20 @@ func writeOutput(body string) error {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish") {
-		return fmt.Errorf("usage: agent-revise admit|work|publish")
+	if len(args) == 1 && args[0] == "authorize-cache" {
+		parent, err := fixer.PositiveID(os.Getenv("PARENT_RUN"))
+		if err != nil {
+			return err
+		}
+		repo := os.Getenv("GITHUB_REPOSITORY")
+		client, err := fixer.EngineeringClientFromEnv(repo, os.Getenv("GITHUB_TOKEN"), "")
+		if err != nil {
+			return err
+		}
+		return hostedrevision.AuthorizeCacheWarm(ctx, client, repo, os.Getenv("GITHUB_REF"), os.Getenv("GITHUB_SHA"), parent)
+	}
+	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish" && args[0] != "recheck") {
+		return fmt.Errorf("usage: agent-revise admit|work|publish|recheck|authorize-cache")
 	}
 	c, err := controller(ctx, args[0] == "work")
 	if err != nil {
@@ -115,6 +127,9 @@ func run(ctx context.Context, args []string) error {
 	if _, err = c.CheckHead(ctx, a, ""); err != nil {
 		return err
 	}
+	if args[0] == "recheck" {
+		return nil
+	}
 	if err = writeJSON(os.Getenv("AGENT_CHECKPOINT_PATH"), checkpoint); err != nil {
 		return err
 	}
@@ -143,6 +158,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 		}
 		return finishRevision(hostedrevision.Result{
 			Status:            "failed",
+			CacheWarmFailed:   os.Getenv("REVISION_CACHE_WARM_FAILED") == "true",
 			PreparationFailed: os.Getenv("REVISION_PREPARATION_FAILED") == "true",
 			CacheMissing:      os.Getenv("REVISION_CACHE_MISSING") == "true",
 		}, err, report)

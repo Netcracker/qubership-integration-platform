@@ -180,10 +180,10 @@ func (c *Controller) postReceipt(ctx context.Context, a Assignment) error {
 }
 
 type Result struct {
-	PreparationFailed, CacheMissing bool
-	Status                          string
-	Commit                          string
-	Signature                       *agentsignature.Signature
+	PreparationFailed, CacheMissing, CacheWarmFailed bool
+	Status                                           string
+	Commit                                           string
+	Signature                                        *agentsignature.Signature
 }
 
 func resultPrefix(a Assignment) string {
@@ -275,7 +275,9 @@ func (c *Controller) Report(ctx context.Context, a Assignment, result Result) er
 		outcome = "The revision is blocked. Read the report in the run evidence."
 	case "failed":
 		outcome = "The workflow ended before producing a sealed result. See the run for details."
-		if result.PreparationFailed {
+		if result.CacheWarmFailed {
+			outcome = "Maven cache recovery failed before the author started. Check the revision admission job for the cache workflow run."
+		} else if result.PreparationFailed {
 			outcome = "Revision environment preparation failed before the author started. Inspect the preparation step in the linked run."
 			if result.CacheMissing {
 				outcome += " No revision Maven cache was restored. For a missing private dependency, run `prewarm-revision-cache` in **QIP agent control** on the default branch, then submit a new `/agent revise` command."
