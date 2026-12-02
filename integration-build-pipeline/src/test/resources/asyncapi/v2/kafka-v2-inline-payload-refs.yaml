@@ -111,6 +111,22 @@ channels:
               properties:
                 value:
                   $ref: '#/components/schemas/Code'
+  orders.message-first-collision:
+    subscribe:
+      operationId: onMessageFirstCollision
+      message:
+        payload:
+          type: object
+          properties:
+            messageValue:
+              $ref: '#/components/messages/Collision'
+            schemaValue:
+              $ref: '#/components/schemas/Collision'
+  orders.message-only-collision:
+    subscribe:
+      operationId: onMessageOnlyCollision
+      message:
+        $ref: '#/components/messages/Collision'
   orders.untyped:
     subscribe:
       operationId: onUntyped
@@ -203,6 +219,9 @@ components:
         properties:
           fromMessage:
             type: string
+    Collision:
+      payload:
+        type: integer
   schemas:
     OrderShipped:
       type: object
@@ -225,3 +244,5 @@ components:
       properties:
         fromSchema:
           type: string
+    Collision:
+      type: string

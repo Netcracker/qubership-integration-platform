@@ -171,12 +171,13 @@ export class AsyncApiSchemaResolver {
     const resolvedSchema = deepClone(schemaNode);
 
     // A schema's own definitions stay beside the components it references.
-    const definitions: JsonValue = isObject(schemaNode[DEFINITIONS_NODE_NAME])
-      ? { ...schemaNode[DEFINITIONS_NODE_NAME] }
+    const ownDefinitions = isObject(schemaNode[DEFINITIONS_NODE_NAME])
+      ? schemaNode[DEFINITIONS_NODE_NAME]
       : {};
-    for (const [key, value] of schemaRefs.entries()) {
-      definitions[key] = value;
-    }
+    const definitions: JsonValue = Object.fromEntries([
+      ...Object.entries(ownDefinitions),
+      ...schemaRefs.entries(),
+    ]);
 
     resolvedSchema[DEFINITIONS_NODE_NAME] = definitions;
     resolvedSchema[SCHEMA_ID_NODE_NAME] = SCHEMA_ID_DOMAIN.concat(
@@ -216,11 +217,13 @@ export class AsyncApiSchemaResolver {
         const rewrittenRef = this.rewriteRef(originalRef);
         node[REF_FIELD_NAME] = rewrittenRef;
         const definitionKey = rewrittenRef.replace(DEFINITIONS_PREFIX, "");
-        if (!visited.has(definitionKey)) {
-          visited.add(definitionKey);
+        if (!visited.has(originalRef)) {
+          visited.add(originalRef);
           definition = this.getSchemaNodeFromComponents(originalRef, componentsNode);
           this.convertPayloadToSchemaNode(definition);
-          result.set(definitionKey, definition);
+          if (originalRef.startsWith(SCHEMAS_PREFIX) || !result.has(definitionKey)) {
+            result.set(definitionKey, definition);
+          }
         }
       }
 

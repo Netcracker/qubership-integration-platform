@@ -206,6 +206,56 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
     }
 
     @Test
+    @DisplayName("OpenAPI 3.1 preserves prototype-sensitive component names")
+    void openApi31PreservesPrototypeNamedComponents() {
+        String spec = """
+                {
+                  "openapi": "3.1.0",
+                  "info": {"title": "Test", "version": "1.0.0"},
+                  "paths": {
+                    "/things": {
+                      "get": {
+                        "operationId": "getThings",
+                        "responses": {
+                          "200": {
+                            "description": "OK",
+                            "content": {
+                              "application/json": {
+                                "schema": {
+                                  "type": "object",
+                                  "properties": {
+                                    "constructorValue": {"$ref": "#/components/schemas/constructor"},
+                                    "prototypeValue": {"$ref": "#/components/schemas/__proto__"},
+                                    "__proto__": {"type": "boolean"},
+                                    "nested": {"type": "object", "properties": {"__proto__": {"type": "integer"}}}
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "components": {
+                    "schemas": {
+                      "constructor": {"type": "string"},
+                      "__proto__": {"type": "integer"}
+                    }
+                  }
+                }
+                """;
+
+        ParsedOperation operation = parse(spec).getOperations().getFirst();
+        JsonNode responseSchema = operation.getResponseSchemas().get("200").get("application/json");
+
+        assertEquals("string", responseSchema.at("/definitions/constructor/type").asText());
+        assertEquals("integer", responseSchema.at("/definitions/__proto__/type").asText());
+        assertEquals("boolean", responseSchema.at("/properties/__proto__/type").asText());
+        assertEquals("integer", responseSchema.at("/properties/nested/properties/__proto__/type").asText());
+    }
+
+    @Test
     @DisplayName("OpenAPI 3.1: JSON Schema 2020-12 keywords (const, numeric exclusiveMinimum) survive import")
     void openApi31PreservesJsonSchemaKeywords() {
         String spec = """

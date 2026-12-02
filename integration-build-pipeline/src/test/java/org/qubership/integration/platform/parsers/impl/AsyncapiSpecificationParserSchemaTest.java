@@ -262,6 +262,39 @@ class AsyncapiSpecificationParserSchemaTest {
     }
 
     @Test
+    void resolvesAPrototypeNamedSchemaComponent() throws Exception {
+        String document = """
+                asyncapi: 2.6.0
+                info: {title: Collision, version: 1.0.0}
+                servers:
+                  local: {url: 'localhost:9092', protocol: kafka}
+                channels:
+                  events:
+                    subscribe:
+                      operationId: receiveEvent
+                      message:
+                        payload:
+                          type: object
+                          properties:
+                            messageValue:
+                              $ref: '#/components/messages/__proto__'
+                            schemaValue:
+                              $ref: '#/components/schemas/__proto__'
+                components:
+                  messages:
+                    __proto__:
+                      payload: {type: integer}
+                  schemas:
+                    __proto__: {type: string}
+                """;
+
+        ParsedSystemModel model = parser.toSystemModel(parser.read(document), "kafka");
+        var schema = model.getOperations().getFirst().getResponseSchemas().get("payload");
+
+        assertEquals("string", schema.at("/definitions/__proto__/type").asText());
+    }
+
+    @Test
     void resolvesAChainOfFourHundredSchemaComponents() {
         List<String> schemas = new ArrayList<>();
         for (int i = 0; i < 400; i++) {

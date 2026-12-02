@@ -154,6 +154,34 @@
       "definitions": {}
     }
   },
+  "orders.message-first-collision": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "Collision": {
+          "type": "string"
+        }
+      },
+      "properties": {
+        "messageValue": {
+          "$ref": "#/definitions/Collision"
+        },
+        "schemaValue": {
+          "$ref": "#/definitions/Collision"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "orders.message-only-collision": {
+    "Collision": {
+      "$id": "http://system.catalog/schemas/Collision",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {},
+      "type": "integer"
+    }
+  },
   "orders.inline-nested-ref": {
     "payload": {
       "$id": "http://system.catalog/schemas/payload",

@@ -122,7 +122,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
                 String originalRef = refNode.asText();
                 String rewrittenRef = getNewRef(originalRef);
                 objectNode.set(REF_FIELD_NAME, new TextNode(rewrittenRef));
-                if (visited.add(rewrittenRef)) {
+                if (visited.add(originalRef)) {
                     JsonNode referencedNode = componentsNode.at(originalRef.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT));
                     definition = referencedNode.isObject()
                             ? ((ObjectNode) referencedNode).deepCopy()
@@ -132,7 +132,11 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
                         definition.remove(SCHEMA_ID_NODE_NAME);
                     }
                     String definitionKey = rewrittenRef.replace(DEFINITIONS_PREFIX, EMPTY_STRING_REPLACEMENT);
-                    result.putIfAbsent(definitionKey, definition);
+                    if (originalRef.startsWith(SCHEMAS_PREFIX)) {
+                        result.put(definitionKey, definition);
+                    } else {
+                        result.putIfAbsent(definitionKey, definition);
+                    }
                 }
             }
 
