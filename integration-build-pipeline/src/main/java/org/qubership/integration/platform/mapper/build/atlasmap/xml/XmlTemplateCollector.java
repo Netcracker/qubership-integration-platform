@@ -30,7 +30,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-
 public class XmlTemplateCollector implements org.qubership.integration.platform.mapper.model.datatypes.DataTypeVisitor<Collection<Node>, XmlTemplateCollectorContext, Exception> {
     @Override
     public Collection<Node> visitAllOfType(org.qubership.integration.platform.mapper.model.datatypes.AllOfType type, XmlTemplateCollectorContext ctx) throws Exception {

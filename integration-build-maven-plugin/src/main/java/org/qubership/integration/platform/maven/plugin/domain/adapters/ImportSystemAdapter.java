@@ -16,7 +16,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.*;
 
-
 /**
  * Presents an {@link ImportSystem} read from a service file as the {@link IntegrationService} the
  * resource builders consume.

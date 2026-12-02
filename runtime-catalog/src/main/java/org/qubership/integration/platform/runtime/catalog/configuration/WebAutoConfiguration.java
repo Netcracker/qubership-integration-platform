@@ -31,7 +31,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
-
 @AutoConfiguration
 public class WebAutoConfiguration implements WebMvcConfigurer {
 

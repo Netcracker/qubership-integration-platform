@@ -6,7 +6,6 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
-
 @AutoConfiguration
 public class YamlMapperConfiguration {
     @Bean("customResourceYamlMapper")

@@ -44,9 +44,6 @@ import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.Map;
 
-
-
-
 @Component
 public class ChainGlobalExceptionHandler {
 

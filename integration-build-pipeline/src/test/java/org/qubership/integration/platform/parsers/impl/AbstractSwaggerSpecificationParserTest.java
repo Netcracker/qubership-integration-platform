@@ -34,7 +34,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-
 /**
  * Shared wiring for the version-specific Swagger parser tests. Builds a parser backed by the real
  * schema processors and resolvers, so subclasses only describe specifications and assert on the

@@ -34,7 +34,6 @@ import tools.jackson.databind.node.NullNode;
 
 import java.util.*;
 
-
 @Slf4j
 @Component
 public class JsonSchemaParser {

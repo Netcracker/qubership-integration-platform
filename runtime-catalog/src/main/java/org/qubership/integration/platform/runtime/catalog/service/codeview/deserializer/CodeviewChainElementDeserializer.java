@@ -31,7 +31,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.HashMap;
 import java.util.Map;
 
-
 @Slf4j
 public class CodeviewChainElementDeserializer extends StdDeserializer<ChainElement> {
 

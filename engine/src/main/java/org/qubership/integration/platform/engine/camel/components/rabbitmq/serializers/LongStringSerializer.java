@@ -25,9 +25,6 @@ import tools.jackson.databind.ser.std.StdSerializer;
 
 import java.nio.charset.StandardCharsets;
 
-
-
-
 @Slf4j
 public class LongStringSerializer extends StdSerializer<LongString> {
 

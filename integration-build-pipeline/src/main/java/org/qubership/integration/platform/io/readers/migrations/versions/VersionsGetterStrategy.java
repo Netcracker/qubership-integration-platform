@@ -21,7 +21,6 @@ import tools.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.Optional;
 
-
 public interface VersionsGetterStrategy {
     Optional<List<Integer>> getVersions(JsonNode document);
 }

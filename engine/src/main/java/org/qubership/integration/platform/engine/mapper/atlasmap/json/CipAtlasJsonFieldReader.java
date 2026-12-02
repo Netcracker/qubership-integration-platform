@@ -39,9 +39,6 @@ import tools.jackson.databind.node.NullNode;
 import java.util.ArrayList;
 import java.util.List;
 
-
-
-
 @Slf4j
 public class CipAtlasJsonFieldReader implements AtlasFieldReader {
     private AtlasConversionService conversionService;

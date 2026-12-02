@@ -7,9 +7,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-
-
-
 /**
  * Identifies a mocked call for the testing service. The header name, the field names and the standard, padded
  * base64 alphabet are a contract with the Go service, which parses {@code path} and {@code operationPath} to

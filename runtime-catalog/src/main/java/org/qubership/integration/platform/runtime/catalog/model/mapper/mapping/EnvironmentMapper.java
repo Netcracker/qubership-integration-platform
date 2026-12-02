@@ -31,7 +31,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
-
 @Mapper(componentModel = "spring", uses = { MapperUtils.class })
 public abstract class EnvironmentMapper {
     @Autowired

@@ -40,9 +40,6 @@ import org.slf4j.LoggerFactory;
 
 import java.util.function.BiFunction;
 
-
-
-
 @AtlasModuleDetail(
         name = "CipJsonAtlasModule",
         uri = "atlas:cip:json",
