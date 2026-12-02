@@ -69,7 +69,7 @@ func TestHostedIssueSignaturesPersistAcrossDecisionsAndCallbackRetries(t *testin
 	cfg, checkpoint := actionStartHosted(t, api)
 	input := int64(1100)
 	firstSignature := agentsignature.Signature{Model: "openai/gpt-6", Effort: "high", Input: &input}
-	first := signedHostedFixture(t, *checkpoint, "needs-human", "Should the input be rejected?\nOutcome: needs-human", firstSignature)
+	first := signedHostedFixture(t, *checkpoint, "needs-human", "## Outcome\n\n- **Probe:** `a_b`\n\n<!-- qip-agent-result:v1 1 555 1 -->\n\nShould the input be rejected?\nOutcome: needs-human", firstSignature)
 	cfg = actionHostedComplete(api, cfg, first)
 	api.Comments = append(api.Comments, Comment{ID: 99, User: GitHubUser{ID: 22, Login: "other-user", Type: "User"}, Body: "<!-- qip-agent-result:v1 1 500 1 -->"})
 	api.HostedReportReadMisses = 1
@@ -89,6 +89,11 @@ func TestHostedIssueSignaturesPersistAcrossDecisionsAndCallbackRetries(t *testin
 	}
 	if idx < 0 {
 		t.Fatal("signed issue result is missing")
+	}
+	body := api.Comments[idx].Body
+	if !strings.Contains(body, "## Outcome\n\n- **Probe&#58;** `a_b`") ||
+		strings.Contains(body, "<!-- qip-agent-result:v1 1 555 1 -->") {
+		t.Fatalf("unexpected formatting or worker-supplied marker in result comment: %s", body)
 	}
 	edited := agentsignature.Strip(api.Comments[idx].Body) + "\n\nMaintainer note."
 	api.Comments[idx].Body = edited
