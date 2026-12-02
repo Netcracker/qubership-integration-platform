@@ -64,6 +64,50 @@ func signedHostedFixture(t *testing.T, checkpoint Checkpoint, status, summary st
 	return result
 }
 
+func TestFailedHostedWorkerSignsItsIssueResultOnce(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg, checkpoint := actionStartHosted(t, api)
+	cfg = actionHostedComplete(api, cfg, HostedResult{Checkpoint: *checkpoint})
+	cfg.Payload.WorkflowRun.Conclusion, api.Runs[0].Conclusion = "failure", "failure"
+	api.Artifacts[0]["name"] = "agent-hosted-metrics-500-1"
+	cfg.HostedMetricsDir = t.TempDir()
+	data := `{"workflow":"fix-issue","task_id":"qip-1","profile":{"Model":"openrouter/openai/author","Effort":"high"},
+"api_equivalent_usd":98,"openrouter":{"attempts":1,"generations":[
+{"generation_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"requested_model":"openai/author","served_model":"openai/served","input_tokens":1200,
+"cached_input_tokens":200,"output_tokens":10,"cost_usd":0.002}]}}`
+	if err := os.WriteFile(filepath.Join(cfg.HostedMetricsDir, hostedMetricsFile), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	route := actionCall(t, "route", cfg)
+	actionCall(t, "control", cfg)
+	actionCall(t, "control", cfg)
+
+	if got := route.Outputs["metrics_artifact_id"]; got != "800" {
+		t.Errorf("metrics artifact ID = %q, want 800", got)
+	}
+	const marker = "<!-- qip-agent-result:v1 1 500 1 -->"
+	const footer = "<sub>🤖 openai/served in=1k cached=200 out=10 usd=0.002</sub>"
+	count := 0
+	for _, comment := range api.Comments {
+		if !strings.Contains(comment.Body, marker) {
+			continue
+		}
+		count++
+		if !strings.HasSuffix(comment.Body, marker+"\n\n"+footer) {
+			t.Errorf("worker result does not end with %s: %s", footer, comment.Body)
+		}
+	}
+	if count != 1 {
+		t.Errorf("worker result count = %d, want 1", count)
+	}
+	state := actionReadState(t, api)
+	if !canRetryExecution(state, &state.Executions[0]) {
+		t.Errorf("signed environment failure cannot be retried: %+v", state.Decisions)
+	}
+}
+
 func TestHostedIssueSignaturesPersistAcrossDecisionsAndCallbackRetries(t *testing.T) {
 	api := testGitHubServer(t)
 	cfg, checkpoint := actionStartHosted(t, api)

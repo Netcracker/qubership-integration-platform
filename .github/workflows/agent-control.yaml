@@ -161,6 +161,15 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/agent-checkpoint
           merge-multiple: true
+      - if: steps.route.outputs.metrics_artifact_id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        continue-on-error: true
+        with:
+          artifact-ids: ${{ steps.route.outputs.metrics_artifact_id }}
+          run-id: ${{ steps.route.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/agent-hosted-metrics
+          merge-multiple: true
       - if: steps.route.outputs.process == 'true'
         id: control
         run: '"$RUNNER_TEMP/qip-agent" control'
@@ -170,6 +179,7 @@ jobs:
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
           AGENT_CHECKPOINT_PATH: ${{ runner.temp }}/agent-checkpoint/checkpoint.json
           AGENT_HOSTED_ARTIFACT_DIR: ${{ runner.temp }}/agent-checkpoint
+          AGENT_HOSTED_METRICS_DIR: ${{ runner.temp }}/agent-hosted-metrics
 
   publish-hosted:
     needs: control
@@ -358,3 +368,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/qip-revision-maven-repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Look up the saved Maven cache
+        id: saved
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/qip-revision-maven-repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Require the saved Maven cache
+        if: steps.maven-cache.outputs.cache-hit != 'true' && steps.saved.outputs.cache-hit != 'true'
+        run: |
+          echo "The revision Maven cache is unavailable after the save step." >&2
+          exit 1

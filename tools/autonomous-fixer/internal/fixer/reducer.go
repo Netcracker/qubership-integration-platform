@@ -447,7 +447,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if !contains(StopReasons, reason) {
 			return reject("Unknown stop reason.")
 		}
-		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !contains([]string{"decision-required", "verification-blocked"}, reason)) {
+		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !supportsHostedIssueResult(reason)) {
 			return reject("The signed report does not match this worker decision.")
 		}
 		d := question(s, event.QuestionID, reason, event.Question, event.ResumeCondition, kind)

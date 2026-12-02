@@ -66,17 +66,19 @@ func buildAdvisory(p Packet) (jev.Request, error) {
 		}
 		task, _ := searchEvidence(p.Task)
 		state = map[string]any{"issue_at_intake": adviceExcerpt(task, intakeIssueLimit), "known_access_and_scope": adviceExcerpt(p.Context, adviceExcerptLimit)}
-		questions["next_step"] = choice("Choose the next step before marking this engineering issue ready for implementation. Consider only the issue snapshot and explicitly known access. A missing root cause, file name, test, or script is normal work if the desired behavior and product surface are bounded. Choose diagnose when an observable probe or source inspection would narrow an uncertain symptom or integration boundary before someone can commit to a fix. Ask for information only when it would change the actionable next step and the team cannot establish it with the available sources or an authorized probe.", map[string]string{
+		scope := "Consider only the issue snapshot and explicitly known access."
+		repositoryGuidance := ""
+		if facts := strings.TrimSpace(p.RepositoryFacts); facts != "" {
+			state["repository_facts"] = adviceExcerpt(facts, adviceExcerptLimit)
+			scope = "Consider the issue snapshot, explicitly known access, and the repository facts."
+			repositoryGuidance = " Use repository facts to check the reported entry point. Choose diagnose if the named command or form has no clear counterpart among the relevant declared commands. The excerpt can omit declarations, and a menu label can differ from a command title. An engineer can trace that path. When the repository confirms the named configuration or schema field, a minimal input, user action, and observable expected output are enough for ready, even if the original archive is private. Ordinary reproduction is part of implementation. A matching identifier alone settles neither a behavior decision nor which files a destructive action owns."
+		}
+		questions["next_step"] = choice("Choose the next step before marking this engineering issue ready for implementation. "+scope+" A missing root cause, file name, test, or script is normal work if the desired behavior and product surface are bounded. Choose diagnose when an observable probe or source inspection would narrow an uncertain symptom or integration boundary before someone can commit to a fix. Ask for information only when it would change the actionable next step and the team cannot establish it with the available sources or an authorized probe."+repositoryGuidance, map[string]string{
 			"ready":        "The requested behavior or defect is concrete enough for ordinary reproduction and implementation work.",
 			"diagnose":     "Begin a bounded investigation. Its result is needed before choosing a fix, or the issue requests diagnosis within known access.",
 			"request_info": "A required owner decision or inaccessible external fact prevents useful first work toward the requested deliverable.",
 			"uncertain":    "The snapshot leaves several next steps defensible.",
 		})
-		if strings.TrimSpace(p.Context) != "" {
-			next := questions["next_step"]
-			next.Instructions += " Use repository facts to check the reported entry point. Choose diagnose if the named command or form has no clear counterpart among the relevant declared commands. A menu label can differ, so an engineer can trace that path. When the repository confirms the named configuration or schema field, a minimal input, user action and observable expected output are enough for ready, even if the original archive is private. Ordinary reproduction is part of implementation. A matching identifier alone settles neither a behavior decision nor which files a destructive action owns."
-			questions["next_step"] = next
-		}
 		questions["missing_information"] = choice("If a specific external fact or decision prevents useful first work, identify its kind. Use none when an engineer can start with a bounded diagnosis or ordinary reproduction. Lack of a root cause is never a missing owner fact.", map[string]string{
 			"expected_behavior":    "An owner must choose expected behavior or settle conflicting acceptance requirements.",
 			"integration_contract": "Request the external service contract, such as the integration specification and relevant downstream implementation or a runnable equivalent.",

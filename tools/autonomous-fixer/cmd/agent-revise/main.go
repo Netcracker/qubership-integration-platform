@@ -124,15 +124,12 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "publish" {
 		return publish(ctx, c, a)
 	}
+	if args[0] == "recheck" {
+		return c.Recheck(ctx, a)
+	}
 	work, checkpoint, err := c.VerifyWork(ctx, a)
 	if err == nil {
 		_, err = c.CheckHead(ctx, a, "")
-	}
-	if args[0] == "recheck" {
-		if err == nil {
-			return nil
-		}
-		return reportRejectedRecheck(err, func(result hostedrevision.Result) error { return c.Report(ctx, a, result) })
 	}
 	if err != nil {
 		return err
@@ -157,18 +154,12 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	if err != nil || done {
 		return err
 	}
-	report := func(result hostedrevision.Result) error { return c.Report(ctx, a, result) }
 	if os.Getenv("REVISION_WORK_RESULT") != "success" {
-		_, err := c.CheckHead(ctx, a, "")
-		if err == nil && a.Automatic {
-			_, err = c.Verify(ctx, a)
-		}
-		return finishRevision(hostedrevision.Result{
-			Status:            "failed",
+		return c.ReportWorkerFailure(ctx, a, hostedrevision.Result{
 			CacheWarmFailed:   os.Getenv("REVISION_CACHE_WARM_FAILED") == "true",
 			PreparationFailed: os.Getenv("REVISION_PREPARATION_FAILED") == "true",
 			CacheMissing:      os.Getenv("REVISION_CACHE_MISSING") == "true",
-		}, err, report)
+		}, os.Getenv("AGENT_HOSTED_METRICS_DIR"))
 	}
 	dir := os.Getenv("AGENT_HOSTED_ARTIFACT_DIR")
 	if !filepath.IsAbs(dir) {
@@ -186,7 +177,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 		if _, err = c.CheckHead(ctx, a, ""); err == nil {
 			_, err = c.Verify(ctx, a)
 		}
-		return finishRevision(result, err, report)
+		return c.ReportOutcome(ctx, a, result, err)
 	}
 	candidate, err := hostedcandidate.Read(filepath.Join(dir, "candidate.json"), sealed.CandidateSHA256)
 	if err != nil {
@@ -194,29 +185,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	}
 	tip, err := publishCandidate(ctx, c, a, sealed.Checkpoint, candidate)
 	result.Status, result.Commit = "published", tip
-	return finishRevision(result, err, report)
-}
-
-func reportRejectedRecheck(err error, report func(hostedrevision.Result) error) error {
-	if errors.Is(err, hostedrevision.ErrUnauthorized) || errors.Is(err, hostedrevision.ErrStale) || errors.Is(err, hostedrevision.ErrClosed) {
-		return errors.Join(err, finishRevision(hostedrevision.Result{}, err, report))
-	}
-	return err
-}
-
-func finishRevision(result hostedrevision.Result, err error, report func(hostedrevision.Result) error) error {
-	switch {
-	case err == nil:
-	case errors.Is(err, hostedrevision.ErrClosed):
-		result.Status = "closed"
-	case errors.Is(err, hostedrevision.ErrStale):
-		result.Status = "stale"
-	case errors.Is(err, hostedrevision.ErrUnauthorized):
-		result.Status = "withdrawn"
-	default:
-		return err
-	}
-	return report(result)
+	return c.ReportOutcome(ctx, a, result, err)
 }
 
 func publishCandidate(ctx context.Context, c *hostedrevision.Controller, a hostedrevision.Assignment, checkpoint fixer.Checkpoint, candidate hostedcandidate.Candidate) (string, error) {

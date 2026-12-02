@@ -17,7 +17,7 @@ func canRetryExecution(s *State, e *Execution) bool {
 		return false
 	}
 	d := s.Decisions[questions[0]]
-	return d.ID == fmt.Sprintf("%s/checkpoint/%d", e.ID, e.ContractVersion) && d.Reason == "environment-blocked" && d.HostedResult == nil
+	return d.ID == fmt.Sprintf("%s/checkpoint/%d", e.ID, e.ContractVersion) && d.Reason == "environment-blocked"
 }
 
 func (s *actionSession) retryFailedWorker(ctx context.Context, controller *Controller) (Result, error) {

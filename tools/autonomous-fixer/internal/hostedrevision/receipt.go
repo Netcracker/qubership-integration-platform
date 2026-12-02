@@ -186,6 +186,30 @@ type Result struct {
 	Signature                                        *agentsignature.Signature
 }
 
+func rejectionStatus(err error) string {
+	switch {
+	case errors.Is(err, ErrClosed):
+		return "closed"
+	case errors.Is(err, ErrStale):
+		return "stale"
+	case errors.Is(err, ErrUnauthorized):
+		return "withdrawn"
+	default:
+		return ""
+	}
+}
+
+// ReportOutcome records the result of a revision or a confirmed rejection. It returns unconfirmed errors to the caller.
+func (c *Controller) ReportOutcome(ctx context.Context, a Assignment, result Result, err error) error {
+	if err != nil {
+		result.Status = rejectionStatus(err)
+		if result.Status == "" {
+			return err
+		}
+	}
+	return c.Report(ctx, a, result)
+}
+
 func resultPrefix(a Assignment) string {
 	return fmt.Sprintf("%s%d:%d:%d:%d:%d:%s:", resultMarker, a.RepositoryID, a.PullNumber, a.CommentID, a.Run.RunID, a.Run.RunAttempt, a.Head)
 }

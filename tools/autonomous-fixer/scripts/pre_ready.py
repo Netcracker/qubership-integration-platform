@@ -38,7 +38,7 @@ def prepare(issue, number, repo):
     }, None
 
 
-def repository_context(task):
+def repository_facts(task):
     """Report public identifiers from the checkout used to prepare the issue."""
     repo = Path(__file__).resolve().parents[3]
     facts = []
@@ -77,15 +77,7 @@ def repository_context(task):
                 facts.append(f"{files[0]} declares: {key}")
             else:
                 facts.append(f"{key} occurs in {len(files)} element schemas, including {files[0]}")
-    # selectAdvisory accepts at most 2000 UTF-8 bytes of context.
-    selected = []
-    remaining = 2000
-    for fact in facts:
-        size = len(fact.encode()) + bool(selected)
-        if size <= remaining:
-            selected.append(fact)
-            remaining -= size
-    return "\n".join(selected)
+    return "\n".join(facts)
 
 
 def json_bytes(value):
@@ -284,9 +276,9 @@ def main():
         if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
             manual_assessment()
         if packet:
-            context = repository_context(packet["task"])
-            if context:
-                packet["context"] = context
+            facts = repository_facts(packet["task"])
+            if facts:
+                packet["repository_facts"] = facts
             (root / "packet.json").write_bytes(json_bytes(packet))
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as f:

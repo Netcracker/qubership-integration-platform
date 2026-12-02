@@ -134,7 +134,7 @@ func ValidateState(s *State) error {
 			return bad("decision.evidence")
 		}
 		if report := d.HostedResult; report != nil {
-			if !validHostedIssueResult(report) || d.Kind != "decision" || !contains([]string{"decision-required", "verification-blocked"}, d.Reason) || reportedRuns[report.Run] {
+			if !validHostedIssueResult(report) || d.Kind != "decision" || !supportsHostedIssueResult(d.Reason) || reportedRuns[report.Run] {
 				return bad("decision.hostedResult")
 			}
 			reportedRuns[report.Run] = true

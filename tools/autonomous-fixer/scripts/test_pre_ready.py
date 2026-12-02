@@ -96,17 +96,20 @@ class IntakeTest(unittest.TestCase):
         self.write("issue.json", self.issue)
         self.run_script("prepare")
         packet = pre_ready.read_json(self.root / "packet.json")
-        self.assertIn("CIP Export Chain Images", packet.get("context", ""))
-        self.assertIn("CIP_EXPORT_LEGACY_RESOURCE_NAMES", packet["context"])
+        self.assertNotIn("context", packet)
+        facts = packet["repository_facts"]
+        self.assertIn("CIP Export Chain Images", facts)
+        self.assertIn("CIP_EXPORT_LEGACY_RESOURCE_NAMES", facts)
         self.assertIn(
-            "service-call.schema.yaml declares: afterValidation", packet["context"]
+            "service-call.schema.yaml declares: afterValidation", facts
         )
-        self.assertNotIn("Missing Command", packet["context"])
+        self.assertNotIn("Missing Command", facts)
 
-    def test_common_schema_names_fit_the_classifier_context(self):
-        context = pre_ready.repository_context("Preserve additionalProperties")
-        self.assertIn("additionalProperties", context)
-        self.assertLessEqual(len(context.encode()), 2000)
+    def test_frequently_declared_schema_key_is_summarized(self):
+        facts = pre_ready.repository_facts("Preserve additionalProperties")
+        self.assertRegex(
+            facts, r"additionalProperties occurs in \d+ element schemas, including "
+        )
 
     def test_skip_before_call(self):
         for change in [

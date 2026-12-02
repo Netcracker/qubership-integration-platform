@@ -142,13 +142,14 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ github.sha }}
+          path: trusted
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version-file: tools/autonomous-fixer/go.mod
+          go-version-file: trusted/tools/autonomous-fixer/go.mod
           cache: false
       - name: Build revision controller
-        working-directory: tools/autonomous-fixer
+        working-directory: trusted/tools/autonomous-fixer
         env:
           GOTOOLCHAIN: local
         run: go build -trimpath -o "$RUNNER_TEMP/qip-agent-revise" ./cmd/agent-revise
@@ -167,7 +168,7 @@ jobs:
         with:
           lookup-only: true
           path: ${{ runner.temp }}/qip-revision-maven-repository
-          key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('**/pom.xml') }}
+          key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}
       - name: Warm the missing revision cache
         id: warm
         if: steps.admit.outputs.admitted == 'true' && steps.lookup.outputs.cache-hit != 'true'
@@ -325,8 +326,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/qip-revision-maven-repository
           key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}
-          restore-keys: |
-            maven-${{ runner.os }}-agent-revision-
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         if: inputs.mode == 'hosted' || needs.admit-revision.outputs.admitted == 'true'
         with:
@@ -354,6 +353,10 @@ jobs:
         id: revision_environment
         if: needs.admit-revision.outputs.admitted == 'true'
         run: |
+          if [[ "${{ steps.revision_cache.outputs.cache-hit }}" != true ]]; then
+            echo "The exact revision Maven cache is unavailable." >&2
+            exit 1
+          fi
           bash "$GITHUB_WORKSPACE/trusted/tools/autonomous-fixer/scripts/hosted_prepare_revision.sh" \
             "$GITHUB_WORKSPACE/trusted" "$GITHUB_WORKSPACE/candidate" "$HOSTED_DIR"
       - name: Run the author and reviewer
@@ -508,6 +511,15 @@ jobs:
         with:
           name: agent-hosted-${{ github.run_id }}-1
           path: ${{ runner.temp }}/agent-revision-artifact
+      - name: Download measurements from the failed revision
+        if: >-
+          ${{ needs.work.result != 'success' && needs.admit-revision.outputs.cache_warm_failed != 'true' &&
+              needs.work.outputs.revision_preparation_failed != 'true' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        continue-on-error: true
+        with:
+          name: agent-hosted-metrics-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/agent-revision-metrics
       - name: Publish and report the revision
         run: '"$RUNNER_TEMP/qip-agent-revise" publish'
         env:
@@ -517,6 +529,7 @@ jobs:
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
           AGENT_HOSTED_ARTIFACT_DIR: ${{ runner.temp }}/agent-revision-artifact
+          AGENT_HOSTED_METRICS_DIR: ${{ runner.temp }}/agent-revision-metrics
           REVISION_CACHE_WARM_FAILED: ${{ needs.admit-revision.outputs.cache_warm_failed }}
           REVISION_PREPARATION_FAILED: ${{ needs.work.outputs.revision_preparation_failed }}
           REVISION_CACHE_MISSING: ${{ needs.work.outputs.revision_cache_missing }}

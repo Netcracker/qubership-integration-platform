@@ -144,7 +144,7 @@ func (c *Controller) commandCurrent(ctx context.Context) (fixer.Comment, error) 
 
 func (c *Controller) allowedActors(ctx context.Context) (string, error) {
 	for _, pair := range [][2]string{{"AGENT_ENABLED", "true"}, {"AGENT_MODE", "hosted"}} {
-		value, err := c.cfg.Variables.RepositoryVariable(ctx, pair[0])
+		value, err := c.requiredVariable(ctx, pair[0])
 		if err != nil {
 			return "", err
 		}
@@ -152,7 +152,15 @@ func (c *Controller) allowedActors(ctx context.Context) (string, error) {
 			return "", ErrUnauthorized
 		}
 	}
-	return c.cfg.Variables.RepositoryVariable(ctx, "AGENT_ALLOWED_ACTORS")
+	return c.requiredVariable(ctx, "AGENT_ALLOWED_ACTORS")
+}
+
+func (c *Controller) requiredVariable(ctx context.Context, name string) (string, error) {
+	value, err := c.cfg.Variables.RepositoryVariable(ctx, name)
+	if notFound(err) {
+		return "", errors.Join(ErrUnauthorized, err)
+	}
+	return value, err
 }
 
 func (c *Controller) operatorCurrent(ctx context.Context, actors string, actor fixer.GitHubUser) error {
@@ -416,6 +424,18 @@ func (c *Controller) Verify(ctx context.Context, a Assignment) (fixer.Checkpoint
 func (c *Controller) VerifyWork(ctx context.Context, a Assignment) (Assignment, fixer.Checkpoint, error) {
 	checkpoint, err := c.verify(ctx, &a)
 	return a, checkpoint, err
+}
+
+// Recheck verifies an admitted revision before work and records a terminal receipt for a confirmed rejection.
+func (c *Controller) Recheck(ctx context.Context, a Assignment) error {
+	_, err := c.Verify(ctx, a)
+	if err == nil {
+		_, err = c.CheckHead(ctx, a, "")
+	}
+	if status := rejectionStatus(err); status != "" {
+		return errors.Join(err, c.Report(ctx, a, Result{Status: status}))
+	}
+	return err
 }
 
 func (c *Controller) verify(ctx context.Context, a *Assignment) (fixer.Checkpoint, error) {

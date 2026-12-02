@@ -24,6 +24,7 @@ type ActionConfig struct {
 	Checkpoint                                               *Checkpoint
 	HostedResult                                             *HostedResult
 	HostedPublication                                        *HostedPublication
+	HostedMetricsDir                                         string
 }
 
 func (cfg ActionConfig) IsCompletionEvent() bool {
@@ -359,6 +360,10 @@ func (s *actionSession) workerArtifactName() string {
 	return fmt.Sprintf("agent-checkpoint-%d-%d", s.run.ID, s.run.RunAttempt)
 }
 
+func (s *actionSession) metricsArtifact(ctx context.Context) (int64, error) {
+	return s.artifact(ctx, *s.run, fmt.Sprintf("agent-hosted-metrics-%d-%d", s.run.ID, s.run.RunAttempt))
+}
+
 func (s *actionSession) activeWorker() bool {
 	e, st := s.execution, s.state
 	return e.Run != nil && e.Run.RunID == s.run.ID && e.Run.RunAttempt == s.run.RunAttempt && e.Status == "running" && st.Desired == "running" && e.Generation == st.Generation && e.ContractVersion == st.Contract.Version
@@ -380,15 +385,21 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			}
 			output.Outputs["run_id"] = strconv.FormatInt(session.run.ID, 10)
 			output.Outputs["run_attempt"] = strconv.Itoa(session.run.RunAttempt)
-			if session.activeWorker() && session.run.Conclusion == "success" {
-				name := session.workerArtifactName()
-				id, err := session.artifact(ctx, *session.run, name)
-				if err != nil {
-					return output, err
+			if session.activeWorker() {
+				if session.run.Conclusion == "success" {
+					name := session.workerArtifactName()
+					id, err := session.artifact(ctx, *session.run, name)
+					if err != nil {
+						return output, err
+					}
+					output.Outputs["artifact_name"] = name
+					output.Outputs["artifact_id"] = strconv.FormatInt(id, 10)
+					output.Outputs["download"] = "true"
+				} else if session.execution.Mode == "hosted" {
+					if id, err := session.metricsArtifact(ctx); err == nil {
+						output.Outputs["metrics_artifact_id"] = strconv.FormatInt(id, 10)
+					}
 				}
-				output.Outputs["artifact_name"] = name
-				output.Outputs["artifact_id"] = strconv.FormatInt(id, 10)
-				output.Outputs["download"] = "true"
 			}
 			output.Outputs["process"] = "true"
 		} else if cfg.EventName == "workflow_dispatch" {
@@ -563,6 +574,14 @@ func (s *actionSession) handleWorkerResult(ctx context.Context, controller *Cont
 		decision.Question = "The hosted worker produced no usable candidate. Inspect the run and its evidence before continuing."
 	}
 	if s.run.Conclusion != "success" {
+		if s.execution.Mode == "hosted" && s.cfg.HostedMetricsDir != "" {
+			usage, err := LoadHostedUsage(s.cfg.HostedMetricsDir, s.state.TaskID)
+			if err == nil && usage != nil {
+				if id, err := s.metricsArtifact(ctx); err == nil {
+					decision.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: usage.SHA256, Signature: usage.Signature}
+				}
+			}
+		}
 		return controller.Handle(ctx, decision)
 	}
 	id, err := s.artifact(ctx, *s.run, s.workerArtifactName())

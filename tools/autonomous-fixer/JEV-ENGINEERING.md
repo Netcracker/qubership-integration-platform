@@ -19,10 +19,10 @@ Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable 
      --packet "$snapshot_dir/packet.json" --output "$snapshot_dir/request"
    GITHUB_REPOSITORY="$repo" ISSUE_NUMBER="$issue" \
      python3 tools/autonomous-fixer/scripts/pre_ready.py snapshot "$snapshot_dir"
-   jq -r '.state | .issue_at_intake, .known_access_and_scope' "$snapshot_dir/snapshot.json"
+   jq -r '.state | .issue_at_intake, .known_access_and_scope, (.repository_facts // empty)' "$snapshot_dir/snapshot.json"
    ```
 
-   The snapshot includes VS Code command titles for issues about extension commands and matches named catalog settings and element schema keys against the checkout. Command titles can differ from menu labels. The snapshot contains no setting values.
+   The snapshot lists VS Code command titles for issues about extension commands. It also lists catalog setting names and element schema keys found in the checkout. Jev receives a bounded excerpt of these repository facts separately from any known access and scope. Command titles can differ from menu labels.
 
 2. Assess the printed excerpt before looking at a Jev recommendation for the issue. Keep the local capture private. Check that the excerpt can be stored as a repository artifact before dispatching.
 3. Select **QIP issue triage** in GitHub Actions on the default branch. Enter the issue number, the printed SHA-256 hash, and your assessment. If the snapshot differs from the one the workflow prepares, capture and assess the issue again.
