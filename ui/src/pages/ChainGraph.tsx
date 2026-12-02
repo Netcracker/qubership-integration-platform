@@ -23,10 +23,7 @@ import { useModalsContext } from "../Modals.tsx";
 import styles from "./ChainGraph.module.css";
 import controlStyles from "../components/graph/ChainGraphViewControls.module.css";
 import { LibraryProvider } from "../components/LibraryContext.tsx";
-import {
-  DEFAULT_RIGHT_PANEL_WIDTH,
-  PageWithRightPanel,
-} from "./PageWithRightPanel.tsx";
+import { PageWithRightPanel } from "./PageWithRightPanel.tsx";
 import { SaveAndDeploy } from "../components/modal/SaveAndDeploy.tsx";
 import { CreateDeploymentRequest, Element } from "../api/apiTypes.ts";
 import { api } from "../api/api.ts";
@@ -60,6 +57,7 @@ import { useNavigate } from "react-router";
 const MIN_PANEL_WIDTH = 230;
 const MAX_PANEL_WIDTH = 500;
 const DEFAULT_LEFT_PANEL_WIDTH = 230;
+const DEFAULT_RIGHT_PANEL_WIDTH = 240;
 
 const ChainGraphInner: React.FC = () => {
   const { chainId, elementId } = useParams<string>();

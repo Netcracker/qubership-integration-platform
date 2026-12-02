@@ -20,7 +20,7 @@ When the chain configuration is complete, it should be deployed on at least one 
 <ins>Web UI</ins>
 
 The screen shows a table of chains (marked with icon ![chain](img/chain.svg)) and chain folders (marked with icon ![folder](img/folder.svg)). To see all the chains and folders under a particular folder, click the ![right](img/right.svg) icon next to the folder name. The following control elements are available at the top of the table:
-- **Search field** - search box, provides ability to find respective data in the table. To find a particular chain/folder by a specific feature (case-insensitive) use the search field at the top of the screen with the text "Full text search" and a lens icon ![search](img/search.svg). Full-text search is applicable by the following data:
+- Use **Search** ![Search](img/search.svg) on the right side of the toolbar to find chains and folders. The search matches the following fields without regard to case.
   - Chain fields:
     - Chain name
     - Chain ID
@@ -166,7 +166,7 @@ In both clients, the copy:
 ### Move Chain or Folder
 **`⛔ Not available via the VS Code extension`**
 
-To move a chain/folder (instead of Cut and Paste), drag and drop it to the target folder. To **move it to the root directory**, drag and drop the chain or folder to ![home](img/home.svg) at the top right above the table.
+To move a chain or folder, drag it onto the target folder. To move it to the root directory, drop it on the **Chains** breadcrumb above the table.
 
 ### Import Chain(s)
 **`⛔ Not available via the VS Code extension`**

@@ -36,7 +36,7 @@ import { matchesByFields } from "../components/table/tableSearch.ts";
 
 const { Sider } = Layout;
 
-export const DEFAULT_RIGHT_PANEL_WIDTH = 336;
+const DEFAULT_WIDTH = 240;
 
 export type PageWithRightPanelProps = {
   width?: number | string;
@@ -66,7 +66,7 @@ function elementMatchesSearch(
 }
 
 export const PageWithRightPanel = ({
-  width = DEFAULT_RIGHT_PANEL_WIDTH,
+  width = DEFAULT_WIDTH,
 }: PageWithRightPanelProps = {}) => {
   const chainContext = useContext(ChainContext);
 
@@ -306,7 +306,7 @@ export const PageWithRightPanel = ({
           >
             <div className={styles.sidebarSearchArea}>
               <Flex align="center" gap={8} style={{ width: "100%" }}>
-                <div style={{ flex: 1, minWidth: 0, maxWidth: 264 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <CompactSearch
                     value={searchString}
                     onChange={setSearchString}
