@@ -9,7 +9,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 
-
 /**
  * Recursively rewrites {@link DoubleNode} values that hold whole numbers (as produced by
  * {@code io.kubernetes.client.openapi.JSON}'s Gson instance, which decodes every JSON number as

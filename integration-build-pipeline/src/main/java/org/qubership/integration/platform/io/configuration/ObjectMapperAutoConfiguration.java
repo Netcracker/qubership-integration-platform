@@ -12,7 +12,6 @@ import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.ser.std.SimpleFilterProvider;
 
-
 @AutoConfiguration
 public class ObjectMapperAutoConfiguration {
     @Primary

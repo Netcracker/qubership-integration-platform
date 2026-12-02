@@ -11,7 +11,6 @@ import tools.jackson.databind.node.StringNode;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-
 @Slf4j
 @Component
 public class V102ServiceImportFileMigration implements ServiceImportFileMigration {

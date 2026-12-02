@@ -20,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.node.ObjectNode;
 
-
 @Slf4j
 @Component
 public class V100ChainImportFileMigration implements ChainImportFileMigration {

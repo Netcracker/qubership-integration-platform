@@ -21,7 +21,6 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import tools.jackson.databind.JsonNode;
 
-
 @Data
 @EqualsAndHashCode(callSuper = true)
 @Schema(description = "Operation object with specification")

@@ -24,7 +24,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 
-
 public interface AsyncApiSpecificationResolver {
 
     List<OperationObject> getOperationObjects(Channel channel);

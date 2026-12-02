@@ -28,7 +28,6 @@ import tools.jackson.databind.ser.std.StdSerializer;
 import java.util.HashMap;
 import java.util.Map;
 
-
 @Slf4j
 @Component
 public class KubeSecretSerializer extends StdSerializer<V1Secret> {

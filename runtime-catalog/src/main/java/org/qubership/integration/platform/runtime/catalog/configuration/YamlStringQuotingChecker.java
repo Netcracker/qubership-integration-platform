@@ -7,7 +7,6 @@ import tools.jackson.dataformat.yaml.util.StringQuotingChecker;
 
 import java.util.regex.Pattern;
 
-
 public class YamlStringQuotingChecker extends StringQuotingChecker.Default {
     private static final Resolver RESOLVER = new Resolver();
     // SnakeYAML's default limit for its implicit resolvers.

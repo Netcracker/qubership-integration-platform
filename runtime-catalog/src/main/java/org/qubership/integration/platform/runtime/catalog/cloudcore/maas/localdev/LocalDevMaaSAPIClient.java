@@ -23,7 +23,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.Consumer;
 
-
 public class LocalDevMaaSAPIClient implements MaaSAPIClient {
     private final String agentUrl;
     private final HttpClient restClient;

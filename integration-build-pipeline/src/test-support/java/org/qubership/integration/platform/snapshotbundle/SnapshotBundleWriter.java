@@ -39,7 +39,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-
 public final class SnapshotBundleWriter {
     public static final int FORMAT_VERSION = 1;
     public static final String INDEX_FILE_NAME = "snapshotindex.yml";

@@ -41,10 +41,6 @@ class ApplicationConfigurationTest {
         }
     }
 
-    /**
-     * The shared module registers the catalog getter too. The plugin's template getter has to win the
-     * injection, or the library URLs ignore {@code libraryUrlTemplate}.
-     */
     @Test
     void providesTheOpenApiObjectMapperRequiredBySpecificationParsers() {
         try (AnnotationConfigApplicationContext context =
@@ -53,6 +49,10 @@ class ApplicationConfigurationTest {
         }
     }
 
+    /**
+     * The shared module registers the catalog getter too. The plugin's template getter has to win the
+     * injection, or the library URLs ignore {@code libraryUrlTemplate}.
+     */
     @Test
     void resolvesTheLibraryLocationFromTheTemplate() {
         try (AnnotationConfigApplicationContext context =

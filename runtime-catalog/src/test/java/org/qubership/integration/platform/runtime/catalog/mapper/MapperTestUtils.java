@@ -34,7 +34,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
-
 public class MapperTestUtils {
 
     public static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();

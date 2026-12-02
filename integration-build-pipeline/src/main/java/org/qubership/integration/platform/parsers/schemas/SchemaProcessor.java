@@ -20,7 +20,6 @@ import io.swagger.v3.oas.models.media.Schema;
 import org.apache.commons.lang3.tuple.MutablePair;
 import tools.jackson.databind.node.ObjectNode;
 
-
 public interface SchemaProcessor {
 
     /**

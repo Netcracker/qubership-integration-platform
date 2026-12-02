@@ -29,7 +29,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.Map;
 
-
 @Mapper(componentModel = "spring", uses = { MapperUtils.class })
 public abstract class ServiceEnvironmentMapper {
 

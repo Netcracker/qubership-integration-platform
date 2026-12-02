@@ -44,9 +44,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
-
-
-
 @Slf4j
 @Component
 @ConditionalOnProperty(name = "cip.opensearch.kafka-client.enabled", havingValue = "false", matchIfMissing = true)

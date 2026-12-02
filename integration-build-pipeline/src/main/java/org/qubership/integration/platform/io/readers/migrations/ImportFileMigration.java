@@ -19,7 +19,6 @@ package org.qubership.integration.platform.io.readers.migrations;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.node.ObjectNode;
 
-
 public interface ImportFileMigration {
     String IMPORT_VERSION_FIELD_OLD = "fileVersion";
     String IMPORT_MIGRATIONS_FIELD = "migrations";

@@ -23,7 +23,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-
 @Data
 @Builder
 @Schema(description = "Operation info object")

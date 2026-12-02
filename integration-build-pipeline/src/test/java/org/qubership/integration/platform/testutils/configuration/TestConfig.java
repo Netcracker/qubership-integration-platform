@@ -22,7 +22,6 @@ import org.springframework.context.annotation.ComponentScan;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-
 @TestConfiguration
 @ComponentScan(basePackages = "org.qubership.integration.platform.io.writers.camel.xml.templates.helpers")
 public class TestConfig {

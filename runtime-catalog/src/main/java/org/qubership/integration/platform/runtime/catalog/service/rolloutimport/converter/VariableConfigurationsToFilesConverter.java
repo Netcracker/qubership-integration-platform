@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
-
 @Slf4j
 @Component
 public class VariableConfigurationsToFilesConverter {

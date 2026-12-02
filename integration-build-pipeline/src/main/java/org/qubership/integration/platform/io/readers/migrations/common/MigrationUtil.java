@@ -25,7 +25,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.stream.Collectors;
 
-
 public class MigrationUtil {
     private MigrationUtil() {
     }

@@ -9,7 +9,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.ArrayList;
 import java.util.List;
 
-
 /**
  * Converts the deprecated nested {@code content.folder} structure into the flat
  * top-level {@code metaInfo.group} path (segments joined with {@code /}).

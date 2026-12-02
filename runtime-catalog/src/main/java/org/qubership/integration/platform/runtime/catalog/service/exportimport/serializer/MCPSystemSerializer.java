@@ -13,7 +13,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-
 @Component
 public class MCPSystemSerializer {
     private final YAMLMapper yamlMapper;

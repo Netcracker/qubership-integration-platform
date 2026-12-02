@@ -22,8 +22,6 @@ import org.qubership.integration.platform.runtime.catalog.model.exportimport.Imp
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-
-
 @Converter
 public class ImportResultConverter implements AttributeConverter<ImportResult, String> {
 

@@ -38,7 +38,6 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
-
 @Slf4j
 @Parser("graphqlschema")
 public class GraphqlSpecificationParser implements SpecificationParser {

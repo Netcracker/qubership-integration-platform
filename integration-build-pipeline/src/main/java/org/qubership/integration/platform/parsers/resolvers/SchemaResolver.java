@@ -18,7 +18,6 @@ package org.qubership.integration.platform.parsers.resolvers;
 
 import tools.jackson.databind.JsonNode;
 
-
 public interface SchemaResolver {
 
     String resolveRef(String schemaRef, JsonNode componentsNode);
