@@ -47,6 +47,70 @@ channels:
         oneOf:
           - name: anything
             payload: true
+  orders.deep-schema-refs:
+    subscribe:
+      operationId: onDeepSchemaRefs
+      message:
+        payload:
+          type: object
+          properties:
+            byId:
+              type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  $ref: '#/components/schemas/Address'
+            matrix:
+              type: array
+              items:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Address'
+            composite:
+              properties:
+                code:
+                  $ref: '#/components/schemas/Code'
+              allOf:
+                - properties:
+                    alias:
+                      $ref: '#/components/schemas/Address'
+            excluded:
+              not:
+                properties:
+                  value:
+                    $ref: '#/components/schemas/Address'
+            records:
+              type: object
+              patternProperties:
+                '^item-':
+                  $ref: '#/components/schemas/Address'
+            schemaValue:
+              $ref: '#/components/schemas/Shared'
+            messageValue:
+              $ref: '#/components/messages/Shared'
+            x-field:
+              $ref: '#/components/schemas/Address'
+            literal:
+              const:
+                $ref: '#/components/schemas/Address'
+              enum:
+                - $ref: '#/components/schemas/Address'
+              default:
+                $ref: '#/components/schemas/Address'
+              example:
+                $ref: '#/components/schemas/Address'
+              examples:
+                - $ref: '#/components/schemas/Address'
+          definitions:
+            Local:
+              properties:
+                value:
+                  $ref: '#/components/schemas/Address'
+          $defs:
+            DollarLocal:
+              properties:
+                value:
+                  $ref: '#/components/schemas/Code'
   orders.untyped:
     subscribe:
       operationId: onUntyped
@@ -133,6 +197,12 @@ components:
         properties:
           address:
             $ref: '#/components/schemas/Address'
+    Shared:
+      payload:
+        type: object
+        properties:
+          fromMessage:
+            type: string
   schemas:
     OrderShipped:
       type: object
@@ -148,3 +218,10 @@ components:
           type: string
     AddressAlias:
       $ref: '#/components/schemas/Address'
+    Code:
+      type: integer
+    Shared:
+      type: object
+      properties:
+        fromSchema:
+          type: string

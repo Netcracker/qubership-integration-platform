@@ -19,6 +19,133 @@
   "orders.boolean-payload": {
     "anything": true
   },
+  "orders.deep-schema-refs": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "Address": {
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "Code": {
+          "type": "integer"
+        },
+        "Local": {
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Address"
+            }
+          }
+        },
+        "Shared": {
+          "properties": {
+            "fromSchema": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$defs": {
+        "DollarLocal": {
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Code"
+            }
+          }
+        }
+      },
+      "properties": {
+        "byId": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/definitions/Address"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "composite": {
+          "allOf": [
+            {
+              "properties": {
+                "alias": {
+                  "$ref": "#/definitions/Address"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "code": {
+              "$ref": "#/definitions/Code"
+            }
+          }
+        },
+        "excluded": {
+          "not": {
+            "properties": {
+              "value": {
+                "$ref": "#/definitions/Address"
+              }
+            }
+          }
+        },
+        "literal": {
+          "const": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "default": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "enum": [
+            {
+              "$ref": "#/components/schemas/Address"
+            }
+          ],
+          "example": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "examples": [
+            {
+              "$ref": "#/components/schemas/Address"
+            }
+          ]
+        },
+        "matrix": {
+          "items": {
+            "items": {
+              "$ref": "#/definitions/Address"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "messageValue": {
+          "$ref": "#/definitions/Shared"
+        },
+        "records": {
+          "patternProperties": {
+            "^item-": {
+              "$ref": "#/definitions/Address"
+            }
+          },
+          "type": "object"
+        },
+        "schemaValue": {
+          "$ref": "#/definitions/Shared"
+        },
+        "x-field": {
+          "$ref": "#/definitions/Address"
+        }
+      },
+      "type": "object"
+    }
+  },
   "orders.external-ref": {
     "payload": {
       "$id": "http://system.catalog/schemas/payload",

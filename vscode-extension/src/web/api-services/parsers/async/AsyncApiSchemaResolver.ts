@@ -10,25 +10,20 @@ const SCHEMA_ID_DOMAIN = "http://system.catalog/schemas/";
 const PAYLOAD_FIELD_NAME = "payload";
 const HEADERS_FIELD_NAME = "headers";
 const TYPE_FIELD_NAME = "type";
-const ITEMS_FIELD_NAME = "items";
-const PROPERTIES_FIELD_NAME = "properties";
-const ADDITIONAL_PROPERTIES_FIELD_NAME = "additionalProperties";
-const ALL_OF_FIELD_NAME = "allOf";
-const ANY_OF_FIELD_NAME = "anyOf";
-// The keywords that give a schema an object shape without `type`, as the backend reads them.
-const OBJECT_SHAPE_FIELD_NAMES = [
-  PROPERTIES_FIELD_NAME,
-  ADDITIONAL_PROPERTIES_FIELD_NAME,
-  ALL_OF_FIELD_NAME,
-  ANY_OF_FIELD_NAME,
-  "oneOf",
-];
 const REF_FIELD_NAME = "$ref";
 const DEFINITIONS_NODE_NAME = "definitions";
 const SCHEMA_ID_NODE_NAME = "$id";
 const SCHEMA_HEADER_NODE_NAME = "$schema";
-const EMPTY_REF = "#/";
 const JSON_SCHEMA_DRAFT_URL = "http://json-schema.org/draft-07/schema#";
+const DATA_VALUE_FIELD_NAMES = new Set(["const", "enum", "default", "example", "examples"]);
+const SCHEMA_MAP_FIELD_NAMES = new Set([
+  "properties",
+  "patternProperties",
+  "definitions",
+  "$defs",
+  "dependentSchemas",
+  "dependencies",
+]);
 
 // The name becomes part of the $id URI, and a message name is free text. Encodes everything outside
 // the RFC 3986 unreserved set, as the backend does.
@@ -50,8 +45,7 @@ export class AsyncApiSchemaResolver {
       return null;
     }
 
-    const clonedComponents = deepClone(components);
-    const schemaNode = this.getSchemaNode(schemaRef, clonedComponents);
+    const schemaNode = this.getSchemaNode(schemaRef, components);
     // A message that aliases another message, directly or through other
     // aliases, is replaced with the message it names before its payload is
     // read. A reference already followed ends a cycle of aliases.
@@ -61,11 +55,11 @@ export class AsyncApiSchemaResolver {
       !followed.has(schemaNode[REF_FIELD_NAME])
     ) {
       followed.add(schemaNode[REF_FIELD_NAME]);
-      this.resolveInlineRef(schemaNode, clonedComponents);
+      this.resolveInlineRef(schemaNode, components);
     }
     this.convertPayloadToSchemaNode(schemaNode);
 
-    return this.resolveSchemaNode(schemaRef, schemaNode, clonedComponents);
+    return this.resolveSchemaNode(schemaRef, schemaNode, components);
   }
 
   // The walk reads the components and never changes them, so they are not copied.
@@ -199,232 +193,54 @@ export class AsyncApiSchemaResolver {
     visited: Set<string>,
   ): Map<string, JsonValue> {
     const result = new Map<string, JsonValue>();
-    if (!isObject(schemaNode)) {
-      return result;
-    }
+    const pending: Array<{ node: unknown; schemaMap: boolean }> = [
+      { node: schemaNode, schemaMap: false },
+    ];
 
-    const objectShapeFields = OBJECT_SHAPE_FIELD_NAMES.filter(
-      (field) => field in schemaNode,
-    );
-
-    if (objectShapeFields.length > 0) {
-      for (const field of objectShapeFields) {
-        this.collectSchemaNodeProperties(
-          result,
-          schemaNode[field],
-          componentsNode,
-          visited,
-        );
+    while (pending.length > 0) {
+      const current = pending.pop()!;
+      const node = current.node;
+      if (Array.isArray(node)) {
+        for (let index = node.length - 1; index >= 0; index--) {
+          pending.push({ node: node[index], schemaMap: false });
+        }
+        continue;
       }
-    } else if (isObject(schemaNode[ITEMS_FIELD_NAME])) {
-      this.collectSchemaNodeProperties(
-        result,
-        schemaNode[ITEMS_FIELD_NAME],
-        componentsNode,
-        visited,
-      );
-    } else if (this.isComponentRef(schemaNode[REF_FIELD_NAME])) {
-      const originalRef = schemaNode[REF_FIELD_NAME] as string;
-      const refKey = this.rewriteRef(originalRef);
-      schemaNode[REF_FIELD_NAME] = refKey;
-      const definitionKey = refKey.replace(DEFINITIONS_PREFIX, "");
-      if (!visited.has(definitionKey)) {
-        visited.add(definitionKey);
-        const refNode = this.getSchemaNodeFromComponents(
-          originalRef,
-          componentsNode,
-        );
-        this.convertPayloadToSchemaNode(refNode);
-        result.set(definitionKey, refNode);
-        const nestedRefs = this.getNestedRefs(refNode, componentsNode, visited);
-        nestedRefs.forEach((value, key) => result.set(key, value));
+      if (!isObject(node)) {
+        continue;
       }
-    }
-    // Property dependencies apply next to any shape above, so they are walked
-    // whichever branch ran. Each one is read one level deep, as the backend
-    // reads it, so literal values below it stay as written.
-    if (isObject(schemaNode.dependencies)) {
-      for (const dependency of Object.values(schemaNode.dependencies)) {
-        if (isObject(dependency)) {
-          this.getIterablePropertyRefs(
-            dependency,
-            componentsNode,
-            visited,
-          ).forEach((value, key) => result.set(key, value));
-          this.getRefs(dependency, componentsNode, visited).forEach(
-            (value, key) => result.set(key, value),
-          );
-        }
-      }
-    }
 
-    return result;
-  }
-
-  private collectSchemaNodeProperties(
-    target: Map<string, JsonValue>,
-    node: unknown,
-    componentsNode: JsonValue,
-    visited: Set<string>,
-  ): void {
-    if (!node) {
-      return;
-    }
-
-    if (Array.isArray(node)) {
-      node.forEach((item) => {
-        if (isObject(item)) {
-          this.collectSchemaNodeProperties(
-            target,
-            item,
-            componentsNode,
-            visited,
-          );
-        }
-      });
-      return;
-    }
-
-    if (isObject(node)) {
-      const iterableRefs = this.getIterablePropertyRefs(
-        node,
-        componentsNode,
-        visited,
-      );
-      iterableRefs.forEach((value, key) => target.set(key, value));
-
-      const directRefs = this.getRefs(node, componentsNode, visited);
-      directRefs.forEach((value, key) => target.set(key, value));
-
-      Object.values(node).forEach((value) => {
-        if (isObject(value)) {
-          this.collectSchemaNodeProperties(
-            target,
-            value,
-            componentsNode,
-            visited,
-          );
-        } else if (Array.isArray(value)) {
-          value.forEach((item) => {
-            if (isObject(item)) {
-              this.collectSchemaNodeProperties(
-                target,
-                item,
-                componentsNode,
-                visited,
-              );
-            }
-          });
-        }
-      });
-    }
-  }
-
-  private getIterablePropertyRefs(
-    property: JsonValue,
-    componentsNode: JsonValue,
-    visited: Set<string>,
-  ): Map<string, JsonValue> {
-    const result = new Map<string, JsonValue>();
-    const iterableField = [
-      PROPERTIES_FIELD_NAME,
-      ALL_OF_FIELD_NAME,
-      ANY_OF_FIELD_NAME,
-    ].find((field) => field in property);
-
-    if (!iterableField) {
-      return result;
-    }
-
-    const iterableNode = property[iterableField];
-    if (Array.isArray(iterableNode)) {
-      iterableNode.forEach((item) => {
-        if (isObject(item)) {
-          const refs = this.getRefs(item, componentsNode, visited);
-          refs.forEach((value, key) => result.set(key, value));
-        }
-      });
-    } else if (isObject(iterableNode)) {
-      Object.values(iterableNode).forEach((value) => {
-        if (isObject(value)) {
-          const refs = this.getRefs(value, componentsNode, visited);
-          refs.forEach((val, key) => result.set(key, val));
-        }
-      });
-    }
-
-    return result;
-  }
-
-  private getRefs(
-    property: JsonValue,
-    componentsNode: JsonValue,
-    visited: Set<string>,
-  ): Map<string, JsonValue> {
-    const result = new Map<string, JsonValue>();
-
-    if (Array.isArray(property)) {
-      property.forEach((item) => {
-        if (isObject(item)) {
-          const refs = this.getRefs(item, componentsNode, visited);
-          refs.forEach((value, key) => result.set(key, value));
-        }
-      });
-      return result;
-    }
-
-    if (!isObject(property)) {
-      return result;
-    }
-
-    let refKey = EMPTY_REF;
-    if (this.isComponentRef(property[REF_FIELD_NAME])) {
-      refKey = property[REF_FIELD_NAME] as string;
-      const rewritten = this.rewriteRef(refKey);
-      property[REF_FIELD_NAME] = rewritten;
-      const definitionKey = rewritten.replace(DEFINITIONS_PREFIX, "");
-      if (!visited.has(definitionKey)) {
-        visited.add(definitionKey);
-        const componentNode = this.getSchemaNodeFromComponents(
-          refKey,
-          componentsNode,
-        );
-        this.convertPayloadToSchemaNode(componentNode);
-        result.set(definitionKey, componentNode);
-        const nestedRefs = this.getNestedRefs(
-          componentNode,
-          componentsNode,
-          visited,
-        );
-        nestedRefs.forEach((value, key) => result.set(key, value));
-      }
-    }
-
-    if (property[ITEMS_FIELD_NAME]) {
-      const items = property[ITEMS_FIELD_NAME];
-      if (isObject(items) && this.isComponentRef(items[REF_FIELD_NAME])) {
-        const originalRef = items[REF_FIELD_NAME] as string;
-        const rewritten = this.rewriteRef(originalRef);
-        items[REF_FIELD_NAME] = rewritten;
-        const definitionKey = rewritten.replace(DEFINITIONS_PREFIX, "");
+      let definition: JsonValue | undefined;
+      if (this.isComponentRef(node[REF_FIELD_NAME])) {
+        const originalRef = node[REF_FIELD_NAME] as string;
+        const rewrittenRef = this.rewriteRef(originalRef);
+        node[REF_FIELD_NAME] = rewrittenRef;
+        const definitionKey = rewrittenRef.replace(DEFINITIONS_PREFIX, "");
         if (!visited.has(definitionKey)) {
           visited.add(definitionKey);
-          const componentNode = this.getSchemaNodeFromComponents(
-            originalRef,
-            componentsNode,
-          );
-          this.convertPayloadToSchemaNode(componentNode);
-          result.set(definitionKey, componentNode);
-          const nestedRefs = this.getNestedRefs(
-            componentNode,
-            componentsNode,
-            visited,
-          );
-          nestedRefs.forEach((value, key) => result.set(key, value));
+          definition = this.getSchemaNodeFromComponents(originalRef, componentsNode);
+          this.convertPayloadToSchemaNode(definition);
+          result.set(definitionKey, definition);
         }
       }
-    }
 
+      const children: Array<{ node: unknown; schemaMap: boolean }> = [];
+      for (const [key, value] of Object.entries(node)) {
+        if (!current.schemaMap && (DATA_VALUE_FIELD_NAMES.has(key) || key.startsWith("x-"))) {
+          continue;
+        }
+        children.push({
+          node: value,
+          schemaMap: !current.schemaMap && SCHEMA_MAP_FIELD_NAMES.has(key),
+        });
+      }
+      for (let index = children.length - 1; index >= 0; index--) {
+        pending.push(children[index]);
+      }
+      if (definition) {
+        pending.push({ node: definition, schemaMap: false });
+      }
+    }
     return result;
   }
 

@@ -12,6 +12,7 @@ import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -258,6 +259,23 @@ class AsyncapiSpecificationParserSchemaTest {
                 "Third: {$ref: '#/components/messages/Second'}"));
 
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parser.toSystemModel(parser.read(document), "kafka"));
+    }
+
+    @Test
+    void resolvesAChainOfFourHundredSchemaComponents() {
+        List<String> schemas = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            String schema = i == 399
+                    ? "{type: string}"
+                    : "{type: object, properties: {next: {$ref: '#/components/schemas/S" + (i + 1) + "'}}}";
+            schemas.add("S" + i + ": " + schema);
+        }
+        String document = v2(payload("{$ref: '#/components/schemas/S0'}"), "{schemas: {" + String.join(", ", schemas) + "}}");
+
+        ParsedSystemModel model = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> parser.toSystemModel(parser.read(document), "kafka"));
+
+        assertTrue(model.getOperations().getFirst().getResponseSchemas().get("payload").at("/definitions/S399").isObject());
     }
 
     private static String v2(String message, String components) {
