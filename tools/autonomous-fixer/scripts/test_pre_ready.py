@@ -229,6 +229,32 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("`diagnose` 56.0%, `ready` 43.0%", result)
         self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
 
+    def test_operator_prompt_reflects_the_lead_for_implementation(self):
+        self.assess_snapshot("ready")
+        for ready, diagnose, expected in (
+            (0.69, 0.29, "Jev leans toward implementation. Confirm before assigning"),
+            (0.48, 0.50, "Engineer judgment needed"),
+        ):
+            with self.subTest(ready=ready):
+                self.write_report("uncertain")
+                report = pre_ready.read_json(self.root / "jev/report.json")
+                report["response"]["answers"] = {
+                    "next_step": {
+                        "choice": "ready" if ready > diagnose else "diagnose",
+                        "probabilities": {
+                            "ready": ready,
+                            "diagnose": diagnose,
+                            "request_info": 0.01,
+                            "uncertain": 0.01,
+                        },
+                    }
+                }
+                self.write("jev/report.json", report)
+                self.summary()
+                comment = (self.root / "comment.md").read_text()
+                self.assertIn(expected, comment.splitlines()[0])
+                self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
+
     def test_automatic_summary_uses_no_engineer_assessment(self):
         self.write(
             "jev/report.json",

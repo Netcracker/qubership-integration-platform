@@ -248,6 +248,17 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
                 key=lambda item: item[1],
                 reverse=True,
             )
+            if (
+                raw == "ready"
+                and len(scores) == len(ACTIONS)
+                and scores[0][0] == "ready"
+                and scores[0][1] < 0.70
+                and scores[0][1] - scores[1][1] >= 0.30
+            ):
+                lines[comment_start] = (
+                    "**Jev leans toward implementation. "
+                    "Confirm before assigning**."
+                )
             if scores:
                 lines.append(
                     "Model scores: "
