@@ -20,7 +20,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Iterator;
 
-
 public final class JsonNodeUtils {
 
     private JsonNodeUtils() {

@@ -20,7 +20,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-
 /**
  * A system-model operation read from an import archive.
  *

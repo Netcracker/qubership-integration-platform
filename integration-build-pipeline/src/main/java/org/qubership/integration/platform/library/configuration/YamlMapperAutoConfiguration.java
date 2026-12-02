@@ -8,7 +8,6 @@ import org.springframework.context.annotation.Bean;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
-
 @AutoConfiguration
 public class YamlMapperAutoConfiguration {
     private static final int CODE_POINT_LIMIT_MB = 256;

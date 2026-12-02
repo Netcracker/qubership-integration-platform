@@ -22,7 +22,6 @@ import org.qubership.integration.platform.io.writers.camel.xml.templates.Templat
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-
 /**
  * Handlebars helper, that receives property with required name and
  * returns it in JSON format

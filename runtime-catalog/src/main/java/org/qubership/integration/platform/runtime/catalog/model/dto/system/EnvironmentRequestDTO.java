@@ -24,7 +24,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 
-
 @Data
 @Schema(description = "Request object for environment modifying")
 public class EnvironmentRequestDTO {

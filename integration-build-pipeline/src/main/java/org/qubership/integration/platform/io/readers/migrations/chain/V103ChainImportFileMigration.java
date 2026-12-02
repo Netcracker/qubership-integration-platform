@@ -7,7 +7,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.Map;
 import java.util.function.Consumer;
 
-
 @Component
 public class V103ChainImportFileMigration extends V102ChainImportFileMigration {
     private static final Map<String, Consumer<ObjectNode>> PROPERTY_MIGRATOR_MAP = Map.ofEntries(

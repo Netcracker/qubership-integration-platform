@@ -30,9 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.HashMap;
 import java.util.Map;
 
-
-
-
 @Slf4j
 @Component
 public class CorrelationIdSetter {

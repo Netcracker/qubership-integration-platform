@@ -6,7 +6,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.util.zip.ZipOutputStream;
 
-
 public class ExportedMCPSystemObject extends ExportedSystemObject {
     public ExportedMCPSystemObject(String id, ObjectNode objectNode) {
         super(id, objectNode);

@@ -9,7 +9,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.Collection;
 import java.util.List;
 
-
 @Component
 public class V109ChainImportFileMigration extends ChainElementsPropertiesMigration {
     private static final Collection<ElementPropertiesMigrationRule> ELEMENT_PROPERTIES_MIGRATION_RULES = List.of(

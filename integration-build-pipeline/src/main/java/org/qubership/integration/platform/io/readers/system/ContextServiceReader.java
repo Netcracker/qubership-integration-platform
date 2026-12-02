@@ -32,7 +32,6 @@ import java.nio.file.Files;
 import java.util.Collection;
 import java.util.List;
 
-
 /**
  * Reads a context-service export file into the library {@link ContextService} model.
  *

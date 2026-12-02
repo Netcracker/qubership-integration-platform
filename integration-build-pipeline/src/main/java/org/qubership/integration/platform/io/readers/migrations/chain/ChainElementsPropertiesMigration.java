@@ -9,7 +9,6 @@ import java.util.Collection;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-
 @Slf4j
 public abstract class ChainElementsPropertiesMigration implements ChainImportFileMigration {
     protected record ElementPropertiesMigrationRule(
