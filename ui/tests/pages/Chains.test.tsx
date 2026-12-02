@@ -568,9 +568,7 @@ describe("Chains page", () => {
   it("renders full text search in toolbar", async () => {
     render(<Chains />);
     await waitFor(() => expect(mockApi.listFolder).toHaveBeenCalled());
-    expect(
-      screen.getByPlaceholderText("Search chains and folders..."),
-    ).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Search")).toBeInTheDocument();
   });
 
   it("renders toolbar ProtectedButtons by tooltip title", async () => {
@@ -608,11 +606,12 @@ describe("Chains page", () => {
 
   // --- Breadcrumb ---
 
-  it("renders home breadcrumb icon", async () => {
+  it("renders Chains as the root breadcrumb", async () => {
     render(<Chains />);
-    await waitFor(() => {
-      expect(screen.getByTestId("icon-home")).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("link", { name: "Chains" })).toHaveAttribute(
+      "href",
+      "/chains",
+    );
   });
 
   it("renders folder path in breadcrumb", async () => {
@@ -640,14 +639,10 @@ describe("Chains page", () => {
     });
   });
 
-  it("navigates to /chains on home breadcrumb click", async () => {
+  it("navigates to /chains when clicking the root breadcrumb", async () => {
     render(<Chains />);
-    await waitFor(() => {
-      expect(screen.getByTestId("icon-home")).toBeInTheDocument();
-    });
 
-    const homeSpan = screen.getByTestId("icon-home").closest("span")!;
-    fireEvent.click(homeSpan);
+    fireEvent.click(await screen.findByRole("link", { name: "Chains" }));
     expect(mockNavigate).toHaveBeenCalledWith("/chains");
   });
 

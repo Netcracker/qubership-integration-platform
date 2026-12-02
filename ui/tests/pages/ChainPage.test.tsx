@@ -1,7 +1,13 @@
 /**
  * @jest-environment jsdom
  */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { RestApiError } from "../../src/api/apiTypes";
 import type { Chain } from "../../src/api/apiTypes";
@@ -84,6 +90,24 @@ describe("ChainPage", () => {
     mockGetChain.mockResolvedValue(mockChain);
     mockTestingAvailability.isAvailable = false;
     mockTestingAvailability.isLoading = false;
+  });
+
+  it("should return to the parent folder when opening a nested chain", () => {
+    mockChain = { ...baseChain, parentId: "folder-1" };
+    render(<ChainPage />);
+
+    expect(
+      screen.getByRole("heading", { name: mockChain.name }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to folder" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/chains?folder=folder-1");
+  });
+
+  it("should return to the chain list when the chain has no parent folder", () => {
+    render(<ChainPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Chains" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/chains");
   });
 
   it("shows Unsaved changes tag in web when unsavedChanges is true", () => {
