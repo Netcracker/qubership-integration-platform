@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-const stateMarker = "qip-agent-state:"
+const stateMarker = "<!-- qip-agent-state:"
 
 func escapeComment(text string) string {
 	var result strings.Builder

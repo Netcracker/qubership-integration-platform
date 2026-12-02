@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,8 +81,71 @@ func actionHostedComplete(api *testAPI, cfg ActionConfig, result HostedResult) A
 	return cfg
 }
 
+func TestHostedCheckpointIncludesPreAdmissionIssueComments(t *testing.T) {
+	for _, trigger := range []string{"fix command", "ready label"} {
+		t.Run(trigger, func(t *testing.T) {
+			api := testGitHubServer(t)
+			api.Variables["AGENT_MODE"] = "hosted"
+			before := "2026-11-06T09:00:00Z"
+			edited := "2026-11-06T09:59:00Z"
+			cutoff := "2026-11-06T10:00:00Z"
+			after := "2026-11-06T10:01:00Z"
+			alice := api.Issue.User
+			api.Comments = []Comment{
+				{ID: 2, User: alice, CreatedAt: before, UpdatedAt: edited, Body: "Keep the original schema when both names match."},
+				{ID: 3, User: GitHubUser{ID: 15, Login: "triage[bot]", Type: "Bot"}, CreatedAt: before, UpdatedAt: before, Body: "Bot report"},
+				{ID: 4, User: GitHubUser{ID: 14, Login: "outsider", Type: "User"}, CreatedAt: before, UpdatedAt: before, Body: "Outside comment"},
+				{ID: 5, User: alice, CreatedAt: before, UpdatedAt: before, Body: " \n /agent status"},
+				{ID: 6, User: alice, CreatedAt: before, UpdatedAt: cutoff, Body: "Edit at admission"},
+				{ID: 7, User: alice, CreatedAt: before, UpdatedAt: before, Body: " \n "},
+				{ID: 8, User: alice, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Preserve the reference in the exported file."},
+				{ID: 9, User: alice, CreatedAt: before, UpdatedAt: after, Body: "Edit after admission"},
+				{ID: 11, User: alice, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Comment after admission"},
+			}
+			cfg := actionConfig(t, api)
+			cfg.Mode = "hosted"
+			want := []IssueComment{{CommentID: 2, Actor: "alice", ActorID: 12, CreatedAt: before, UpdatedAt: edited, Body: "Keep the original schema when both names match."}}
+			if trigger == "fix command" {
+				cfg = actionComment(api, cfg, 10, "alice", "/agent fix")
+				want = append(want, IssueComment{CommentID: 8, Actor: "alice", ActorID: 12, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Preserve the reference in the exported file."})
+			} else {
+				cfg.EventName = "issues"
+				cfg.Payload.Issue = api.Issue
+				cfg.Payload.Label = Label{Name: "ready-for-agent"}
+				cfg.Payload.Action = "labeled"
+				cfg.Payload.Sender = alice
+				api.Events = []json.RawMessage{json.RawMessage(`{"id":50,"event":"labeled","actor":{"id":12,"login":"alice","type":"User"},"label":{"name":"ready-for-agent"},"created_at":"2026-11-06T10:00:00Z"}`)}
+			}
+			actionCall(t, "control", cfg)
+			api.Comments[0].Body = "Edited after the task already started"
+			api.Comments[0].UpdatedAt = after
+			_, checkpoint := actionHostedWorker(t, api, cfg)
+			if got := checkpoint.Contract.IssueComments; !reflect.DeepEqual(got, want) {
+				t.Errorf("checkpoint issueComments = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestHostedRefusesIssueCommentsThatExceedTheStateBudget(t *testing.T) {
+	api := testGitHubServer(t)
+	api.Variables["AGENT_MODE"] = "hosted"
+	cfg := actionConfig(t, api)
+	cfg.Mode = "hosted"
+	actionComment(api, cfg, 9, "alice", strings.Repeat("<", 3000))
+	cfg = actionComment(api, cfg, 10, "alice", "/agent fix")
+	result, err := RunAction(context.Background(), "control", cfg)
+	if err == nil || !strings.Contains(err.Error(), "authorized issue comments exceed the 16 KiB task state limit") {
+		t.Errorf("RunAction(control) = %+v, %v, want issue comment size error", result, err)
+	}
+	if len(api.Comments) != 2 || len(api.Runs) != 0 {
+		t.Errorf("controller left %d comments and %d runs, want 2 comments and 0 runs", len(api.Comments), len(api.Runs))
+	}
+}
+
 func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	api := testGitHubServer(t)
+	actionComment(api, actionConfig(t, api), 9, "alice", "Preserve the selected row when the dialog closes.")
 	cfg, checkpoint := actionStartHosted(t, api)
 	sealed, _ := sealFixture(t, *checkpoint, "author-reported-fixed", "Fixed and exercised the reported behavior.\nOutcome: fixed")
 	cfg = actionHostedComplete(api, cfg, sealed)
@@ -150,17 +214,31 @@ func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	if route := actionCall(t, "route-publish", manual); route.Outputs["process"] != "false" || route.Result.Disposition != "already-published" {
 		t.Fatal("published the same artifact again", route)
 	}
+	api.Comments[0].Body = "This later edit does not apply to the revision."
+	revision, err := RevisionCheckpoint(actionReadState(t, api), api.Issue, sha, RunIdentity{RunID: 900, RunAttempt: 1}, 42, strings.Repeat("c", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := revision.Contract.IssueComments; len(got) != 1 || got[0].Body != "Preserve the selected row when the dialog closes." {
+		t.Errorf("revision issueComments = %+v, want comment 9 with its original body", got)
+	}
 }
 
 func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	api := testGitHubServer(t)
 	body := strings.Repeat("Details about the reported behavior.\r\n", 1400)
 	api.Issue.Body = &body
+	actionComment(api, actionConfig(t, api), 9, "alice", "First clarification.")
 	cfg, first := actionStartHosted(t, api)
 	if first.Contract.Requirements != "" || first.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the checkpoint does not contain compact issue requirements")
 	}
 
+	if len(first.Contract.IssueComments) != 1 {
+		t.Fatal("missing initial comment")
+	}
+	api.Comments[0].Body = "Corrected clarification."
+	api.Comments[0].UpdatedAt = "2026-11-06T10:03:00Z"
 	revised := "Updated acceptance criteria.\n" + body
 	api.Issue.Body = &revised
 	if result, err := RunAction(context.Background(), "work", cfg); err == nil || result.Checkpoint != nil {
@@ -186,6 +264,9 @@ func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	resume := actionComment(api, cfg, 12, "alice", "/agent resume")
 	actionCall(t, "control", resume)
 	_, next := actionHostedWorker(t, api, resume)
+	if len(next.Contract.IssueComments) != 1 || next.Contract.IssueComments[0].Body != "Corrected clarification." {
+		t.Fatalf("revised comments = %+v", next.Contract.IssueComments)
+	}
 	if next.ContractVersion != first.ContractVersion+1 ||
 		next.Contract.Requirements != "" || next.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the resumed checkpoint does not match the revised requirements")
@@ -240,7 +321,9 @@ func TestHostedReportAndPackageAreBoundToArtifact(t *testing.T) {
 
 func TestHostedFailedJobRerunGetsFreshCheckpoint(t *testing.T) {
 	api := testGitHubServer(t)
+	actionComment(api, actionConfig(t, api), 9, "alice", "Check the saved item's name in the list.")
 	cfg, first := actionStartHosted(t, api)
+	api.Comments[0].Body = "This later edit does not apply to the retry."
 	old := api.Runs[0]
 	old.Status, old.Conclusion = "completed", "failure"
 	api.Runs[0] = old
@@ -283,6 +366,9 @@ func TestHostedFailedJobRerunGetsFreshCheckpoint(t *testing.T) {
 	cfg, retry := actionHostedWorker(t, api, cfg)
 	if retry.Run.RunID == first.Run.RunID || retry.ExecutionID == first.ExecutionID || retry.AttemptID == first.AttemptID {
 		t.Fatal("replacement reused the failed admission", retry)
+	}
+	if got := retry.Contract.IssueComments; len(got) != 1 || got[0].Body != "Check the saved item's name in the list." {
+		t.Errorf("retry issueComments = %+v, want comment 9 with its original body", got)
 	}
 	actionCall(t, "control", done)
 	after := actionReadState(t, api)

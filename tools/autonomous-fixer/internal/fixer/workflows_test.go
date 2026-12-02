@@ -96,26 +96,50 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 		!strings.Contains(initial, "MAVEN_GITHUB_PASSWORD:") {
 		t.Fatal("initial hosted preparation needs its Maven authentication")
 	}
+	cacheEnv := "        env:\n          REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}\n        run:"
 	if !strings.Contains(revision, "needs.admit-revision.outputs.admitted == 'true'") || !strings.Contains(revision, "hosted_prepare_revision.sh") ||
-		strings.Contains(revision, "env:") || strings.Contains(revision, "github.token") || strings.Contains(revision, "secrets.") {
+		strings.Contains(strings.Replace(revision, cacheEnv, "", 1), "env:") || strings.Contains(revision, "github.token") || strings.Contains(revision, "secrets.") {
 		t.Fatal("revision preparation must run in its own step without credentials")
 	}
 	_, prewarm, found := strings.Cut(read("agent-control.yaml"), "\n  prewarm:")
 	if !found {
 		t.Fatal("missing manual revision cache job")
 	}
-	_, restore, _ := strings.Cut(work, "- name: Restore the Maven repository for the revision")
-	restore, _, _ = strings.Cut(restore, "\n      - ")
-	for _, setting := range []string{
-		"path: ${{ runner.temp }}/qip-revision-maven-repository",
-		"key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}",
-	} {
-		if !strings.Contains(prewarm, setting) || !strings.Contains(restore, setting) {
-			t.Errorf("the revision restore and prewarm must share %q", setting)
+	step := func(job, name string) string {
+		t.Helper()
+		_, body, found := strings.Cut(job, "- name: "+name+"\n")
+		if !found {
+			t.Fatalf("missing step %q", name)
+		}
+		body, _, _ = strings.Cut(body, "\n      - ")
+		return body
+	}
+	lookup := step(work, "Look up the revision Maven cache")
+	restore := step(work, "Restore the Maven repository for the revision")
+	warm := step(prewarm, "Restore the Maven repository")
+	for _, body := range []string{lookup, restore, warm} {
+		for _, setting := range []string{
+			"path: ${{ runner.temp }}/qip-revision-maven-repository",
+			"key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}",
+		} {
+			if !strings.Contains(body, setting) {
+				t.Errorf("missing revision cache setting %q", setting)
+			}
 		}
 	}
+	if strings.Contains(restore, "restore-keys:") || strings.Contains(lookup, "restore-keys:") || !strings.Contains(lookup, "lookup-only: true") {
+		t.Error("only the cache builder can use a prefix match")
+	}
+	check := step(prewarm, "Look up the saved Maven cache")
+	if !strings.Contains(revision, "REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}") || !strings.Contains(revision, `[[ "$REVISION_CACHE_HIT" != true ]]`) {
+		t.Error("revision preparation must check the restored key")
+	}
+	if !strings.Contains(check, "lookup-only: true") || !strings.Contains(check, "key: ${{ steps.maven-cache.outputs.cache-primary-key }}") ||
+		!strings.Contains(prewarm, "steps.saved.outputs.cache-hit != 'true'") {
+		t.Error("cache recovery must confirm the saved key before reporting success")
+	}
 	for _, required := range []string{"github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache'", "github.event.repository.default_branch", "persist-credentials: false",
-		`"$RUNNER_TEMP/qip-agent" authorize`, "working-directory: trusted", "packages: read",
+		`"$RUNNER_TEMP/qip-agent" authorize`, "working-directory: trusted", "packages: read", "ref: ${{ steps.revision.outputs.source_sha }}",
 		"-pl runtime-catalog,engine,sessions-management,micro-engine -am clean install"} {
 		if !strings.Contains(prewarm, required) {
 			t.Errorf("the trusted prewarm needs %q", required)

@@ -214,6 +214,10 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if s.Contract.matchesRequirements(event.Requirements) {
 			return reject("Requirements already match the contract.")
 		}
+		if !issueCommentsFit(context.Task.issueComments) {
+			return Result{}, errIssueCommentsTooLarge()
+		}
+		s.Contract.IssueComments = context.Task.issueComments
 		s.Contract.Version++
 		s.Contract.Requirements = ""
 		s.Contract.RequirementsSHA256 = requirementsSHA256(event.Requirements)
@@ -443,7 +447,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if !contains(StopReasons, reason) {
 			return reject("Unknown stop reason.")
 		}
-		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !contains([]string{"decision-required", "verification-blocked"}, reason)) {
+		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !supportsHostedIssueResult(reason)) {
 			return reject("The signed report does not match this worker decision.")
 		}
 		d := question(s, event.QuestionID, reason, event.Question, event.ResumeCondition, kind)

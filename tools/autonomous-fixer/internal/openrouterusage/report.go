@@ -35,11 +35,13 @@ type Recorder struct {
 }
 
 func (r *Recorder) Report() Report {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	report := Report{Attempts: len(r.attempts), Generations: []Generation{}}
+	return r.Trace().Report()
+}
+
+func (trace Trace) Report() Report {
+	report := Report{Attempts: len(trace.Requests), Generations: []Generation{}}
 	generations := make(map[string]Generation)
-	for _, attempt := range r.attempts {
+	for _, attempt := range trace.Requests {
 		g := attempt.Generation
 		if g.IDSHA256 == "" {
 			report.UnknownGenerations++

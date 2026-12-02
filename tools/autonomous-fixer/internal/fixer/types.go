@@ -6,29 +6,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 )
 
 const SchemaVersion = 1
 
 type Seed struct {
-	TaskID       string   `json:"taskId"`
-	Repository   string   `json:"repository"`
-	IssueNumber  int64    `json:"issueNumber"`
-	BaseSHA      string   `json:"baseSha"`
-	TrustedSHA   string   `json:"trustedSha"`
-	Requirements string   `json:"requirements"`
-	ScopePaths   []string `json:"scopePaths"`
+	TaskID        string   `json:"taskId"`
+	Repository    string   `json:"repository"`
+	IssueNumber   int64    `json:"issueNumber"`
+	BaseSHA       string   `json:"baseSha"`
+	TrustedSHA    string   `json:"trustedSha"`
+	Requirements  string   `json:"requirements"`
+	ScopePaths    []string `json:"scopePaths"`
+	issueComments []IssueComment
 }
 
 type Contract struct {
-	Version            int      `json:"version"`
-	BaseSHA            string   `json:"baseSha"`
-	TrustedSHA         string   `json:"trustedSha"`
-	Requirements       string   `json:"requirements,omitempty"`
-	RequirementsSHA256 string   `json:"requirementsSha256,omitempty"`
-	ScopePaths         []string `json:"scopePaths"`
-	AllowCIChanges     bool     `json:"allowCiChanges"`
-	Criteria           []string `json:"criteria"`
+	Version            int            `json:"version"`
+	BaseSHA            string         `json:"baseSha"`
+	TrustedSHA         string         `json:"trustedSha"`
+	Requirements       string         `json:"requirements,omitempty"`
+	RequirementsSHA256 string         `json:"requirementsSha256,omitempty"`
+	ScopePaths         []string       `json:"scopePaths"`
+	AllowCIChanges     bool           `json:"allowCiChanges"`
+	Criteria           []string       `json:"criteria"`
+	IssueComments      []IssueComment `json:"issueComments,omitempty"`
+}
+
+type IssueComment struct {
+	CommentID int64  `json:"commentId"`
+	Actor     string `json:"actor"`
+	ActorID   int64  `json:"actorId"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+	Body      string `json:"body"`
 }
 
 type Attempt struct {
@@ -165,6 +177,7 @@ type Event struct {
 	Manifest          *Manifest          `json:"manifest,omitempty"`
 	HostedCandidate   *HostedCandidate   `json:"hostedCandidate,omitempty"`
 	HostedIssueResult *HostedIssueResult `json:"hostedIssueResult,omitempty"`
+	admissionTime     time.Time
 }
 type TransitionContext struct {
 	Task                Seed

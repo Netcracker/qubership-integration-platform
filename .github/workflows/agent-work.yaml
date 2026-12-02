@@ -123,16 +123,17 @@ jobs:
             github.event.sender.login == 'github-actions[bot]' && github.event.sender.type == 'Bot')) &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 75
     permissions:
       contents: read
-      actions: read
+      actions: write
       checks: read
       statuses: read
       issues: read
       pull-requests: write
     outputs:
       admitted: ${{ steps.admit.outputs.admitted }}
+      cache_warm_failed: ${{ steps.warm.outcome == 'failure' }}
     concurrency:
       group: qip-agent-revision-${{ github.event.issue.number || inputs.auto_pr }}
       queue: max
@@ -141,13 +142,14 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ github.sha }}
+          path: trusted
           persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
         with:
-          go-version-file: tools/autonomous-fixer/go.mod
+          go-version-file: trusted/tools/autonomous-fixer/go.mod
           cache: false
       - name: Build revision controller
-        working-directory: tools/autonomous-fixer
+        working-directory: trusted/tools/autonomous-fixer
         env:
           GOTOOLCHAIN: local
         run: go build -trimpath -o "$RUNNER_TEMP/qip-agent-revise" ./cmd/agent-revise
@@ -159,13 +161,51 @@ jobs:
           AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
+      - name: Look up the revision Maven cache
+        id: lookup
+        if: steps.admit.outputs.admitted == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/qip-revision-maven-repository
+          key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}
+      - name: Warm the missing revision cache
+        id: warm
+        if: steps.admit.outputs.admitted == 'true' && steps.lookup.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          child=$(jq -n --arg ref "$GITHUB_REF_NAME" --arg parent "$GITHUB_RUN_ID" \
+            '{ref:$ref, inputs:{operation:"prewarm-revision-cache",worker_run:$parent}}' | \
+            gh api --input - -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/agent-control.yaml/dispatches" --jq .workflow_run_id)
+          [[ "$child" =~ ^[1-9][0-9]*$ ]]
+          echo "Waiting for $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$child" >> "$GITHUB_STEP_SUMMARY"
+          # Dispatch can return the run ID before the Actions API serves it.
+          for delay in 1 2 4 8 15 30; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$child" --silent; then break; fi
+            sleep "$delay"
+          done
+          gh run watch "$child" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
+      - name: Recheck the revision after cache recovery
+        if: steps.warm.outcome == 'success'
+        run: '"$RUNNER_TEMP/qip-agent-revise" recheck'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          AGENT_USE_ORG_BOT: ${{ vars.AGENT_USE_ORG_BOT == 'true' }}
+          AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}
+          GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
+          AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
 
   work:
+    outputs:
+      revision_preparation_failed: ${{ steps.revision_environment.outcome == 'failure' }}
+      revision_cache_missing: ${{ steps.revision_cache.outcome == 'success' && !steps.revision_cache.outputs.cache-matched-key }}
     needs: [admit, admit-revision]
     if: >-
       ${{ !cancelled() && vars.AGENT_ENABLED == 'true' &&
           ((needs.admit.outputs.admitted == 'true' && (inputs.mode != 'hosted' || github.run_attempt == 1)) ||
-            (needs.admit-revision.outputs.admitted == 'true' && github.run_attempt == 1)) &&
+            (needs.admit-revision.result == 'success' && needs.admit-revision.outputs.admitted == 'true' && github.run_attempt == 1)) &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (inputs.mode == 'hosted' || needs.admit-revision.outputs.admitted == 'true') && 360 || 15 }}
@@ -280,13 +320,12 @@ jobs:
             maven-${{ runner.os }}-snapshot-flow-
             maven-${{ runner.os }}-runtime-catalog-
       - name: Restore the Maven repository for the revision
+        id: revision_cache
         if: needs.admit-revision.outputs.admitted == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ runner.temp }}/qip-revision-maven-repository
           key: maven-${{ runner.os }}-agent-revision-${{ hashFiles('trusted/**/pom.xml') }}
-          restore-keys: |
-            maven-${{ runner.os }}-agent-revision-
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         if: inputs.mode == 'hosted' || needs.admit-revision.outputs.admitted == 'true'
         with:
@@ -311,8 +350,15 @@ jobs:
           bash "$GITHUB_WORKSPACE/trusted/tools/autonomous-fixer/scripts/hosted_prepare.sh" \
             "$GITHUB_WORKSPACE/trusted" "$GITHUB_WORKSPACE/candidate" "$HOSTED_DIR"
       - name: Prepare the revision environment
+        id: revision_environment
         if: needs.admit-revision.outputs.admitted == 'true'
+        env:
+          REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}
         run: |
+          if [[ "$REVISION_CACHE_HIT" != true ]]; then
+            echo "The exact revision Maven cache is unavailable." >&2
+            exit 1
+          fi
           bash "$GITHUB_WORKSPACE/trusted/tools/autonomous-fixer/scripts/hosted_prepare_revision.sh" \
             "$GITHUB_WORKSPACE/trusted" "$GITHUB_WORKSPACE/candidate" "$HOSTED_DIR"
       - name: Run the author and reviewer
@@ -467,6 +513,15 @@ jobs:
         with:
           name: agent-hosted-${{ github.run_id }}-1
           path: ${{ runner.temp }}/agent-revision-artifact
+      - name: Download measurements from the failed revision
+        if: >-
+          ${{ needs.work.result != 'success' && needs.admit-revision.outputs.cache_warm_failed != 'true' &&
+              needs.work.outputs.revision_preparation_failed != 'true' }}
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        continue-on-error: true
+        with:
+          name: agent-hosted-metrics-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/agent-revision-metrics
       - name: Publish and report the revision
         run: '"$RUNNER_TEMP/qip-agent-revise" publish'
         env:
@@ -476,4 +531,8 @@ jobs:
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
           AGENT_HOSTED_ARTIFACT_DIR: ${{ runner.temp }}/agent-revision-artifact
+          AGENT_HOSTED_METRICS_DIR: ${{ runner.temp }}/agent-revision-metrics
+          REVISION_CACHE_WARM_FAILED: ${{ needs.admit-revision.outputs.cache_warm_failed }}
+          REVISION_PREPARATION_FAILED: ${{ needs.work.outputs.revision_preparation_failed }}
+          REVISION_CACHE_MISSING: ${{ needs.work.outputs.revision_cache_missing }}
           REVISION_WORK_RESULT: ${{ needs.work.result }}

@@ -12,7 +12,7 @@ Install the workflows, controller, product source, and agent skills on the repos
 | --- | --- |
 | `AGENT_ENABLED` | `true` |
 | `AGENT_MODE` | `hosted`. The default is the model-free `fake` worker. |
-| `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer and stop work |
+| `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer, and stop work. Their issue comments can supply context for a new assignment. |
 | `AGENT_SCOPE_PATHS` | Optional comma-separated paths for new tasks. Defaults to the QIP product modules, including help, infrastructure and end-to-end tests, plus the root Maven, npm and Lombok build files. Set `ui,e2e` to limit changes to the UI and its end-to-end tests. |
 | `QIP_AGENT_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_EFFORT` (default) | `high` |
@@ -34,6 +34,11 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
+The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
+When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with its versioned `/agent answer` command.
+If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
+
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
 The controller checks the failed attempt, current issue, settings, and operator before dispatching a fresh worker.
 The rerun notifies the controller. The replacement execution appears as a separate Actions run with its own admission and checkpoint. A stop, a changed issue,
@@ -54,16 +59,22 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The draft and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
 4. With automatic publication enabled, the trusted worker completion leads to a draft PR. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
 
+Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.
+
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
+
+If OpenCode exits successfully after an author response without a valid final outcome, the worker continues once in the same session and checkout.
+The worker reports a blocked run if OpenCode cannot confirm the original session or the resumed response still has no valid outcome.
+The report preserves the author responses and describes why the worker stopped.
 
 For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.
 Each author step has a `provider-requests.json` timeline.
 Requests appear in start order, with UTC timestamps, duration, observed reasoning effort, upstream HTTP status, stream outcome, and token counts and cost when available.
 The role follows OpenCode session headers: the root session is the author, its delegated session is the reviewer, and a request without a recognizable session has an unknown role.
 Count overlapping intervals once when measuring elapsed time.
-The root `provider-usage.json` holds the billed totals across unique generations.
+The root `provider-usage.json` holds the billed totals across unique generations from both turns when the author continues.
 
-If OpenCode exits with an error, open `result/step-0001-author/runtime-failure.json` in the same artifact. It records the exit code and recognized diagnostics from the captured output, including the terminal event's timestamp, HTTP status and retry delay when present. An unrecognized cause is reported as unknown.
+If OpenCode exits with an error, open `runtime-failure.json` in the failed author step under `result/` in the same artifact. It records the exit code and recognized diagnostics from the captured output, including the terminal event's timestamp, HTTP status and retry delay when present. An unrecognized cause is reported as unknown.
 
 If a failed worker left changes within the admitted scope, download `agent-hosted-recovery-<run-id>-<run-attempt>`.
 The recovery step logs the count of changed paths excluded by the scope policy.
@@ -88,13 +99,13 @@ Keep the existing behavior for a chain opened directly from a link.
 
 Select up to five feedback messages from that PR. A link to a submitted review includes its summary and inline comments. Link individual comments to request a smaller batch. Put any extra instruction on the next line. The operator needs repository write access and a place in `AGENT_ALLOWED_ACTORS`. Keep the source issue open and labeled `ready-for-agent`.
 
-Select `prewarm-revision-cache` in **QIP agent control** on the repository's default branch to prepare a new fork or recover
-from a missing private Maven dependency. An allowed operator can run it from Actions. It uses the
-default-branch checkout and the same read-only Maven package access as the first issue. The workflow stores
-the four Java services' Maven dependencies under `maven-Linux-agent-revision-<default-branch POM hash>` in
-that repository's default-branch cache. Revisions can download from public repositories and use this
-cache. If a revision adds a private dependency unavailable from the default-branch build, preparation
-stops before the author starts.
+Manual and automatic revisions check for a Maven cache matching the default branch's POM files. An exact match proceeds directly to the worker. On a miss, the admission job dispatches **QIP agent control** once and links the cache run in its summary. The cache job verifies the active revision receipt, checks out the default-branch commit recorded at admission, builds the four Java services and saves their Maven repository.
+
+The builder can reuse dependencies from an older cache. After saving, it looks up the exact key to confirm that the cache is available. The revision worker requires an exact match.
+
+After recovery, the original run rereads repository settings and checks the request and PR head before starting work. A failed warm, changed head, closed PR or withdrawn authorization stops the revision before model use. Cancelling the parent also stops it from starting the author. A cache job already building dependencies can finish independently.
+
+An allowed operator can still select `prewarm-revision-cache` on the default branch to prepare the cache manually. A private dependency introduced only in the candidate PR must be made available to the revision separately.
 
 The receipt identifies the run and the PR head that the author will work from. Check the resulting commit
 and its evidence before resolving review threads. If someone pushes a change while the author works, review
@@ -105,7 +116,8 @@ job to reuse the first worker artifact. The maintainer decides when to mark the 
 
 ## Read CI and the final outcome
 
-**QIP agent CI observation** updates one comment on the open engineering PR. It reads GitHub check runs and commit statuses for the current head and, when available, the test merge. Check the SHA in the report when a new commit arrives. You can set `AGENT_CI_REQUIRED_CHECKS` to a list of expected job or status names, one per line, to supplement the branch rules available to Actions. If a branch rule requires an entire workflow, list its required job names in this variable.
+**QIP agent CI observation** records checks in the Actions summary and JSON artifact. The coordinator receives eligible PR numbers directly from this observation. See the PR Checks tab for pending and passing checks on the current head and test merge.
+Check the SHA in the report when a new commit arrives. You can set `AGENT_CI_REQUIRED_CHECKS` to a list of expected job or status names, one per line, to supplement the branch rules available to Actions. If a branch rule requires an entire workflow, list its required job names in this variable.
 
 The observer runs on PR changes and CI completions. A daily scan and manual dispatch can refresh the report if an event was missed. Reading checks uses no model calls.
 
@@ -148,6 +160,7 @@ delivery in the smoke test when deploying a new controller version.
 
 The result publication follows the [AI agent comment signature specification](https://github.com/Netcracker/qubership-ai-packages/blob/main/research/ai-autonomous-design/README.md#ai-agent-comment-signatures).
 A completed fix reports its usage on the last line of the draft PR description. When an author stops for help, its issue result comment carries the footer. The state comment tracks control events. It does not repeat the PR's charges.
+If an initial run or revision fails after OpenRouter serves the author model, its result comment includes a footer when the run's usage measurements are available.
 
 Each footer identifies the main model and sums the available runtime measurements for the execution, including reviewer and retry requests. Cache reads have their own counter. Output includes reasoning. A missing value means the runtime could not establish a complete total. API-equivalent price estimates are not provider charges.
 

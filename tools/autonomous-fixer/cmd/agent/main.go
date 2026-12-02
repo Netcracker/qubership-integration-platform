@@ -142,6 +142,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	cfg := fixer.ActionConfig{Client: client, Variables: variables, Repository: repository, EventName: os.Getenv("GITHUB_EVENT_NAME"), Actor: actor, TriggeringActor: triggeringActor, Ref: os.Getenv("GITHUB_REF"), Enabled: true, Mode: mode, ScopePaths: fixer.ParseScopes(os.Getenv("AGENT_SCOPE_PATHS")), Payload: payload, Inputs: make(map[string]string)}
+	cfg.HostedMetricsDir = os.Getenv("AGENT_HOSTED_METRICS_DIR")
 	for _, key := range []string{"issue", "execution", "generation", "contract_version", "trusted_sha", "mode", "candidate_run", "candidate_attempt", "operation", "worker_run", "worker_attempt"} {
 		cfg.Inputs[key] = os.Getenv("INPUT_" + strings.ToUpper(key))
 		if cfg.Inputs[key] == "" {

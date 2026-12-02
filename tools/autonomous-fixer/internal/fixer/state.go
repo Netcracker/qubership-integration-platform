@@ -24,10 +24,18 @@ func (c Contract) matchesRequirements(requirements string) bool {
 	return c.RequirementsSHA256 == requirementsSHA256(requirements)
 }
 
+func errIssueCommentsTooLarge() error {
+	return fmt.Errorf("authorized issue comments exceed the %d KiB task state limit. Move longer requirements into the issue description, shorten the comments, and start again", maxIssueCommentBytes/1024)
+}
+
 func NewState(seed Seed, actor string) (*State, error) {
+	if !issueCommentsFit(seed.issueComments) {
+		return nil, errIssueCommentsTooLarge()
+	}
 	contract := Contract{
 		Version: 1, BaseSHA: seed.BaseSHA, TrustedSHA: seed.TrustedSHA,
 		ScopePaths: append([]string{}, seed.ScopePaths...), Criteria: []string{},
+		IssueComments: seed.issueComments,
 	}
 	if nonempty(seed.Requirements) {
 		contract.RequirementsSHA256 = requirementsSHA256(seed.Requirements)
@@ -55,6 +63,9 @@ func ValidateState(s *State) error {
 	c := s.Contract
 	if c.Version <= 0 || !shaPattern.MatchString(c.BaseSHA) || !shaPattern.MatchString(c.TrustedSHA) || !c.validRequirements() || len(c.ScopePaths) == 0 {
 		return bad("contract")
+	}
+	if !issueCommentsFit(c.IssueComments) {
+		return bad("contract.issueComments")
 	}
 	if s.ControllerSHA != "" && !shaPattern.MatchString(s.ControllerSHA) {
 		return bad("controllerSha")
@@ -123,7 +134,7 @@ func ValidateState(s *State) error {
 			return bad("decision.evidence")
 		}
 		if report := d.HostedResult; report != nil {
-			if !validHostedIssueResult(report) || d.Kind != "decision" || !contains([]string{"decision-required", "verification-blocked"}, d.Reason) || reportedRuns[report.Run] {
+			if !validHostedIssueResult(report) || d.Kind != "decision" || !supportsHostedIssueResult(d.Reason) || reportedRuns[report.Run] {
 				return bad("decision.hostedResult")
 			}
 			reportedRuns[report.Run] = true

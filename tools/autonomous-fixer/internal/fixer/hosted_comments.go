@@ -4,11 +4,41 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 )
+
+// Keep headings, lists, bold labels and inline code in the author's report.
+// Other markup, including HTML and controller markers, stays literal.
+var reportPrefix = regexp.MustCompile(`^(#{1,6} |[-*] |[0-9]{1,9}\. )`)
+var reportInline = regexp.MustCompile("`[^`<>\n]+`|\\*\\*[^*\n]+\\*\\*")
+
+func formatHostedReport(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		prefix := reportPrefix.FindString(line)
+		line = strings.TrimPrefix(line, prefix)
+		var out strings.Builder
+		out.WriteString(prefix)
+		start := 0
+		for _, span := range reportInline.FindAllStringIndex(line, -1) {
+			out.WriteString(escapeComment(line[start:span[0]]))
+			token := line[span[0]:span[1]]
+			if token[0] == '`' {
+				out.WriteString(token)
+			} else {
+				out.WriteString("**" + escapeComment(token[2:len(token)-2]) + "**")
+			}
+			start = span[1]
+		}
+		out.WriteString(escapeComment(line[start:]))
+		lines[i] = out.String()
+	}
+	return strings.Join(lines, "\n")
+}
 
 func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, err error) {
 	for _, decision := range a.state.Decisions {
@@ -18,7 +48,7 @@ func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, er
 		report := decision.HostedResult
 		marker = fmt.Sprintf("<!-- qip-agent-result:v1 %d %d %d -->", a.Task.IssueNumber, report.Run.RunID, report.Run.RunAttempt)
 		lines := []string{
-			"## Agent needs input", "", escapeComment(decision.Question), "",
+			"## Agent needs input", "", formatHostedReport(decision.Question), "",
 			fmt.Sprintf("[Worker run %d, attempt %d](https://github.com/%s/actions/runs/%d/attempts/%d)", report.Run.RunID, report.Run.RunAttempt, a.Task.Repository, report.Run.RunID, report.Run.RunAttempt),
 			"", fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`.", decision.ID, decision.Version, decision.ContractVersion), "", marker,
 		}

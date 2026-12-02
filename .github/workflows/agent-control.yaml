@@ -30,7 +30,7 @@ on:
         required: false
         type: string
       worker_run:
-        description: Worker run ID for reconcile-run
+        description: Worker run ID for reconciliation or automatic revision cache recovery
         required: false
         type: string
       worker_attempt:
@@ -161,6 +161,15 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/agent-checkpoint
           merge-multiple: true
+      - if: steps.route.outputs.metrics_artifact_id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        continue-on-error: true
+        with:
+          artifact-ids: ${{ steps.route.outputs.metrics_artifact_id }}
+          run-id: ${{ steps.route.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/agent-hosted-metrics
+          merge-multiple: true
       - if: steps.route.outputs.process == 'true'
         id: control
         run: '"$RUNNER_TEMP/qip-agent" control'
@@ -170,6 +179,7 @@ jobs:
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
           AGENT_CHECKPOINT_PATH: ${{ runner.temp }}/agent-checkpoint/checkpoint.json
           AGENT_HOSTED_ARTIFACT_DIR: ${{ runner.temp }}/agent-checkpoint
+          AGENT_HOSTED_METRICS_DIR: ${{ runner.temp }}/agent-hosted-metrics
 
   publish-hosted:
     needs: control
@@ -276,6 +286,7 @@ jobs:
   prewarm:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache' &&
+          (inputs.worker_run == '' || (github.actor_id == '41898282' && github.event.sender.type == 'Bot' && github.triggering_actor == github.actor && github.run_attempt == 1)) &&
           vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest
@@ -283,8 +294,12 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read
+      pull-requests: read
+      issues: read
     concurrency:
       group: qip-agent-revision-cache
+      queue: max
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -297,6 +312,7 @@ jobs:
           go-version-file: trusted/tools/autonomous-fixer/go.mod
           cache: false
       - name: Authorize the operator
+        if: inputs.worker_run == ''
         working-directory: trusted/tools/autonomous-fixer
         env:
           GOTOOLCHAIN: local
@@ -304,6 +320,24 @@ jobs:
         run: |
           go build -trimpath -o "$RUNNER_TEMP/qip-agent" ./cmd/agent
           "$RUNNER_TEMP/qip-agent" authorize
+      - name: Verify the requesting revision
+        id: revision
+        if: inputs.worker_run != ''
+        working-directory: trusted/tools/autonomous-fixer
+        env:
+          GOTOOLCHAIN: local
+          GITHUB_TOKEN: ${{ github.token }}
+          AGENT_USE_ORG_BOT: ${{ vars.AGENT_USE_ORG_BOT == 'true' }}
+          AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}
+          PARENT_RUN: ${{ inputs.worker_run }}
+        run: go run ./cmd/agent-revise authorize-cache
+      - name: Check out the admitted Maven sources
+        if: inputs.worker_run != ''
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ steps.revision.outputs.source_sha }}
+          path: trusted
+          persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
           distribution: temurin
@@ -334,3 +368,16 @@ jobs:
         with:
           path: ${{ runner.temp }}/qip-revision-maven-repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Look up the saved Maven cache
+        id: saved
+        if: steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/qip-revision-maven-repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Require the saved Maven cache
+        if: steps.maven-cache.outputs.cache-hit != 'true' && steps.saved.outputs.cache-hit != 'true'
+        run: |
+          echo "The revision Maven cache is unavailable after the save step." >&2
+          exit 1

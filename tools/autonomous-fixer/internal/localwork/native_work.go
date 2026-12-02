@@ -23,6 +23,8 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
+When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
+
 These hosted rules take precedence over the skill's stop rules for the cases below.
 - If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Use Outcome: blocked if the environment still prevents verification of a required criterion.
 - After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
@@ -80,6 +82,16 @@ Report what you changed, what you observed, and any unresolved blockers in ordin
 %s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, draft)
 }
 
+func nativeAuthorContinuationPrompt(evidence string) string {
+	return fmt.Sprintf(`Your previous reply described work in progress without a final outcome. Continue the assignment from the current checkout and the existing verification and review evidence. Finish the outstanding work and rerun checks whose evidence the patch invalidated. Save new evidence under %q.
+
+If the fix is verified, include the requested maintainer draft from the original assignment. If you need a maintainer decision or a required check remains blocked, state what is needed and what you could verify. End the report with exactly one of these lines:
+
+Outcome: fixed
+Outcome: needs-human
+Outcome: blocked`, evidence)
+}
+
 func configureNativeReviewers(command *experimentruntime.Command, reviewer experimentruntime.Profile) {
 	for i := 0; i+1 < len(command.Args); i++ {
 		if command.Args[i] == "--disable" && command.Args[i+1] == "multi_agent" {
@@ -128,6 +140,14 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 			report.Error = err.Error()
 		}
 	}()
+	if d.Config.Hosted {
+		socket, stop, err := d.startHostedReviewInput(ctx)
+		if err != nil {
+			return report, err
+		}
+		defer stop()
+		d.reviewRefreshSocket = socket
+	}
 	recordSource := func() workcycle.Snapshot {
 		snapshot, snapshotErr := d.Snapshot(ctx)
 		if snapshotErr != nil {
@@ -137,14 +157,42 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		}
 		return snapshot
 	}
-	before := recordSource()
-	result, err := d.Author(ctx, workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before})
-	after := recordSource()
-	report.Summary = result.Text
-	report.Status = authorReportedStatus(result.Text)
-	report.Observations = []workcycle.Observation{{
-		Stage: workcycle.AuthorStage, Before: before, After: after,
-		Declaration: workcycle.Response{CandidateID: before.ID, Narrative: result.Text, Evidence: result.Evidence},
-	}}
+	authorTurn := func(before workcycle.Snapshot) (workcycle.Snapshot, error) {
+		result, err := d.Author(ctx, workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before})
+		after := recordSource()
+		report.Summary = result.Text
+		report.Status = authorReportedStatus(result.Text)
+		report.Observations = append(report.Observations, workcycle.Observation{
+			Stage: workcycle.AuthorStage, Before: before, After: after,
+			Declaration: workcycle.Response{CandidateID: before.ID, Narrative: result.Text, Evidence: result.Evidence},
+		})
+		return after, err
+	}
+	after, err := authorTurn(recordSource())
+	if err != nil || !d.Config.Hosted || report.Status != "author-reported" {
+		return report, err
+	}
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	if d.authorSessionID == "" {
+		report.Status = "blocked"
+		report.Summary = "The worker could not resume after a preliminary author response because OpenCode returned no session ID. Inspect the author evidence and any recovery patch before retrying."
+		return report, nil
+	}
+	available, checkErr := d.hostedAuthorSessionAvailable(ctx)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	if checkErr != nil || !available {
+		report.Status = "blocked"
+		report.Summary = "The worker could not confirm the original OpenCode session in the session list. Inspect the author evidence and any recovery patch before retrying."
+		return report, nil
+	}
+	_, err = authorTurn(after)
+	if err == nil && report.Status == "author-reported" {
+		report.Status = "blocked"
+		report.Summary = "The worker stopped after the resumed author response also lacked a valid final outcome. Inspect both author responses and any recovery patch before retrying."
+	}
 	return report, err
 }

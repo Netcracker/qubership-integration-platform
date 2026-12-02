@@ -151,6 +151,9 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	if e != nil || updated.UnixMilli() <= 0 {
 		return nil
 	}
+	if state != nil && state.Mode == "hosted" {
+		event.admissionTime = updated
+	}
 	event.Type = "requirements"
 	event.Requirements = issue.Requirements()
 	event.Source = Source{Kind: "issue", ID: issue.ID, Revision: updated.UnixMilli()}

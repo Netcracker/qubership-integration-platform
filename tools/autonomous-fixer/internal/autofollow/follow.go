@@ -391,7 +391,7 @@ func requestBody(request autorequest.Request) (string, error) {
 		fmt.Fprintf(&body, "\n- [Changes requested by %s](#pullrequestreview-%d)", markdownText(review.Actor.Login), review.ID)
 	}
 	for _, failure := range request.Failures {
-		fmt.Fprintf(&body, "\n- CI failure in %s. %s", markdownText(failure.Name), markdownText(failure.Excerpt))
+		fmt.Fprintf(&body, "\n- Repair [failed job](%s): %s.", failure.URL, markdownText(failure.Name))
 	}
 	fmt.Fprint(&body, "\n\n", botFooter)
 	return body.String(), nil

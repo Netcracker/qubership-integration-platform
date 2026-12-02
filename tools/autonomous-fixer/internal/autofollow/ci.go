@@ -31,7 +31,7 @@ func (c *controller) plan(ctx context.Context, book ledger, seen map[string]bool
 		if len(snapshot.Diagnostics) > 0 || slices.ContainsFunc(checks, func(check agentci.Check) bool {
 			return !waiting && (check.Status == "unknown" || check.Status == "cancelled")
 		}) {
-			plan.Human = append(plan.Human, "GitHub did not provide enough CI evidence for an automatic repair. Check the current CI observation if the failure persists.")
+			plan.Human = append(plan.Human, "GitHub did not provide enough CI evidence for an automatic repair. Inspect the failed or incomplete checks.")
 		}
 	} else {
 		var seenInputs []autorequest.Failure
@@ -77,7 +77,7 @@ func (c *controller) plan(ctx context.Context, book ledger, seen map[string]bool
 	slices.Sort(plan.Human)
 	plan.Human = slices.Compact(plan.Human)
 	var note strings.Builder
-	fmt.Fprintf(&note, "### CI needs a maintainer check\n\nPR head `%s`\n", c.pr.Head.SHA)
+	fmt.Fprintf(&note, "### CI needs a maintainer check\n\n[Checks for `%s`](https://github.com/%s/pull/%d/checks?sha=%s)\n", c.pr.Head.SHA[:12], c.repo.FullName, c.pr.Number, c.pr.Head.SHA)
 	for _, line := range plan.Human {
 		fmt.Fprintf(&note, "\n- %s", markdownText(line))
 	}

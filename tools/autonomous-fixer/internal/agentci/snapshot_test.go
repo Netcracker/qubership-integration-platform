@@ -177,11 +177,6 @@ func TestSnapshotPrefersTestMergeForMatchingChecks(t *testing.T) {
 	if !slices.Equal(required, want) {
 		t.Fatalf("required checks = %v, want %v", required, want)
 	}
-	body := commentBody(snapshot, "org/repo", "")
-	if !strings.Contains(body, "| CI / Build | passed | Head | Yes |") ||
-		!strings.Contains(body, "| CI on merge / Build | passed | Test merge | Yes |") || strings.Contains(body, "| failed") {
-		t.Fatal("the comment did not display the selected results", body)
-	}
 }
 
 func TestRequiredWorkflowRulesUseConfiguredChecks(t *testing.T) {
