@@ -205,7 +205,9 @@ def snapshot(
     comments = render_issue_comments(contract, issue_url)
     answers = render_answers(checkpoint)
     scope_paths = contract["scopePaths"]
-    links = (raw.rstrip(".,;") for raw in URL.findall(requirements + comments + answers))
+    links = (
+        raw.rstrip(".,;") for raw in URL.findall(requirements + comments + answers)
+    )
     urls = list(
         dict.fromkeys(link for link in links if attachment_url(link, repository))
     )

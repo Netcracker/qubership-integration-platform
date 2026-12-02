@@ -82,7 +82,7 @@ class IntakeTest(unittest.TestCase):
             ),
         )
 
-    def agreement(self):
+    def _agreement(self):
         return pre_ready.read_json(self.root / "agreement.json")
 
     def summary(self):
@@ -100,9 +100,7 @@ class IntakeTest(unittest.TestCase):
         facts = packet["repository_facts"]
         self.assertIn("CIP Export Chain Images", facts)
         self.assertIn("CIP_EXPORT_LEGACY_RESOURCE_NAMES", facts)
-        self.assertIn(
-            "service-call.schema.yaml declares: afterValidation", facts
-        )
+        self.assertIn("service-call.schema.yaml declares: afterValidation", facts)
         self.assertNotIn("Missing Command", facts)
 
     def test_frequently_declared_schema_key_is_summarized(self):
@@ -133,7 +131,7 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("Jev recommendation: **Ready for implementation**.", result)
         self.assertIn("Agreement status: `agree`.", result)
         self.assertEqual(
-            self.agreement(),
+            self._agreement(),
             {
                 "repository": "org/repo",
                 "issue": 12,
@@ -167,10 +165,10 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("The assessment and the current issue snapshot differ.", result)
         self.assertNotIn("Jev recommendation", result)
         self.assertFalse((self.root / "reviewed-snapshot.json").exists())
-        self.assertEqual(self.agreement()["status"], "snapshot_mismatch")
-        self.assertEqual(self.agreement()["assessed_snapshot_sha256"], assessed)
-        self.assertEqual(self.agreement()["captured_snapshot_sha256"], captured)
-        self.assertIsNone(self.agreement()["jev_recommendation"])
+        self.assertEqual(self._agreement()["status"], "snapshot_mismatch")
+        self.assertEqual(self._agreement()["assessed_snapshot_sha256"], assessed)
+        self.assertEqual(self._agreement()["captured_snapshot_sha256"], captured)
+        self.assertIsNone(self._agreement()["jev_recommendation"])
 
     def test_summary_never_recommends_from_a_stale_snapshot(self):
         self.assess_snapshot()
@@ -182,8 +180,8 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("request-42", result)
         self.assertIn("Comments excluded from this snapshot: 3", result)
         self.assertIn("Snapshot taken at ", result)
-        self.assertEqual(self.agreement()["status"], "issue_changed")
-        self.assertIsNone(self.agreement()["jev_recommendation"])
+        self.assertEqual(self._agreement()["status"], "issue_changed")
+        self.assertIsNone(self._agreement()["jev_recommendation"])
 
     def test_discussion_change_keeps_a_matching_title_and_description_comparable(self):
         assessed = self.assess_snapshot()
@@ -196,7 +194,7 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("request-42", result)
         self.assertIn("Missing information: `access`", result)
         self.assertIn("Jev recommendation: **Ask for missing information**", result)
-        self.assertEqual(self.agreement()["status"], "disagree")
+        self.assertEqual(self._agreement()["status"], "disagree")
 
     def test_abstentions_and_provider_failures_do_not_count_as_agreement(self):
         for human, jev in [
@@ -208,11 +206,11 @@ class IntakeTest(unittest.TestCase):
                 self.assess_snapshot(human)
                 self.write_report(jev)
                 self.summary()
-                self.assertEqual(self.agreement()["status"], "abstained")
+                self.assertEqual(self._agreement()["status"], "abstained")
         self.write_report(error="Provider unavailable")
         self.summary()
-        self.assertEqual(self.agreement()["status"], "classification_failed")
-        self.assertIsNone(self.agreement()["jev_recommendation"])
+        self.assertEqual(self._agreement()["status"], "classification_failed")
+        self.assertIsNone(self._agreement()["jev_recommendation"])
 
     def test_abstention_shows_the_raw_next_step(self):
         self.assess_snapshot("ready")
@@ -229,7 +227,7 @@ class IntakeTest(unittest.TestCase):
         result = self.summary()
         self.assertIn("Raw next step: `diagnose`", result)
         self.assertIn("`diagnose` 56.0%, `ready` 43.0%", result)
-        self.assertEqual(self.agreement()["jev_recommendation"], "uncertain")
+        self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
 
     def test_automatic_summary_uses_no_engineer_assessment(self):
         self.write(

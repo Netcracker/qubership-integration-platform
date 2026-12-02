@@ -286,7 +286,7 @@ jobs:
   prewarm:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'prewarm-revision-cache' &&
-          (inputs.worker_run == '' || (github.actor == 'github-actions[bot]' && github.triggering_actor == github.actor && github.run_attempt == 1)) &&
+          (inputs.worker_run == '' || (github.actor_id == '41898282' && github.event.sender.type == 'Bot' && github.triggering_actor == github.actor && github.run_attempt == 1)) &&
           vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-latest

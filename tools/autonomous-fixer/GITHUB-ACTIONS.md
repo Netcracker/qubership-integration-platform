@@ -99,7 +99,9 @@ Keep the existing behavior for a chain opened directly from a link.
 
 Select up to five feedback messages from that PR. A link to a submitted review includes its summary and inline comments. Link individual comments to request a smaller batch. Put any extra instruction on the next line. The operator needs repository write access and a place in `AGENT_ALLOWED_ACTORS`. Keep the source issue open and labeled `ready-for-agent`.
 
-Manual and automatic revisions check for a Maven cache matching the default branch's POM files. An exact match proceeds directly to the worker. On a miss, the admission job dispatches **QIP agent control** once and links the cache run in its summary. The cache job verifies the active revision receipt, checks out the default-branch commit recorded at admission, builds the four Java services and saves their Maven repository. The builder can reuse dependencies from an older cache. After saving, it looks up the exact key to confirm that the cache is available. The revision worker requires an exact match.
+Manual and automatic revisions check for a Maven cache matching the default branch's POM files. An exact match proceeds directly to the worker. On a miss, the admission job dispatches **QIP agent control** once and links the cache run in its summary. The cache job verifies the active revision receipt, checks out the default-branch commit recorded at admission, builds the four Java services and saves their Maven repository.
+
+The builder can reuse dependencies from an older cache. After saving, it looks up the exact key to confirm that the cache is available. The revision worker requires an exact match.
 
 After recovery, the original run rereads repository settings and checks the request and PR head before starting work. A failed warm, changed head, closed PR or withdrawn authorization stops the revision before model use. Cancelling the parent also stops it from starting the author. A cache job already building dependencies can finish independently.
 

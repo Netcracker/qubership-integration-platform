@@ -96,8 +96,9 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 		!strings.Contains(initial, "MAVEN_GITHUB_PASSWORD:") {
 		t.Fatal("initial hosted preparation needs its Maven authentication")
 	}
+	cacheEnv := "        env:\n          REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}\n        run:"
 	if !strings.Contains(revision, "needs.admit-revision.outputs.admitted == 'true'") || !strings.Contains(revision, "hosted_prepare_revision.sh") ||
-		strings.Contains(revision, "env:") || strings.Contains(revision, "github.token") || strings.Contains(revision, "secrets.") {
+		strings.Contains(strings.Replace(revision, cacheEnv, "", 1), "env:") || strings.Contains(revision, "github.token") || strings.Contains(revision, "secrets.") {
 		t.Fatal("revision preparation must run in its own step without credentials")
 	}
 	_, prewarm, found := strings.Cut(read("agent-control.yaml"), "\n  prewarm:")
@@ -130,7 +131,7 @@ func TestRevisionPreparationUsesTheTrustedMavenCacheWithoutCredentials(t *testin
 		t.Error("only the cache builder can use a prefix match")
 	}
 	check := step(prewarm, "Look up the saved Maven cache")
-	if !strings.Contains(revision, "${{ steps.revision_cache.outputs.cache-hit }}") {
+	if !strings.Contains(revision, "REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}") || !strings.Contains(revision, `[[ "$REVISION_CACHE_HIT" != true ]]`) {
 		t.Error("revision preparation must check the restored key")
 	}
 	if !strings.Contains(check, "lookup-only: true") || !strings.Contains(check, "key: ${{ steps.maven-cache.outputs.cache-primary-key }}") ||

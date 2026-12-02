@@ -352,8 +352,10 @@ jobs:
       - name: Prepare the revision environment
         id: revision_environment
         if: needs.admit-revision.outputs.admitted == 'true'
+        env:
+          REVISION_CACHE_HIT: ${{ steps.revision_cache.outputs.cache-hit }}
         run: |
-          if [[ "${{ steps.revision_cache.outputs.cache-hit }}" != true ]]; then
+          if [[ "$REVISION_CACHE_HIT" != true ]]; then
             echo "The exact revision Maven cache is unavailable." >&2
             exit 1
           fi

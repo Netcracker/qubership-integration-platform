@@ -76,7 +76,9 @@ def repository_facts(task):
             if len(files) == 1:
                 facts.append(f"{files[0]} declares: {key}")
             else:
-                facts.append(f"{key} occurs in {len(files)} element schemas, including {files[0]}")
+                facts.append(
+                    f"{key} occurs in {len(files)} element schemas, including {files[0]}"
+                )
     return "\n".join(facts)
 
 
