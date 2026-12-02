@@ -20,22 +20,33 @@ import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Contact;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.ImportRequest;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
+import tools.jackson.databind.JsonNode;
 
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @AutoConfiguration
 public class SwaggerAutoConfiguration {
+
+    static {
+        Schema<Object> jsonValue = new Schema<>();
+        jsonValue.setTypes(Set.of("object", "array", "string", "number", "boolean", "null"));
+        jsonValue.setItems(new Schema<>());
+        SpringDocUtils.getConfig().replaceWithSchema(JsonNode.class, jsonValue);
+    }
 
     private static final String BEARER_AUTH = "BearerAuth";
 

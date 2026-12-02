@@ -111,6 +111,39 @@ class OpenApiSpecGeneratorTest {
     }
 
     @Test
+    @DisplayName("describe Jackson 3 JsonNode without Jackson accessors")
+    void describesJackson3JsonNodeAsUnrestrictedJson() {
+        Map<String, Object> document = new Yaml().load(fetchApiDocsYaml());
+        Map<String, Object> paths = (Map<String, Object>) document.get("paths");
+        Map<String, Object> operationPath = (Map<String, Object>) paths.get("/v1/operations/{operationId}/specification");
+        Map<String, Object> get = (Map<String, Object>) operationPath.get("get");
+        Map<String, Object> responses = (Map<String, Object>) get.get("responses");
+        Map<String, Object> response = (Map<String, Object>) responses.get("200");
+        Map<String, Object> content = (Map<String, Object>) response.get("content");
+        Map<String, Object> mediaType = (Map<String, Object>) content.get("application/json");
+        Map<String, Object> schema = (Map<String, Object>) mediaType.get("schema");
+
+        assertThat(schema.get("type")).as("JsonNode permits every JSON value type")
+                .asList()
+                .containsExactlyInAnyOrder("object", "array", "string", "number", "boolean", "null");
+        assertThat(schema.get("items")).isEqualTo(Map.of());
+        assertThat(schema).doesNotContainKeys("properties", "additionalProperties");
+
+        Map<String, Object> components = (Map<String, Object>) document.get("components");
+        Map<String, Object> schemas = (Map<String, Object>) components.get("schemas");
+        assertThat(schemas).doesNotContainKey("JsonNode");
+
+        Map<String, Object> operationDto = (Map<String, Object>) schemas.get("OperationDTO");
+        Map<String, Object> properties = (Map<String, Object>) operationDto.get("properties");
+        Map<String, Object> specification = (Map<String, Object>) properties.get("specification");
+        assertThat(specification.get("type")).as("OperationDTO.specification permits every JSON value type")
+                .asList()
+                .containsExactlyInAnyOrder("object", "array", "string", "number", "boolean", "null");
+        assertThat(specification.get("items")).isEqualTo(Map.of());
+        assertThat(specification).doesNotContainKeys("properties", "additionalProperties");
+    }
+
+    @Test
     @DisplayName("document the canonical GET /v1/chains operation")
     void documentsCanonicalOperation() {
         Map<String, Object> chains = documentedPaths().get("/v1/chains");
