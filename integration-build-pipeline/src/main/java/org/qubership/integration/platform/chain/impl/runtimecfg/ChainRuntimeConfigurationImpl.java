@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.chain.impl.runtimecfg;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,6 +21,8 @@ public class ChainRuntimeConfigurationImpl implements ChainRuntimeConfiguration 
     private SessionLogDetails sessionLogDetails;
     private Boolean dptEventsEnabled;
     private Boolean maskingEnabled;
+
+    @JsonDeserialize(contentAs = MaskedFieldImpl.class)
     private Collection<MaskedField> maskedFields;
 
     public static class ChainRuntimeConfigurationImplBuilder implements ChainRuntimeConfigurationBuilder {}

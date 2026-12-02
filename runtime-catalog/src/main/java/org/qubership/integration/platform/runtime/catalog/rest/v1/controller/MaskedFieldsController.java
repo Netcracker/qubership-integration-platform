@@ -31,6 +31,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.*;
 
+import static java.util.Objects.isNull;
+
 @Slf4j
 @RestController
 @RequestMapping(value = {"/v1/chains/{chainId}/masking", "/api/v1/cip/catalog/chains/{chainId}/masking"})
@@ -95,14 +97,15 @@ public class MaskedFieldsController {
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/field/{fieldId}")
+    @PutMapping({"/field", "/field/{fieldId}"})
     @Operation(description = "Update specified masked field in a chain")
     public ResponseEntity<MaskedFieldDTO> updateField(
             @PathVariable @Parameter(description = "Chain id") String chainId,
-            @PathVariable @Parameter(description = "Masked field id") String fieldId,
+            @PathVariable(required = false) @Parameter(description = "Masked field id") String fieldId,
             @RequestBody @Parameter(description = "Masked field data") MaskedFieldDTO maskedField) {
-        log.info("Request to update masked field {} for chain: {}", fieldId, chainId);
-        MaskedField updatedMaskedField = maskedFieldsService.update(chainId, fieldId, maskedField.getName());
+        String id = isNull(fieldId) ? "" : fieldId;
+        log.info("Request to update masked field {} for chain: {}", id, chainId);
+        MaskedField updatedMaskedField = maskedFieldsService.update(chainId, id, maskedField.getName());
         return ResponseEntity.ok(mapper.asDto(updatedMaskedField));
     }
 }

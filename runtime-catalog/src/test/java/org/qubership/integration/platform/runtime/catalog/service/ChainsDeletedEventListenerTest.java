@@ -6,7 +6,6 @@ import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKe
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
-import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationCombiner;
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,8 +36,6 @@ class ChainsDeletedEventListenerTest {
     ActionsLogService actionsLogService;
     @MockitoBean
     ChainFinderService chainFinderService;
-    @MockitoBean
-    ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
     @MockitoBean(name = "primaryObjectMapper")
     ObjectMapper objectMapper;
 

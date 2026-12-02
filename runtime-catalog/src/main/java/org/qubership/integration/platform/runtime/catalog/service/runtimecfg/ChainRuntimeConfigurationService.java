@@ -9,6 +9,7 @@ import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConf
 import org.qubership.integration.platform.chain.model.runtimecfg.*;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
@@ -56,7 +57,6 @@ public class ChainRuntimeConfigurationService {
     private final ObjectMapper objectMapper;
     private final ActionsLogService actionLogger;
     private final ConsulKeysProperties consulKeysProperties;
-    private final ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
 
     @Autowired
     public ChainRuntimeConfigurationService(
@@ -64,15 +64,13 @@ public class ChainRuntimeConfigurationService {
         ConsulClient consulClient,
         @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
         ActionsLogService actionLogger,
-        ConsulKeysProperties consulKeysProperties,
-        ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner
+        ConsulKeysProperties consulKeysProperties
     ) {
         this.chainFinderService = chainFinderService;
         this.consulClient = consulClient;
         this.objectMapper = objectMapper;
         this.actionLogger = actionLogger;
         this.consulKeysProperties = consulKeysProperties;
-        this.chainRuntimeConfigurationCombiner = chainRuntimeConfigurationCombiner;
     }
 
     public Optional<ChainRuntimeConfiguration> getRuntimeConfiguration(String chainId) {
@@ -157,8 +155,13 @@ public class ChainRuntimeConfigurationService {
     }
 
     public void updateRuntimeConfigurationCache() {
-        Pair<Long, List<KeyResponse>> response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
-            false, cache.version(), WAIT_TIMEOUT_STRING);
+        Pair<Long, List<KeyResponse>> response = Pair.of(0L, Collections.emptyList());
+        try {
+            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
+                false, cache.version(), WAIT_TIMEOUT_STRING);
+        } catch (KVNotFoundException e) {
+            // do nothing
+        }
         long version = response.getLeft();
         boolean hasChanges = version != cache.version();
         if (!hasChanges) {

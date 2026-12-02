@@ -2888,6 +2888,32 @@ paths:
           description: OK
       tags:
       - masked-fields-controller
+    put:
+      deprecated: true
+      description: Update specified masked field in a chain
+      operationId: updateField
+      parameters:
+      - description: Chain id
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaskedFieldDTO"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MaskedFieldDTO"
+          description: OK
+      tags:
+      - masked-fields-controller
   /v1/chains/{chainId}/masking/field/{fieldId}:
     delete:
       deprecated: true
@@ -2914,7 +2940,7 @@ paths:
     put:
       deprecated: true
       description: Update specified masked field in a chain
-      operationId: updateField
+      operationId: updateField_1
       parameters:
       - description: Chain id
         in: path

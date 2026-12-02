@@ -16,11 +16,15 @@
 
 package org.qubership.integration.platform.chain.impl.runtimecfg;
 
+import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 
 @Data
+@NoArgsConstructor
+@AllArgsConstructor
 @Builder(toBuilder = true)
 public class MaskedFieldImpl implements MaskedField {
     private String name;
