@@ -345,6 +345,19 @@ func TestManualRevisionCompletionUsesItsReceiptBeforeTheWorkflowEnds(t *testing.
 	}
 }
 
+func TestFailedPreparationReceiptExplainsCacheRecovery(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		f, c, a := acceptedFixture(t)
+		if err := c.Report(t.Context(), a, Result{Status: "failed", PreparationFailed: true, CacheMissing: missing}); err != nil {
+			t.Fatal(err)
+		}
+		body := f.comments[len(f.comments)-1].Body
+		if !strings.Contains(body, "before the author started") || strings.Contains(body, "prewarm-revision-cache") != missing {
+			t.Errorf("cache missing %t: unexpected preparation receipt %s", missing, body)
+		}
+	}
+}
+
 func TestRevisionRejectsUnsupportedOrUntrustedRequests(t *testing.T) {
 	for name, change := range map[string]func(*fixture){
 		"insufficient permissions":  func(f *fixture) { f.permission = "read" },

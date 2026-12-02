@@ -141,7 +141,11 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 		if err == nil && a.Automatic {
 			_, err = c.Verify(ctx, a)
 		}
-		return finishRevision(hostedrevision.Result{Status: "failed"}, err, report)
+		return finishRevision(hostedrevision.Result{
+			Status:            "failed",
+			PreparationFailed: os.Getenv("REVISION_PREPARATION_FAILED") == "true",
+			CacheMissing:      os.Getenv("REVISION_CACHE_MISSING") == "true",
+		}, err, report)
 	}
 	dir := os.Getenv("AGENT_HOSTED_ARTIFACT_DIR")
 	if !filepath.IsAbs(dir) {

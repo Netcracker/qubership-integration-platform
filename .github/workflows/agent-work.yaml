@@ -161,6 +161,9 @@ jobs:
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
 
   work:
+    outputs:
+      revision_preparation_failed: ${{ steps.revision_environment.outcome == 'failure' }}
+      revision_cache_missing: ${{ steps.revision_cache.outcome == 'success' && !steps.revision_cache.outputs.cache-matched-key }}
     needs: [admit, admit-revision]
     if: >-
       ${{ !cancelled() && vars.AGENT_ENABLED == 'true' &&
@@ -280,6 +283,7 @@ jobs:
             maven-${{ runner.os }}-snapshot-flow-
             maven-${{ runner.os }}-runtime-catalog-
       - name: Restore the Maven repository for the revision
+        id: revision_cache
         if: needs.admit-revision.outputs.admitted == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -311,6 +315,7 @@ jobs:
           bash "$GITHUB_WORKSPACE/trusted/tools/autonomous-fixer/scripts/hosted_prepare.sh" \
             "$GITHUB_WORKSPACE/trusted" "$GITHUB_WORKSPACE/candidate" "$HOSTED_DIR"
       - name: Prepare the revision environment
+        id: revision_environment
         if: needs.admit-revision.outputs.admitted == 'true'
         run: |
           bash "$GITHUB_WORKSPACE/trusted/tools/autonomous-fixer/scripts/hosted_prepare_revision.sh" \
@@ -476,4 +481,6 @@ jobs:
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
           AGENT_HOSTED_ARTIFACT_DIR: ${{ runner.temp }}/agent-revision-artifact
+          REVISION_PREPARATION_FAILED: ${{ needs.work.outputs.revision_preparation_failed }}
+          REVISION_CACHE_MISSING: ${{ needs.work.outputs.revision_cache_missing }}
           REVISION_WORK_RESULT: ${{ needs.work.result }}

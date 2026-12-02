@@ -97,7 +97,7 @@ from a missing private Maven dependency. An allowed operator can run it from Act
 default-branch checkout and the same read-only Maven package access as the first issue. The workflow stores
 the four Java services' Maven dependencies under `maven-Linux-agent-revision-<default-branch POM hash>` in
 that repository's default-branch cache. Revisions can download from public repositories and use this
-cache. If a revision adds a private dependency unavailable from the default-branch build, preparation
+cache. A failed preparation receipt identifies the stage and suggests the prewarm operation when the cache was missing. If a revision adds a private dependency unavailable from the default-branch build, preparation
 stops before the author starts.
 
 The receipt identifies the run and the PR head that the author will work from. Check the resulting commit
@@ -109,7 +109,8 @@ job to reuse the first worker artifact. The maintainer decides when to mark the 
 
 ## Read CI and the final outcome
 
-**QIP agent CI observation** updates one comment on the open engineering PR. It reads GitHub check runs and commit statuses for the current head and, when available, the test merge. Check the SHA in the report when a new commit arrives. You can set `AGENT_CI_REQUIRED_CHECKS` to a list of expected job or status names, one per line, to supplement the branch rules available to Actions. If a branch rule requires an entire workflow, list its required job names in this variable.
+**QIP agent CI observation** records checks in the Actions summary and JSON artifact. The coordinator receives eligible PR numbers directly from this observation. See the PR Checks tab for pending and passing checks on the current head and test merge.
+Check the SHA in the report when a new commit arrives. You can set `AGENT_CI_REQUIRED_CHECKS` to a list of expected job or status names, one per line, to supplement the branch rules available to Actions. If a branch rule requires an entire workflow, list its required job names in this variable.
 
 The observer runs on PR changes and CI completions. A daily scan and manual dispatch can refresh the report if an event was missed. Reading checks uses no model calls.
 

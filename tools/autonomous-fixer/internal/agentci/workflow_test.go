@@ -104,3 +104,14 @@ func TestRevisionCompletionRoutesToPullInsteadOfCheckingWorkerSHA(t *testing.T) 
 		t.Fatalf("routed worker on branch %q to PR %d", event.WorkflowRun.HeadBranch, got)
 	}
 }
+
+func TestFollowReceivesObservedPullRequestsWithoutCommentPublication(t *testing.T) {
+	source, err := os.ReadFile("../../../../.github/workflows/agent-ci.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), `select(.disposition == "observed") | .pull_request`) ||
+		!strings.Contains(string(source), "fromJSON(needs.observe.outputs.pull_requests)") {
+		t.Fatal("the follow matrix must receive observed PRs and exclude stale snapshots")
+	}
+}
