@@ -787,7 +787,7 @@ const Chains = () => {
               }
             }}
           >
-            <OverridableIcon name="home" />
+            Chains
           </a>
         </span>
       ),
