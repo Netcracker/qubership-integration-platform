@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -87,6 +88,7 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 		t.Fatal(string(prompt), err)
 	}
 	for _, required := range []string{
+		"Refresh the candidate diff immediately before each review",
 		"the base reproduction and a healthy control fail at the same environment prerequisite",
 		"record both results as an environment failure",
 		"Retry the live check only when there is evidence that the prerequisite has recovered",
@@ -113,6 +115,116 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, openrouterusage.Filename), &providerUsage)
 	if providerUsage.Attempts != 0 || providerUsage.ReportedCostUSD != nil {
 		t.Fatal(providerUsage)
+	}
+}
+
+func TestHostedReviewRefreshUsesTheFrozenTaskAndCurrentDiff(t *testing.T) {
+	cfg := hostedOpenCodeFixture(t)
+	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
+	const task = "# Issue #1434\n\nPreserve the visible candidate value.\n\n## Maintainer clarification\n\nPreserve empty values as well.\n"
+	cfg.Environment["QIP_TEST_TASK_PATH"] = filepath.Join(cfg.TaskDirectory, "task.md")
+	if err := os.WriteFile(cfg.Environment["QIP_TEST_TASK_PATH"], []byte(task), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+set -eu
+if [ "$1" = '--version' ]; then echo 'fixture runtime'; exit; fi
+while [ "$1" != '--file' ]; do shift; done
+refresh=$(sed -n '/^curl --noproxy/p' "$2")
+test -n "$refresh"
+mkdir -p "$XDG_DATA_HOME"
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
+printf 'staged value\n' > engine/code.txt
+git add -- engine/code.txt
+printf 'first candidate value\n' > engine/code.txt
+printf 'preliminary regression\n' > 'engine/old test.txt'
+first=$(sh -c "$refresh")
+task=$(printf '%s\n' "$first" | sed -n 's/^Original task: //p')
+diff=$(printf '%s\n' "$first" | sed -n 's/^Candidate diff: //p')
+cp "$diff" "$XDG_DATA_HOME/first.diff"
+printf 'Edited issue text without the approved clarification.\n' > "$QIP_TEST_TASK_PATH"
+rm 'engine/old test.txt'
+printf 'repaired candidate value\n' > engine/code.txt
+printf 'empty value regression\n' > 'engine/regression test.txt'
+sh -c "$refresh" >/dev/null
+cp "$task" "$XDG_DATA_HOME/reviewer-task.md"
+cp "$diff" "$XDG_DATA_HOME/second.diff"
+printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
+`
+	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "author-reported-fixed" {
+		t.Fatalf("Execute() = %s, %v, want author-reported-fixed", report.Status, err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, "author-home", "data", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := read("reviewer-task.md"); got != task {
+		t.Errorf("reviewer task = %q, want %q", got, task)
+	}
+	base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, round := range []struct {
+		name        string
+		want        []string
+		wantMissing string
+	}{
+		{"first.diff", []string{"-baseline", "+first candidate value", "+++ b/engine/old test.txt", "+preliminary regression"}, "+staged value"},
+		{"second.diff", []string{"-baseline", "+repaired candidate value", "+++ b/engine/regression test.txt", "+empty value regression"}, "engine/old test.txt"},
+	} {
+		t.Run(round.name, func(t *testing.T) {
+			diff := read(round.name)
+			for _, want := range append(round.want, "Base-Commit: "+strings.TrimSpace(string(base))) {
+				if !strings.Contains(diff, want) {
+					t.Errorf("candidate diff lacks %q:\n%s", want, diff)
+				}
+			}
+			if strings.Contains(diff, round.wantMissing) {
+				t.Errorf("candidate diff contains %q:\n%s", round.wantMissing, diff)
+			}
+		})
+	}
+	var native struct {
+		Agents map[string]struct {
+			Prompt      string
+			Permissions []map[string]string
+		}
+	}
+	if err := json.Unmarshal([]byte(read("native-config.json")), &native); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := native.Agents[experimentruntime.HostedOpenCodeReviewer]
+	reviewInputs := filepath.Join(cfg.OutputDirectory, ".review-input")
+	for _, name := range []string{"task.md", "candidate.diff"} {
+		if path := filepath.Join(reviewInputs, name); !strings.Contains(reviewer.Prompt, path) {
+			t.Errorf("reviewer prompt = %q, want a reference to %s", reviewer.Prompt, path)
+		}
+	}
+	wantPermissions := []map[string]string{
+		{"action": "*", "resource": "*", "effect": "deny"},
+		{"action": "read", "resource": "*", "effect": "allow"},
+		{"action": "glob", "resource": "*", "effect": "allow"},
+		{"action": "grep", "resource": "*", "effect": "allow"},
+		{"action": "external_directory", "resource": filepath.Join(reviewInputs, "*"), "effect": "allow"},
+	}
+	if !slices.EqualFunc(reviewer.Permissions, wantPermissions, maps.Equal) {
+		t.Errorf("reviewer permissions = %v, want %v", reviewer.Permissions, wantPermissions)
+	}
+	staged, err := git(t.Context(), cfg.Workspace, "show", ":engine/code.txt")
+	if err != nil || string(staged) != "staged value\n" {
+		t.Errorf("staged file = %q, %v, want the author's staged value", staged, err)
+	}
+	if paths := report.Candidate.ChangedPaths; !slices.Equal(paths, []string{"engine/code.txt", "engine/regression test.txt"}) {
+		t.Errorf("candidate paths = %v, want the two edited source paths", paths)
 	}
 }
 

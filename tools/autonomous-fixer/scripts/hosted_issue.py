@@ -113,6 +113,20 @@ def render_answers(checkpoint):
     return "".join(sections)
 
 
+def render_issue_comments(contract, issue_url):
+    comments = contract.get("issueComments", [])
+    if not comments:
+        return ""
+    sections = ["\n## Authorized issue comments at assignment\n"]
+    for comment in comments:
+        link = f"{issue_url}#issuecomment-{comment['commentId']}"
+        excerpt = "\n".join(f"> {line}" for line in comment["body"].split("\n"))
+        sections.append(
+            f"\n[@{comment['actor']}]({link}) ({comment['updatedAt']})\n\n{excerpt}\n"
+        )
+    return "".join(sections)
+
+
 def render_revision(revision, checkpoint, repository):
     command = revision["commentId"]
     pull = revision["pullNumber"]
@@ -187,9 +201,11 @@ def snapshot(
         requirements_current = requirements == contract["requirements"]
     if not requirements_current:
         raise ValueError("The issue title or description changed since admission")
+    issue_url = f"https://github.com/{repository}/issues/{issue_number}"
+    comments = render_issue_comments(contract, issue_url)
     answers = render_answers(checkpoint)
     scope_paths = contract["scopePaths"]
-    links = (raw.rstrip(".,;") for raw in URL.findall(requirements + answers))
+    links = (raw.rstrip(".,;") for raw in URL.findall(requirements + comments + answers))
     urls = list(
         dict.fromkeys(link for link in links if attachment_url(link, repository))
     )
@@ -220,12 +236,13 @@ def snapshot(
         raise ValueError(
             "Issue attachments are unavailable. Inspect attachments.json before retrying"
         )
-    task = f"# Issue #{issue_number}\n\nhttps://github.com/{repository}/issues/{issue_number}\n"
+    task = f"# Issue #{issue_number}\n\n{issue_url}\n"
     if scope_paths:
         task += "\n## Approved change paths\n\n" + "".join(
             f"- `{path}`\n" for path in scope_paths
         )
     task += f"\n## Issue title and description\n\n{requirements}\n"
+    task += comments
     task += answers
     if revision is not None:
         task += render_revision(revision, checkpoint, repository)

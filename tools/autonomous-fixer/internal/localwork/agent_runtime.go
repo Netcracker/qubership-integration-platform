@@ -63,6 +63,9 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	default:
 		prompt = agentAuthorPrompt(input, evidence, d.base, d.Config.TaskDirectory, d.Config.ProductCheckBinary, delegation)
 	}
+	if d.Config.Hosted {
+		prompt += hostedReviewInstructions(d.reviewRefreshSocket)
+	}
 	if err = writeJSON(filepath.Join(dir, "invocation.json"), input); err != nil {
 		return result, err
 	}
@@ -334,7 +337,7 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		}
 		stopRelay = stop
 		defer stopRelay()
-		config, e := experimentruntime.HostedOpenCodeConfig(profile, *d.Config.ReviewProfile, d.Config.Workspace, relayURL)
+		config, e := experimentruntime.HostedOpenCodeConfig(profile, *d.Config.ReviewProfile, d.Config.Workspace, relayURL, d.hostedReviewDirectory())
 		if e != nil {
 			return "", e
 		}

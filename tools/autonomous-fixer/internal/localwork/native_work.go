@@ -23,6 +23,8 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
+When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
+
 These hosted rules take precedence over the skill's stop rules for the cases below.
 - If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Use Outcome: blocked if the environment still prevents verification of a required criterion.
 - After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
@@ -138,6 +140,14 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 			report.Error = err.Error()
 		}
 	}()
+	if d.Config.Hosted {
+		socket, stop, err := d.startHostedReviewInput(ctx)
+		if err != nil {
+			return report, err
+		}
+		defer stop()
+		d.reviewRefreshSocket = socket
+	}
 	recordSource := func() workcycle.Snapshot {
 		snapshot, snapshotErr := d.Snapshot(ctx)
 		if snapshotErr != nil {

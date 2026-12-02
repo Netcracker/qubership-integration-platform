@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.request import Request
 
 import hosted_issue
@@ -99,6 +99,30 @@ class HostedIssueTest(unittest.TestCase):
                 checkpoint["contract"]["requirements"],
                 (directory / "task.md").read_text(),
             )
+
+    def test_assignment_includes_frozen_issue_comments_with_provenance(self):
+        checkpoint, issue = admitted_issue("Original acceptance criteria.")
+        checkpoint["contract"]["issueComments"] = [
+            {
+                "commentId": 21,
+                "actor": "maintainer",
+                "actorId": 40,
+                "createdAt": "2026-11-06T09:00:00Z",
+                "updatedAt": "2026-11-06T09:01:00Z",
+                "body": f"Keep the original schema.\n![Example]({IMAGE})",
+            }
+        ]
+        fetch = Mock(return_value=("image/png", b"example PNG data"))
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "assignment"
+            hosted_issue.snapshot(checkpoint, issue, REPO, directory, None, fetch)
+            task = (directory / "task.md").read_text()
+            self.assertIn(
+                f"[@maintainer](https://github.com/{REPO}/issues/878#issuecomment-21)"
+                f" (2026-11-06T09:01:00Z)\n\n> Keep the original schema.\n> ![Example]({IMAGE})",
+                task,
+            )
+            self.assertEqual(fetch.call_args_list, [call(IMAGE, REPO, None)])
 
     def test_binds_the_authorized_answers_to_the_assignment(self):
         checkpoint, issue = admitted_issue()

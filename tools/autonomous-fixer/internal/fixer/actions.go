@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ActionConfig struct {
@@ -235,6 +236,7 @@ func (s *actionSession) callback(kind string, id int64) Event {
 }
 func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 	payload := s.cfg.Payload
+	var eventTime string
 	if s.cfg.EventName == "issue_comment" {
 		var current Comment
 		if err := s.cfg.Client.Request(ctx, "GET", fmt.Sprintf("/issues/comments/%d", payload.Comment.ID), nil, &current); err != nil {
@@ -244,6 +246,7 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			return nil, nil
 		}
 		payload.Issue = s.issue
+		eventTime = current.CreatedAt
 	}
 	if s.cfg.EventName == "issues" && payload.Action == "edited" {
 		if payload.Issue.ID != s.issue.ID || payload.Issue.Title != s.issue.Title || !reflect.DeepEqual(payload.Issue.Body, s.issue.Body) {
@@ -282,6 +285,7 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 					return nil, fmt.Errorf("label event identity is ambiguous")
 				}
 				labelID = event.ID
+				eventTime = event.CreatedAt
 			}
 		}
 		if labelID == 0 {
@@ -291,7 +295,15 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			return nil, nil
 		}
 	}
-	return DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID), nil
+	event := DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID)
+	if s.state == nil && s.cfg.Mode == "hosted" && event != nil && (event.Type == "fix" || event.Type == "label-added") {
+		cutoff, err := time.Parse(time.RFC3339Nano, eventTime)
+		if err != nil {
+			return nil, fmt.Errorf("cannot determine when the assignment event occurred")
+		}
+		event.admissionTime = cutoff
+	}
+	return event, nil
 }
 func (s *actionSession) validateCheckpoint(checkpoint *Checkpoint) error {
 	if checkpoint == nil {

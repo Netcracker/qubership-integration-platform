@@ -12,7 +12,7 @@ Install the workflows, controller, product source, and agent skills on the repos
 | --- | --- |
 | `AGENT_ENABLED` | `true` |
 | `AGENT_MODE` | `hosted`. The default is the model-free `fake` worker. |
-| `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer and stop work |
+| `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to assign, answer, and stop work. Their issue comments can supply context for a new assignment. |
 | `AGENT_SCOPE_PATHS` | Optional comma-separated paths for new tasks. Defaults to the QIP product modules, including help, infrastructure and end-to-end tests, plus the root Maven, npm and Lombok build files. Set `ui,e2e` to limit changes to the UI and its end-to-end tests. |
 | `QIP_AGENT_MODEL` (default) | `openrouter/openai/gpt-6-luna` |
 | `QIP_AGENT_EFFORT` (default) | `high` |
@@ -34,6 +34,11 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
+The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
+The saved text accompanies the issue in retries and pull request revisions. Answer an open agent question with its versioned `/agent answer` command.
+If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
+
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
 The controller checks the failed attempt, current issue, settings, and operator before dispatching a fresh worker.
 The rerun notifies the controller. The replacement execution appears as a separate Actions run with its own admission and checkpoint. A stop, a changed issue,
@@ -53,6 +58,8 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 2. Add `ready-for-agent` as an allowed operator. Follow the controller's issue comment to **QIP agent work**. Compare the registered worker run and attempt, base commit, issue text, and any captured attachments.
 3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The draft and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
 4. With automatic publication enabled, the trusted worker completion leads to a draft PR. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
+
+Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.
 
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
