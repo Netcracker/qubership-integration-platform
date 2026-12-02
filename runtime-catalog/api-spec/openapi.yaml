@@ -4546,7 +4546,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type:
+                - string
+                - array
+                - number
+                - "null"
+                - object
+                - boolean
+                items: {}
           description: OK
       tags:
       - operation-controller
@@ -4580,7 +4587,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type:
+                - string
+                - array
+                - number
+                - "null"
+                - object
+                - boolean
+                items: {}
           description: OK
       tags:
       - operation-controller
@@ -4600,7 +4614,14 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/JsonNode"
+                type:
+                - string
+                - array
+                - number
+                - "null"
+                - object
+                - boolean
+                items: {}
           description: OK
       tags:
       - operation-controller
@@ -8533,8 +8554,15 @@ components:
           format: int64
           description: Timestamp of creation date
         defaultProperties:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: Default properties
+          items: {}
         description:
           type: string
           description: Description
@@ -8564,8 +8592,15 @@ components:
             - SVT1
             - SVT2
         maasDefaultProperties:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: MaaS default properties
+          items: {}
         maasInstanceId:
           type: string
           deprecated: true
@@ -8581,8 +8616,15 @@ components:
           type: string
           description: Name
         properties:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: Additional properties
+          items: {}
         sourceType:
           type: string
           description: Environment data source type
@@ -8630,8 +8672,15 @@ components:
           type: string
           description: Name
         properties:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: Additional properties
+          items: {}
         sourceType:
           type: string
           description: Environment data source type
@@ -9481,68 +9530,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ImportVariableResult"
-    JsonNode:
-      type: object
-      properties:
-        array:
-          type: boolean
-        bigDecimal:
-          type: boolean
-        bigInteger:
-          type: boolean
-        binary:
-          type: boolean
-        boolean:
-          type: boolean
-        container:
-          type: boolean
-        double:
-          type: boolean
-        embeddedValue:
-          type: boolean
-        empty:
-          type: boolean
-        float:
-          type: boolean
-        floatingPointNumber:
-          type: boolean
-        int:
-          type: boolean
-        integralNumber:
-          type: boolean
-        long:
-          type: boolean
-        missingNode:
-          type: boolean
-        nodeType:
-          type: string
-          enum:
-          - ARRAY
-          - BINARY
-          - BOOLEAN
-          - MISSING
-          - "NULL"
-          - NUMBER
-          - OBJECT
-          - POJO
-          - STRING
-        "null":
-          type: boolean
-        number:
-          type: boolean
-        object:
-          type: boolean
-        pojo:
-          type: boolean
-        short:
-          type: boolean
-        string:
-          type: boolean
-        textual:
-          type: boolean
-          deprecated: true
-        valueNode:
-          type: boolean
     LibraryElementGroup:
       type: object
       description: Group of libraries elements (descriptors)
@@ -9855,8 +9842,15 @@ components:
           type: string
           description: Path
         specification:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: Specification part for current operation
+          items: {}
     OperationInfoDTO:
       type: object
       description: Operation info object
@@ -9867,16 +9861,37 @@ components:
         requestSchema:
           type: object
           additionalProperties:
-            $ref: "#/components/schemas/JsonNode"
+            type:
+            - string
+            - array
+            - number
+            - "null"
+            - object
+            - boolean
+            items: {}
           description: Request schemas for operation
         responseSchemas:
           type: object
           additionalProperties:
-            $ref: "#/components/schemas/JsonNode"
+            type:
+            - string
+            - array
+            - number
+            - "null"
+            - object
+            - boolean
+            items: {}
           description: Response schemas for operation
         specification:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
           description: Specification part
+          items: {}
     PatchElementRequest:
       type: object
       description: Change element request object
@@ -9938,7 +9953,14 @@ components:
         $schema:
           type: string
         content:
-          $ref: "#/components/schemas/JsonNode"
+          type:
+          - string
+          - array
+          - number
+          - "null"
+          - object
+          - boolean
+          items: {}
         id:
           type: string
         metaInfo:
@@ -9958,7 +9980,14 @@ components:
         confSchemas:
           type: array
           items:
-            $ref: "#/components/schemas/JsonNode"
+            type:
+            - string
+            - array
+            - number
+            - "null"
+            - object
+            - boolean
+            items: {}
         configurations:
           type: array
           items:
@@ -9966,7 +9995,14 @@ components:
         infoSchemas:
           type: array
           items:
-            $ref: "#/components/schemas/JsonNode"
+            type:
+            - string
+            - array
+            - number
+            - "null"
+            - object
+            - boolean
+            items: {}
         name:
           type: string
         resources:
