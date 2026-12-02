@@ -88,6 +88,7 @@ class CatalogResponseExceptionMapperTest {
     assertTrue(Arrays.asList(retry.retryOn()).contains(TimeoutException.class));
     assertEquals(CatalogNonRetryableResponseException.class, retry.abortOn()[0]);
     CircuitBreaker breaker = clientType.getAnnotation(CircuitBreaker.class);
-    assertEquals(CatalogAccessDeniedException.class, breaker.skipOn()[0]);
+    assertTrue(Arrays.asList(breaker.skipOn())
+        .containsAll(List.of(CatalogAccessDeniedException.class, NotAuthorizedException.class)));
   }
 }

@@ -54,7 +54,7 @@ import org.jboss.resteasy.reactive.MultipartForm;
     failureRatio = 0.5,
     delay = 2,
     delayUnit = ChronoUnit.SECONDS,
-    skipOn = CatalogAccessDeniedException.class)
+    skipOn = {CatalogAccessDeniedException.class, NotAuthorizedException.class})
 public interface CatalogImportRestClient {
 
   @POST
