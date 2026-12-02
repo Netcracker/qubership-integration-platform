@@ -504,6 +504,11 @@ paths:
         required: true
         schema:
           type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SnapshotRequest"
       responses:
         "200":
           content:
@@ -734,18 +739,9 @@ paths:
     post:
       description: Import service from a file
       operationId: importSystems_2
-      parameters:
-      - description: "List of context ids, separated by comma"
-        in: query
-        name: systemIds
-        required: false
-        schema:
-          type: array
-          items:
-            type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -753,8 +749,14 @@ paths:
                   type: string
                   format: binary
                   description: File
+                systemIds:
+                  type: array
+                  description: "List of context ids, separated by comma"
+                  items:
+                    type: string
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -773,7 +775,7 @@ paths:
       operationId: getSystemsImportPreview_1
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -783,6 +785,7 @@ paths:
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -1270,12 +1273,6 @@ paths:
       description: Import chains from file
       operationId: importFile
       parameters:
-      - description: Import requests
-        in: query
-        name: chainCommitRequests
-        required: false
-        schema:
-          type: string
       - description: List of labels to add on chains
         in: header
         name: chain-labels
@@ -1304,16 +1301,26 @@ paths:
           type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
+                chainCommitRequests:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChainCommitRequest"
+                  description: "Import requests, as a JSON array of ChainCommitRequest\
+                    \ objects"
                 file:
                   type: string
                   format: binary
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -1485,7 +1492,7 @@ paths:
       operationId: importFileAsPreview
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -1495,6 +1502,7 @@ paths:
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -1706,18 +1714,9 @@ paths:
     post:
       description: Import MCP services from a file
       operationId: importSystems_1
-      parameters:
-      - description: List of system IDs
-        in: query
-        name: ids
-        required: false
-        schema:
-          type: array
-          items:
-            type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -1725,8 +1724,14 @@ paths:
                   type: string
                   format: binary
                   description: File
+                ids:
+                  type: array
+                  description: List of system IDs
+                  items:
+                    type: string
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -1745,7 +1750,7 @@ paths:
       operationId: getImportPreview
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -1755,6 +1760,7 @@ paths:
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -1842,8 +1848,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/MappingJacksonValue"
-          description: OK
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/ChainRuntimeDeployment"
+          description: "Deployments by chain ID, one per engine pod the chain is deployed\
+            \ on"
+        "204":
+          description: No chain is deployed on any engine pod
       tags:
       - runtime-deployment-controller
   /v1/catalog/validation/findRouteDeployments:
@@ -3228,20 +3241,9 @@ paths:
       deprecated: true
       description: Import common variables from file
       operationId: importVariables_1
-      parameters:
-      - description: "Variables names. If set, only these variables will be imported"
-        in: query
-        name: variablesNames
-        required: false
-        schema:
-          type: array
-          items:
-            type: string
-            pattern: "^[-._a-zA-Z0-9]+$"
-          uniqueItems: true
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -3249,8 +3251,17 @@ paths:
                   type: string
                   format: binary
                   description: File to import
+                variablesNames:
+                  type: array
+                  description: "Variables names. If set, only these variables will\
+                    \ be imported"
+                  items:
+                    type: string
+                    pattern: "^[-._a-zA-Z0-9]+$"
+                  uniqueItems: true
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -3269,7 +3280,7 @@ paths:
       operationId: importPreview
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -3279,6 +3290,7 @@ paths:
                   description: File to import
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -3862,15 +3874,21 @@ paths:
         required: true
         schema:
           type: string
-      - description: Array of specification files
-        in: query
-        name: files
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  description: Array of specification files
+                  items:
+                    type: string
+                    format: binary
+              required:
+              - files
         required: true
-        schema:
-          type: array
-          items:
-            type: string
-            format: binary
       responses:
         "200":
           content:
@@ -3885,21 +3903,6 @@ paths:
       description: Import service from a file
       operationId: importSystems
       parameters:
-      - description: "List of service ids, separated by comma"
-        in: query
-        name: systemIds
-        required: false
-        schema:
-          type: array
-          items:
-            type: string
-      - description: "If specified, all environments with specified label will be\
-          \ set as active"
-        in: query
-        name: deployLabel
-        required: false
-        schema:
-          type: string
       - description: Package name samples repository header
         in: header
         name: X-SR-Package-Name
@@ -3920,16 +3923,26 @@ paths:
           type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
+                deployLabel:
+                  type: string
+                  description: "If specified, all environments with specified label\
+                    \ will be set as active"
                 file:
                   type: string
                   format: binary
                   description: File
+                systemIds:
+                  type: array
+                  description: "List of service ids, separated by comma"
+                  items:
+                    type: string
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -3948,7 +3961,7 @@ paths:
       operationId: getSystemsImportPreview
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -3958,6 +3971,7 @@ paths:
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -4602,7 +4616,7 @@ paths:
       operationId: importVariables
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -4612,6 +4626,7 @@ paths:
                   description: File to import
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -4713,15 +4728,21 @@ paths:
         required: false
         schema:
           type: string
-      - description: Array of specification files
-        in: query
-        name: files
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                files:
+                  type: array
+                  description: Array of specification files
+                  items:
+                    type: string
+                    format: binary
+              required:
+              - files
         required: true
-        schema:
-          type: array
-          items:
-            type: string
-            format: binary
       responses:
         "200":
           content:
@@ -5255,26 +5276,26 @@ paths:
     post:
       description: Import common variable
       operationId: importVariablesInternal
-      parameters:
-      - in: query
-        name: variablesNames
-        required: false
-        schema:
-          type: array
-          items:
-            type: string
-          uniqueItems: true
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
                 file:
                   type: string
                   format: binary
+                  description: File to import
+                variablesNames:
+                  type: array
+                  description: "Variables names. If set, only these variables will\
+                    \ be imported"
+                  items:
+                    type: string
+                  uniqueItems: true
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -5478,12 +5499,6 @@ paths:
       description: Import chains from file asynchronously
       operationId: importFileAsync
       parameters:
-      - description: Import requests
-        in: query
-        name: chainCommitRequests
-        required: false
-        schema:
-          type: string
       - description: List of labels to add on chains
         in: header
         name: chain-labels
@@ -5512,23 +5527,47 @@ paths:
           type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
+                chainCommitRequests:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChainCommitRequest"
+                  description: "Import requests, as a JSON array of ChainCommitRequest\
+                    \ objects"
                 file:
                   type: string
                   format: binary
                   description: File
               required:
               - file
+        required: true
       responses:
-        "200":
+        "202":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportAsyncAcknowledge"
-          description: OK
+          description: Accepted
+          headers:
+            Location:
+              description: "URL of the import status, /v2/import/status/{importId}"
+              schema:
+                type: string
+                format: uri
+              style: simple
+            Retry-After:
+              description: "Seconds to wait before requesting the import status, always\
+                \ 60"
+              schema:
+                type: integer
+                format: int32
+              style: simple
       tags:
       - import-controller-v-2
   /v2/import/preview/{importId}/status:
@@ -5777,19 +5816,6 @@ paths:
         archive file
       operationId: importFile_1
       parameters:
-      - description: Import request object
-        in: query
-        name: importRequest
-        required: false
-        schema:
-          type: string
-      - description: Check chain hash during import
-        in: query
-        name: validateByHash
-        required: false
-        schema:
-          type: boolean
-          default: false
       - description: List of chain labels that should be added on importing chains
         in: header
         name: chain-labels
@@ -5818,7 +5844,7 @@ paths:
           type: string
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -5826,15 +5852,26 @@ paths:
                   type: string
                   format: binary
                   description: Archive file
+                importRequest:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    $ref: "#/components/schemas/ImportRequest"
+                  description: "Import request, as a JSON-encoded ImportRequest object"
+                validateByHash:
+                  type: boolean
+                  default: false
+                  description: Check chain hash during import
               required:
               - file
+        required: true
       responses:
-        "200":
+        "202":
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ImportCommitResponse"
-          description: OK
+          description: Accepted
       tags:
       - import-controller-v-3
       x-api-kind: bwc
@@ -5850,19 +5887,22 @@ paths:
               type: object
               properties:
                 diffRequest:
-                  type: object
-                  description: Chain difference request object
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    $ref: "#/components/schemas/ChainDifferenceRequest"
+                  description: "Chain difference request, as a JSON-encoded ChainDifferenceRequest\
+                    \ object"
                   examples:
                   - "{\"leftChainId\":\"string\",\"leftSnapshotId\":\"string\",\"\
                     rightChainId\":\"string\"}"
-                  required:
-                  - leftChainId
-                  - rightChainId
                 file:
                   type: string
+                  format: binary
                   description: Archive file
-                  examples:
-                  - (binary)
+              required:
+              - diffRequest
+              - file
         required: true
       responses:
         "200":
@@ -5888,9 +5928,11 @@ paths:
                   description: Chain ID
                 file:
                   type: string
+                  format: binary
                   description: Archive file
-                  examples:
-                  - (binary)
+              required:
+              - chainId
+              - file
         required: true
       responses:
         "200":
@@ -5907,7 +5949,7 @@ paths:
       operationId: preview
       requestBody:
         content:
-          application/json:
+          multipart/form-data:
             schema:
               type: object
               properties:
@@ -5917,6 +5959,7 @@ paths:
                   description: File
               required:
               - file
+        required: true
       responses:
         "200":
           content:
@@ -6392,6 +6435,27 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ValidationChainAlert"
+    ChainCommitRequest:
+      type: object
+      properties:
+        archiveName:
+          type: string
+          deprecated: true
+        deployAction:
+          type: string
+          description: Applied action
+          enum:
+          - NONE
+          - SNAPSHOT
+          - DEPLOY
+        domains:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportDomainDTO"
+        id:
+          type: string
+      required:
+      - id
     ChainDTO:
       type: object
       description: Full (with elements) response object for a single chain
@@ -6907,6 +6971,31 @@ components:
           description: Chain roles object
           items:
             $ref: "#/components/schemas/ChainRolesDTO"
+    ChainRuntimeDeployment:
+      type: object
+      description: Chain deployment status on engine pod
+      properties:
+        deploymentInfo:
+          $ref: "#/components/schemas/DeploymentInfo"
+          description: Information about particular deployment applied on engine pod
+        errorMessage:
+          type: string
+          description: Error message (if any)
+        host:
+          type: string
+          description: Host (ip address) of particular engine pod in k8s network
+        status:
+          type: string
+          description: Status of the deployment
+          enum:
+          - DEPLOYED
+          - REMOVED
+          - FAILED
+          - PROCESSING
+          - DRAFT
+        suspended:
+          type: boolean
+          description: Whether deployment is waiting for pod initialization
     ChainSearchRequestDTO:
       type: object
       description: Folder search request object
@@ -8495,7 +8584,6 @@ components:
         lastEventId:
           type: string
           description: Last event id sent in this bulk
-    FilterProvider: {}
     FilterRequestDTO:
       type: object
       description: Filter request object
@@ -8606,14 +8694,10 @@ components:
         chainsWithHttpTriggers:
           type: boolean
           description: Whether to show only chains with http trigger in them
-        empty:
-          type: boolean
         externalRoutesOnly:
           type: boolean
           description: Whether to show only chains with at least one external service
             used
-        specification:
-          $ref: "#/components/schemas/SpecificationChain"
     FolderItem:
       type: object
       description: Folder item response object
@@ -8929,6 +9013,13 @@ components:
         errorMessage:
           type: string
           description: Global error message (if any)
+    ImportDomainDTO:
+      type: object
+      properties:
+        errorMessage:
+          type: string
+        name:
+          type: string
     ImportInstructionDTO:
       type: object
       description: Import instruction response object
@@ -9084,6 +9175,17 @@ components:
           description: List of results by each variable
           items:
             $ref: "#/components/schemas/ImportVariablePreviewResult"
+    ImportRequest:
+      type: object
+      properties:
+        chainCommitRequests:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChainCommitRequest"
+        systemsCommitRequest:
+          $ref: "#/components/schemas/SystemsCommitRequest"
+        variablesCommitRequest:
+          $ref: "#/components/schemas/VariablesCommitRequest"
     ImportResult:
       type: object
       description: Import preview result
@@ -9461,12 +9563,6 @@ components:
           format: int64
         name:
           type: string
-    MappingJacksonValue:
-      type: object
-      properties:
-        filters:
-          $ref: "#/components/schemas/FilterProvider"
-        value: {}
     MaskedField:
       type: object
       properties:
@@ -9949,7 +10045,7 @@ components:
           description: Whether label should be treated as technical
     SnapshotRequest:
       type: object
-      description: Snapshot update request object
+      description: Snapshot create request object
       properties:
         labels:
           type: array
@@ -9994,7 +10090,6 @@ components:
         xmlDefinition:
           type: string
           description: Generated xml data of chain
-    SpecificationChain: {}
     SpecificationGroupCreationRequestDTO:
       type: object
       description: Specification group create request object
@@ -10407,6 +10502,21 @@ components:
         version:
           type: string
           description: 'Version of the specified service specification '
+    SystemsCommitRequest:
+      type: object
+      properties:
+        deployLabel:
+          type: string
+        importMode:
+          type: string
+          enum:
+          - FULL
+          - PARTIAL
+          - NONE
+        systemIds:
+          type: array
+          items:
+            type: string
     TransferElementRequest:
       type: object
       description: Transfer element request object
@@ -10613,6 +10723,19 @@ components:
           - NOT_STARTED
           - IN_PROGRESS
           - FAILED
+    VariablesCommitRequest:
+      type: object
+      properties:
+        importMode:
+          type: string
+          enum:
+          - FULL
+          - PARTIAL
+          - NONE
+        variablesNames:
+          type: array
+          items:
+            type: string
   securitySchemes:
     BearerAuth:
       bearerFormat: JWT

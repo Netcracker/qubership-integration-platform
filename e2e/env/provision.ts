@@ -1,3 +1,4 @@
+import { newPlatformRequest } from "./platform-http.js";
 /**
  * The `globalSetup` of every run: the run token, the previous-run sweep, and the dispatch to the
  * target that brings the stack to the commit under test.
@@ -12,9 +13,13 @@ import { ensureRunToken, readRuns, recordRun, sweepableRuns, type RunRecord } fr
 import { Catalog } from "../support/catalog.js";
 import { discardCorpusStateOf } from "../support/corpus.js";
 import { formatPreviousRunSweep, sweepPreviousRuns } from "../support/fixtures.js";
-import { publishedLabel, writeStackHeader } from "../support/report.js";
+import { writeStackHeader } from "../support/report.js";
+import { publishedImagesLine } from "../support/run-report.mjs";
 import { reserveBundleBuild } from "../support/ui-server.js";
 import { targetSetup } from "./target-setup.js";
+import { checkExternalRun } from "./external-run.js";
+import { inAuthPhase } from "./external-auth.js";
+import { externalSettings } from "./external-settings.js";
 
 /** `auto` provisions; `never` only checks health, so a stack somebody is debugging is left alone. */
 export type ProvisionMode = "auto" | "never";
@@ -42,7 +47,7 @@ export interface ProvisionReport {
   started: string[];
   /** Services left exactly as they were found. */
   untouched: string[];
-  /** Images the Kubernetes target ran from GHCR instead of building them, which `E2E_BUILD` decides. */
+  /** Prebuilt images the Kubernetes target kept instead of building them. */
   published: PublishedImage[];
   /**
    * Compose support services whose configuration has moved on and which the suite will not recreate.
@@ -61,8 +66,9 @@ export interface ProvisionReport {
 /** An image a run did not build, and the digest its pod runs. */
 export interface PublishedImage {
   name: string;
-  /** The reference the chart names, with the tag `latest`. */
+  /** The exact reference the chart names. */
   image: string;
+  pinned?: boolean;
   /** The pod's `imageID`, which carries the digest; `null` where no pod runs the image yet. */
   imageId: string | null;
 }
@@ -104,12 +110,8 @@ export function formatReport(report: ProvisionReport): string {
     );
   }
   if (report.started.length) lines.push(`[provision]   started: ${report.started.join(", ")}`);
-  if (report.published.length) {
-    lines.push(
-      `[provision]   from GHCR: ` +
-        report.published.map((each) => `${each.name} ${publishedLabel(each)}`).join(", "),
-    );
-  }
+  const published = publishedImagesLine(report.published);
+  if (published) lines.push(`[provision]   ${published}`);
   // The one line the suite prints instead of acting. Silence here reads as "the stack matches the
   // commit", and the container that does not match is the one holding the data every spec asserts
   // against.
@@ -174,16 +176,23 @@ export function selectedProjects(argv: readonly string[]): string[] {
  * The projects a run executes: the ones `--project` selected, or every project when it selected
  * none, together with what they depend on, transitively.
  */
-export function runProjects(config: Pick<FullConfig, "argv" | "projects">): FullProject[] {
+export function runProjects(config: Pick<FullConfig, "argv" | "projects">, includeDependencies = true): FullProject[] {
   const byName = new Map(config.projects.map((project) => [project.name, project]));
   const selected = selectedProjects(config.argv);
-  const pending = selected.length ? [...selected] : [...byName.keys()];
+  const selectors = selected.map((name) => new RegExp(`^${name.split("*").map((part) =>
+    part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i"));
+  const pending = selected.length
+    ? config.projects.filter(({ name }) => selectors.some((pattern) => pattern.test(name))).map(({ name }) => name)
+    : [...byName.keys()];
   const reached = new Map<string, FullProject>();
   while (pending.length) {
     const project = byName.get(pending.pop()!);
     if (!project || reached.has(project.name)) continue;
     reached.set(project.name, project);
-    pending.push(...project.dependencies);
+    if (includeDependencies) {
+      pending.push(...project.dependencies);
+      if (project.teardown) pending.push(project.teardown);
+    }
   }
   return [...reached.values()];
 }
@@ -219,10 +228,14 @@ export function needsStack(config: FullConfig): boolean {
   return !selected.every((name) => stackFree.has(name));
 }
 
-export default async function globalSetup(config: FullConfig): Promise<void> {
+async function prepareRun(config: FullConfig): Promise<(() => void) | void> {
+  const external = externalSettings();
+  const externalReport = external?.full
+    ? await checkExternalRun(runProjects(config, !config.argv.includes("--no-deps")), external)
+    : undefined;
   // Before the run token is minted, because everything downstream of it — the sweep, the run
   // manifest, the header, the sampler — addresses a stack this run has none of.
-  if (!needsStack(config)) {
+  if (external?.full ? !externalReport : !needsStack(config)) {
     console.log(`[provision] skipped: the selected projects need no stack (${selectedProjects(config.argv).join(", ")})`);
     return;
   }
@@ -231,24 +244,28 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   // child processes and this assignment is how they all end up under one token. The manifest entry
   // goes with it: a run that is interrupted before its teardown is one a later run cleans up after,
   // and the token is the only handle on what it created.
+  if (external?.full) {
+    process.env.E2E_RUN = external.full.runToken;
+    process.env.QIP_E2E_EXTERNAL_STARTED = external.run;
+  }
   const run = ensureRunToken();
   recordRun(run);
 
   const setup = targetSetup();
   console.log(`[provision] target=${setup.name}`);
-  const report = await setup.provision(provisionMode(), microProjects(config));
+  const report = externalReport ?? await setup.provision(provisionMode(), microProjects(config));
   console.log(formatReport(report));
   console.log(`[run] token=${run}, entities are named e2e-${run}-…`);
 
   // After provisioning, because it needs the catalog answering, and before any project, because a
   // previous run's chains are deployed and hold routes this run's fixtures do not collide with but
   // a person reading the stack does.
-  const api = await request.newContext();
+  const api = await newPlatformRequest(request, "runtime-catalog");
   try {
     // The candidates are read once and handed to the sweep, so the manifest before and after name
     // the same set of runs and the difference between them is what the sweep forgot.
     const candidates = sweepableRuns(run);
-    const swept = await sweepPreviousRuns(new Catalog(api), run, candidates);
+    const swept = await inAuthPhase("cleanup", () => sweepPreviousRuns(new Catalog(api), run, candidates));
     console.log(formatPreviousRunSweep(swept));
     // Driven by the manifest rather than by the sweep's report, because they are not the same list:
     // the report holds only the runs that had residue or a failed delete, so a run forgotten because
@@ -269,13 +286,14 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     absent: setup.absent,
   });
 
-  // The envelope every service is compared against at the end, taken after provisioning has
-  // finished restarting things and before any project has asked the stack to do anything. The
-  // sampler runs for the rest of the run: a peak lasts seconds, so nothing read afterwards is it.
-  setup.observer.startSampler(run, await setup.observer.baseline());
-
   // Before any worker starts, so the `vscode-server` builds cannot take the lock first.
+  const baseline = await setup.observer.baseline();
   if (await reserveBundleBuild(runProjects(config).map((project) => project.name))) {
     console.log("[build-lock] reserved for the UI bundle, which builds before the vscode-server builds");
   }
+  return setup.observer.startSampler(run, baseline);
+}
+
+export default function globalSetup(config: FullConfig): Promise<(() => void) | void> {
+  return inAuthPhase("setup", () => prepareRun(config));
 }

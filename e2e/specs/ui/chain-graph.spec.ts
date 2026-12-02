@@ -113,9 +113,9 @@ test.describe("chain editor", () => {
     const graph = new ChainGraphPage(page);
 
     await graph.goto(chain.id);
-    const form = await graph.openElement(element.id);
+    const form = await graph.openElement(element.id, { waitForAnimation: false });
     const level = form.getByRole("combobox", { name: "Log as" });
-    // A click waits for the form's zoom animation to end, so it would land after the focus move.
+    // Keyboard input opens the select before the form's zoom animation ends.
     await level.focus();
     await level.press("ArrowDown");
     await expect(level).toHaveAttribute("aria-expanded", "true");

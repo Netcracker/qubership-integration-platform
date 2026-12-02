@@ -1,3 +1,5 @@
+import { suiteExtension } from "./suite-extension.js";
+import { engineProxyEndpoint, platformFetch as fetch } from "./platform-http.js";
 /**
  * The Kubernetes adapter: the suite's install of `infrastructure/helm/cip-dev` in namespace `cip-e2e`.
  *
@@ -19,6 +21,7 @@ import type {
   ServiceRole,
 } from "./index.js";
 import { apiPath, CHAIN_ROUTE_PREFIX } from "./api-routes.js";
+import { runStateFile } from "./external-settings.js";
 import { proxyUrl, serviceUrl } from "./containers.js";
 import { readK8sPeaks } from "./k8s-observer.js";
 import {
@@ -37,25 +40,25 @@ import { readStateFile } from "../support/state-file.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-export const NAMESPACE = "cip-e2e";
-export const RELEASE = "cip";
+export const NAMESPACE = process.env.QIP_E2E_NAMESPACE ?? "cip-e2e";
+export const RELEASE = process.env.QIP_E2E_RELEASE ?? "cip";
 
 /** The chart's `blueGreenVersion`, the suffix of every platform Deployment and Service. */
 const VERSION = "v1";
 
 /** The Deployment behind a role. */
 export function deploymentOf(role: ServiceRole): string {
-  return `${RELEASE}-${role}-${VERSION}`;
+  return suiteExtension().kubernetes?.deployment?.(role) ?? `${RELEASE}-${role}-${VERSION}`;
 }
 
 /** The service container of a role's pod, as against the Istio sidecar beside it. */
 export function containerOf(role: ServiceRole): string {
-  return `${RELEASE}-${role}`;
+  return suiteExtension().kubernetes?.container?.(role) ?? `${RELEASE}-${role}`;
 }
 
 /** The Service of a micro domain: the catalog's `cip.cr.naming.prefix`, with an empty Service suffix. */
 export function microServiceOf(domain: string): string {
-  return `cip-engine-${domain}-${VERSION}`;
+  return suiteExtension().kubernetes?.microService?.(domain) ?? `cip-engine-${domain}-${VERSION}`;
 }
 
 /** Port 8080 of Service `service`, through the proxy's `/e2e/svc/` location. */
@@ -69,7 +72,7 @@ function chainRoute(contextPath: string): string {
 
 /** Where a chain served by the engine behind Service `service` answers, through `/e2e/svc/`. */
 export function proxiedChainUrl(service: string, contextPath: string): string {
-  return proxiedServiceUrl(service, chainRoute(contextPath));
+  return engineProxyEndpoint(proxiedServiceUrl(service, "")) + chainRoute(contextPath);
 }
 
 /**
@@ -87,13 +90,13 @@ export function microChainUrl(domain: string, contextPath: string): string {
 export const K8S_OVERRIDES_FILE = path.resolve(HERE, "..", ".e2e-k8s-overrides.json");
 
 /** Where `seed-micro` records the micro copy of the corpus and the domain it deployed it to. */
-export const MICRO_CORPUS_STATE_FILE = path.resolve(HERE, "..", ".e2e-k8s-micro-corpus.json");
+export const MICRO_CORPUS_STATE_FILE = runStateFile(path.resolve(HERE, "..", ".e2e-k8s-micro-corpus.json"));
 
 /** Where `runtime-micro-redeploy` records the micro domain its current spec file deployed to. */
-export const MICRO_REDEPLOY_STATE_FILE = path.resolve(HERE, "..", ".e2e-k8s-micro-redeploy.json");
+export const MICRO_REDEPLOY_STATE_FILE = runStateFile(path.resolve(HERE, "..", ".e2e-k8s-micro-redeploy.json"));
 
 /** Where `brokers-micro-seed` records the micro copy of the broker corpus and the domain it deployed it to. */
-export const BROKERS_MICRO_CORPUS_STATE_FILE = path.resolve(HERE, "..", ".e2e-k8s-brokers-micro-corpus.json");
+export const BROKERS_MICRO_CORPUS_STATE_FILE = runStateFile(path.resolve(HERE, "..", ".e2e-k8s-brokers-micro-corpus.json"));
 
 /** The micro domain a micro seed project recorded in `file`. */
 export function recordedMicroDomain(file: string = MICRO_CORPUS_STATE_FILE): string {
@@ -138,12 +141,12 @@ export type Kubectl = (args: string[]) => Promise<string>;
 
 /** Runs `kubectl` and returns its standard output; a non-zero exit throws with its stderr. */
 export function kubectl(args: string[]): Promise<string> {
-  return capture("kubectl", args);
+  return suiteExtension().kubernetes?.kubectl?.(args) ?? capture("kubectl", args);
 }
 
 /** Runs `helm` and returns its standard output; a non-zero exit throws with its stderr. */
 export function helm(args: string[]): Promise<string> {
-  return capture("helm", args);
+  return suiteExtension().kubernetes?.helm?.(args) ?? capture("helm", args);
 }
 
 /** The part of a Deployment a restart reads. */
@@ -381,7 +384,7 @@ export class K8sEnv implements Env {
     // The classic engine answers on its own port, as on Compose; a micro domain has no host port.
     return this.engineKind === "classic"
       ? serviceUrl("engine")
-      : proxiedServiceUrl(microServiceOf(this.microDomain()), "");
+      : engineProxyEndpoint(proxiedServiceUrl(microServiceOf(this.microDomain()), ""));
   }
 
   engineMetricsUrl(): string {

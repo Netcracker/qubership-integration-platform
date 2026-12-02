@@ -1,5 +1,9 @@
 .container {
-  padding: 8px 10px;
+  margin-block-end: 16px;
+}
+
+.searchIcon {
+  color: var(--vscode-input-placeholderForeground);
 }
 
 .loading {
@@ -70,7 +74,7 @@
 }
 
 .hit {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--vscode-textLink-foreground, #1677ff);
 }
 

@@ -31,7 +31,7 @@ test.describe("import instructions", () => {
     await page.goto("/admintools/import-instructions");
     expect((await loaded).ok()).toBe(true);
     try {
-      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.getByRole("button", { name: "Add Instruction", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Add Instruction" });
       await dialog.getByRole("textbox", { name: "Id" }).fill(chain.id);
       await dialog.getByRole("button", { name: "Save" }).click();
