@@ -34,9 +34,6 @@ import java.nio.file.Paths;
 import java.util.Optional;
 
 
-
-
-
 @Slf4j
 @Configuration
 public class KubeOperatorConfiguration {

@@ -42,7 +42,6 @@ import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
-
 @AutoConfiguration
 public class MapperAutoConfiguration {
     private static final int CODE_POINT_LIMIT_MB = 256;

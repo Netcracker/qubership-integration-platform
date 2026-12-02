@@ -24,9 +24,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-
-
-
 class CircularReferencesAwareSerializer extends DelegatingSerializerBase {
     private final Set<Object> selfReferencedObjects;
     private final Map<Object, UUID> idMap;

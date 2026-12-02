@@ -21,7 +21,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-
 @Data
 public class OperationSchemasDTO {
     private String id;

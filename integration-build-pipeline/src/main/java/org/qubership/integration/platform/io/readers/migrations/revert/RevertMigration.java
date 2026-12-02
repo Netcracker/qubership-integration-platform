@@ -2,7 +2,6 @@ package org.qubership.integration.platform.io.readers.migrations.revert;
 
 import tools.jackson.databind.node.ObjectNode;
 
-
 public interface RevertMigration {
 
     int getVersion();

@@ -18,7 +18,6 @@ package org.qubership.integration.platform.parsers.schemas;
 
 import tools.jackson.databind.node.StringNode;
 
-
 public final class SchemasConstants {
     public static final String ARRAY_SCHEMA_CLASS = "ArraySchema";
     public static final String STRING_SCHEMA_CLASS = "StringSchema";

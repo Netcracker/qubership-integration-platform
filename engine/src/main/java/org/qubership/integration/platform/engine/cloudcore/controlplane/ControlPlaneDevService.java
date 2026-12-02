@@ -12,9 +12,6 @@ import tools.jackson.core.JacksonException;
 import java.util.Collections;
 import java.util.List;
 
-
-
-
 @Component("controlPlaneService")
 @ConditionalOnProperty(value = "cip.control-plane.enabled", havingValue = "false", matchIfMissing = true)
 public class ControlPlaneDevService implements ControlPlaneService {

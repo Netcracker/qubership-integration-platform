@@ -31,7 +31,6 @@ import java.nio.file.Files;
 import java.util.Collection;
 import java.util.List;
 
-
 /**
  * Reads a chain from an exported chain directory into the library {@link ImportChain} model.
  *

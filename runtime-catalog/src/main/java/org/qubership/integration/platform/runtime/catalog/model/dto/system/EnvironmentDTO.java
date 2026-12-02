@@ -25,7 +25,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 
-
 @Data
 @Schema(description = "Environment for a Service")
 public class EnvironmentDTO {

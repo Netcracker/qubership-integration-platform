@@ -23,7 +23,6 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-
 @Component
 public class StringToFolderContentFilterConverter implements Converter<String, FolderContentFilter> {
     private final ObjectMapper mapper;

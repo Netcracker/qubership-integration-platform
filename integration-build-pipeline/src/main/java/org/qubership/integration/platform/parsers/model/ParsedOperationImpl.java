@@ -24,7 +24,6 @@ import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 
-
 @Data
 @Builder
 @NoArgsConstructor

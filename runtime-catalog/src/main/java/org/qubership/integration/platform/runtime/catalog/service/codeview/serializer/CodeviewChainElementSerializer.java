@@ -25,7 +25,6 @@ import tools.jackson.databind.ser.std.StdSerializer;
 import java.util.Map;
 import java.util.TreeMap;
 
-
 @Slf4j
 public class CodeviewChainElementSerializer extends StdSerializer<ChainElement> {
 

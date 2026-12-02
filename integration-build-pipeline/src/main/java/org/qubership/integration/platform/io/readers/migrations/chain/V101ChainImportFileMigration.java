@@ -23,7 +23,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
-
 @Slf4j
 @Component
 public class V101ChainImportFileMigration implements ChainImportFileMigration {

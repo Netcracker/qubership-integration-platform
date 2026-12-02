@@ -24,9 +24,6 @@ import lombok.NoArgsConstructor;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
-
-
-
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

@@ -26,9 +26,6 @@ import tools.jackson.databind.annotation.JsonNaming;
 
 import java.util.Map;
 
-
-
-
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

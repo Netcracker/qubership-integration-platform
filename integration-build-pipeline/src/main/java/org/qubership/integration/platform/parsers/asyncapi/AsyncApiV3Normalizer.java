@@ -26,7 +26,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.util.*;
 
-
 /**
  * Converts an AsyncAPI 3.0 document into the 2.x model the resolvers consume.
  *

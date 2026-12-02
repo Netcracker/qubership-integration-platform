@@ -22,7 +22,6 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.node.ObjectNode;
 
-
 @Slf4j
 @Component
 public class V101ServiceImportFileMigration implements ServiceImportFileMigration {

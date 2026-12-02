@@ -40,7 +40,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-
 @Slf4j
 @RestController
 @RequestMapping(value = {"/v1/catalog/runtime-deployments", "/api/v1/cip/catalog/runtime-deployments"},

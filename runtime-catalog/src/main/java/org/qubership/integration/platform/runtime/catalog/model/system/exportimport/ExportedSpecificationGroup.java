@@ -25,7 +25,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.zip.ZipOutputStream;
 
-
 @Getter
 @Setter
 public class ExportedSpecificationGroup extends ExportedSystemObject {

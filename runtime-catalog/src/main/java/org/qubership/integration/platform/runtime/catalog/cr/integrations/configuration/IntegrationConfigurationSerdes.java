@@ -13,7 +13,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import java.util.Collections;
 import java.util.Optional;
 
-
 @Component
 public class IntegrationConfigurationSerdes {
     private final YAMLMapper yamlMapper;

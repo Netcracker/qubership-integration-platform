@@ -13,7 +13,6 @@ import tools.jackson.dataformat.yaml.util.StringQuotingChecker;
 
 import java.io.Writer;
 
-
 /**
  * Writes a multi-line string double-quoted instead of as a literal block when it contains U+0085, U+2028, or
  * U+2029, because a YAML reader turns those characters into line feeds inside a literal block.

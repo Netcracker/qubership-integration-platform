@@ -49,7 +49,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-
 /**
  * This class parses the GraphQL shema file(s), and loads it in a structure that'll make it easy to send to Velocity
  * templates. There is no validity check: we trust the information in the Document, as it is read by the GraphQL

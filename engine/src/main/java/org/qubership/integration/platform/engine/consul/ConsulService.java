@@ -43,9 +43,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 
-
-
-
 @Slf4j
 @Component
 public class ConsulService {

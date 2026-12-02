@@ -29,9 +29,6 @@ import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 
-
-
-
 @Configuration
 public class MapperConfiguration {
     @Bean(name = {"objectMapper", "jsonMapper"})

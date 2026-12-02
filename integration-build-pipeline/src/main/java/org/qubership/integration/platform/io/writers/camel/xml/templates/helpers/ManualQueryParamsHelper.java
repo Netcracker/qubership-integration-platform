@@ -31,7 +31,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
-
 @TemplatesHelper
 @Slf4j
 public class ManualQueryParamsHelper {

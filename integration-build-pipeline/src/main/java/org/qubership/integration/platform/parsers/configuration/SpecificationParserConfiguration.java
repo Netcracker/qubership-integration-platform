@@ -52,7 +52,6 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.xml.parsers.SAXParserFactory;
 
-
 /**
  * Wires the persistence-free specification parsers.
  *

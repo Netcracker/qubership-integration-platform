@@ -27,7 +27,6 @@ import tools.jackson.databind.JsonNode;
 import java.io.Serializable;
 import java.util.Map;
 
-
 /**
  * Serialization value of a system-model operation.
  *

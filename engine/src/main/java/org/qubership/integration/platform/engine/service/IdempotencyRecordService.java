@@ -11,9 +11,6 @@ import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
-
-
-
 @Slf4j
 @Service
 public class IdempotencyRecordService {

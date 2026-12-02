@@ -13,7 +13,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Map;
 
-
 /**
  * Handlebars helper that combines multiple validation schemas from the 'after'
  * property into a single JSON Schema using oneOf semantics.

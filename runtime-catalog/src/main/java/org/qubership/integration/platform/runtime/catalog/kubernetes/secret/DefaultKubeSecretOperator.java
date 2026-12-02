@@ -46,7 +46,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 
-
 @Slf4j
 public class DefaultKubeSecretOperator implements KubeSecretOperator {
     public static final String SECRET_LABELS_PATH = "/metadata/labels";

@@ -10,7 +10,6 @@ import tools.jackson.databind.node.StringNode;
 import java.util.Collection;
 import java.util.List;
 
-
 @Slf4j
 @Component
 public class V106ChainImportFileMigration extends ChainElementsPropertiesMigration {
