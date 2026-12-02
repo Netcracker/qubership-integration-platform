@@ -104,6 +104,7 @@ public class MapperAutoConfiguration {
         simpleFilterProvider.addFilter("baseEntityFilter",
                 SimpleBeanPropertyFilter.serializeAllExcept(excludedFields));
         return YAMLMapper.builder(createCustomYamlFactory())
+                .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
                 .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                 .changeDefaultPropertyInclusion(MapperInclusion::nonNull)
                 .addModule(serializeModule)
@@ -154,6 +155,7 @@ public class MapperAutoConfiguration {
         simpleFilterProvider.addFilter("commonVariableFilter",
                 SimpleBeanPropertyFilter.serializeAllExcept(excludedFields));
         return YAMLMapper.builder()
+                .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
                 .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                 .changeDefaultPropertyInclusion(MapperInclusion::nonNull)
                 .addModule(serializeModule)

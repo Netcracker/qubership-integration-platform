@@ -54,6 +54,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.MapperFeature;
 import tools.jackson.dataformat.yaml.YAMLFactory;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
@@ -111,6 +112,7 @@ public class ImportInstructionsService {
         this.instructionsFileName = instructionsFileName + ".yaml";
         this.yamlMapper = YAMLMapper.builder(new MinimizedQuotesYamlFactory(
                         YAMLFactory.builder().stringQuotingChecker(new YamlStringQuotingChecker())))
+                .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
                 .disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
                 .configure(YAMLWriteFeature.MINIMIZE_QUOTES, minimizeQuotes)
                 .build();
