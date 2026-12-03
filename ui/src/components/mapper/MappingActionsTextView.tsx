@@ -477,6 +477,15 @@ function actionsAreTheSame(
   );
 }
 
+function mappingSignature(mapping: MappingDescription): string {
+  if (mapping.actions.length === 0) {
+    return `empty:${JSON.stringify(mapping) ?? ""}`;
+  }
+  return `actions:${JSON.stringify(
+    [...mapping.actions].sort((a, b) => a.id.localeCompare(b.id)),
+  )}`;
+}
+
 export type MappingActionsTextViewProps = {
   mapping?: MappingDescription;
   onChange?: (mapping: MappingDescription) => void;
@@ -490,11 +499,20 @@ export const MappingActionsTextView: React.FC<MappingActionsTextViewProps> = ({
   const [actions, setActions] = useState<MappingAction[]>([]);
   const monacoRef = useRef<Monaco | null>(null);
   const emittedRef = useRef(new WeakSet<MappingDescription>());
+  const emittedSignaturesRef = useRef<string[]>([]);
 
   useEffect(() => {
     // A mapping parsed from this editor can come back after newer typing, so writing it would replace that text.
-    if (mapping && emittedRef.current.has(mapping)) {
-      return;
+    if (mapping) {
+      const signature = mappingSignature(mapping);
+      const signatureIndex = emittedSignaturesRef.current.indexOf(signature);
+      if (emittedRef.current.has(mapping) || signatureIndex !== -1) {
+        if (signatureIndex !== -1) {
+          // React applies the form's queued updates in order, so an echo retires every older signature.
+          emittedSignaturesRef.current.splice(0, signatureIndex);
+        }
+        return;
+      }
     }
     if (actionsAreTheSame(actions, mapping?.actions ?? [])) {
       return;
@@ -511,6 +529,12 @@ export const MappingActionsTextView: React.FC<MappingActionsTextViewProps> = ({
         mapping ?? MappingUtil.emptyMapping(),
         (mappingDescription) => {
           emittedRef.current.add(mappingDescription);
+          const signature = mappingSignature(mappingDescription);
+          const pendingSignatures = emittedSignaturesRef.current;
+          // Partial parses can emit the same empty mapping between distinct edits.
+          if (pendingSignatures[pendingSignatures.length - 1] !== signature) {
+            pendingSignatures.push(signature);
+          }
           setActions(mappingDescription.actions);
           onChange?.(mappingDescription);
         },
