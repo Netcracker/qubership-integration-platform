@@ -289,6 +289,28 @@ func TestActionRESTRequirementsEditSurvivesUnrelatedIssueUpdate(t *testing.T) {
 	}
 }
 
+func TestFirstReadyLabelAfterIssueTimestampChanges(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg := actionConfig(t, api)
+	cfg.EventName = "issues"
+	cfg.Payload.Issue = api.Issue
+	cfg.Payload.Issue.UpdatedAt = "2026-11-06T10:00:15Z"
+	cfg.Payload.Action = "labeled"
+	cfg.Payload.Label = Label{Name: "ready-for-agent"}
+	cfg.Payload.Sender = api.Issue.User
+	first := json.RawMessage(`{"id":50,"event":"labeled","actor":{"id":12},"label":{"name":"ready-for-agent"},"created_at":"2026-11-06T10:00:00Z"}`)
+	api.Events = []json.RawMessage{first}
+	session := actionSession{cfg: cfg, issue: api.Issue}
+	event, err := session.currentEvent(context.Background())
+	if err != nil || event == nil || event.Source.ID != 50 {
+		t.Fatalf("first assignment: event %v, error %v", event, err)
+	}
+	api.Events = append(api.Events, json.RawMessage(`{"id":51,"event":"unlabeled","actor":{"id":12},"label":{"name":"ready-for-agent"},"created_at":"2026-11-06T10:00:10Z"}`))
+	if event, err := session.currentEvent(context.Background()); err == nil || event != nil {
+		t.Fatalf("accepted unmatched assignment after removal: %v", event)
+	}
+}
+
 func TestActionRESTReadyLabelMustBeRestoredBeforeContinuing(t *testing.T) {
 	api := testGitHubServer(t)
 	cfg, _ := actionStart(t, api)

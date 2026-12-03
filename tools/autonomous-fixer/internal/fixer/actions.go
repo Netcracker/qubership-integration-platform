@@ -263,7 +263,9 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		var laterRemoval int64
+		var laterRemoval, firstAssignment int64
+		var firstAssignmentTime string
+		labelChanges := 0
 		for _, data := range raw {
 			var event struct {
 				ID        int64      `json:"id"`
@@ -278,6 +280,12 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			if event.Label.Name != "ready-for-agent" {
 				continue
 			}
+			if event.Event == "labeled" || event.Event == "unlabeled" {
+				labelChanges++
+			}
+			if event.Event == "labeled" && event.Actor.ID == payload.Sender.ID {
+				firstAssignment, firstAssignmentTime = event.ID, event.CreatedAt
+			}
 			if event.Event == "unlabeled" && event.ID > laterRemoval {
 				laterRemoval = event.ID
 			}
@@ -288,6 +296,9 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 				labelID = event.ID
 				eventTime = event.CreatedAt
 			}
+		}
+		if labelID == 0 && labelChanges == 1 && s.state == nil && payload.Action == "labeled" && s.issue.ReadyForAgent() {
+			labelID, eventTime = firstAssignment, firstAssignmentTime
 		}
 		if labelID == 0 {
 			return nil, fmt.Errorf("label event identity is unavailable")
