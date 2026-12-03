@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hosted_activity import ActivityLog, PUBLIC_TOOLS
+from hosted_activity import PUBLIC_TOOLS, ActivityLog
 from hosted_evidence import DIR_FLAGS, FILE_FLAGS, json_object
 
 PRODUCT_ENVIRONMENT = {

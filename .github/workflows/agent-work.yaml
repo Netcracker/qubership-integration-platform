@@ -406,6 +406,13 @@ jobs:
             [[ "$AUTHOR_OUTCOME" == success ]]
             "$RUNNER_TEMP/agent-candidate" pack --workspace "$GITHUB_WORKSPACE/candidate" \
               --base "$BASE_SHA" --output "$AGENT_HOSTED_ARTIFACT_DIR/candidate.json"
+            for name in {before,after}-{light,dark}.png; do
+              for image in "$RUNNER_TEMP"/qip-hosted-evidence/result/evidence/step-*-author/"$name"; do
+                if [[ -f "$image" ]]; then
+                  cp "$image" "$AGENT_HOSTED_ARTIFACT_DIR/$name"
+                fi
+              done
+            done
           fi
           "$RUNNER_TEMP/qip-agent" seal
       - name: Save the author result

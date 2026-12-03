@@ -455,7 +455,7 @@ test "$E2E_PROVISION" = never
                 """result=$(jq -r '.output_directory' "$1")
 mkdir -p "$result/step-0001-author"
 cat > "$result/step-0001-author/stdout.jsonl" <<'JSON'
-{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"filePath":"e2e/package.json"},"output":"private-fixture"}}}
+{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"filePath":"e2e/package.json"}}}}
 JSON
 cat > "$result/runtime-progress.json" <<'JSON'
 {"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",

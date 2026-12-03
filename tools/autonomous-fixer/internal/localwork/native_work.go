@@ -23,6 +23,10 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
+This runner has no interactive operator. Monitor running checks until they finish. If you need a decision or missing input, state the question in your final report and end with Outcome: needs-human. Do not open an interactive input form.
+
+For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
+
 When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
 
 These hosted rules take precedence over the skill's stop rules for the cases below.
