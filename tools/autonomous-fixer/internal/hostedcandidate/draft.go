@@ -85,7 +85,10 @@ func renderDraftSection(content string, allowCommands bool) string {
 		if command, ok := strings.CutPrefix(line, "Command: "); ok && allowCommands {
 			note := ""
 			if quoted, ok := strings.CutPrefix(command, "`"); ok {
-				if literal, result, ok := strings.Cut(quoted, "` — "); ok && !strings.Contains(literal, "`") {
+				literal, suffix, closed := strings.Cut(quoted, "`")
+				if closed && suffix == "" {
+					command = literal
+				} else if result, ok := strings.CutPrefix(suffix, " — "); ok {
 					command = literal
 					note = "\n" + draftText.Replace(result)
 				}

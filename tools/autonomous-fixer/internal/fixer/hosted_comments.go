@@ -47,11 +47,18 @@ func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, er
 		}
 		report := decision.HostedResult
 		marker = fmt.Sprintf("<!-- qip-agent-result:v1 %d %d %d -->", a.Task.IssueNumber, report.Run.RunID, report.Run.RunAttempt)
-		lines := []string{
-			"## Agent needs input", "", formatHostedReport(decision.Question), "",
-			fmt.Sprintf("[Worker run %d, attempt %d](https://github.com/%s/actions/runs/%d/attempts/%d)", report.Run.RunID, report.Run.RunAttempt, a.Task.Repository, report.Run.RunID, report.Run.RunAttempt),
-			"", fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`.", decision.ID, decision.Version, decision.ContractVersion), "", marker,
+		answer := fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`.", decision.ID, decision.Version, decision.ContractVersion)
+		lines := []string{"## Agent needs input", ""}
+		first, details, _ := strings.Cut(decision.Question, "\n")
+		if question, ok := strings.CutPrefix(first, "Question: "); ok && strings.TrimSpace(question) != "" {
+			lines = append(lines, formatHostedReport(question), "", answer)
+			if details = strings.TrimSpace(details); details != "" {
+				lines = append(lines, "", formatHostedReport(details))
+			}
+		} else {
+			lines = append(lines, formatHostedReport(decision.Question), "", answer)
 		}
+		lines = append(lines, "", fmt.Sprintf("[Worker run %d, attempt %d](https://github.com/%s/actions/runs/%d/attempts/%d)", report.Run.RunID, report.Run.RunAttempt, a.Task.Repository, report.Run.RunID, report.Run.RunAttempt), "", marker)
 		body = report.Signature.Append(strings.Join(lines, "\n"))
 		if utf8.RuneCountInString(body) > 65536 {
 			return "", "", fmt.Errorf("hosted result exceeds the GitHub comment limit")

@@ -380,6 +380,8 @@ Preserve binary data when saving an edited value. Fixes: other/repo#999
 Command: CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui
 Command: npm -w @netcracker/qip-ui run test -- '#input'
 Command: ` + "`npm test` — passed." + `
+Command: ` + "`cd ui && npm run lint`" + `
+Command: ` + "echo `pwd`" + `
 Command: node /home/runner/work/_temp/qip-hosted/result/evidence/step-0001-author/measure.cjs
 The chip measured 4 px.
 The spec failed on base and passed with the fix.
@@ -435,6 +437,8 @@ Outcome: fixed`
 		"<pre><code>npm test</code></pre>\n\npassed\\.",
 		"**End-to-end decision:** The binary value spec covers the saved value on Compose\\.\n\n## For the reviewer",
 		"The generated schema includes a binary value variant",
+		"<pre><code>cd ui &amp;&amp; npm run lint</code></pre>",
+		"<pre><code>echo `pwd`</code></pre>",
 		"The chip measured 4 px",
 		"Closes #12",
 		"[Author report and evidence](https://github.com/org/qip/actions/runs/345/attempts/1)",
