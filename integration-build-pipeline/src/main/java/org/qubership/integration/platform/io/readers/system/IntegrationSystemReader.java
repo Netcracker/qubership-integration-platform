@@ -37,6 +37,7 @@ import org.qubership.integration.platform.io.readers.migrations.system.ServiceIm
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.MissingNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -340,7 +341,7 @@ public class IntegrationSystemReader {
     private ImportSpecificationGroup buildGroup(File file, String migrations) {
         try {
             return buildGroup(readObjectNode(file), file, migrations);
-        } catch (IOException exception) {
+        } catch (IOException | JacksonException exception) {
             throw new RuntimeException("Failed to construct specification group from YAML", exception);
         }
     }
@@ -370,7 +371,7 @@ public class IntegrationSystemReader {
     private ImportSystemModel buildModel(File file, String migrations, File archiveDirectory) {
         try {
             return buildModel(readObjectNode(file), file, migrations, archiveDirectory);
-        } catch (IOException exception) {
+        } catch (IOException | JacksonException exception) {
             throw new RuntimeException("Failed to construct specification from YAML", exception);
         }
     }
