@@ -69,7 +69,7 @@
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-ai-service</artifactId>
-        <version>1.6.1${changelist}</version>
+        <version>1.6.2${changelist}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
