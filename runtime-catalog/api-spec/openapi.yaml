@@ -4495,12 +4495,12 @@ paths:
             application/json:
               schema:
                 type:
-                - string
-                - array
-                - number
-                - "null"
                 - object
+                - array
+                - string
+                - number
                 - boolean
+                - "null"
                 items: {}
           description: OK
       tags:
@@ -4536,12 +4536,12 @@ paths:
             application/json:
               schema:
                 type:
-                - string
-                - array
-                - number
-                - "null"
                 - object
+                - array
+                - string
+                - number
                 - boolean
+                - "null"
                 items: {}
           description: OK
       tags:
@@ -4563,12 +4563,12 @@ paths:
             application/json:
               schema:
                 type:
-                - string
-                - array
-                - number
-                - "null"
                 - object
+                - array
+                - string
+                - number
                 - boolean
+                - "null"
                 items: {}
           description: OK
       tags:
@@ -8470,12 +8470,12 @@ components:
           description: Timestamp of creation date
         defaultProperties:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: Default properties
           items: {}
         description:
@@ -8508,12 +8508,12 @@ components:
             - SVT2
         maasDefaultProperties:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: MaaS default properties
           items: {}
         maasInstanceId:
@@ -8532,12 +8532,12 @@ components:
           description: Name
         properties:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: Additional properties
           items: {}
         sourceType:
@@ -8588,12 +8588,12 @@ components:
           description: Name
         properties:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: Additional properties
           items: {}
         sourceType:
@@ -9758,12 +9758,12 @@ components:
           description: Path
         specification:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: Specification part for current operation
           items: {}
     OperationInfoDTO:
@@ -9777,34 +9777,34 @@ components:
           type: object
           additionalProperties:
             type:
-            - string
-            - array
-            - number
-            - "null"
             - object
+            - array
+            - string
+            - number
             - boolean
+            - "null"
             items: {}
           description: Request schemas for operation
         responseSchemas:
           type: object
           additionalProperties:
             type:
-            - string
-            - array
-            - number
-            - "null"
             - object
+            - array
+            - string
+            - number
             - boolean
+            - "null"
             items: {}
           description: Response schemas for operation
         specification:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           description: Specification part
           items: {}
     PatchElementRequest:
@@ -9869,12 +9869,12 @@ components:
           type: string
         content:
           type:
-          - string
-          - array
-          - number
-          - "null"
           - object
+          - array
+          - string
+          - number
           - boolean
+          - "null"
           items: {}
         id:
           type: string
@@ -9896,12 +9896,12 @@ components:
           type: array
           items:
             type:
-            - string
-            - array
-            - number
-            - "null"
             - object
+            - array
+            - string
+            - number
             - boolean
+            - "null"
             items: {}
         configurations:
           type: array
@@ -9911,12 +9911,12 @@ components:
           type: array
           items:
             type:
-            - string
-            - array
-            - number
-            - "null"
             - object
+            - array
+            - string
+            - number
             - boolean
+            - "null"
             items: {}
         name:
           type: string
