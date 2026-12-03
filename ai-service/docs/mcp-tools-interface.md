@@ -232,7 +232,7 @@ knowledge groups that the caller may not read. The results report this in `acces
 | Tool | Description | Input | Result |
 |---|---|---|---|
 | `knowledge_query` | Find the objects that apply to a request. It resolves the words of the request to capabilities and ranks the objects under them. Returns ids, titles and types, not bodies | `request` (string, required, the user's words unchanged), `expectedPackageChecksum`, `limit` (integer ≥ 1, default 5; the result holds up to `limit` × 4 objects), `types` (keep only these object types), `excludeTypes` (drop these), `areas` (only objects from these knowledge areas, such as `om`, `patterns`, `corporate`), `forSkill`, `why` (boolean), `rerank` (boolean, default true), `workspaceRoot` (logs the call in the project) | `{ packageRef, capabilities, objects, objectCount, objectsMatched, unmatchedTokens, access, withheld?, ranking, why? }` |
-| `knowledge_get` | Get full objects by business id. An unknown id is listed in `missing` and does not fail the call | `ids` ([string], 1–50, required), `expectedPackageChecksum`, `forSkill` | `{ packageRef, objects, missing, access, withheld? }` |
+| `knowledge_get` | Get full objects by business id, or every object of an id family by prefix. An unknown id, or a prefix that matches no object, is listed in `missing` and does not fail the call | `ids` ([string], business ids such as `BP-02`), `prefixes` ([string], whole id segments ending in a hyphen such as `GRA-CP-` or `ADR-`; returns every object whose business id starts with one), `expectedPackageChecksum`, `forSkill`. At least one of `ids` and `prefixes`; no limit on how many | `{ packageRef, objects, missing, access, withheld? }` |
 
 Result fields of `knowledge_query`:
 
@@ -250,6 +250,9 @@ Result fields of `knowledge_query`:
 `types` and `excludeTypes` have no default. A caller that must not see anti-patterns sends
 `excludeTypes: ["AntiPattern"]`.
 
+With `prefixes`, the objects of each family follow the objects named in `ids`, in the order of the package; an object
+named both ways is returned once. A withheld family member is listed in `withheld`, like a withheld id.
+
 A knowledge object (in `knowledge_get`) has `ir_version`, `id`, `type`, `title`, `summary`, `metadata`, `relations`
 (`[{ from, kind, to, attributes }]`, with business ids), `content` (with `body`), `version`, `status` and `source`.
 
@@ -266,7 +269,7 @@ A knowledge error body is `{ code, message, retryable }`. It carries no `httpSta
 
 | `code` | Meaning |
 |---|---|
-| `KNOWLEDGE_INVALID_REQUEST` | The input is not valid, for example an empty `request` or more than 50 ids |
+| `KNOWLEDGE_INVALID_REQUEST` | The input is not valid, for example an empty `request`, a `knowledge_get` with neither `ids` nor `prefixes`, or a prefix that does not end in a hyphen |
 | `KNOWLEDGE_TEMPORARILY_UNAVAILABLE` | The package cannot be read now. `retryable` is true |
 | `KNOWLEDGE_RUNTIME_CONTRACT_FAILURE` | The checksum is not the active one, the vector file is unusable, or the access table or profile is invalid |
 
@@ -371,7 +374,7 @@ do not exist. Of the 30 proposed resources, 8 exist.
 | `get_deployment_status` | `get_deployment_status` | Selects by snapshot (`snapshotAfter`), not by `deploymentId` or `domain`. No `waitSeconds`. Status values and rules differ (section 3.3). No per-pod list |
 | `diagnose_deployment` | `diagnose_deployment` | Not read-only: it POSTs a snapshot unless `skipSnapshot` and writes a report. Reads pod logs through `kubectl`. Finding codes differ (section 3.4) |
 | `knowledge_query` | `knowledge_query` | Adds `areas`, `forSkill`, `workspaceRoot`; the checksum is optional. Adds `access` and `withheld` to the result |
-| `knowledge_get` | `knowledge_get` | Adds `forSkill`; the checksum is optional. Adds `access` and `withheld` |
+| `knowledge_get` | `knowledge_get` | Adds `prefixes` (every object of an id family, such as `GRA-CP-`) and `forSkill`; no limit on the number of ids; the checksum is optional. Adds `access` and `withheld` |
 | `create_chain`, `update_chain` | Same names, project files | `create_chain` starts a working copy; `update_chain` finishes it into `chains/<id>/`. Neither touches the catalog |
 | `create_element` | Same name, project files | Places by `handle`, `after`, `before` or `inside`, runs the type's generator. No `ChainDiff` result |
 | `update_element` | Same name, project files | `remove: true` deletes one element and reconnects its neighbours |

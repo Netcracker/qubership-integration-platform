@@ -603,7 +603,7 @@ tools of section 10 and replace none of them. `query_context` keeps its current 
 | Tool | Models | Input | Result |
 |---|---|---|---|
 | `knowledge_query` | IDE `query` | `expectedPackageChecksum`, `request`, `limit` (default 5), `types[]` (optional), `excludeTypes[]` (optional), `why` (default false), `rerank` (default true) | `{packageRef, capabilities[], objects[{id, title, type}], objectCount, objectsMatched, unmatchedTokens[], ranking{mode, model, note}, why}` |
-| `knowledge_get` | The skills reading an object by id | `expectedPackageChecksum`, `ids[]` (1–50) | `{packageRef, objects[], missing[]}`. Objects are the canonical form of `query_exact`, with the body |
+| `knowledge_get` | The skills reading objects by id, or a whole id family by prefix | `expectedPackageChecksum`, `ids[]`, `prefixes[]` (id prefixes ending in a hyphen, such as `GRA-CP-`); at least one, no limit on how many | `{packageRef, objects[], missing[]}`. Objects are the canonical form of `query_exact`, with the body |
 
 Rules:
 
@@ -612,7 +612,7 @@ Rules:
 - `types` and `excludeTypes` take the object types of the knowledge model (`Pattern`, `AntiPattern`, `Standard`,
   `Example`, `ValidatorRule` and so on). They are the only addition to the IDE command. They exist so a caller can
   state the `forbidden` list of its skill. The tool applies no default exclusion.
-- `knowledge_get` lists unknown ids in `missing` and does not fail. `query_exact` fails with `KNOWLEDGE_NOT_FOUND` for
+- `knowledge_get` lists unknown ids, and prefixes that match no object, in `missing` and does not fail. `query_exact` fails with `KNOWLEDGE_NOT_FOUND` for
   one unknown id.
 - Pinning, errors and timeouts follow 10.2. Both tools are read-only. The result keeps the IDE field names in
   `camelCase`.
@@ -623,7 +623,7 @@ Rules:
 | Task | Calls | IDE skill it follows |
 |---|---|---|
 | Context for generation or planning | `knowledge_query(request)`, then `knowledge_get` for the ids the prompt needs | `cip-knowledge-context-loader` |
-| Pattern selection | `knowledge_query(request, types=[Pattern])` or `knowledge_get` for the golden patterns. `excludeTypes=[AntiPattern]` | `cip-knowledge-pattern-selector` |
+| Pattern selection | `knowledge_query(request, types=[Pattern])`, or `knowledge_get` with the golden pattern ids and `prefixes=[GRA-CP-]` for the composite patterns. `excludeTypes=[AntiPattern]` | `cip-knowledge-pattern-selector` |
 | Review of a chain against anti-patterns | `knowledge_query(request, types=[AntiPattern])` or `query_filter(type=AntiPattern)` | `cip-utility-scope-chain` |
 | Validation rules | `knowledge_query(request, types=[ValidatorRule, Rule])` | `cip-tool-chain-validator` |
 
@@ -657,7 +657,7 @@ Node, and the sidecar image is Python.
 
 | Decision | Default in this plan | Why |
 |---|---|---|
-| Ids of the golden patterns | Unverified | The pattern selector declares `required-ids: GP-01 … GP-07`, and `SelectedPatternTool` accepts `^GP-0[1-7]$`. The IDE example package lists ids like `CIP:PAT-000232` with the title `TP-03: Kafka Trigger`. If `GP-nn` is a title prefix and not an id, `knowledge_get` cannot take it. Check in phase 0 |
+| Ids of the golden patterns | Unverified | The pattern selector's load step names `GP-01 … GP-07` (`knowledge_get` ids), and `SelectedPatternTool` accepts `^GP-0[1-7]$`. The IDE example package lists ids like `CIP:PAT-000232` with the title `TP-03: Kafka Trigger`. If `GP-nn` is a title prefix and not an id, `knowledge_get` cannot take it. Check in phase 0 |
 | Capability source | Unverified | IDE reads `metadata.capabilities`, the sidecar reads three capability files. Check that both give the same object-to-capability map for the same export |
 | Same export in both places | Assumed | The IDE reads `objects.jsonl.gz`. The sidecar reads `knowledge_objects.jsonl` of the mounted package. Compare the package checksums or the object counts |
 | Fields left out of `query` | `intent`, `project_*`, `generator_invocation` | See 11.1. Say if you want any of them |

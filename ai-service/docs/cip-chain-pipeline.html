@@ -1,0 +1,1282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CIP Pipeline Flows</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a drawn flowchart on a grid (left, scrollable) beside a sticky inspector; a files-by-step table below; stacks on phones. */
+:root {
+  --bg: #f3f5f7;
+  --panel: #ffffff;
+  --ink: #16202a;
+  --muted: #5b6875;
+  --line: #c9d1d9;
+  --edge: #8795a3;
+  --accent: #0b6e79;
+  --accent-soft: #d8eef0;
+  --decision: #fff4dc;
+  --decision-line: #c58a10;
+  --end: #e8edf2;
+  --stage: #eef0fb;
+  --st-plan: #4a5bd4;
+  --st-ask: #c2410c;
+  --st-ok: #1f7a43;
+  --st-build: #7a4fc4;
+  --st-fail: #b42318;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f151b; --panel: #17202a; --ink: #e6edf3; --muted: #9aa8b6; --line: #2c3946; --edge: #6b7c8c;
+    --accent: #4fc1cc; --accent-soft: #123a40; --decision: #3a2f14; --decision-line: #e0a93a; --end: #1f2a35; --stage: #1c2340;
+    --st-plan: #8d9bff; --st-ask: #fb923c; --st-ok: #4ade80; --st-build: #c4a2ff; --st-fail: #f87171;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f151b; --panel: #17202a; --ink: #e6edf3; --muted: #9aa8b6; --line: #2c3946; --edge: #6b7c8c;
+  --accent: #4fc1cc; --accent-soft: #123a40; --decision: #3a2f14; --decision-line: #e0a93a; --end: #1f2a35; --stage: #1c2340;
+  --st-plan: #8d9bff; --st-ask: #fb923c; --st-ok: #4ade80; --st-build: #c4a2ff; --st-fail: #f87171;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+}
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 1.9rem; letter-spacing: -0.01em; }
+h3 { font-size: 1.15rem; }
+code, .mono { font-family: var(--font-mono); font-size: 0.84em; }
+.wrap { max-width: 1320px; margin: 0 auto; display: grid; gap: 18px; }
+header p { margin: 6px 0 0; color: var(--muted); max-width: 80ch; }
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.seg button, .btn { font: 500 0.86rem var(--font-body); color: var(--ink); background: transparent; border: 0; padding: 7px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--panel); }
+.btn { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.btn:hover, .seg button:hover:not([aria-pressed="true"]) { background: var(--accent-soft); }
+button:focus-visible, .node:focus-visible, .filerow:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.label { font: 600 0.72rem var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.flowintro { margin: 0; color: var(--muted); max-width: 90ch; font-size: 0.92rem; }
+.main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 18px; align-items: start; }
+@media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } }
+.canvas { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; min-width: 0; }
+.stage { position: relative; margin: 0 auto; }
+.stage svg { position: absolute; inset: 0; overflow: visible; }
+.node {
+  position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  padding: 8px 12px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--panel);
+  cursor: pointer; text-align: left; color: var(--ink); font: inherit; transition: opacity .2s, box-shadow .2s, border-color .2s;
+}
+.node .t { font: 600 0.92rem/1.2 var(--font-display); }
+.node .w { font: 0.72rem/1.2 var(--font-mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.node .n { position: absolute; top: -9px; left: -9px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--ink); color: var(--panel); font: 600 0.68rem/20px var(--font-mono); text-align: center; }
+.node.decision { background: var(--decision); border-color: var(--decision-line); border-radius: 22px; }
+.node.end { background: var(--end); border-style: dashed; }
+.node.fail { border-color: var(--st-fail); border-style: dashed; }
+.node.user { border-left: 5px solid var(--st-ask); }
+.node.server { border-left: 5px solid var(--accent); }
+.node.agent { border-left: 5px solid var(--st-plan); }
+.node.stagebox { border-left: 5px solid var(--st-build); background: var(--stage); }
+.node.sel { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.node.dim { opacity: 0.28; }
+.edge { fill: none; stroke: var(--edge); stroke-width: 1.6; transition: opacity .2s; }
+.edge.loop { stroke-dasharray: 5 4; }
+.edge.dim { opacity: 0.18; }
+.edge-label { font: 500 11px var(--font-body); fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.edge-label.dim { opacity: 0.2; }
+.band { fill: var(--stage); opacity: 0.55; }
+.band-label { font: 600 11px var(--font-body); fill: var(--st-build); letter-spacing: 0.06em; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 0.8rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid var(--line); display: inline-block; }
+aside {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px;
+  position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); display: grid; gap: 12px; min-width: 0;
+  max-height: calc(100vh - 24px); overflow-y: auto;
+}
+@media (max-width: 960px) { aside { position: static; max-height: none; } }
+aside h2 { font-size: 1.35rem; }
+aside p { margin: 0; }
+aside ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+aside li code { word-break: break-all; }
+aside ol.rules { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 0.88rem; }
+aside p.known { padding: 8px 10px; border-left: 3px solid var(--decision-line); background: var(--decision); border-radius: 4px; font-size: 0.86rem; }
+aside p.io { font-size: 0.9rem; }
+aside li .note { display: block; color: var(--muted); font-size: 0.82rem; }
+.who { font-family: var(--font-mono); font-size: 0.8rem; color: var(--accent); word-break: break-word; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 0.72rem var(--font-mono); padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.chip.plan { color: var(--st-plan); } .chip.ask { color: var(--st-ask); } .chip.ok { color: var(--st-ok); } .chip.build { color: var(--st-build); } .chip.fail { color: var(--st-fail); }
+.chip.skill { color: var(--st-plan); } .chip.tool { color: var(--accent); font-weight: 500; word-break: break-all; }
+.goto { display: flex; flex-wrap: wrap; gap: 6px; }
+.walk { display: flex; gap: 8px; align-items: center; }
+.walk .count { font: 0.8rem var(--font-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.states { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; }
+[hidden] { display: none !important; }
+.track { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.track .st { font: 600 0.78rem var(--font-mono); padding: 4px 10px; border-radius: 6px; border: 1.5px solid var(--line); color: var(--muted); background: var(--bg); }
+.track .st.on { color: var(--panel); border-color: transparent; }
+.track .arrow { color: var(--edge); font-size: 0.8rem; }
+.track .st.on.plan { background: var(--st-plan); } .track .st.on.ask { background: var(--st-ask); }
+.track .st.on.ok { background: var(--st-ok); } .track .st.on.build { background: var(--st-build); } .track .st.on.fail { background: var(--st-fail); }
+.files { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 10px; min-width: 0; }
+.files p { margin: 0; color: var(--muted); max-width: 90ch; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 600 0.72rem var(--font-body); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+td code { word-break: break-all; }
+.filerow { cursor: pointer; }
+.filerow:hover td { background: var(--accent-soft); }
+.filerow.sel td { background: var(--accent-soft); }
+td.step { white-space: nowrap; }
+td.step .num { font-family: var(--font-mono); color: var(--muted); margin-right: 6px; font-variant-numeric: tabular-nums; }
+.tag { font: 600 0.68rem var(--font-mono); padding: 1px 6px; border-radius: 4px; border: 1px solid currentColor; white-space: nowrap; }
+.tag.temp { color: var(--muted); } .tag.keep { color: var(--st-ok); } .tag.project { color: var(--st-build); }
+@media (prefers-reduced-motion: reduce) { .node, .edge, .edge-label { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <div class="label">CIP AI toolset · Cline, Claude Code, Cursor · cip-tools server</div>
+    <h1>CIP pipelines, end to end</h1>
+    <p>Every flow the routing rule <code>cip-pipeline-routing</code> can select, drawn step by step from the rules, the skills and the cip-tools server code. Select a step to see the skill and the tools it uses, its input and output, and the files it reads and writes. The table below lists every file the selected flow writes, in order.</p>
+  </header>
+
+  <div class="bar" role="toolbar" aria-label="View controls">
+    <div class="seg" role="group" aria-label="Flow" id="flowseg"></div>
+  </div>
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Path" id="pathseg"></div>
+    <div class="walk">
+      <button type="button" class="btn" id="prev" aria-label="Previous step">← Prev</button>
+      <button type="button" class="btn" id="next" aria-label="Next step">Next →</button>
+      <span class="count" id="count"></span>
+    </div>
+  </div>
+  <p class="flowintro" id="flowintro"></p>
+
+  <div class="states" id="states">
+    <div class="label" id="states-label"></div>
+    <div class="track" id="track"></div>
+    <div class="label" id="elements-label"></div>
+    <div class="track" id="etrack"></div>
+  </div>
+
+  <div class="main">
+    <div class="canvas">
+      <div class="stage" id="stage"><svg id="edges" aria-hidden="true"></svg></div>
+      <div class="legend">
+        <span><i class="sw" style="border-left:5px solid var(--st-ask)"></i>User decides</span>
+        <span><i class="sw" style="border-left:5px solid var(--st-plan)"></i>Agent runs a skill</span>
+        <span><i class="sw" style="border-left:5px solid var(--accent)"></i>cip-tools server call</span>
+        <span><i class="sw" style="border-left:5px solid var(--st-build);background:var(--stage)"></i>Build or delegated stage</span>
+        <span><i class="sw" style="background:var(--decision);border-color:var(--decision-line);border-radius:7px"></i>Decision</span>
+        <span><i class="sw" style="background:var(--end);border-style:dashed"></i>Outcome or stop</span>
+        <span><svg width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" class="edge loop"/></svg>Goes back</span>
+      </div>
+    </div>
+    <aside aria-live="polite" id="inspector"></aside>
+  </div>
+
+  <section class="files" aria-labelledby="files-title">
+    <h3 id="files-title">Files by step</h3>
+    <p id="files-note">Every file the selected flow writes, in the order it is written. Select a row to jump to its step. <span class="tag temp">temp</span> lives under <code>.tmp</code> or <code>target</code> and is rewritten or removed; <span class="tag keep">docs</span> stays in <code>docs/</code> (plans, reports, IDS); <span class="tag project">project</span> is delivered configuration or project setup.</p>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th scope="col">Step</th><th scope="col">File</th><th scope="col">What it is, and who uses it next</th><th scope="col">Kind</th></tr></thead>
+        <tbody id="filerows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ---------------------------------------------------------------- states */
+const PLAN_STATES = [
+  ['draft', 'plan'], ['detailing', 'plan'], ['questions-open', 'ask'], ['ready-for-review', 'ok'],
+  ['approved', 'ok'], ['in-build', 'build'], ['build-failed', 'fail'], ['implemented', 'ok'], ['changed', 'build'],
+];
+const ELEMENT_STATES = [['owed', 'plan'], ['generated', 'build'], ['failed', 'fail'], ['built', 'ok'], ['removed', 'fail']];
+const BF_STATES = [
+  ['BF01 defect-report', 'plan'], ['BF02 root cause', 'plan'], ['diagnosis accepted', 'ask'], ['BF03 fix plan PENDING', 'ask'],
+  ['Approval: APPROVED', 'ok'], ['BF04 APPLIED', 'build'], ['BF05 VERIFIED', 'ok'], ['BF06 deployed', 'ok'], ['stopped', 'fail'],
+];
+const MG_STATES = [
+  ['MG01 inventory', 'plan'], ['MG02 plan', 'ask'], ['Plan approval', 'ok'], ['trace IN_PROGRESS', 'build'],
+  ['trace APPLIED', 'build'], ['MG09 PASS', 'ok'], ['MG10 deployed', 'ok'], ['MG11 PASS', 'ok'], ['PARTIAL / FAILED', 'fail'],
+];
+const TEST_STATES = [['environment', 'plan'], ['logging backed up', 'plan'], ['DEBUG set', 'build'], ['invoked', 'build'], ['session read', 'ok'], ['restored', 'ok'], ['failed', 'fail']];
+const DEPLOY_STATES = [['manifest', 'plan'], ['archived / committed', 'build'], ['imported / pushed', 'build'], ['DEPLOYED / pipeline green', 'ok'], ['deploy failed', 'fail']];
+const RELEASE_STATES = [['edited', 'plan'], ['tested', 'plan'], ['pushed', 'build'], ['snapshot published', 'build'], ['pinned', 'ok'], ['installed', 'ok']];
+
+const C = '.tmp/generated/<chain>';
+const P = 'docs/plans/<chain>';
+const W = '.tmp/cip/elements/<chain>';
+const T = 'docs/<ticket>';
+const M = 'docs/migration/<ticket>';
+
+/* Shared step texts reused by several flows. */
+const READY = {
+  kind: 'server', title: 'Before the first stage', who: 'get_server_info · create_project_index',
+  skill: ['rule cip-pipeline-routing', 'cip-knowledge-context-loader', 'cip-utility-discovery (when the index is stale)'],
+  tools: ['get_server_info', 'create_project_index {workspaceRoot, report: "freshness"}', 'knowledge://health/ready', 'knowledge_query {request, workspaceRoot}', 'knowledge_get {ids}'],
+  input: 'workspaceRoot; componentPath = the CIP working root; the user’s request word for word.',
+  output: 'The server version and data-file check; the index freshness (collect, ask or ok); the knowledge objects for the request with the status line "knowledge: N of M matched, K loaded, repository reads 0".',
+  text: 'get_server_info first: no answer stops the run with "MCP CIP TOOLS NOT READY" and next cip-utility-setup; listed dataFiles or install.status stale are reported. Never a repository scan or a READY claim instead of the call. create_project_index report freshness: collect runs cip-utility-discovery without asking, ask names last_index_collected_at, ok goes on. Then the knowledge loader reads knowledge://health/ready, calls knowledge_query once with the user’s words and loads the ids with knowledge_get. Knowledge comes from the server, never from a repository scan (rule cip-runtime-gate); the only repository files read are the chain, service or script being worked on.',
+  reads: ['.custom-knowledge/cip/discovery.md (last index git head)', 'KB package in cip-tools (data/knowledge)'],
+  writes: [['.tmp/cip/log/<start>-<pid>.jsonl', 'server log, one line per tool call, written by the server; build and deploy need a successful knowledge_query in it under 12 hours old', 'temp']],
+};
+
+const VALIDATE = {
+  kind: 'server', title: 'Validate and gate', who: 'cip-tool-chain-validator · validate_chain · check_gate_evidence',
+  skill: ['cip-tool-chain-validator', 'cip-utility-vendor-sp-verification-before-completion', 'rule cip-pipeline-routing (Validate)', 'rule cip-runtime-gate (completion line)'],
+  tools: ['validate_chain {files, workspaceRoot, languageVersion, evidenceOut: ".tmp/cip/evidence", omContract?}', 'check_gate_evidence {files, workspaceRoot, skillsRead, changeset}', 'check_preflight {workspaceRoot}', 'validate_element', 'template://completion-report'],
+  input: 'Every changed chain, service, specification (group) and script; the Skill read lines of the run; the changeset (every file written or removed).',
+  output: 'verdict PASS or FAIL with rule and fix per finding; gate: PASS (deployable: yes) or gate: FAIL (deployable: no, next, reason per document).',
+  text: 'validate_chain checks each document and writes evidence bound to its SHA-256; check_gate_evidence says whether it may ship: it fails when a written file is missing from files, a skill read is not installed at that version, or no recent knowledge_query is in the server log. check_preflight validates the chains git reports as changed. gate: FAIL means Deployable: no, with no override: fix the finding and repeat both calls. An edit after validation voids the evidence. A validator that cannot run is NOT RUN, not deployable. The completion report (template://completion-report) names the producing skills and carries "Runtime: USED (N knowledge objects)" and "Repository reads: 0".',
+  reads: ['the changed chain, service and script files', '.tmp/cip/log/*.jsonl (knowledge_query age)'],
+  writes: [['.tmp/cip/evidence/<file>.validation.json', 'evidence per document; create_chains_archive and import_chains refuse a chain without current passing evidence', 'temp'],
+           ['docs/reports/validation-report.md', 'verdict, findings and gate exactly as the tools returned them', 'keep']],
+};
+
+const BUILD = {
+  kind: 'agent', title: 'Build the package', who: 'cip-utility-dev-build · create_deployment_manifest',
+  skill: ['cip-utility-dev-build'],
+  tools: ['knowledge_get [SEC-06]', 'validate_chain (2024) / check_preflight (2026)', 'create_deployment_manifest {workspaceRoot, chains, ticket?}', 'resolve_config_roots {ensure: true}', 'create_chains_archive {workspaceRoot, chainIds, chainsRoot}', 'create_services_archive {workspaceRoot, chainIds, serviceIds?}', 'mvn -B -DskipTests package (2026)'],
+  input: 'language-version from the environment file; the chain ids (2024) or the chains git reports as changed (2026); changed service ids.',
+  output: '2024 family: chains.zip and services.zip. 2026 family: a commit on a feature branch that passed check_preflight and the local Maven build. Both: "Needs registration: <Kafka classifiers or none>".',
+  text: 'One build, three family-dependent steps. The manifest lists names, never values: status BLOCKED with SECRET_LITERAL stops the run (the fix goes to cip-conf-variable-generator) and create_chains_archive refuses the chain. A topic marked new is registered in MaaS by the platform team before deployment. 2026: review the diff (chains, services, resources only) and commit on a feature branch, never on a protected branch.',
+  reads: ['.tmp/environments/<name>.yaml', '.tmp/cip/evidence/*.validation.json', 'pom.xml, .gitlab-ci.yml, buildConfig.yaml (2026)'],
+  writes: [['.tmp/deployment_configuration/<chainId>/deployment-manifest.yaml', 'per-chain manifest: names of variables, secrets, topics', 'temp'],
+           ['.tmp/deployment_configuration/<ticket>.deployment-manifest.yaml', 'combined manifest', 'temp'],
+           ['.tmp/dev-builds/<ticket>/chains.zip, services.zip', '2024 family: the archives import_chains and import_services send', 'temp'],
+           ['feature-branch commit', '2026 family: the push is the deployment', 'project']],
+};
+
+const DEPLOY = {
+  kind: 'agent', title: 'Deploy and prove it', who: 'cip-utility-dev-deploy · import_chains · get_deployment_status',
+  skill: ['cip-utility-dev-deploy', 'cip-tool-deployment-troubleshooter (on failure)'],
+  tools: ['knowledge_get [SEC-06]', 'check_environment {workspaceRoot, environment}', 'import_chains {workspaceRoot, environment, zipFile}', 'import_services {workspaceRoot, environment, zipFile}', 'get_deployment_status {chainId, snapshotAfter}', 'diagnose_deployment', 'catalog://chains/{chainId}/deployments', 'git push (2026)'],
+  input: '2024: chains.zip, services.zip and the environment file (gateway, tenant, login, password). 2026: the feature-branch commit and its remote.',
+  output: '2024: each chain DEPLOYED with unsavedChanges false (never the import status). 2026: the downstream pipeline PROD.CCSM.CloudBSS/cip/cip-ci goes green; report branch, commit SHA, pipeline URL.',
+  text: 'The import POST is fire-and-forget: never read import/status. import_chains re-checks the evidence gate and the archive (ARCHIVE_INVALID) before any network call. Outcomes: deployed and verified; accepted, not confirmed (prove with get_deployment_status); deploy failed or incomplete (diagnose_deployment per chain, read podLogs first); rejected (httpStatus and body). 2026: never force-push; a green trigger job is not yet success (strategy: depend).',
+  reads: ['.tmp/environments/<name>.yaml', '.tmp/dev-builds/<ticket>/*.zip'],
+  writes: [['.tmp/cip/chain-import-<time>.json, .tmp/cip/service-import-<time>.json', 'import records (2024)', 'temp'],
+           ['.tmp/cip/diagnosis/<chainId>.json', 'appended by get_deployment_status and diagnose_deployment; read the last verdict before repeating a probe', 'temp']],
+};
+
+const at = (base, extra) => ({ ...base, ...extra });
+
+/* ---------------------------------------------------------------- flows */
+const FLOWS = {
+  impl: {
+    name: 'Implementation: new chain',
+    intro: 'Create, design, generate, expose, implement or add a chain, integration, service call, trigger or IDS. Rule cip-implementation-gate: setup, design (IDS), the build plan as the Design Record, the user’s approval, then the chain is generated through the build contract (create_chain, create_element, update_chain), never written as text.',
+    states: PLAN_STATES, statesLabel: 'Build plan status · docs/plans/<chain>/build-plan.yaml lifecycle.status',
+    estates: ELEMENT_STATES, estatesLabel: 'Element build state · build-plan.yaml lifecycle.elements[handle].state',
+    bands: [{ from: 25, to: 28, label: 'cip-conf-chain-generator · the build contract: create_chain → create_element per owed handle → update_chain' }],
+    paths: { all: 'All paths', design: 'Design input', words: 'Words input', handoff: 'Handoff' },
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Implementation request', who: 'User in chat',
+        input: 'The user’s words, an attached design (IDS, Confluence page, PDF, Word, HTML, Markdown), a link, or a ticket key.',
+        output: 'The request the routing rule reads.',
+        text: 'The user asks to create, design, generate, expose, implement or add a chain, integration, service call, trigger or IDS. Or a caller (an OM agent, the skillbench harness) hands the request over with a trace_id: see Handoff. A change to a chain that is already placed (not a defect) is the flow "Change a placed chain".',
+        example: 'Implement chain "tests/om-salesforce-example.md"', reads: ['the request', 'attached files and links'], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which pipeline?', who: 'rule cip-pipeline-routing',
+        skill: ['rule cip-pipeline-routing (always on)'], tools: ['jira-ticket-read / jira_get_issue', 'confluence-page-by-url-get (one read-only fetch of a named page)'],
+        input: 'The request words; the ticket (summary, description, type, acceptance criteria) when one is named.',
+        output: 'One line: Pipeline: implementation; evidence: "<user words or ticket line>"; stage: step 0.',
+        text: 'The always-on rule reads the request first, then the ticket, and selects one row of its Pipeline selection table.',
+        rules: [
+          'Read what the user asks: build or change a chain, migrate, fix a defect, or only understand a chain.',
+          'A ticket is named (key or URL): read its summary, description, type and acceptance criteria.',
+          'Request and ticket agree, or no ticket: that row. The request only points at the ticket: the ticket content chooses. They match different rows or no row fits: ask the user, never choose.',
+          'Branch name, files on disk and earlier docs never choose. A doc marked blocked, inferred, guessed, 401 or unread is invalid: redo its stage.',
+          'A named ticket or page that answers 401, Login Required or is unreadable: retry once, then HARD STOP and ask to paste it, fix access or go on without it (outputs then say Source: <key> UNAVAILABLE).',
+          'A request is never an approval: no chain, service, ees/, objectsToDelete/ or script is edited before the gate’s artifacts and approval exist.',
+        ],
+        reads: ['request words', 'ticket fields'], writes: [] },
+      { id: 'handoff', col: 0, row: 1, kind: 'agent', title: 'Handoff (trace_id)', who: 'cip-conf-design-planner · section Handoff', path: 'handoff',
+        skill: ['cip-conf-design-planner (Handoff)', 'agent cip-configuration-specialist (om caller)'], tools: ['assets/handoff-om.schema.json', 'assets/handoff-skillbench.schema.json', 'assets/handoff-error.schema.json', 'assets/handoff-result.schema.json'],
+        input: 'om: raw OM-to-CIP material in a Task to cip-configuration-specialist, parsed into the OM envelope (schema 0.0.x). skillbench: a fenced cip-handoff block at the top of the prompt (schema 0.1.x: trace_id, caller, no_human, task, input.design or input.prompt, attachments, constraints).',
+        output: 'accepted, or an error envelope (MISSING_REQUIRED_FIELD, schema_version_incompatible): nothing is planned.',
+        text: 'Events are logged in order: received, ack, verify, then accepted or error; result at the end. no_human: true (and every om handoff): brainstorming and the IDS generator do not run, the IDS question of a brief is answered "no: plan from the input", each plan question takes its proposed default (answeredBy: agent <caller> trace <trace_id> (default)) and the caller approves the plan. A question with no safe default (a credential, a value that publishes, spends, deletes or grants access, http-sender instead of a missing specification, a specification found nowhere) stops with error_type needs_human, NO_SAFE_DEFAULT: nothing is built. no_human not set means false: a person answers as in a normal session.',
+        reads: ['the envelope', 'trace_id, no_human, constraints.language_version, constraints.lcp'],
+        writes: [['.tmp/cip/logs/<utc>-<caller>.jsonl', 'one JSON line per event (received, ack, verify, accepted, result, error) with trace_id', 'temp'],
+                 ['docs/ids/handoff-<trace_id>.md', 'om only: minimal IDS built from the envelope and opened with read_design; skillbench opens input.design instead', 'keep']] },
+      { id: 'other', col: 2, row: 1, kind: 'end', title: 'Another pipeline', who: 'bugfix · migration · exploring · test/deploy', goto: ['change', 'bugfix', 'migration', 'explore', 'runtime'],
+        text: 'Other rows of the selection table: change of a placed chain (implementation without IDS), bugfix (BF01-BF06), migration (MG01-MG11), exploring (read-only), runtime test or deploy (any pipeline or none). Open the matching flow below.', reads: [], writes: [] },
+      at(READY, { id: 'ready', col: 1, row: 2 }),
+      { id: 'setup', col: 1, row: 3, kind: 'agent', title: 'Step 0: project setup', who: 'cip-utility-setup · cip_post_install.mjs',
+        skill: ['cip-utility-setup', 'cip-utility-seal-verify'],
+        tools: ['get_server_info', 'knowledge://health/ready', 'list_skills {workspaceRoot}', 'node <apm_modules>/.../cip_post_install.mjs --target --language-version --lcp', 'resolve_config_roots {workspaceRoot, languageVersion, setLcp}', 'create_project_index {workspaceRoot, componentPath, ensure: true}', 'check_environment (only when a deploy is requested)', 'mvn -B -DskipTests package (lcp: true)'],
+        input: 'target (cursor, claude, opencode, agent-skills = Cline), language-version (YYYY.Q), lcp (true or false), project-name; the request ("Setup my environment for 2026.1 with LCP").',
+        output: '"setup: reused <file>" or "setup: post-install ran"; the confirmed language and LCP mode, the artifact paths, the index and knowledge verdicts.',
+        text: 'A valid environment file (language-version and lcp set, not placeholders) is reused with no questions. The language version is never inferred: STOP and ask. lcp: true needs 2025.2 or newer and a pom that passes the checks (packaging lcppkg, the LCP builder plugin, the repositories, lcp.language.version 1.3.0, the essentials), then one Maven package build. A missing or invalid parameter makes the script write nothing.',
+        reads: ['.tmp/environments/<name>.yaml', 'apm_modules/PROD.Platform.ConfigurationManagement.AI/cip-ai-skills/.apm/cip_post_install.mjs', 'pom.xml', '~/.m2/settings.xml (repository ids)'],
+        writes: [['.tmp/environments/default.yaml', 'language-version, lcp, project-name and stand placeholders; every later step reads the version from it', 'temp'],
+                 ['.gitignore', 'entries for .tmp/ and .custom-knowledge/', 'project'],
+                 ['rules of the target harness', 'the always-on rules for Cline, Cursor or Claude Code', 'project'],
+                 ['Cline MCP settings (user-wide)', 'agent-skills only: cip-tools added, other servers kept', 'project'],
+                 ['pom.xml', 'lcp: true only; an existing pom is never overwritten', 'project']] },
+      { id: 'index', col: 1, row: 4, kind: 'server', title: 'Project Index', who: 'cip-utility-discovery · create_project_index',
+        skill: ['cip-utility-discovery'], tools: ['create_project_index {check | ensure | incremental, report: health | snapshot}', 'find_project_entry'],
+        input: 'workspaceRoot; componentPath (from discovery.md, else the root that holds chains/, else asked once).',
+        output: 'READY, DEGRADED discovery or NOT READY; summary.line "Project Index built: chains N, systems N, operations N, scripts N".',
+        text: 'Scans the project’s chains, services, specifications, operations and scripts. Plans and the build bind every catalog reference by name through it; check_plan, create_chain and create_element refresh it themselves on drift (PROJECT_INDEX_REFRESH_FAILED otherwise). systems 0 is a WARNING: no system name will resolve. An empty repository gives a valid empty index (DEGRADED). Snapshot fields a scan cannot derive are authored once in project-snapshot.authored.yaml.',
+        reads: ['chains/', 'services/ (or the LCP configurations/ folder)'],
+        writes: [['.custom-knowledge/cip/discovery.md', 'component path and last_index_collected_at, git head and branch', 'temp'],
+                 ['.custom-knowledge/cip/project-index.yaml', 'chains, systems, operations with their ids: find_project_entry and the build read it', 'temp'],
+                 ['.custom-knowledge/cip/project-snapshot.yaml', 'project facts for the generators', 'temp'],
+                 ['.custom-knowledge/cip/package-registry.yaml', 'package registry for the generators', 'temp'],
+                 ['.custom-knowledge/cip/project-knowledge/project-objects.jsonl', 'project facts with one __meta__ row', 'temp']] },
+      { id: 'kb', col: 1, row: 5, kind: 'agent', title: 'Load the knowledge', who: 'cip-knowledge-context-loader · knowledge_query',
+        skill: ['cip-knowledge-context-loader', 'rule cip-runtime-gate'], tools: ['knowledge://health/ready', 'knowledge_query {request, workspaceRoot}', 'knowledge_get {ids}', 'knowledge://package (checksum)'],
+        input: 'The user’s request word for word; workspaceRoot.',
+        output: 'The matched objects (patterns, decisions, rules) handed to the next skill; status line with objectCount, objectsMatched, ranking.mode, ids loaded, repository reads 0.',
+        text: 'For an Order Management integration this returns, for example, async-api-trigger, try-catch-finally-2 and "report the result on success and on error". A downstream skill uses knowledge_get with the returned ids; no second knowledge_query for the same request. objectCount 0 is a knowledge gap, reported, never a gate. Each later skill also loads its own fixed ids first (the IDS generator ADR-016..019, GS-03, GS-04; the chain generator ADR-010).',
+        reads: ['KB package in cip-tools'], writes: [['.tmp/cip/log/<start>-<pid>.jsonl', 'the knowledge_query line the build and deploy gates look for', 'temp']] },
+      { id: 'fetch', col: 1, row: 6, kind: 'agent', title: 'Get the design as a file', who: 'planner routes R-A · R-B · R-C',
+        skill: ['cip-conf-design-planner (Inputs)'], tools: ['confluence-page-by-url-get {url, outputPath}', 'confluence-page-children-get', 'confluence_get_page {id, expand: "body.storage"}', 'confluence_get_children', 'analyze_session {operation: "lens", lens: "preflight"} before a second read'],
+        input: 'A page link, a page id or a file (PDF, Word, HTML, Markdown).',
+        output: 'documentFile (or the storage HTML as document) and the linked pages [{title, file | content}].',
+        text: 'A design reaches read_design as a file or page content, never as text the agent typed. R-A (Netcracker MCP): save each page and its linked pages. R-B (jira-mcp): pass the storage HTML. R-C (a file): pass it as it is; a file outside the workspace is copied byte for byte first. A binary file is never converted by hand; Confluence is never fetched with fetch_web_content. A saved page is fetched again only when a newer version exists. Several sibling pages could be the Method page: ask. A words-only request skips this step.',
+        reads: ['the Confluence page and its linked pages', 'the design file'],
+        writes: [['.tmp/cip/pages/<title>.html', 'saved Confluence pages, read from the file next time', 'temp'],
+                 [`${C}/sources/`, 'byte-for-byte copy of a design (and the folder beside it) that lies outside the workspace', 'temp']] },
+      { id: 'open', col: 1, row: 7, kind: 'server', title: 'read_design open', who: 'cip-tools · read_design action open', state: 'draft',
+        skill: ['cip-conf-design-planner (The planning loop, step 1)'], tools: ['read_design {action: "open", chain, documentFile | document, linked, request, pipeline: "implementation", languageVersion, flow?, maxChars?, acceptPartial?}'],
+        input: 'The design or the words, the linked pages, the user’s request, the pipeline and the language version (environment file).',
+        output: 'converted (the Markdown of each input), intake {kind, checks, evidence}, patterns (KB patterns and decisions that match), idsFindings (IDS rules a machine checks), hint {calls, unplacedCalls}, next.',
+        text: 'Converts the input to Markdown and classifies it (design, partial, method page, brief, unreadable). Cuts it into sections, matches the KB patterns and decisions that apply, and writes the plan skeleton and its two views. A call the design states only in an Operation section, with no step row that makes it, becomes the non-blocking plan question CALL-n. A brief opens the empty plan with the blocking question IDS. Every answer carries next; after a compaction call read_design action status, never re-read the source.',
+        reads: ['design file or page', 'linked pages', 'KB patterns and decisions'],
+        writes: [['.tmp/cip/design/<stem>-<sha12>.md', 'the converted Markdown of the input, reused for the same bytes', 'temp'],
+                 [`${C}/intake.json`, 'what the input was, the user’s words, the pipeline; a resumed session starts from it', 'temp'],
+                 [`${C}/design-outline.json`, 'the rows the reader found: source of the skeleton and of "every design step is planned"', 'temp'],
+                 [`${C}/design-findings.json`, 'the sections to read; filled by read and submit', 'temp'],
+                 [`${P}/build-plan.yaml`, 'the plan: steps, questions, patterns, lifecycle. The only plan create_chain builds', 'keep'],
+                 [`${P}/build-plan.md`, 'drawn from the YAML on every write: steps, elements and their status, questions, build log', 'keep'],
+                 [`${P}/build-plan.html`, 'the plan as a chart, reloading every 10 seconds; elements coloured by build state', 'keep']] },
+      { id: 'kind', col: 1, row: 8, kind: 'decision', title: 'Is it a design?', who: 'design intake · intakeOf',
+        input: 'The Markdown the input converts to; what the converter measured; the pipeline.', output: 'intake.kind: design, partial, method, brief, unreadable, flattened or not-a-design.',
+        text: 'Decided by the server, not by the agent. The agent fetches a link itself and passes the page; the server never opens a URL. Only one thing makes an input a design: a sequence table the reader recognises. Labels, the page title, "IA" or "IDS" in the name, a sequenceDiagram or a Method/URL table do not count.',
+        rules: [
+          'PDF pages with no text layer (a scan): unreadable, stop.',
+          'Text already taken out of a PDF (=== PAGE n === marks, or 40+ mostly short lines and no table): flattened, stop.',
+          'Look for the sequence table: a header cell "Step" or "Process Step" (with or without Step #, Step No., Step Number) and a header cell "Description". The step number of a row is its first or second cell, digits only.',
+          'The table counts only inside a scenario section: a heading with Scenario or Scenarios, or the IDS process headings (Integration Process, Integration flow for CIP Chain, Process Steps). A document with no heading is one section. With several "Integration flow for CIP Chain" headings only the chosen flow is searched.',
+          'No table and no call: a Method page is kind method (read its mappings, ask for the scenario page). Empty text: unreadable. Bugfix or migration: not-a-design. Implementation: brief, which opens the empty plan and the IDS question.',
+          'Table found: steps 1..N with no gap, duplicate or split row; every diagram arrow has a row; a row covers one step per hop its direction names ("App → Gateway → CIP" covers two).',
+          'Every check passes: design, one skeleton step per row. A check fails: partial, stop with a handover; the user may accept the gaps in their own words (acceptPartial).',
+        ],
+        known: 'A table may fold a gateway hop into one row (rows 01 "App → Gateway → CIP", 03, 04, 05 against six arrows). Since 2026-11-24 "Step #" is read and a row covers one step per hop, so such a page is a design.',
+        reads: ['the Markdown of the input'], writes: [] },
+      { id: 'istop', col: 0, row: 8, kind: 'end', title: 'Stop: not readable as given', who: 'unreadable · flattened · partial',
+        tools: ['read_design {action: "open", acceptPartial: {by, missing}} (partial, after the user accepts)'],
+        output: 'stop: true with a handover the agent tells the user, in their language; the turn ends.',
+        text: 'Send the original PDF or Word file, the page link, or the page saved as HTML; for partial, say whether the design or the export is incomplete. Only after the user accepts the gaps in chat does open run again with acceptPartial; the gaps stay open questions. Nothing is planned and no design is written by hand.',
+        reads: [], writes: [[`${C}/intake.json`, 'the stopped kind, its reason and the handover', 'temp']] },
+      { id: 'skel', col: 0, row: 9, kind: 'server', title: 'Skeleton, one step per row', who: 'design reader · writeOutline', path: 'design', state: 'draft',
+        output: 'steps[] in the plan, one per Process Steps row, status outline.',
+        text: 'Each Process Steps row becomes one plan step whose description starts "design step N: ". Its type comes from an Element column or an element type in backticks the language version knows; a call with METHOD /path becomes a service-call; anything else is TODO for the planner.',
+        reads: ['Process Steps table', 'element types of the language version'], writes: [[`${P}/build-plan.yaml`, 'steps[]: one per row, status outline', 'keep']] },
+      { id: 'brief', col: 2, row: 9, kind: 'server', title: 'Brief: empty plan + IDS question', who: 'read_design · askForIds', path: 'words', state: 'questions-open',
+        output: 'A plan with no steps and the blocking plan question IDS.',
+        text: 'The plan opens with no steps and one blocking question, id IDS: create an IDS from these inputs first? Planning stops until it is answered.',
+        reads: [], writes: [[`${P}/build-plan.yaml`, 'questions: IDS (blocking); status questions-open', 'keep']] },
+      { id: 'read', col: 1, row: 10, kind: 'agent', title: 'Read every section', who: 'read_design read · submit · get', state: 'detailing',
+        skill: ['cip-conf-design-planner (Payload fields, Which API a call is)'], tools: ['read_design {action: "read", id}', 'read_design {action: "submit", id, rows | noFindings}', 'read_design {action: "get"}', 'read_design (no action): calls, unresolvedLinks, conflicts', 'read_design {action: "status"}'],
+        input: 'The section ids of the index.', output: 'Mapping rows {target, kind, value | from | rule, quote} until unread: 0; get returns rows, conflicts and questions.',
+        text: 'The agent reads each section and submits the rows it finds, each with the design’s exact words as quote; a row whose quote is not in the section is rejected, and an unstated value is kind unclear (a question). noFindings only for a section that was read. read_design with no action returns the calls (method, path, query, pathParameters): each is one service-call step; unresolvedLinks are saved and passed in linked.',
+        reads: ['design sections'], writes: [[`${C}/design-findings.json`, 'the mapping rows; they become the mapping of the step before each call', 'temp']] },
+      { id: 'ids', col: 2, row: 10, kind: 'user', title: 'Create an IDS first?', who: 'User answers question IDS', path: 'words', state: 'questions-open',
+        tools: ['read_design {action: "record", questions: [{id: "IDS", answer}]}'],
+        text: 'Yes: the IDS is written first and becomes the plan source. No: the plan is written from the words, their linked specifications and the matched patterns. Handoff with no human: answered "no: plan from the input".',
+        reads: [], writes: [[`${P}/build-plan.yaml`, 'the answer on question IDS', 'keep']] },
+      { id: 'gap', col: 1, row: 11, kind: 'agent', title: 'Design gap review', who: 'cip-utility-scope-design-gap',
+        skill: ['cip-utility-scope-design-gap', 'cip-conf-design-planner (Invocation steps 1-2)'], tools: ['resolve_config_roots', 'template://ids-questions'],
+        input: 'The IDS (Markdown, HTML, PDF or page) and the ticket materials.', output: 'The questionnaire, and one question to the developer: answer now in chat, or publish it for the BA?',
+        text: 'Walks eight topics and writes one row per fact no source gives (topic, IDS location, question, looked up / found, blocks plan, owner, status). Rows marked Answered count as answers; open rows become plan questions (Blocks from Blocks plan). Then the planner reads the IDS Questions table: an open row that names an element, call, field, branch or error path of the first flow blocks; any other is copied with Blocks: no. Handoff with no human: skipped.',
+        reads: ['the design', 'ticket materials'], writes: [['docs/ids/<ids-name>-questions.md', 'the questionnaire for the analyst; the same rows are plan questions', 'keep']] },
+      { id: 'gen', col: 3, row: 11, kind: 'agent', title: 'Brainstorm, write the IDS', who: 'brainstorming · cip-conf-design-generator', path: 'words',
+        skill: ['cip-utility-vendor-sp-using-superpowers', 'cip-utility-vendor-sp-brainstorming (HARD GATE)', 'cip-conf-design-generator'],
+        tools: ['knowledge_get [ADR-016, ADR-017, ADR-018, ADR-019, GS-03, GS-04]', 'template://ids', 'list_candidate_elements {role, languageVersion}', 'create_project_index {ensure: true}', 'find_project_entry', 'search_api_operations_v3 · list_package_versions · get_api_operation_specification (APIHub)', 'read_design {action: "open"} → idsFindings'],
+        input: 'The brief, attached specifications, the APIHub release (YYYY.Q), the third-party system name.',
+        output: 'The IDS: header, metadata (Source row), sequenceDiagram with autonumber, Process Steps, Entry points, Element Selection, a Data Mapping section per call, Error Handling, Integration Configuration, Questions.',
+        text: 'Brainstorming refines vague intent; no YAML, Groovy or configuration until the design is approved. Every API comes from the specification lookup order: attached, refreshed Project Index, APIHub, else ask the human. A call to another service is a service-call; http-sender only with the human’s approval (ADR-016); Kafka or RabbitMQ only after the AsyncAPI lookup (ADR-017, ADR-018); an Order Management round trip is async-api-trigger plus a service-call in finally-2 (ADR-019). Business content comes only from the source; silence becomes a Questions row. idsFindings are fixed in the file, never with a checker script.',
+        reads: ['brief and attachments', 'Project Index', 'APIHub, when connected', 'template://ids'],
+        writes: [['docs/ids/<source-name>-ids.md', 'the IDS; read_design opens it as the plan source', 'keep'],
+                 ['docs/superpowers/specs/<date>-<topic>-design.md', 'brainstorming’s design note, when it writes one (vendor default)', 'keep']] },
+      { id: 'idsok', col: 3, row: 12, kind: 'user', title: 'The user approves the IDS', who: 'gate step 4 · then read_design open', path: 'words',
+        tools: ['read_design {action: "open", documentFile: "docs/ids/<name>-ids.md"}'],
+        text: 'The IDS is shown for review like a spec. On approval, read_design open on the IDS replaces the empty plan: the input is now a design and goes through the skeleton and the section reads. "Approved design" skips brainstorming, never read_design.',
+        reads: ['docs/ids/<source-name>-ids.md'], writes: [] },
+      { id: 'crd', col: 2, row: 12, kind: 'agent', title: 'Plan from the words', who: 'scope-requirements · pattern-selector', path: 'words',
+        skill: ['cip-utility-scope-requirements', 'cip-knowledge-pattern-selector'],
+        tools: ['list_candidate_elements {role: "trigger", languageVersion}', 'knowledge_get [GP-01..GP-07, ADR-011, ADR-019, OMK-02, OMK-04] + prefixes [GRA-CP-]'],
+        input: 'The words and their linked specifications; the language version.',
+        output: 'The Chain Requirements Document (YAML in the reply), the ranked trigger candidates, patternSelection and elementSkeleton (types and nesting, no values).',
+        text: 'Each open CRD flag becomes a Questions row (Fact = field, Looked up = the CRD, Found = statement, Proposed, Blocks). The pattern is the first matching row: GDPR GP-07, orchestration GP-06, routing GP-04, async-api-trigger GP-02, chain-trigger-2 GP-03, kafka-trigger-2 GP-05, http-trigger GP-01, else a GRA-CP- composite pattern. The skeleton becomes the plan’s high-level steps.',
+        reads: ['the words', 'linked specifications'], writes: [] },
+      { id: 'steps', col: 1, row: 13, kind: 'agent', title: 'High-level steps, build order', who: 'cip-conf-design-planner · record {steps}', state: 'detailing',
+        skill: ['cip-conf-design-planner (The planning loop, step 2)'], tools: ['read_design {action: "record", steps, noElement}', 'knowledge_query'],
+        input: 'The skeleton or the CRD skeleton, the patterns, the design sections.', output: 'The step tree in execution order; noElement rows with their reason.',
+        text: 'The trigger first (from the design, a pattern, or the model’s choice with its reason), then each element where it runs, a mapping step (mapper or script) before the call it prepares, containers (try, branch, circuitBreaker, loops) around the steps they hold. Connecting is derived by the server. Two scripts in a row are one step. An http-trigger plan has a try block and an access block (externalRoute, accessControlType, roles), decided with the user; /cip-routes/<path> is external, /routes/<path> internal. Every design step stays traceable ("design step N: ").',
+        reads: ['outline', 'patterns', 'design sections'],
+        writes: [[`${P}/build-plan.yaml`, 'steps[] tree, noElement; lifecycle.buildOrder (chain, trigger, elements, containers, connect, scripts, validate, publish)', 'keep'],
+                 [`${P}/build-plan.md, build-plan.html`, 'redrawn on every write', 'keep']] },
+      { id: 'enrich', col: 1, row: 14, kind: 'agent', title: 'Enrich each step', who: 'planner · record {step, set}', state: 'detailing',
+        skill: ['cip-conf-design-planner (planning loop step 3, Look up first, then ask)'],
+        tools: ['read_design {action: "record", step, index, set}', 'knowledge_query (platform behaviour; "mapper or script")', 'list_candidate_elements', 'catalog://library/<type>', 'find_project_entry (system_type)', 'render_om_task_plan (OM contract)'],
+        input: 'The design sections, the attached specifications, the Project Index, APIHub, the KB.',
+        output: 'Per step: type, call {system, operation, method, path, query, pathParameters}, saves, mapping, known values; Internal / External / Implemented with its source in brackets.',
+        text: 'A TODO type is decided in order: (a) the row’s description, (b) the IDS clues (Element Selection, the diagram arrow, the Data Mapping, Entry points), (c) knowledge_query with the row’s words, (d) list_candidate_elements for the role. Each exchangeProperty a later step reads is saved by an earlier step under the design’s exact name. A mapping step is mapper-2 when the catalogue covers every target, else a script. A step with no TODO left turns detailed.',
+        reads: ['design sections', 'attached specifications', 'Project Index', 'APIHub', 'KB'],
+        writes: [[`${P}/build-plan.yaml`, 'step fields; step status outline → detailed (or blocked by an open blocking question)', 'keep']] },
+      { id: 'spec', col: 0, row: 14, kind: 'agent', title: 'Find the specification', who: 'attached → Project Index → APIHub → ask',
+        tools: ['create_project_index {ensure: true}', 'find_project_entry {name}', 'search_api_operations_v3 {apiType, workspace, query}', 'list_package_versions', 'get_api_operation_specification {operationId, packageId, version}'],
+        input: 'A call the plan makes.', output: 'The operation’s method, path, parameters and schemas, with the source named.',
+        text: 'Stop at the first source that has it: (1) a specification attached to the request or referenced by the prompt or design; (2) the refreshed Project Index and the specification under services/; (3) APIHub when connected (workspace named by the user or the environment, version from the package’s list, never latest); (4) found nowhere: ask the human (ADR-016), never invent a path or choose http-sender alone. Never read a specification whole: the used operation and its $ref targets only.',
+        reads: ['attached files', 'services/ specifications', 'APIHub'], writes: [] },
+      { id: 'settle', col: 1, row: 15, kind: 'decision', title: 'Do the sources settle it?', who: 'look up first, then ask',
+        text: 'Every missing fact is looked up first (the planner’s table: language version, operation, API and AsyncAPI specification, target service, Internal/External/Implemented, helper chain, condition, mandatory property, OpenAPI to write, common variable, DDL, credential, IDS Questions row). Only what none of the sources settles becomes a question. Never a guess.',
+        reads: [], writes: [] },
+      { id: 'q', col: 2, row: 16, kind: 'agent', title: 'Record a question', who: 'set.questions · record {questions}',
+        tools: ['read_design {action: "record", step, set: {questions}}', 'read_design {action: "record", questions}'],
+        output: 'A numbered question Q1, Q2... {text, blocking, proposed}; the Questions block (#, Step, Fact, Looked up, Found, Question, Proposed, Blocks).',
+        text: 'On the step it belongs to, or on the plan for something no single step owns. proposed is allowed only as a choice between options the sources give, never an invented address, identifier, expression or business rule. A step with an open blocking question turns blocked.',
+        reads: [], writes: [[`${P}/build-plan.yaml`, 'questions[]; build-plan.md lists each with its proposed answer, answer and who answered', 'keep']] },
+      { id: 'blocking', col: 2, row: 17, kind: 'decision', title: 'Blocking?', who: 'can the plan take shape without it?',
+        text: 'Blocking: the plan turns questions-open and next stops; the reply is the Questions block alone, ending "Answer the questions above; I will then show the plan." Not blocking: keep detailing every other step. Unattended run: a blocking question stops the run. Handoff with no human: each takes its proposed default; no safe default stops with needs_human.',
+        reads: [], writes: [] },
+      { id: 'asknow', col: 3, row: 17, kind: 'user', title: 'Ask now, record the answer', who: 'next: {stop, ask}', state: 'questions-open',
+        tools: ['read_design {action: "record", questions: [{id, answer}]}'],
+        text: 'Planning stops at once. The answer goes back on the question and becomes the source from then on ("answered by <user>, <date>"); the plan returns to detailing.',
+        reads: [], writes: [[`${P}/build-plan.yaml`, 'question.answer, answeredBy', 'keep']] },
+      { id: 'askall', col: 1, row: 18, kind: 'user', title: 'Ask the rest together', who: 'next: {ask: [...]}', state: 'questions-open',
+        tools: ['read_design {action: "record", questions: [{id, answer}]}'],
+        text: 'Once every step is detailed, next lists all open non-blocking questions; they are asked in one go (or answered in the questionnaire by the BA) and each answer is recorded on its question.',
+        reads: ['docs/ids/<ids-name>-questions.md (Answered rows)'], writes: [[`${P}/build-plan.yaml`, 'answers', 'keep']] },
+      { id: 'rework', col: 1, row: 19, kind: 'agent', title: 'Rework the plan', who: 'planner · record', state: 'detailing',
+        tools: ['read_design {action: "record", step, set}', 'read_design {action: "record", steps}'],
+        text: 'The answers change steps, types and values. Any change after a review withdraws that review (the plan digest ignores only step status and lifecycle).',
+        reads: ['answers'], writes: [[`${P}/build-plan.yaml`, 'updated steps', 'keep']] },
+      { id: 'vdesign', col: 1, row: 20, kind: 'server', title: 'validate_design', who: 'cip-tools · validate_design {recordFile}',
+        tools: ['validate_design {recordFile: "docs/plans/<chain>/build-plan.yaml"}'], output: 'Findings on the whole plan; it writes nothing, so it also checks a plan with questions open.',
+        text: 'Run after record {steps} and before check_plan: shape, keys of the plan vocabulary (schemas/<version>/extensions/plan.yaml), element types of the language version.',
+        reads: [`${P}/build-plan.yaml`], writes: [] },
+      { id: 'check', col: 1, row: 21, kind: 'server', title: 'check_plan', who: 'cip-tools · check_plan {recordFile}', state: 'ready-for-review',
+        tools: ['check_plan {recordFile, workspaceRoot}'],
+        output: 'ok, findings, catalogsToCreate, implementationReady, defaultsApplied, written, plan {file, status}, next.',
+        text: 'Every type has a schema and an owner generator; every catalog binding resolves against the refreshed Project Index; every design step is planned and no TODO remains; text fields fit 255 characters; an http-trigger plan has access and a try block (BP-01); no question is open (QUESTION_OPEN). The server adds the questions its checks raise. A pass with nothing to create fingerprints the plan (reviewedSha256) and sets ready-for-review.',
+        reads: [`${P}/build-plan.yaml`, 'Project Index', `${C}/design-outline.json`],
+        writes: [[`${P}/build-plan.yaml`, 'lifecycle.reviewedSha256; status ready-for-review (or questions-open)', 'keep'],
+                 [`${P}/build-plan.html`, 'redrawn for the review (a view, not a verification)', 'keep'],
+                 ['.custom-knowledge/cip/project-index.yaml', 'refreshed when stale', 'temp']] },
+      { id: 'system', col: 0, row: 21, kind: 'server', title: 'Create a missing system', who: 'cip-conf-service-generator · create_system',
+        skill: ['cip-conf-service-generator'], tools: ['knowledge_get [ADR-020, GS-04, GS-05, GS-08]', 'create_system {serviceSpecFile, sourceFile, replace?}'],
+        input: 'A service spec YAML the agent writes from the API document (template cip-conf-chain-generator/assets/examples/valid/system.service-spec.yaml) and the OpenAPI or AsyncAPI document.',
+        output: 'written files and the refreshed index; reused: true when it exists; SYSTEM_EXISTS when it differs (replace only with an Update row or the user’s yes).',
+        text: 'check_plan lists each service or chain the plan calls but the catalog lacks under "Catalogs to create", copied into the to-do list for approval. A system is created from its specification, never by hand; an IMPLEMENTED service comes from the design’s exposed operations once the interface agreement is confirmed. Then check_plan runs again.',
+        reads: ['the OpenAPI or AsyncAPI document'],
+        writes: [[`${C}/sources/<file>`, 'copy of a spec or source file outside the workspace (PATH_OUTSIDE_WORKSPACE)', 'temp'],
+                 ['<servicesRoot>/<id>/<id>.service.cip.yaml', 'the service (system), environment and address (2026 family naming)', 'project'],
+                 ['<servicesRoot>/<id>/<id>-<group>.specification-group.cip.yaml', 'its specification group', 'project'],
+                 ['<servicesRoot>/<id>/<id>-<group>-<version>.specification.cip.yaml', 'operations with request and response schemas', 'project'],
+                 ['<servicesRoot>/<id>/resources/source-<id>-<group>-<version>/<spec file>', 'the source document as given', 'project']] },
+      { id: 'show', col: 1, row: 22, kind: 'agent', title: 'Show the plan', who: 'planner reply · approval line', state: 'ready-for-review',
+        skill: ['cip-conf-design-planner (Outputs)'],
+        output: 'The reply: numbered to-do list; Questions block; Variables to create; Catalogs to create; Target artifacts (Artifact | Action | Path | Plan step); Validation expectations; the yaml Design Record; "Diagram: docs/plans/<chain>/build-plan.html"; last line "If you agree, reply **Agree** or **Execute plan** to proceed."',
+        text: 'Each defaultsApplied entry is listed as "Default applied: <id> <fact> = <proposed>" above the approval line. When the questionnaire has open rows, one line names it: "Questions: docs/ids/<ids-name>-questions.md. Answer here, or publish it for the BA?"',
+        reads: [`${P}/build-plan.yaml`, `${P}/build-plan.html`], writes: [] },
+      { id: 'approve', col: 1, row: 23, kind: 'user', title: 'Approval', who: 'Agree · approve_build_plan', state: 'approved',
+        tools: ['approve_build_plan {workspaceRoot, chain, by}'],
+        input: 'The user’s Agree / Execute plan in chat; handoff: the caller.', output: 'approvedBy and status approved; next create_chain.',
+        text: 'Refused unless the plan is ready-for-review and unchanged since check_plan. Handoff with no human: by = "agent <caller> trace <trace_id>". No user and no caller: stop, report, build nothing. A request is never an approval.',
+        reads: [`${P}/build-plan.html`], writes: [[`${P}/build-plan.yaml`, 'approvedBy; status approved', 'keep'], [`${P}/build-plan.md, build-plan.html`, 'redrawn', 'keep']] },
+      { id: 'prep', col: 1, row: 24, kind: 'agent', title: 'Start the build', who: 'cip-conf-chain-generator', state: 'approved',
+        skill: ['cip-conf-chain-generator', 'cip-utility-dashboard (plans over five steps)'],
+        tools: ['knowledge_get [ADR-010]', 'create_project_index {check: true} / {incremental: true}', 'find_project_entry {chain name} (duplicate notice)', 'create_approval_payload {recordFile}', 'render_plan_diagram {recordFile, fragmentFile}'],
+        input: 'The approved plan; the environment file.', output: 'bindings (catalog ids per name), contracts (request shape per element type), generators (handles each owes); a duplicate-risk notice.',
+        text: 'The chain name is decided once in the plan: {Domain}.{Direction}.{Action} (ADR-010), no ticket key, no numeric prefix. Masking is chain-level (maskingEnabled, maskedFields named by the specification). The build trusts the plan and the payload; it reads no generator SKILL.md and does no discovery afterwards.',
+        reads: [`${P}/build-plan.yaml`, 'Project Index'],
+        writes: [['.dashboard/plan.fragment.html', 'plan diagram fragment for the progress dashboard (plans over five steps)', 'temp']] },
+      { id: 'cchain', col: 1, row: 25, kind: 'stagebox', title: 'create_chain', who: 'create_chain {workspaceRoot, name}', state: 'in-build', estate: 'owed',
+        tools: ['create_chain {workspaceRoot, name}'],
+        output: 'chainId, workingCopy, plan {file, status}, frameWritten, piecesWritten, owed [{handle, type, generator, parent | childOf, needs}], next: the first create_element.',
+        text: 'Refuses PLAN_NOT_APPROVED, PLAN_CHANGED (changed since review), PLAN_QUESTION_OPEN and CHAIN_PLACED (a placed chain is never built again). Writes the working copy from the plan with stable element ids, places the pieces nothing owes (containers, plan-settled elements), records each element in lifecycle.elements and moves the plan to in-build. needs lists the properties the plan does not settle, sent in the first create_element. Leftovers of the old staged build are reported once (OLD_BUILD_FILES).',
+        reads: [`${P}/build-plan.yaml`, 'Project Index', 'schemas of the language version'],
+        writes: [[`${W}/chain.yaml`, 'the frame: each element’s id, name, type, children and the connections', 'temp'],
+                 [`${W}/<elementId>.yaml`, 'one piece per element exactly as it will stand in the chain (no children)', 'temp'],
+                 [`${P}/build-plan.yaml`, 'lifecycle.elements {handle: key, elementId, type, generator, state}; status in-build', 'keep'],
+                 [`${P}/build-plan.md, build-plan.html`, 'build log entry; elements coloured owed', 'keep']] },
+      { id: 'celem', col: 1, row: 26, kind: 'stagebox', title: 'create_element per handle', who: 'create_element {chainId, handle, element}', state: 'in-build', estate: 'generated',
+        tools: ['create_element {chainId, handle, element: {properties}}', 'element-owners.yaml (owner generator per type)'],
+        input: 'One owed handle, in the order owed lists it, with a value for each name in needs (from the design); a container handle with element {} and only its open values.',
+        output: 'createdElements, valueOrigins, toConfirm (defaults to confirm), owed (what is left), next: the next handle or update_chain.',
+        text: 'The server runs the owning generator of the type itself; no generator SKILL.md is loaded. Name, place, connections, catalog ids, plan access, saves and mapping come from the approved plan. Refusals write nothing: an open decision (settle it in the element), TYPE_NOT_IN_DIALECT (halt, never substitute a type), ALREADY_GENERATED (use update_element), POSITION_ONLY / PLAN_DECIDES (no id, dependsOn or position with a handle), a name the index lacks.',
+        reads: [`${W}/chain.yaml`, 'approved plan', 'Project Index'],
+        writes: [[`${W}/<elementId>.yaml`, 'the generated piece', 'temp'],
+                 [`${W}/resources/script-<id>.groovy · mappingDescription-<id>.json`, 'sidecars, laid out as in the chain folder of the family', 'temp'],
+                 ['.tmp/cip/value-origins/<chainId>.json', 'origin of every property value (design, default, generator); never in the chain file', 'temp'],
+                 [`${P}/build-plan.yaml`, 'lifecycle.elements[handle].state generated (failed with its reason on a refusal)', 'keep'],
+                 ['.tmp/cip/debug/<chainId>/<stamp>-create_element-<type>/', 'debug mode only: request, answer and working copy of the call', 'temp']] },
+      { id: 'sfail', col: 2, row: 27, kind: 'end', fail: true, title: 'Build failed', who: 'build-failed · element failed', state: 'build-failed', estate: 'failed',
+        tools: ['update_element {chainId, elementId, body}', 'create_element (again)', 'read_design record → check_plan → approve_build_plan → create_chain'],
+        text: 'A refused create_element marks the element failed with its reason and the plan build-failed; a refused update_chain (SHAPE, TREE_DIFFERS, INVALID_CHAIN, STYLE_MISMATCH) marks the plan build-failed with failedStage; ELEMENTS_MISSING only names the handles. Fix the element and send it again with no new approval, or change the plan (read_design record withdraws the approval, then check_plan, approve_build_plan and create_chain again; unchanged elements keep their ids). The working copy stays for the fix. Report VALIDATION BLOCKED with the findings.',
+        reads: [], writes: [[`${P}/build-plan.yaml`, 'status build-failed; lifecycle.elements[handle] failed with its reason', 'keep']] },
+      { id: 'confirm', col: 1, row: 27, kind: 'agent', title: 'Confirm the defaults', who: 'toConfirm · update_element', state: 'in-build', estate: 'generated',
+        tools: ['update_element {chainId, elementId, body: {properties}}'],
+        input: 'toConfirm collected from every create_element answer (element, property, value, origin).', output: 'Each answer written with update_element; no default applied silently.',
+        text: 'Before update_chain the agent shows the defaults the generators chose. update_element runs the owning generator again on the working copy; props are never edited into the plan.',
+        reads: ['.tmp/cip/value-origins/<chainId>.json'], writes: [[`${W}/<elementId>.yaml`, 'regenerated piece', 'temp']] },
+      { id: 'uchain', col: 1, row: 28, kind: 'stagebox', title: 'update_chain: validate, place', who: 'update_chain {chainId}', state: 'implemented', estate: 'built',
+        tools: ['update_chain {workspaceRoot, chainId}', 'validate_chain (in process)', 'resolve_config_roots (in process)'],
+        output: 'chainFile, written (chain YAML and every sidecar as placed), elementTypes, generatorCounts, valuesToConfirm, next create_chains_archive.',
+        text: 'Refuses while an element has no piece (ELEMENTS_MISSING, naming handle and generator). Assembles the copy, checks the shape (SHAPE) and that the tree is the approved plan’s (TREE_DIFFERS), stages and validates it (INVALID_CHAIN), checks the project style (STYLE_UNDECIDED, STYLE_MISMATCH), places it once and removes the working copy. The plan turns implemented and every element built. Ids, dependencies, migrations, propertiesFilename and schema defaults are derived, never typed.',
+        reads: [`${W}/`, `${P}/build-plan.yaml`],
+        writes: [['.tmp/cip/staging/<chainId>/', 'the chain as it will be placed; validated, then removed', 'temp'],
+                 ['chains/<id>/<id>.chain.cip.yaml', 'the delivered chain, 2026 family (LCP: <module>/configurations/cloud-integration-platform/chains/; lcp style: in the root)', 'project'],
+                 ['chains/<id>/resources/script-<id>.groovy, mappingDescription-<id>.json', 'its Groovy and mapping sidecars (2026); also script-before- and script-after- hooks of a call', 'project'],
+                 ['chains/<id>/chain-<id>.yaml', '2024 family: flat file with sidecars beside it, migrations stamped at the root', 'project'],
+                 [`${W}/`, 'removed after placing', 'temp'],
+                 [`${P}/build-plan.yaml`, 'status implemented; every element built', 'keep']] },
+      at(VALIDATE, { id: 'gates', col: 1, row: 29, state: 'implemented',
+        text: VALIDATE.text + ' After update_chain: validate_chain with files [chainFile]; compare written with the plan’s Target artifacts (a missing New or Update row is "Not built: <artifact> - <reason>"); pass written and every other changed file as changeset; a chain that handles an OM task is validated with omContract. Not done, whatever the reply says, while check_plan had QUESTION_OPEN, update_chain was not ok, a changed file is missing from the changeset, or a validator did not run without NOT RUN in the report.' }),
+      at(BUILD, { id: 'build', col: 1, row: 30, state: 'implemented' }),
+      at(DEPLOY, { id: 'deploy', col: 1, row: 31, state: 'implemented' }),
+      { id: 'done', col: 1, row: 32, kind: 'end', title: 'Done and reported', who: '"Design execution complete." · handoff result', goto: ['runtime', 'change'], state: 'implemented',
+        output: 'The completion report: tool calls and the paths they returned, valuesToConfirm, elementTypes and generatorCounts, the gate, the Runtime line. Handoff: the result envelope (status, trace_id, chain_id, chain_name, plan_file, defaults_applied).',
+        text: 'Handoff results go to the caller: the Task return for om; for skillbench a result file and a cip-handoff-result block as the last thing in the final message. A deploy gate is not a runtime test: to invoke the chain, open "Runtime test and deploy". Later changes go element by element: "Change a placed chain".',
+        reads: [], writes: [['.tmp/cip/logs/<trace_id>.result.json', 'skillbench handoff only: the result envelope', 'temp']] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'handoff', 'agent handoff'], ['handoff', 'ready', 'accepted'], ['route', 'other', 'other row'], ['route', 'ready', 'implementation'],
+      ['ready', 'setup'], ['setup', 'index'], ['index', 'kb'], ['kb', 'fetch'], ['fetch', 'open'], ['open', 'kind'], ['kind', 'istop', 'stop'],
+      ['kind', 'skel', 'design'], ['kind', 'brief', 'brief'], ['skel', 'read'], ['brief', 'ids'], ['ids', 'gen', 'yes'], ['gen', 'idsok'], ['idsok', 'open', 'open the IDS', 'loop'],
+      ['ids', 'crd', 'no'], ['read', 'gap'], ['gap', 'steps'], ['crd', 'steps', 'skeleton'], ['steps', 'enrich'], ['enrich', 'spec', 'needs a spec'], ['spec', 'settle'],
+      ['enrich', 'settle'], ['settle', 'q', 'no'], ['settle', 'askall', 'yes'], ['q', 'blocking'], ['blocking', 'asknow', 'yes'], ['asknow', 'enrich', 'answered', 'loop'],
+      ['blocking', 'enrich', 'no: keep detailing', 'loop'], ['askall', 'rework'], ['rework', 'vdesign'], ['vdesign', 'check'], ['check', 'rework', 'findings', 'loop'],
+      ['check', 'system', 'catalogs to create'], ['check', 'show', 'pass'], ['show', 'approve'], ['approve', 'prep', 'Agree'], ['prep', 'cchain'], ['cchain', 'celem', 'owed'],
+      ['celem', 'sfail', 'refused'], ['celem', 'confirm'], ['confirm', 'uchain'], ['uchain', 'sfail', 'refused', 'loop'], ['sfail', 'celem', 'fix, send again', 'loop'],
+      ['uchain', 'gates'], ['gates', 'build', 'gate PASS'], ['build', 'deploy'], ['deploy', 'done'],
+    ],
+    pathNodes: {
+      design: ['req', 'route', 'ready', 'setup', 'index', 'kb', 'fetch', 'open', 'kind', 'istop', 'skel', 'read', 'gap', 'steps', 'enrich', 'spec', 'settle', 'q', 'blocking', 'asknow', 'askall', 'rework', 'vdesign', 'check', 'system', 'show', 'approve', 'prep', 'cchain', 'celem', 'sfail', 'confirm', 'uchain', 'gates', 'build', 'deploy', 'done'],
+      words: ['req', 'route', 'ready', 'setup', 'index', 'kb', 'open', 'kind', 'istop', 'skel', 'brief', 'ids', 'gen', 'idsok', 'crd', 'read', 'gap', 'steps', 'enrich', 'spec', 'settle', 'q', 'blocking', 'asknow', 'askall', 'rework', 'vdesign', 'check', 'system', 'show', 'approve', 'prep', 'cchain', 'celem', 'sfail', 'confirm', 'uchain', 'gates', 'build', 'deploy', 'done'],
+      handoff: ['req', 'route', 'handoff', 'ready', 'setup', 'index', 'kb', 'fetch', 'open', 'kind', 'skel', 'brief', 'ids', 'crd', 'read', 'steps', 'enrich', 'spec', 'settle', 'q', 'blocking', 'rework', 'vdesign', 'check', 'system', 'show', 'approve', 'prep', 'cchain', 'celem', 'sfail', 'uchain', 'gates', 'build', 'deploy', 'done'],
+    },
+  },
+
+  change: {
+    name: 'Change a placed chain',
+    intro: 'Implementation pipeline, for a chain already in chains/<id>/ (not a defect): no IDS and no rebuild. The change is designed with brainstorming and writing-plans (element, change, position) and made in place with create_element / update_element; every other line of the chain stays as it was.',
+    states: PLAN_STATES, statesLabel: 'Plan status, when the chain was built from a plan · docs/plans/<chain>/build-plan.yaml',
+    estates: ELEMENT_STATES, estatesLabel: 'Element state · lifecycle.elements',
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Change request', who: 'User in chat · or a remediation plan',
+        input: 'For example "add a log-record after the Get order call of Orders.Inbound.Dispatch", or a step of the remediation plan of cip-conf-mig-planner.',
+        text: 'A change, not a defect: a defect, incident or failing chain goes to the bugfix pipeline.', reads: ['the request'], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which pipeline?', who: 'rule cip-pipeline-routing',
+        skill: ['rule cip-pipeline-routing', 'rule cip-implementation-gate (A change to an existing chain)'],
+        output: 'Pipeline: implementation; evidence: "<words>"; stage: step 0.',
+        text: '"Change an existing chain (not a defect)" is the implementation row. The gate’s change path replaces the IDS, plan and build contract with a short change plan and in-place edits.', reads: ['request', 'ticket'], writes: [] },
+      at(READY, { id: 'ready', col: 1, row: 2 }),
+      { id: 'locate', col: 1, row: 3, kind: 'server', title: 'Find the placed chain', who: 'find_project_entry · resolve_config_roots',
+        tools: ['find_project_entry {name}', 'resolve_config_roots {workspaceRoot}', 'list_chain_files {chainId}', 'draw_chain {chainFile, workspaceRoot}'],
+        input: 'The chain name or id.', output: 'chainId, the chain file under chainsRoot, its sidecars, the element ids to position against.',
+        text: 'The chain must be in the repository; its file and sidecars are the only repository files read. draw_chain gives the flow to point at an element.',
+        reads: ['{chainsRoot}/<id>/ chain file and sidecars', 'Project Index'], writes: [] },
+      { id: 'design', col: 1, row: 4, kind: 'agent', title: 'Design the change', who: 'brainstorming · writing-plans',
+        skill: ['cip-utility-vendor-sp-brainstorming', 'cip-utility-vendor-sp-writing-plans', 'cip-conf-chain-generator (A change to a placed chain)'],
+        tools: ['list_candidate_elements {role, languageVersion}', 'catalog://library/<type>', 'knowledge_query'],
+        input: 'The request and the chain.', output: 'A change plan, one line per change: element, change, position (after, before or inside an element id).',
+        text: 'No IDS and no rebuild. Handoff with no human: the caller’s request is the plan, written without questions; anything it does not settle stops with needs_human. A name the catalog lacks: ask once (create the service with create_system, pick a near match, or stop).',
+        reads: ['chain file'], writes: [['docs/superpowers/plans/<date>-<feature>.md', 'writing-plans’ plan file, when it saves one (vendor default)', 'keep']] },
+      { id: 'approve', col: 1, row: 5, kind: 'user', title: 'The user approves', who: 'Agree',
+        text: 'The change plan is approved in chat before any edit. A request is never an approval.', reads: [], writes: [] },
+      { id: 'op', col: 1, row: 6, kind: 'decision', title: 'What kind of change?', who: 'value · add · remove',
+        text: 'Each line of the change plan is one call. A trigger cannot be removed.', reads: [], writes: [] },
+      { id: 'value', col: 0, row: 7, kind: 'server', title: 'Change a value', who: 'update_element {chainId, elementId, body}',
+        tools: ['update_element {chainId, elementId, body: {properties}}'], input: 'Only the properties that change.', output: 'updatedElements, valueOrigins, toConfirm.',
+        text: 'The owning generator of the element’s type runs again, so the element keeps its generator’s rules.', reads: [], writes: [] },
+      { id: 'add', col: 1, row: 7, kind: 'server', title: 'Add an element', who: 'create_element {chainId, type, element, after | before | inside}',
+        tools: ['create_element {chainId, type, element, after | before | inside: <elementId>}'], input: 'The type, the element properties and one position.', output: 'createdElements (with a fresh RFC 4122 id), createdDependencies, written, changes.',
+        text: 'Refuses parentElementId or dependsOn (POSITION_ONLY), a placed chain without a position (POSITION_NEEDED), a digits-only id, a duplicate id, a type with no owner (NO_OWNER).', reads: [], writes: [] },
+      { id: 'remove', col: 2, row: 7, kind: 'server', title: 'Remove an element', who: 'update_element {chainId, elementId, remove: true}',
+        tools: ['update_element {chainId, elementId, remove: true}'], output: 'The element and its children removed, the neighbours reconnected.', estate: 'removed',
+        text: 'A trigger stays. A plan step that stood for the element is taken out when the plan can follow the change.', reads: [], writes: [] },
+      { id: 'inplace', col: 1, row: 8, kind: 'server', title: 'Edit in place, validated first', who: 'editPlaced · staged validation', state: 'changed', estate: 'built',
+        output: 'ok: true and next validate_chain; or CHANGE_REFUSED with the findings and nothing written.',
+        text: 'Each change is applied to a staged copy and validated before the chain file is written; every other line stays as it was. The change is appended to changes.md; for a chain built from a plan it is recorded in lifecycle.changes, the plan steps follow an added or removed element (planSteps: followed or unchanged) and the plan turns changed.',
+        reads: ['{chainsRoot}/<id>/ chain file'],
+        writes: [['chains/<id>/<id>.chain.cip.yaml (or chain-<id>.yaml)', 'the placed chain, edited in place', 'project'],
+                 ['chains/<id>/resources/<sidecar>', 'sidecars of the added or changed element', 'project'],
+                 [`${P}/changes.md`, 'one line per change: time, what, element id, position', 'keep'],
+                 [`${P}/build-plan.yaml`, 'lifecycle.changes entry, followed steps, status changed (chains built from a plan)', 'keep'],
+                 ['.tmp/cip/value-origins/<chainId>.json', 'origins of the new values', 'temp']] },
+      { id: 'refused', col: 2, row: 8, kind: 'end', fail: true, title: 'Change refused', who: 'CHANGE_REFUSED · nothing written',
+        text: 'The finding names the element, the property or the position. Fix the element or its position and call again; never edit the chain file by hand.', reads: [], writes: [] },
+      at(VALIDATE, { id: 'gates', col: 1, row: 9, state: 'changed' }),
+      at(BUILD, { id: 'build', col: 1, row: 10, state: 'changed' }),
+      at(DEPLOY, { id: 'deploy', col: 1, row: 11, state: 'changed' }),
+      { id: 'done', col: 1, row: 12, kind: 'end', title: 'Changed and deployed', who: 'report the calls and paths', goto: ['runtime'], state: 'changed',
+        text: 'The report names each call that ran and the path it returned. To invoke the changed chain on a stand, open "Runtime test and deploy".', reads: [], writes: [] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'ready', 'implementation'], ['ready', 'locate'], ['locate', 'design'], ['design', 'approve'], ['approve', 'op', 'Agree'],
+      ['op', 'value', 'value'], ['op', 'add', 'add'], ['op', 'remove', 'remove'], ['value', 'inplace'], ['add', 'inplace'], ['remove', 'inplace'],
+      ['inplace', 'refused', 'refused'], ['refused', 'op', 'fix, call again', 'loop'], ['inplace', 'gates'], ['gates', 'build', 'gate PASS'], ['build', 'deploy'], ['deploy', 'done'],
+    ],
+  },
+
+  bugfix: {
+    name: 'Bugfix: BF01-BF06',
+    intro: 'Fix, debug, investigate, troubleshoot or root-cause a defect in an existing chain, script or service. Rule cip-bugfix-gate: no fix is proposed, planned or applied before one root cause is proven. Two approval stops: the diagnosis, then the fix plan. Files go to docs/<ticket>/ (docs/no-ticket/ without a key).',
+    states: BF_STATES, statesLabel: 'Bugfix stage · the reports in docs/<ticket>/',
+    paths: { all: 'All paths', full: 'Full triage', skip: 'Skip triage (escape hatch)' },
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Defect or failing chain', who: 'User in chat',
+        input: 'A ticket key, or the pasted ticket with evidence (session log chain-sessions-*.json, screenshot, payload).', text: 'The user asks to fix, debug, investigate or root-cause a defect, incident or failing existing chain, script or service.', reads: [], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which pipeline?', who: 'rule cip-pipeline-routing',
+        skill: ['rule cip-pipeline-routing', 'rule cip-bugfix-gate'], tools: ['jira_get_issue / jira-ticket-read'],
+        output: 'Pipeline: bugfix; evidence: "<words>"; stage: BF01.',
+        text: 'Bugfix row. A session log, a screenshot or an obvious one-line fix does not replace an approval; "fix this ticket" is not Execute fix (ERR-BF-044).', reads: ['request', 'ticket'], writes: [] },
+      { id: 'inrepo', col: 1, row: 2, kind: 'decision', title: 'Chain in the repository?', who: 'resolve_config_roots',
+        tools: ['resolve_config_roots {workspaceRoot}'], text: 'Each chain the first stage names must exist under {chainsRoot}/{chainId}/. Chain source is never fetched from CIP (catalog, UI, API, browser, curl).', reads: ['{chainsRoot}/'], writes: [] },
+      { id: 'nochain', col: 0, row: 2, kind: 'end', fail: true, title: 'Stop: add the chain', who: 'ERR-BF-020', state: 'stopped',
+        text: 'The chain is not in the repository: stop and ask the user to add it.', reads: [], writes: [] },
+      at(READY, { id: 'ready', col: 1, row: 3 }),
+      { id: 'known', col: 2, row: 3, kind: 'user', title: 'Root cause is known', who: '"skip triage" · approved fix plan', path: 'skip',
+        text: 'Escape hatch the user must say: "skip triage", "root cause is known: ..." or an attached approved fix plan skips BF01 and BF02. Everything else still applies.', reads: [], writes: [] },
+      { id: 'bf01', col: 1, row: 4, kind: 'agent', title: 'BF01 Defect report', who: 'cip-utility-scope-defect', state: 'BF01 defect-report',
+        skill: ['cip-utility-scope-defect', 'cip-tool-runtime-log-analysis', 'cip-utility-scope-chain (may help)'],
+        tools: ['knowledge_get [DP-01, DP-02, DP-03]', 'jira_get_issue {issueKey, fields: [summary, status, issuetype, description, comment, attachment]}', 'jira_download_attachment {attachmentId, mode}', 'template://defect-report', 'resolve_config_roots', 'search_api_operations_v3 · get_api_operation_specification (APIHub enrichment)'],
+        input: 'The ticket key or the pasted ticket and evidence; the environment file (APIHub release).',
+        output: 'defect-report.md: symptom, expected, environment, time and business key, error signature, reporter hypothesis, ticket timeline, entry points, severity, suspected chain and element.',
+        text: 'Read-only intake. Comments become a timeline (reported, evidence, rejected, confirmed, outdated); a later confirmed fact wins. Logs and screenshots are read for exception, codes, stack frames, chain and element; Designer labels are mapped with DP-03. The suspected chain is only "suspected". No root cause and no fix; no Jira write. Missing business key or environment: ERR-BF-012, [UNKNOWN]. No error signature: ERR-BF-011, PARTIAL report.',
+        reads: ['ticket, comments and attachments', 'session logs', '.tmp/environments/<name>.yaml'],
+        writes: [[`${T}/defect-report.md`, 'the intake BF02 diagnoses', 'keep']] },
+      { id: 'bf02', col: 1, row: 5, kind: 'agent', title: 'BF02 Root cause', who: 'cip-utility-scope-root-cause', state: 'BF02 root cause',
+        skill: ['cip-utility-scope-root-cause', 'cip-utility-vendor-sp-systematic-debugging', 'cip-utility-scope-chain (integration mode)', 'cip-tool-runtime-log-analysis'],
+        tools: ['knowledge_get [GA-01, GA-03..GA-07, IC-02, IC-04, IC-07]', 'find_callers', 'list_chain_files', 'find_operation_usage', 'compare_specification', 'draw_chain', 'search_api_operations_v3 · list_package_versions · get_api_operation_specification · get_document', 'reference://apihub-call-order', 'template://root-cause-report'],
+        input: 'defect-report.md; the suspect chain and its Groovy sidecars; the environment file.',
+        output: 'root-cause-report.md: expected baseline, call tree, first divergence, ONE root cause (element, field or line, mechanism), boundary class, hypothesis tested, confidence, blast radius; header "Diagnosis approval: PENDING".',
+        text: 'Four phases: investigation (baseline, error signature, recent changes and contract drift, the call tree down every chain-call-2 and up through find_callers, every script and mapping read, runtime evidence by the business key, APIHub contract analysis), pattern analysis (a working example of the same element), one hypothesis, diagnosis boundary (evidenced, DERIVED or OPEN). The message ends with the request to reply "Root cause accepted"; no fix is proposed here.',
+        reads: [`${T}/defect-report.md`, '{chainsRoot}/<id>/ chain and sidecars', 'sessions and attachments', 'APIHub specification'],
+        writes: [[`${T}/root-cause-report.md`, 'the proven cause; BF03 plans from it after the user accepts it', 'keep']] },
+      { id: 'boundary', col: 1, row: 6, kind: 'decision', title: 'One cause, inside the chain?', who: 'boundary class · evidence',
+        text: 'Exactly one boundary class. TARGET_SYSTEM or UPSTREAM_CALLER: the fix is outside the chain. Evidence cannot support one hypothesis (ERR-BF-021) or it rests on an unresolved call-tree branch (ERR-BF-023): gather the listed data first.', reads: [], writes: [] },
+      { id: 'outside', col: 0, row: 6, kind: 'end', fail: true, title: 'Stop: fix is outside', who: 'ERR-BF-022', state: 'stopped',
+        text: 'A failure in the called system or the caller of the chain is fixed outside the chain: report the owning system and stop. BF03 never plans a chain change from it.', reads: [], writes: [] },
+      { id: 'insufficient', col: 3, row: 6, kind: 'end', title: 'Insufficient evidence', who: 'ERR-BF-021 · ERR-BF-023',
+        text: 'The report says "insufficient evidence" and lists the specific data to gather (logs, trace, configuration). Diagnosis resumes when the user provides it.', reads: [], writes: [] },
+      { id: 'accept', col: 1, row: 7, kind: 'user', title: 'Root cause accepted', who: 'diagnosis approval (stop 1)', state: 'diagnosis accepted',
+        text: 'The user replies "Root cause accepted" (or an explicit equivalent). Even with high confidence or screenshots the gate is not skipped.', reads: [`${T}/root-cause-report.md`], writes: [] },
+      { id: 'bf03', col: 1, row: 8, kind: 'agent', title: 'BF03 Fix plan', who: 'cip-conf-fix-planner', state: 'BF03 fix plan PENDING',
+        skill: ['cip-conf-fix-planner', 'cip-utility-vendor-sp-writing-plans'],
+        tools: ['knowledge_get [GA-03, AP-20, AP-21, AP-22]', 'find_callers', 'find_operation_usage {integrationOperationId}', 'compare_specification', 'create_system (contract drift)', 'template://fix-plan'],
+        input: 'The accepted root-cause report; language-version from the environment file.',
+        output: 'fix-plan.md: one change before → after, the json planned-changes block (elementId, action, fields, reason), fix placement, blast radius, numbered steps with owning skills, verification, rollback, "Approval: PENDING"; last line "If you agree, reply **Agree** or **Execute fix** to proceed."',
+        text: 'Only the lines the proven cause needs (litmus test per line); optional observations go under "Out of scope". The fix sits at the defect site, the shared chain when several entry points reach it. Contract drift: the change unit is the system (re-import with create_system, then one row per element compare_specification lists). Nothing outside docs/<ticket>/ changes.',
+        reads: [`${T}/root-cause-report.md`], writes: [[`${T}/fix-plan.md`, 'the plan, Approval: PENDING', 'keep']] },
+      { id: 'escalate', col: 0, row: 8, kind: 'end', fail: true, title: 'No safe fix to plan', who: 'ERR-BF-030 · ERR-BF-031 · 3 failed fixes', state: 'stopped',
+        text: 'Root cause "insufficient evidence" (ERR-BF-030); the only correct fix needs a language-version upgrade (ERR-BF-031); three or more earlier fixes failed: no fourth fix, escalate to an architecture discussion.', reads: [], writes: [] },
+      { id: 'agree', col: 1, row: 9, kind: 'user', title: 'Agree / Execute fix', who: 'fix approval (stop 2)', state: 'Approval: APPROVED',
+        text: 'In this thread, after the plan was shown. The planner then writes "Approval: APPROVED" and hands over to the executor.', reads: [`${T}/fix-plan.md`], writes: [[`${T}/fix-plan.md`, 'Approval: APPROVED', 'keep']] },
+      { id: 'preflight', col: 1, row: 10, kind: 'decision', title: 'Chain edit allowed?', who: 'pre-flight block (ERR-BF-043)',
+        text: 'Before any edit, write or delete on a chain path the agent pastes the block: BF stage, ticket, defect-report.md yes/no, root-cause-report.md yes/no and diagnosis approved, fix-plan.md and its Approval, "Execute fix" said, "Chain edit allowed: yes|no".', reads: [`${T}/`], writes: [] },
+      { id: 'refuse', col: 0, row: 10, kind: 'end', fail: true, title: 'Refused: stage missing', who: 'ERR-BF-040 · ERR-BF-043',
+        text: 'Chain edit allowed: no. Continue the diagnosis or ask for the missing approval; no edit.', reads: [], writes: [] },
+      { id: 'bf04', col: 1, row: 11, kind: 'agent', title: 'BF04 Apply the fix', who: 'cip-conf-fix-executor', state: 'BF04 APPLIED',
+        skill: ['cip-conf-fix-executor'],
+        tools: ['update_element {chainId, elementId, body: {properties}}', 'create_element {chainId, type, element, after | before | inside}', 'update_element {chainId, elementId, remove: true}', 'check_fix_preservation {before, after, planned}', 'template://fix-trace'],
+        input: 'The approved fix-plan.md; the placed chain and its sidecars; language-version.',
+        output: 'The patched chain, edited in place and validated before writing; fix-trace.md with Status APPLIED and the preservation verdict.',
+        text: 'First a byte-for-byte copy of the chain and its sidecars (the rollback point and the "before" of check_fix_preservation). Then one call per planned change, only the properties the plan changes; the owning generator runs for each. A refusal stops at that step (no editing around it). No renames, fallbacks, helper blocks or hardening; language-version unchanged. Preservation FAIL is ERR-BF-045.',
+        reads: [`${T}/fix-plan.md`, '{chainsRoot}/<id>/'],
+        writes: [['target/<ticket>/pre-fix/<chainId>/', 'pre-fix copy, once per ticket, never overwritten', 'temp'],
+                 ['chains/<id>/<chain file> + sidecars', 'the patched chain, in place', 'project'],
+                 [`${P}/changes.md`, 'one line per change; plan status changed when built from a plan', 'keep'],
+                 [`${T}/fix-trace.md`, 'before → after, elements changed, version, preservation verdict, Dev testing PLANNED, rollback', 'keep']] },
+      { id: 'bf05', col: 1, row: 12, kind: 'agent', title: 'BF05 Verify: failing → passing', who: 'cip-tool-fix-verifier · runtime test gate', state: 'BF05 VERIFIED',
+        skill: ['cip-tool-fix-verifier', 'cip-tool-chain-log-level-change', 'cip-utility-dev-build / cip-utility-dev-deploy (test deploys)'],
+        tools: ['check_fix_preservation', 'compare_specification (after contract drift)', 'validate_chain {omContract?}', 'catalog://chains/<id>/logging', 'update_logging_properties', 'run_http_chain_test', 'test_scheduler_chain', 'invoke_http_chain', 'catalog://chains/<id>/sessions'],
+        input: 'defect-report.md, root-cause-report.md, fix-trace.md, the patched chain, the environment file, the session log payload.',
+        output: 'verification-report.md: preservation PASS, pre-fix REPRODUCED, post-fix RESOLVED (stubbed: true for triggers other than HTTP and scheduler).',
+        text: 'Preservation first: FAIL ends BF05. The pre-fix replay reproduces the symptom on the chain as deployed; the patched chain is packed and deployed to the test stand; the post-fix replay repeats the same invocation. Every replay runs inside the runtime test gate: logging backed up, DEBUG set on the environment, invoke, session read, logging (and cron) restored in finally. An upstream service-call that blocks the test gets temporary mocks, removed when the leg ends.',
+        reads: [`${T}/*.md`, '.tmp/environments/<name>.yaml', 'chain-sessions-<chainId>-*.json'],
+        writes: [[`${T}/verification-report.md`, 'pre-fix and post-fix verdicts with session evidence', 'keep'],
+                 [`${T}/fix-trace.md`, 'Dev testing filled; Status VERIFIED on RESOLVED; mocks ACTIVE → REMOVED', 'keep'],
+                 ['target/<ticket>/logging-backup-<chainId>.json', 'logging level before the test', 'temp'],
+                 ['target/<ticket>/session-<chainId>.json', 'the saved session', 'temp'],
+                 ['target/<ticket>/scheduler-backup-<chainId>.json', 'original cron (scheduler chains)', 'temp']] },
+      { id: 'resolved', col: 1, row: 13, kind: 'decision', title: 'RESOLVED?', who: 'post-fix verdict',
+        text: 'RESOLVED with no new failure goes on. Not resolved: the root cause was not the one proven; back to BF02.', reads: [], writes: [] },
+      at(VALIDATE, { id: 'validate', col: 1, row: 14, title: 'Validate (BF05)', state: 'BF05 VERIFIED' }),
+      { id: 'bf06', col: 1, row: 15, kind: 'agent', title: 'BF06 Build and deploy', who: 'cip-utility-dev-build · cip-utility-dev-deploy', state: 'BF06 deployed',
+        skill: ['cip-utility-dev-build', 'cip-utility-dev-deploy'],
+        tools: ['create_deployment_manifest', 'create_chains_archive · create_services_archive (2024)', 'import_chains · import_services · get_deployment_status (2024)', 'check_preflight · mvn package · git push (2026)'],
+        input: 'The validated patched chain.', output: 'The fix deployed: DEPLOYED with unsavedChanges false (2024) or the pipeline green (2026).',
+        text: 'Same build and deploy as in the implementation flow (see its steps for the details and files).', reads: [],
+        writes: [['.tmp/dev-builds/<ticket>/chains.zip', '2024 family archive', 'temp'], ['.tmp/cip/chain-import-<time>.json', 'import record', 'temp']] },
+      { id: 'close', col: 1, row: 16, kind: 'user', title: 'How to close the ticket?', who: 'ask before any Jira write',
+        tools: ['jira_get_transitions (right before the transition)', 'jira comment / transition'],
+        text: 'The user chooses: a comment, a comment and a transition, or nothing. Transitions are read only right before they are used.', reads: [], writes: [] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'inrepo', 'bugfix'], ['inrepo', 'nochain', 'no'], ['inrepo', 'ready', 'yes'], ['ready', 'known', 'escape hatch'], ['ready', 'bf01'], ['bf01', 'bf02'], ['bf02', 'boundary'],
+      ['boundary', 'outside', 'outside'], ['boundary', 'insufficient', 'not proven'], ['insufficient', 'bf02', 'more evidence', 'loop'], ['boundary', 'accept', 'one cause'],
+      ['known', 'bf03', '', 'side'], ['accept', 'bf03'], ['bf03', 'escalate', 'no safe fix'], ['bf03', 'agree'], ['agree', 'preflight'], ['preflight', 'refuse', 'no'], ['preflight', 'bf04', 'yes'],
+      ['bf04', 'bf05'], ['bf05', 'resolved'], ['resolved', 'bf02', 'not resolved', 'loop'], ['resolved', 'validate', 'yes'], ['validate', 'bf06', 'gate PASS'], ['bf06', 'close'],
+    ],
+    pathNodes: {
+      full: ['req', 'route', 'inrepo', 'nochain', 'ready', 'bf01', 'bf02', 'boundary', 'outside', 'insufficient', 'accept', 'bf03', 'escalate', 'agree', 'preflight', 'refuse', 'bf04', 'bf05', 'resolved', 'validate', 'bf06', 'close'],
+      skip: ['req', 'route', 'inrepo', 'nochain', 'ready', 'known', 'bf03', 'escalate', 'agree', 'preflight', 'refuse', 'bf04', 'bf05', 'resolved', 'validate', 'bf06', 'close'],
+    },
+  },
+
+  migration: {
+    name: 'Migration: MG01-MG11',
+    intro: 'Migrate, deprecate or upgrade an element or chain; today dbaas → Extended Entity Service (EES) service-call on 2024-family chains. Rule cip-migration-gate: discover first, plan second, edit third; no replacement without an approved migration plan. Files go to docs/migration/<ticket>/.',
+    states: MG_STATES, statesLabel: 'Migration stage · docs/migration/<ticket>/',
+    bands: [{ from: 9, to: 18, label: 'MG03 cip-conf-mig-executor runs MG04-MG08b and the human gates · never call the delegates yourself' }],
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Migration request', who: 'User in chat',
+        input: 'A ticket, the DDL service ids, optionally one chain id; the project abbreviation, EES application id, OAS path.', text: 'Replace dbaas with EES/SCS/QES, move a table or sequence to EES, NiFi load for a migrated entity.', reads: [], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which pipeline?', who: 'rule cip-pipeline-routing',
+        skill: ['rule cip-pipeline-routing', 'rule cip-migration-gate'], output: 'Pipeline: migration; evidence: "<words>"; stage: MG01.',
+        text: 'Hard stops: no write to chains/**, satellite/chains/**, services/**, ees/**, objectsToDelete/** before the inventory, plan and approval exist (ERR-MG-080); "Migrate X" is not an approval. An inventory marked blocked, inferred, guessed, 401 or "scope from branch" does not count (ERR-MG-084). Edits made before are a retrofit (ERR-MG-081). Escape hatch: "skip discovery" or an attached approved migration-plan.md skips MG01-MG02.', reads: ['request', 'ticket'], writes: [] },
+      { id: 'inrepo', col: 1, row: 2, kind: 'decision', title: 'Chains in the repository?', who: 'resolve_config_roots',
+        tools: ['resolve_config_roots {workspaceRoot}'], text: 'Each scoped chain must exist under {chainsRoot}/{chainId}/; never fetched from CIP.', reads: ['{chainsRoot}/'], writes: [] },
+      { id: 'nochain', col: 0, row: 2, kind: 'end', fail: true, title: 'Stop: add the chain', who: 'ERR-MG-020', text: 'Ask the user to add the chain.', reads: [], writes: [] },
+      at(READY, { id: 'ready', col: 1, row: 3 }),
+      { id: 'mg01', col: 1, row: 4, kind: 'agent', title: 'MG01 Inventory', who: 'cip-tool-mig-scanner', state: 'MG01 inventory',
+        skill: ['cip-tool-mig-scanner'], tools: ['knowledge_get [LAN-DBA-OVE-01, DEP-005]', 'resolve_config_roots', 'template://migration-inventory'],
+        input: 'TMS ticket id, DDL service ids (default all), one chain id (default all), workspaceRoot.',
+        output: 'migration-inventory.md: per dbaas element chain, element, SQL file, detected operations, blockers; summary counts; language-version per chain; DDL service folders; Status.',
+        text: 'Database services are the folders under servicesRoot that hold .sql files. Each SQL is classified (INSERT, SELECT, UPDATE, DELETE, nextval, RESTART); ERROR multi-DML and UPSERT, WARNING unknown, service-missing, sql-missing. It proposes no replacement and edits nothing else.',
+        reads: ['{chainsRoot}/**/chain-*.yaml', '{servicesRoot}/<ddl>/*.sql, service-*.yaml', '.tmp/environments/<name>.yaml'],
+        writes: [[`${M}/migration-inventory.md`, 'the scope MG02 plans from', 'keep']] },
+      { id: 'blockers', col: 1, row: 5, kind: 'decision', title: 'Anything to migrate?', who: 'Status · ERROR blockers',
+        text: 'No dbaas element in scope: ERR-MG-010 (Status INFO, nothing to migrate). ERROR blockers without the user’s override in their words: ERR-MG-030.', reads: [`${M}/migration-inventory.md`], writes: [] },
+      { id: 'stopb', col: 0, row: 5, kind: 'end', fail: true, title: 'Stop', who: 'ERR-MG-010 · ERR-MG-030', state: 'PARTIAL / FAILED', text: 'Report the inventory status or the blockers; plan nothing.', reads: [], writes: [] },
+      { id: 'mg02', col: 1, row: 6, kind: 'agent', title: 'MG02 Migration plan', who: 'cip-conf-mig-plan-author', state: 'MG02 plan',
+        skill: ['cip-conf-mig-plan-author', 'cip-utility-vendor-sp-writing-plans (optional form)'], tools: ['knowledge_get [DEP-005]', 'template://migration-plan'],
+        input: 'The inventory; project abbreviation, TMS ticket, EES application id, OAS path.',
+        output: 'migration-plan.md: scope, replacement matrix (element, chain, EES operation, entity), human gates, numbered steps with owning skills (MG04 … MG11), rollback, verification, expected REPLACEME items; last line "If you agree, reply **Agree** or **Execute migration** to proceed."',
+        text: 'UPDATE and DELETE get a preceding searchExtendedEntities; a .sql hook becomes a Groovy EES JSON builder; the DB service folder becomes an EES catalog entry and is removed after MG06; a UUID-shaped replacement id is the successor. A correct migration that needs a language-version upgrade: ERR-MG-031.',
+        reads: [`${M}/migration-inventory.md`], writes: [[`${M}/migration-plan.md`, 'the plan the executor walks', 'keep']] },
+      { id: 'agree', col: 1, row: 7, kind: 'user', title: 'Agree / Execute migration', who: 'the one approval stop', state: 'Plan approval',
+        text: 'In this thread after the plan was shown. The plan header gets "Plan approval: <the words>".', reads: [], writes: [[`${M}/migration-plan.md`, 'Plan approval line', 'keep']] },
+      { id: 'mg03', col: 1, row: 8, kind: 'agent', title: 'MG03 Start the executor', who: 'cip-conf-mig-executor', state: 'trace IN_PROGRESS',
+        skill: ['cip-conf-mig-executor', 'cip-utility-vendor-sp-executing-plans (step discipline)'], tools: ['knowledge_get [DEP-005]', 'list_skills (the six cip-conf-mig-dbaas-ees-* delegates)', 'list_candidate_elements {languageVersion}', 'template://migration-trace'],
+        input: 'The approved plan; language-version.', output: 'The trace with Status IN_PROGRESS and the recovery point (the git commit before the first change).',
+        text: 'Not approved: ERR-MG-040, nothing edited. A delegate missing: ERR-MG-042. A step that adds a type the language version lacks: ERR-MG-041, back to MG02. Each finished step becomes a trace row (DONE, files changed, notes).',
+        reads: [`${M}/migration-plan.md`], writes: [[`${M}/migration-trace.md`, 'one row per plan step; never packaged', 'keep']] },
+      { id: 'mg04', col: 1, row: 9, kind: 'stagebox', title: 'MG04 EES config', who: 'cip-conf-mig-dbaas-ees-config',
+        skill: ['cip-conf-mig-dbaas-ees-config'], tools: ['scripts/generate_ees_config.mjs --ddl --project --ticket --ees-app-id --repo-root --output-dir ees --report'],
+        input: 'The DDL SQL of each deprecated database service.', output: 'One entity JSON per table and sequence; the BSSCM quartet for table entities; the report with type-mapping deviations.',
+        reads: ['{servicesRoot}/<ddl>/*.sql'],
+        writes: [['ees/entities/<abbr>.int.<table>.json', 'entity per table and per sequence', 'project'],
+                 ['ees/configItems.json, extended-entity-service_metamodel.json, targets.json, targetsByConfigItem.json', 'BSSCM config quartet (table entities only)', 'project'],
+                 [`${M}/ees_create_config_report.md`, 'entities, deviations, cross-reference', 'keep']] },
+      { id: 'bsscm', col: 1, row: 10, kind: 'user', title: 'Human gate: BSSCM saved', who: 'table entities only',
+        text: 'The user saves the BSSCM response. Sequences are not registered in BSSCM, so a sequence-only scope has no such gate.', reads: [], writes: [] },
+      { id: 'oas', col: 1, row: 11, kind: 'user', title: 'Human gate: OAS path', who: 'when the plan names it', text: 'The user confirms the Extended Entity Management OAS path.', reads: [], writes: [] },
+      { id: 'mg05', col: 1, row: 12, kind: 'stagebox', title: 'MG05 EES service catalog', who: 'cip-conf-mig-dbaas-ees-service',
+        skill: ['cip-conf-mig-dbaas-ees-service'], tools: ['resolve_config_roots', 'scripts/create_ees_service.mjs --report'],
+        output: 'The EES catalog folder and ees-catalog-manifest.json (ids and operation ids MG06 binds to).',
+        reads: ['the OAS file', 'ees/entities/*.json'],
+        writes: [['{servicesRoot}/<folder>/', 'service, specification group, specification, OAS under resources/', 'project'],
+                 ['{servicesRoot}/<folder>/ees-catalog-manifest.json', 'integrationSystemId, group and specification ids, operations, externalSequenceApi', 'project'],
+                 [`${M}/ees_service_catalog_report.md`, 'catalog ids, operation bindings, missing operations', 'keep']] },
+      { id: 'mg06', col: 1, row: 13, kind: 'stagebox', title: 'MG06 Replace dbaas', who: 'cip-conf-mig-dbaas-ees-chain-replacer',
+        skill: ['cip-conf-mig-dbaas-ees-chain-replacer'], tools: ['scripts/replace_dbaas_in_chains.mjs --report'],
+        output: 'Each dbaas element becomes a service-call bound to the manifest ids; each SQL file is renamed to the element’s script-before hook.',
+        reads: ['ees-catalog-manifest.json', 'chain files'],
+        writes: [['chains/<id>/chain-<id>.yaml', 'patched in place', 'project'],
+                 ['chains/<id>/script-before-<id>.groovy', 'renamed from the SQL file (converted in MG07)', 'project'],
+                 ['chains/<id>/script-200..299-<id>.groovy', 'stubs for MG07', 'project'],
+                 [`${M}/ees_replace_in_chains_report.md`, 'per element actions and status; Manual Follow Up (REPLACEME)', 'keep']] },
+      { id: 'delegfail', col: 2, row: 13, kind: 'end', fail: true, title: 'A delegate failed', who: 'ERR-MG-043', state: 'PARTIAL / FAILED',
+        text: 'Stop, mark the trace PARTIAL or FAILED, keep it, remove no folder. Applies to every delegate of MG04-MG08b.', reads: [], writes: [[`${M}/migration-trace.md`, 'Status PARTIAL or FAILED', 'keep']] },
+      { id: 'mg07', col: 1, row: 14, kind: 'stagebox', title: 'MG07 Convert the scripts', who: 'cip-conf-mig-dbaas-ees-script-converter',
+        skill: ['cip-conf-mig-dbaas-ees-script-converter'], tools: ['scripts/convert_sql_scripts.mjs (Pass A)', 'scripts/verify_downstream_response_adapters.mjs (Pass B)'],
+        text: 'Pass A: the SQL becomes // comments followed by the EES request the service-call sends. Pass B: the agent adapts the mappers and scripts downstream of each getNextValue call to the EES response shape; the script verifies them.',
+        reads: ['script-before-<id>.groovy'],
+        writes: [['chains/<id>/script-before-<id>.groovy', 'converted EES request builders', 'project'],
+                 [`${M}/ees_script_content_report.md`, 'Pass A conversions, Manual Follow Up', 'keep'],
+                 [`${M}/ees_response_adaptation_report.md`, 'Pass B result', 'keep']] },
+      { id: 'mg08', col: 1, row: 15, kind: 'stagebox', title: 'MG08 Add search calls', who: 'cip-conf-mig-dbaas-ees-additional-elements',
+        skill: ['cip-conf-mig-dbaas-ees-additional-elements'], tools: ['scripts/add_additional_elements.mjs'],
+        text: 'Before each patch, put or delete EES call it inserts a searchExtendedEntities service-call with its two script hooks and rewires the dependencies.',
+        reads: ['chain files'], writes: [['chains/<id>/chain-<id>.yaml + hooks', 'search elements inserted', 'project'], [`${M}/ees_additional_elements_report.md`, 'insertions, Manual Follow Up', 'keep']] },
+      { id: 'nifiq', col: 1, row: 16, kind: 'decision', title: 'NiFi in scope?', who: 'plan scope: entity tables', text: 'Only when the plan has a NiFi data-migration step with entity tables.', reads: [], writes: [] },
+      { id: 'mg08b', col: 2, row: 17, kind: 'stagebox', title: 'MG08b NiFi templates', who: 'cip-conf-mig-dbaas-ees-nifi',
+        skill: ['cip-conf-mig-dbaas-ees-nifi'], tools: ['scripts/migrate_nifi_table.mjs'],
+        text: 'Copies the seed process group of the bundled NiFi template once per entity table, so NiFi writes the rows to EES through the migration write API.',
+        writes: [['target/<ticket>/nifi/dbaas_template.xml, dbaas_v<k>.xml', 'the XML a human uploads', 'temp'], [`${M}/nifi-handoff-report.md`, 'TARGET_IDS for db-registration.sh', 'keep']], reads: [] },
+      { id: 'nifih', col: 2, row: 18, kind: 'user', title: 'Human gate: NiFi handoff', who: 'copy XML · update TARGET_IDS',
+        text: 'The user copies target/<ticket>/nifi/* into the NiFi jobs repository and updates TARGET_IDS.', reads: [], writes: [] },
+      { id: 'remove', col: 1, row: 19, kind: 'agent', title: 'Remove old service folders', who: 'cip-conf-mig-executor', state: 'trace IN_PROGRESS',
+        tools: ['find_project_entry {ddl id}', 'resolve_config_roots'],
+        text: 'Removes {servicesRoot}/<ddl-id>/ only when MG06 is DONE for every scoped chain, the DDL id is in scope, no chain outside the scope still uses it and the recovery point is in the trace; otherwise a WARN row.',
+        reads: [], writes: [['{servicesRoot}/<ddl-id>/', 'removed (deprecated database service)', 'project']] },
+      { id: 'trace', col: 1, row: 20, kind: 'agent', title: 'Finish the trace', who: 'cip-conf-mig-executor', state: 'trace APPLIED',
+        output: 'Status APPLIED, PARTIAL or FAILED; files changed, REPLACEME items, manual follow-ups, human gates, validator pointer (NOT RUN until MG09).',
+        text: 'Each MG04-MG08b row names the skill that ran and its files and says DONE only when that skill ran for this ticket. Hand over to MG09 only with APPLIED and MG08b DONE or skipped.',
+        reads: [], writes: [[`${M}/migration-trace.md`, 'final status', 'keep']] },
+      at(VALIDATE, { id: 'mg09', col: 1, row: 21, title: 'MG09 Validate', state: 'MG09 PASS',
+        tools: [...VALIDATE.tools, 'template://migration-validation-report'],
+        text: VALIDATE.text + ' Migration adds ERRORs (ERR-MG-060): a dbaas element left in a scoped chain; a service-call id not in the EES catalog manifest; an MG07 row without Pass A PASS, or without Pass B PASS when getNextValue is used. REPLACEME is a WARNING to list.',
+        writes: [...VALIDATE.writes, [`${M}/validation-report.md`, 'MG09 verdict (template://migration-validation-report)', 'keep']] }),
+      { id: 'mg10', col: 1, row: 22, kind: 'agent', title: 'MG10 Organize, build, deploy', who: 'folder-organizer · dev-build · dev-deploy', state: 'MG10 deployed',
+        skill: ['cip-utility-folder-organizer', 'cip-utility-dev-build', 'cip-utility-dev-deploy', 'cip-tool-deployment-troubleshooter (on failure)'],
+        tools: ['resolve_config_roots', 'create_deployment_manifest', 'create_chains_archive · create_services_archive', 'import_chains · import_services · get_deployment_status', 'template://migration-deploy-report'],
+        text: 'Only after MG09 PASS (ERR-MG-062); the deploy tools do not check services, so validation-report.md is read first. Deploy failed or unsavedChanges true: troubleshooter, then deploy again (ERR-MG-069). The report lists the manual follow-ups: BSSCM backup, EES sequence start values, open REPLACEME.',
+        reads: [`${M}/validation-report.md`],
+        writes: [['.tmp/deployment_configuration/<chainId>/organized-structure.yaml', 'placement manifest of the organizer', 'temp'],
+                 ['.tmp/dev-builds/<ticket>/chains.zip, services.zip', 'the archives', 'temp'],
+                 [`${M}/migration-deploy-report.md`, 'deploy result and manual follow-ups', 'keep']] },
+      { id: 'mg11', col: 1, row: 23, kind: 'agent', title: 'MG11 Runtime verdict', who: 'cip-tool-mig-verifier', state: 'MG11 PASS',
+        skill: ['cip-tool-mig-verifier', 'cip-tool-fix-verifier (its tools)'], tools: ['run_http_chain_test {workspaceRoot, chainId, ticket}', 'test_scheduler_chain {workspaceRoot, chainId, ticket}', 'template://mig-test-report'],
+        text: 'Needs the deploy report (ERR-MG-063). Per chain with an http-trigger or quartz-scheduler; other triggers are STUBBED. The verdict is executionStatus COMPLETED_NORMALLY from the saved session, never an HTTP status (ERR-MG-064); the logging restore is checked. Two verdicts per chain: Deploy gate and MG11 runtime.',
+        reads: [`${M}/migration-deploy-report.md`],
+        writes: [[`${M}/test-report-<chainId>.md`, 'Deploy gate and MG11 runtime verdicts', 'keep'], [`${M}/migration-runtime-report.md`, 'aggregate verdict', 'keep'],
+                 [`${M}/logging-backup-<chainId>.json, session-<chainId>.json`, 'run_http_chain_test evidence (scheduler: under target/<ticket>/)', 'keep']] },
+      { id: 'done', col: 1, row: 24, kind: 'end', title: 'Migration complete', who: 'MG09 PASS + MG10 clean + MG11 PASS', state: 'MG11 PASS',
+        text: 'Complete only when every scoped chain has MG09 PASS, MG10 unsavedChanges false and MG11 PASS.', reads: [], writes: [] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'inrepo', 'migration'], ['inrepo', 'nochain', 'no'], ['inrepo', 'ready', 'yes'], ['ready', 'mg01'], ['mg01', 'blockers'], ['blockers', 'stopb', 'no / blocked'],
+      ['blockers', 'mg02', 'yes'], ['mg02', 'agree'], ['agree', 'mg03'], ['mg03', 'mg04'], ['mg04', 'bsscm'], ['bsscm', 'oas'], ['oas', 'mg05'], ['mg05', 'mg06'], ['mg06', 'delegfail', 'fails'],
+      ['mg06', 'mg07'], ['mg07', 'mg08'], ['mg08', 'nifiq'], ['nifiq', 'mg08b', 'yes'], ['mg08b', 'nifih'], ['nifih', 'remove'], ['nifiq', 'remove', 'no'], ['remove', 'trace'],
+      ['trace', 'mg09', 'APPLIED'], ['mg09', 'mg10', 'PASS'], ['mg10', 'mg11'], ['mg11', 'done'],
+    ],
+  },
+
+  explore: {
+    name: 'Exploring (read-only)',
+    intro: 'Tell me about, explain or analyse an existing chain, or design (reverse-engineer) an existing chain. Exploring never edits a chain, service, ees/, objectsToDelete/ or script; the reverse engineer writes only the IDS, and the human approves it before the implementation pipeline uses it. A request to change, fix or migrate starts that pipeline.',
+    states: null,
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Question about a chain', who: 'User in chat', input: '"What does chain X do?", "score this chain", "is the design still true?", "write the IDS of this chain".', reads: [], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which pipeline?', who: 'rule cip-pipeline-routing', goto: ['change', 'bugfix', 'migration'],
+        skill: ['rule cip-pipeline-routing (Exploring)'], output: 'Pipeline: exploring; stage: read-only.',
+        text: 'A design of an existing chain is exploring; a design for a new or changed chain is implementation.', reads: [], writes: [] },
+      at(READY, { id: 'ready', col: 1, row: 2 }),
+      { id: 'which', col: 1, row: 3, kind: 'decision', title: 'Analyse or recover the IDS?', who: 'scope-chain · reverse-engineer', text: 'Explain or analyse: cip-utility-scope-chain. Design (reverse-engineer) an existing chain that has none: cip-tool-chain-reverse-engineer.', reads: [], writes: [] },
+      { id: 'mode', col: 1, row: 4, kind: 'decision', title: 'Which mode?', who: 'cip-utility-scope-chain',
+        skill: ['cip-utility-scope-chain'], tools: ['knowledge_get [AI-CPSV-GP-01, AI-PKB-GC-04, IC-01..IC-08, GA-01, GA-02, DC-01..DC-03, DP-01..DP-03]'],
+        text: 'quality (default): "assess", "score", "anti-patterns". integration: "what does this chain do", "which services does it call". design: "compare the IDS with the chain", "drift". Both asked: integration first, then quality.', reads: [], writes: [] },
+      { id: 'quality', col: 0, row: 5, kind: 'agent', title: 'Quality mode', who: 'scope-chain · quality',
+        output: 'Chain Analysis Report in the reply: inventory (v1/v2, Designer labels), golden pattern with confidence, violations with rule and severity, anti-patterns, score 0-100.',
+        text: 'Score starts at 100: CRITICAL -15, ERROR -10, WARNING -3, INFO -1. v1Percentage equals the deprecated share the configuration validator reports. Schema findings are not here: the last line points to cip-tool-configuration-validator.',
+        reads: ['the chain file (2024 flat or 2026 content wrapper)'], writes: [] },
+      { id: 'integration', col: 1, row: 5, kind: 'agent', title: 'Integration mode', who: 'scope-chain · integration',
+        tools: ['draw_chain {chainFile, workspaceRoot}', 'find_project_entry {integrationSystemId}', 'template://integration-view'],
+        output: 'Integration View Report (fourteen IC-08 headings): entry points, flow, service calls (Internal/External), other senders, chain calls, messaging, transformations, error handling, exit points, summary, unknowns.',
+        text: 'Reads only the chain, the chains it reaches, its scripts, services and specifications, and the Project Index. Every claim cites evidence; gaps go under Unknowns.',
+        reads: ['chain file and sidecars', 'services and specifications', 'Project Index'], writes: [] },
+      { id: 'design', col: 2, row: 5, kind: 'agent', title: 'Design mode', who: 'scope-chain · design',
+        tools: ['find_project_entry', 'list_candidate_elements', 'template://ids (headings)'], output: 'Design Comparison Report: eight DC-01 items, each fact classified (DC-02), an owner per open question (DC-03).',
+        reads: ['the IDS (docs/ids)', 'the chains it names'], writes: [['docs/reports/design-compare-<ids-name>.md', 'drift between the IDS and the chain', 'keep']] },
+      { id: 're', col: 3, row: 4, kind: 'agent', title: 'List the chains', who: 'cip-tool-chain-reverse-engineer',
+        skill: ['cip-tool-chain-reverse-engineer'], tools: ['knowledge_get [IC-02, IC-04, IC-05, IC-07]', 'find_callers', 'list_chain_files'],
+        input: 'A chain file, a chain id or a folder of chains; workspaceRoot.', output: 'Per chain: entry points, callers and every file with its kind (unreferenced files reported apart).', reads: ['chain files and sidecars'], writes: [] },
+      { id: 'reint', col: 3, row: 5, kind: 'agent', title: 'Integration view per chain', who: 'scope-chain (integration) · list_candidate_elements',
+        skill: ['cip-utility-scope-chain (mode: integration)'], tools: ['list_candidate_elements {role, workspaceRoot}'], output: 'The Integration View Report and the candidate menu per role.', reads: [], writes: [] },
+      { id: 'rewrite', col: 3, row: 6, kind: 'agent', title: 'Write the IDS', who: 'template://ids',
+        tools: ['template://ids'], text: 'Section by section, recording only what the chain shows; absent intent is a Questions row. No value copied from an environment or a secret.',
+        reads: [], writes: [['docs/ids/<chain-name>-ids.md', 'the recovered IDS', 'keep']] },
+      { id: 'recheck', col: 3, row: 7, kind: 'server', title: 'Check the IDS', who: 'read_design (no action) · idsFindings',
+        tools: ['read_design {documentFile: "docs/ids/<chain-name>-ids.md", workspaceRoot}'], output: 'idsFindings: diagram kind and autonumber, the Source row, Owner and Status per question, Data Mapping per Process Steps row.',
+        text: 'Writes nothing; fix each finding in the file and call again until none is left.', reads: ['docs/ids/<chain-name>-ids.md'], writes: [] },
+      { id: 'reapprove', col: 3, row: 8, kind: 'user', title: 'The human reviews the IDS', who: 'reply: path + open questions', goto: ['impl'],
+        text: 'Only after the human approves it may cip-conf-design-planner use it (gate step 4). To compare it with the chain later, use the design mode.', reads: [], writes: [] },
+      { id: 'migplanner', col: 0, row: 6, kind: 'agent', title: 'Remediation plan', who: 'cip-conf-mig-planner',
+        skill: ['cip-conf-mig-planner'], tools: ['knowledge_query (DEP-* replacement)', 'validate_chain (deprecatedElements before and after)', 'find_system_usage · find_operation_usage · find_callers'],
+        input: 'The Chain Analysis Report.', output: 'Migration Plan in the reply: phases Security, Structure, Configuration, Quality; steps with what, how, effort, risk, test; target score.',
+        text: 'Changes no file. To apply it, the user starts the implementation pipeline for a change to an existing chain.', reads: [], writes: [] },
+      { id: 'apply', col: 0, row: 7, kind: 'end', title: 'Apply: change flow', who: 'implementation (change a placed chain)', goto: ['change'], text: 'Each remediation step becomes a change to the placed chain.', reads: [], writes: [] },
+      { id: 'ireport', col: 1, row: 6, kind: 'end', title: 'Report in the reply', who: 'no file written', text: 'The analysis is answered in chat; only the design mode and the reverse engineer write a file.', reads: [], writes: [] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'ready', 'exploring'], ['ready', 'which'], ['which', 'mode', 'analyse'], ['which', 're', 'recover the IDS'],
+      ['mode', 'quality', 'quality'], ['mode', 'integration', 'integration'], ['mode', 'design', 'design'], ['quality', 'migplanner', 'how to fix?'], ['migplanner', 'apply'],
+      ['integration', 'ireport'], ['re', 'reint'], ['reint', 'rewrite'], ['rewrite', 'recheck'], ['recheck', 'rewrite', 'idsFindings', 'loop'], ['recheck', 'reapprove', 'clean'],
+    ],
+  },
+
+  runtime: {
+    name: 'Runtime test and deploy',
+    intro: 'Test a deployed chain (invoke, runtime test, post-deploy verify, MG11) or deploy, re-import, verify a deploy or troubleshoot a stuck upload: rows of the selection table that run in any pipeline or none. The runtime test gate is mandatory for every chain test on an environment.',
+    states: TEST_STATES, statesLabel: 'Runtime test gate · catalog logging level and the session', estates: DEPLOY_STATES, estatesLabel: 'Deploy state',
+    nodes: [
+      { id: 'req', col: 1, row: 0, kind: 'user', title: 'Test or deploy request', who: 'User in chat', input: '"deploy", "re-import", "test the chain", "invoke it", "verify on the stand", "retry the test".', reads: [], writes: [] },
+      { id: 'route', col: 1, row: 1, kind: 'decision', title: 'Which row?', who: 'rule cip-pipeline-routing',
+        text: 'Test a deployed chain: skill cip-tool-fix-verifier, before the first invoke. Deploy: skill cip-utility-dev-deploy; never read import/status.', reads: [], writes: [] },
+      { id: 'env', col: 1, row: 2, kind: 'server', title: 'Environment check', who: 'check_environment · environment file',
+        tools: ['check_environment {workspaceRoot, environment}', 'render_environment_file {workspaceRoot, template, name}'], estate: 'manifest',
+        input: '.tmp/environments/<name>.yaml: public-gateway-url, tenant, credentials.login, credentials.password; optional url, private-gateway-url, url-proxy-*, tls-insecure.',
+        output: 'ok, or ENVIRONMENT_INCOMPLETE naming each placeholder key; warnings shown to the user.',
+        text: 'Credentials are never tool inputs and never searched for by the agent; the server’s CIP_* variables override the file. A field still holding a placeholder is a question to the user.', reads: ['.tmp/environments/<name>.yaml'], writes: [] },
+      { id: 'what', col: 1, row: 3, kind: 'decision', title: 'Deploy or test?', who: 'the request', text: 'A pack-and-deploy followed by a test runs both, deploy first.', reads: [], writes: [] },
+      at(BUILD, { id: 'dbuild', col: 0, row: 4, estate: 'archived / committed' }),
+      { id: 'dimport', col: 0, row: 5, kind: 'server', title: 'Import or push', who: 'import_chains · import_services · git push', estate: 'imported / pushed',
+        skill: ['cip-utility-dev-deploy'], tools: ['import_chains {workspaceRoot, environment, zipFile}', 'import_services {workspaceRoot, environment, zipFile}', 'git push (2026)'],
+        text: 'A 202 is accepted, not applied. Leave waitSeconds out and prove the deploy separately. Chains packed in another repository: import with workspaceRoot = the repository that holds .tmp/environments/.',
+        reads: ['.tmp/dev-builds/<ticket>/*.zip'], writes: [['.tmp/cip/chain-import-<time>.json, .tmp/cip/service-import-<time>.json', 'import records', 'temp']] },
+      { id: 'dprove', col: 0, row: 6, kind: 'server', title: 'Prove the deploy', who: 'get_deployment_status {chainId, snapshotAfter}', estate: 'DEPLOYED / pipeline green',
+        tools: ['get_deployment_status {chainId, snapshotAfter: <requestedAtMs>}', 'catalog://chains/{chainId}/deployments', 'create_snapshot'],
+        text: 'Per chain until deployed: true with unsavedChanges false. 2026: the downstream pipeline green. A deploy gate is not a runtime test.', reads: [], writes: [['.tmp/cip/diagnosis/<chainId>.json', 'appended verdicts', 'temp']] },
+      { id: 'ddiag', col: 0, row: 7, kind: 'end', fail: true, title: 'Diagnose a failed deploy', who: 'diagnose_deployment · troubleshooter', estate: 'deploy failed',
+        skill: ['cip-tool-deployment-troubleshooter'], tools: ['diagnose_deployment', 'catalog://chains/{chainId}/deployments (runtime.states[*].error)'],
+        text: 'deploy failed: report the snapshot error text. deploy incomplete: read podLogs first; do not import again until the logs name the cause. rejected: httpStatus and body. Fix the file, validate, import again; never write to the catalog directly.', reads: ['.tmp/cip/diagnosis/<chainId>.json'], writes: [] },
+      { id: 'gate', col: 2, row: 4, kind: 'server', title: 'Logging gate', who: 'catalog logging · update_logging_properties', state: 'DEBUG set',
+        skill: ['cip-tool-fix-verifier', 'cip-tool-chain-log-level-change'], tools: ['Keycloak password grant (token)', 'catalog://chains/<id>/logging', 'update_logging_properties'],
+        text: 'GET the logging level on the environment, back it up, SET DEBUG, then invoke (ERR-TEST-001). Chain YAML logging fields do not count above 24.3 (ERR-LOG-001). Sessions exist only with DEBUG set before the invoke (ERR-MG-072).',
+        reads: ['.tmp/environments/<name>.yaml'], writes: [['target/<ticket>/logging-backup-<chainId>.json', 'the level to restore (docs/migration/<ticket>/ when that folder exists)', 'temp']] },
+      { id: 'trig', col: 2, row: 5, kind: 'decision', title: 'Which trigger?', who: 'from the chain file only', text: 'http-trigger: HTTP replay on this chain’s contextPath. quartz-scheduler: scheduler test. chain-trigger-2 only: through the caller’s chain-call-2, or stub. Anything else (kafka, sds, sftp): stub.', reads: ['{chainsRoot}/<id>/ chain file'], writes: [] },
+      { id: 'http', col: 1, row: 6, kind: 'server', title: 'HTTP replay', who: 'run_http_chain_test · invoke_http_chain', state: 'invoked',
+        tools: ['run_http_chain_test {workspaceRoot, chainId, body | bodyFile, pathParameters, ticket}', 'invoke_http_chain {workspaceRoot, chainId, body, routePrefix: "cip-routes"}'],
+        text: 'The gateway follows externalRoute: true → public-gateway-url/cip-routes/<contextPath>; false or absent → the private gateway (ERR-MG-075). Payload preferably from the Jira session log. run_http_chain_test does DEBUG, invoke, session and restore in one call.',
+        reads: ['chain-sessions-<chainId>-*.json'], writes: [['target/<ticket>/session-<chainId>.json', 'the saved session', 'temp']] },
+      { id: 'sched', col: 2, row: 6, kind: 'server', title: 'Scheduler test', who: 'test_scheduler_chain', state: 'invoked',
+        tools: ['test_scheduler_chain {workspaceRoot, chainId, testCron: "0 * * * * ?", skipDeploy?, sessionId?}'],
+        text: 'Backs up the cron, deploys a 1-minute cron from a staged copy, waits 60 s, polls sessions every 10 s (300 s timeout), verdict from executionStatus COMPLETED_NORMALLY, then restores cron and logging. Takes two minutes or more: use skipDeploy, then sessionId.',
+        reads: [], writes: [['target/<ticket>/scheduler-backup-<chainId>.json', 'original cron, never committed as 1-minute', 'temp'], ['target/<ticket>/staging/chains/<chainId>/', 'staged test copy', 'temp'], ['target/<ticket>/verification-report-<chainId>.md', 'the scheduler verdict', 'temp']] },
+      { id: 'stub', col: 3, row: 5, kind: 'end', title: 'Stub other triggers', who: 'stubbed: true',
+        text: 'pre-fix REPRODUCED and post-fix RESOLVED with stubbed: true; no runtime claim (MG11: STUBBED).', reads: [], writes: [] },
+      { id: 'mock', col: 3, row: 7, kind: 'agent', title: 'Mock a blocked upstream', who: 'assets/runtime-service-call-mocking.md',
+        text: 'When an upstream service-call fails before the element under test: temporary mocks (prefer a service-catalog stub), recorded in the trace, redeploy, re-run. Always removed when the leg ends (ERR-TEST-003).', reads: [], writes: [[`${T}/fix-trace.md`, 'Runtime test mocks (temporary): ACTIVE → REMOVED', 'keep']] },
+      { id: 'restore', col: 2, row: 8, kind: 'server', title: 'Restore in finally', who: 'update_logging_properties · cron', state: 'restored',
+        tools: ['update_logging_properties (backed-up level)'], text: 'The backed-up level, never a hard-coded OFF unless the backup was OFF (ERR-TEST-002); the cron of a scheduler test is redeployed.', reads: ['target/<ticket>/logging-backup-<chainId>.json'], writes: [] },
+      { id: 'treport', col: 2, row: 9, kind: 'agent', title: 'Verdict and report', who: 'session evidence', state: 'session read',
+        tools: ['catalog://chains/<chainId>/sessions/<sessionId>'], output: 'REPRODUCED / RESOLVED / FAILED from the session, with the evidence; absence of an error is not success.',
+        reads: ['the saved session'], writes: [[`${T}/verification-report.md`, 'bugfix BF05; migration writes test-report-<chainId>.md instead', 'keep']] },
+    ],
+    edges: [
+      ['req', 'route'], ['route', 'env'], ['env', 'what'], ['what', 'dbuild', 'deploy'], ['dbuild', 'dimport'], ['dimport', 'dprove'], ['dprove', 'ddiag', 'not DEPLOYED'],
+      ['what', 'gate', 'test'], ['gate', 'trig'], ['trig', 'http', 'http-trigger'], ['trig', 'sched', 'scheduler'], ['trig', 'stub', 'other'], ['http', 'mock', 'blocked upstream'],
+      ['http', 'restore'], ['sched', 'restore'], ['mock', 'restore', 're-run, then'], ['restore', 'treport'], ['stub', 'treport', '', 'side'],
+    ],
+  },
+
+  release: {
+    name: 'Toolset release',
+    intro: 'How a change to the toolset reaches a project: knowledge first, then generators and server, then skill and rule text; both suites; the server snapshot; the skills package pinned to it; apm install in the project.',
+    states: RELEASE_STATES, statesLabel: 'Change status · from source to a project', fileKinds: { keep: 'repo' },
+    nodes: [
+      { id: 'kbsrc', col: 0, row: 0, kind: 'agent', title: 'Skills, rules, knowledge', who: 'cip-compiler-skills/compiler', state: 'edited',
+        text: 'Skills (SKILL.md, no references/ split), always-on rules (.mdc, 28,000-byte budget), the Markdown knowledge base and the fixed IDS template. Tests pin wording, tool lists and budgets. A new skill also needs its description in apm_builder/skill-descriptions.json and node scripts/generate_skill_docs.mjs --write.',
+        reads: [], writes: [['compiler/skills/<skill>/SKILL.md', 'what the agent does at each step', 'keep'], ['compiler/rules/*.mdc', 'always-on gates', 'keep'], ['compiler/products/cip/knowledge/**', 'the Markdown knowledge base', 'keep']] },
+      { id: 'srv', col: 1, row: 1, kind: 'server', title: 'cip-tools server code', who: 'cip-catalog-mcp', state: 'edited',
+        text: 'The tools in src/tools/<area>/ (registered in src/index.mjs), generators, assembler and build contract; schemas and the plan vocabulary per version; templates served as template://<name>. Server code never names a skill.',
+        reads: [], writes: [['src/**', 'tools, generators, assembler, build contract', 'keep'], ['schemas/<version>/**', 'element schemas and extensions/plan.yaml', 'keep'], ['templates/<name>.md', 'Markdown templates (the IDS template is pinned by sha256)', 'keep']] },
+      { id: 'kbuild', col: 0, row: 1, kind: 'agent', title: 'Knowledge package', who: 'knowledge builder · sync into the server',
+        text: 'The Markdown knowledge compiles into objects and vectors in cip-catalog-mcp/data/knowledge, so a KB change needs a server snapshot.',
+        reads: ['products/cip/knowledge/'], writes: [['cip-catalog-mcp/data/knowledge/objects.jsonl.gz', 'knowledge objects', 'keep'], ['cip-catalog-mcp/data/knowledge/element-owners.yaml', 'which cip-conf-* skill owns each element type', 'keep']] },
+      { id: 'tests', col: 1, row: 2, kind: 'agent', title: 'Test suites', who: 'npm test (both repositories)', state: 'tested',
+        text: 'cip-catalog-mcp: npm test (servers started with CIP_EMBEDDINGS=off; recorded build baselines re-recorded with UPDATE_BASELINE=1). compiler: npm test (skill text, rules budget, documentation counts, package build). Each takes about 5-18 minutes: run them once when the work is complete, the narrow tests while implementing.',
+        reads: [], writes: [] },
+      { id: 'push', col: 1, row: 3, kind: 'user', title: 'Commit and push', who: '<ticket> <title> <fix comment>', state: 'pushed',
+        text: 'Only when the user asks. The server repository is pushed first; it has no dist folder in git: CI builds it.', reads: [], writes: [] },
+      { id: 'ci', col: 2, row: 4, kind: 'server', title: 'CI publishes a snapshot', who: '@netcracker/catalog-mcp@0.0.0-master-SNAPSHOT.<n>', state: 'snapshot published',
+        text: 'Every push to master publishes the next snapshot within a few minutes; feature branches publish 0.0.0-feature-<branch>-SNAPSHOT.<n>. Check with npm view ... versions and confirm the publish time is after the commit.',
+        reads: [], writes: [['npm: @netcracker/catalog-mcp@0.0.0-master-SNAPSHOT.<n>', 'the built server with its data', 'project']] },
+      { id: 'pkg', col: 1, row: 5, kind: 'agent', title: 'Rebuild the skills package', who: 'apm_builder/update_apm_package.mjs', state: 'pinned',
+        text: 'node apm_builder/update_apm_package.mjs --package-root ../../cip-apm-skills --mcp-package-root ../../cip-catalog-mcp: copies the public skills and rules, moves the cip-tools pin to the newest snapshot, bumps the package version, reseals and runs its gates (surface, documentation counts). It also bumps metadata.version of changed skills, committed in cip-compiler-skills. Stale pins cause false server bugs: check the pinned snapshot first.',
+        reads: ['compiler/', 'npm registry'],
+        writes: [['cip-apm-skills/.apm/skills/**', 'the packaged, sealed skills (never edited by hand)', 'keep'], ['cip-apm-skills/apm.yml', 'cip-tools pin and package version', 'keep'], ['compiler/skills/<skill>/SKILL.md', 'metadata.version bumped for changed skills', 'keep']] },
+      { id: 'pkgpush', col: 1, row: 6, kind: 'user', title: 'Push the skills package', who: 'cip-ai-skills', state: 'pinned',
+        text: 'Projects install this package by git reference; its apm.yml tells each harness how to start cip-tools (npx with the pinned snapshot).', reads: [], writes: [] },
+      { id: 'install', col: 1, row: 7, kind: 'agent', title: 'apm install in the project', who: 'apm install · restart the harness', state: 'installed',
+        text: 'The project gets the skills and rules and the harness starts cip-tools with the pinned snapshot. get_server_info shows the running server version and whether the install is current (install.status).',
+        reads: ['apm.yml'], writes: [['.agents/skills/**', 'skills for Cline', 'project'], ['apm_modules/**', 'the installed package', 'project']] },
+      { id: 'run', col: 1, row: 8, kind: 'end', title: 'Agent runs the pipelines', who: 'Cline, Claude Code, Cursor', goto: ['impl'], state: 'installed',
+        text: 'The agent follows the always-on rules and skills and calls the cip-tools server.', reads: [], writes: [] },
+    ],
+    edges: [
+      ['kbsrc', 'kbuild'], ['kbuild', 'srv', 'sync'], ['kbsrc', 'tests', '', 'side'], ['srv', 'tests'], ['tests', 'push'], ['push', 'ci', 'server repo'],
+      ['push', 'pkg', 'compiler repo'], ['ci', 'pkg', 'newest snapshot'], ['pkg', 'pkgpush'], ['pkgpush', 'install'], ['install', 'run'],
+    ],
+  },
+};
+const ORDER = ['impl', 'change', 'bugfix', 'migration', 'explore', 'runtime', 'release'];
+
+/* ---------------------------------------------------------------- render */
+const NODE_W = 200, NODE_H = 62, COL_W = 236, ROW_H = 90, PAD = 24, LOOP_GAP = 12;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+let view = 'impl', path = 'all', selected = null;
+
+try { const v = localStorage.getItem('cip-flow-view'); if (FLOWS[v]) view = v; } catch {}
+const savePrefs = () => { try { localStorage.setItem('cip-flow-view', view); } catch {} };
+
+const walkOf = (flow) => flow.nodes.map((n) => n.id);
+
+function renderFlowButtons() {
+  const seg = $('flowseg');
+  seg.innerHTML = '';
+  for (const key of ORDER) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = FLOWS[key].name;
+    b.setAttribute('aria-pressed', String(key === view));
+    b.addEventListener('click', () => openFlow(key));
+    seg.appendChild(b);
+  }
+}
+
+function openFlow(key, nodeId = null) {
+  view = key; path = 'all'; selected = nodeId; savePrefs(); render();
+  if (!nodeId) window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
+function renderPathButtons() {
+  const flow = FLOWS[view];
+  const seg = $('pathseg');
+  seg.innerHTML = '';
+  seg.hidden = !flow.paths;
+  if (!flow.paths) return;
+  for (const [key, label] of Object.entries(flow.paths)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.setAttribute('aria-pressed', String(key === path));
+    b.addEventListener('click', () => { path = key; renderPathButtons(); applyPath(); });
+    seg.appendChild(b);
+  }
+}
+
+function render() {
+  const flow = FLOWS[view];
+  renderFlowButtons();
+  renderPathButtons();
+  $('flowintro').textContent = flow.intro;
+  const cols = Math.max(...flow.nodes.map((n) => n.col)) + 1;
+  const rows = Math.max(...flow.nodes.map((n) => n.row)) + 1;
+  const width = PAD * 2 + Math.max(cols, 3) * COL_W + 70;
+  const height = PAD * 2 + rows * ROW_H;
+  const stage = $('stage');
+  stage.style.width = `${width}px`;
+  stage.style.height = `${height}px`;
+  stage.querySelectorAll('.node').forEach((el) => el.remove());
+  const svg = $('edges');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('width', width);
+  svg.setAttribute('height', height);
+  const pos = {};
+  const order = new Map(walkOf(flow).map((id, i) => [id, i + 1]));
+  for (const n of flow.nodes) {
+    const x = PAD + n.col * COL_W + (COL_W - NODE_W) / 2;
+    const y = PAD + n.row * ROW_H;
+    pos[n.id] = { x, y, cx: x + NODE_W / 2, cy: y + NODE_H / 2 };
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = `node ${n.kind}${n.fail ? ' fail' : ''}`;
+    el.dataset.id = n.id;
+    el.style.left = `${x}px`; el.style.top = `${y}px`; el.style.width = `${NODE_W}px`; el.style.height = `${NODE_H}px`;
+    el.innerHTML = `<span class="n">${order.get(n.id) ?? ''}</span><span class="t"></span><span class="w"></span>`;
+    el.querySelector('.t').textContent = n.title;
+    el.querySelector('.w').textContent = n.who ?? '';
+    el.title = `${n.title} · ${n.who ?? ''}`;
+    el.addEventListener('click', () => select(n.id));
+    stage.appendChild(el);
+  }
+  let out = '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)"/></marker></defs>';
+  for (const band of flow.bands ?? []) {
+    const y0 = PAD + band.from * ROW_H - 16;
+    const y1 = PAD + band.to * ROW_H + NODE_H + 10;
+    out += `<rect class="band" x="${PAD / 2}" y="${y0}" width="${width - PAD}" height="${y1 - y0}" rx="10"/>`;
+    out += `<text class="band-label" x="${PAD}" y="${y0 + 12}">${esc(band.label)}</text>`;
+  }
+  let loops = 0;
+  for (const [from, to, label, kind] of flow.edges) {
+    const a = pos[from], b = pos[to];
+    if (!a || !b) { console.warn('edge to unknown node', from, to); continue; }
+    let d, lx, ly, anchor;
+    if (kind === 'loop' || kind === 'side') {
+      loops += 1;
+      const right = Math.max(a.x, b.x) + NODE_W + LOOP_GAP + (loops % 3) * 7;
+      // leave below the centre and arrive above it, so a node's outgoing and incoming loops never share a segment
+      const y0 = a.cy + 8, y1 = b.cy - 8;
+      d = `M${a.x + NODE_W},${y0} H${right} V${y1} H${b.x + NODE_W}`;
+      lx = right + 4; ly = (y0 + y1) / 2; anchor = 'start';
+    } else if (a.y === b.y) {
+      // the gap between columns is narrower than a label: write it in the row gap above, centred on the edge
+      const dir = b.x > a.x ? 1 : -1;
+      const sx = dir > 0 ? a.x + NODE_W : a.x;
+      const ex = dir > 0 ? b.x : b.x + NODE_W;
+      d = `M${sx},${a.cy} H${ex}`;
+      lx = (sx + ex) / 2; ly = a.y - 4; anchor = 'middle';
+    } else if (a.cx === b.cx) {
+      d = `M${a.cx},${a.y + NODE_H} V${b.y}`;
+      lx = a.cx + 6; ly = (a.y + NODE_H + b.y) / 2 + 4; anchor = 'start';
+    } else {
+      // the label sits on the horizontal run, inside the row gap, over a halo that cuts the line
+      const mid = a.y + NODE_H + (b.y - a.y - NODE_H) / 2;
+      d = `M${a.cx},${a.y + NODE_H} V${mid} H${b.cx} V${b.y}`;
+      lx = (a.cx + b.cx) / 2; ly = mid + 4; anchor = 'middle';
+    }
+    out += `<path class="edge${kind === 'loop' ? ' loop' : ''}" data-from="${from}" data-to="${to}" d="${d}" marker-end="url(#arr)"/>`;
+    if (label) out += `<text class="edge-label" data-from="${from}" data-to="${to}" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(label)}</text>`;
+  }
+  svg.innerHTML = out;
+  $('states').hidden = !flow.states;
+  if (flow.states) $('states-label').textContent = flow.statesLabel;
+  $('elements-label').hidden = !flow.estates;
+  $('etrack').hidden = !flow.estates;
+  if (flow.estates) $('elements-label').textContent = flow.estatesLabel;
+  renderFiles();
+  applyPath();
+  select(selected && flow.nodes.some((n) => n.id === selected) ? selected : walkOf(flow)[0], { scroll: !!selected });
+}
+
+function renderFiles() {
+  const flow = FLOWS[view];
+  const body = $('filerows');
+  body.innerHTML = '';
+  const kinds = { temp: 'temp', keep: 'docs', project: 'project', ...(flow.fileKinds ?? {}) };
+  walkOf(flow).forEach((id, i) => {
+    const n = flow.nodes.find((x) => x.id === id);
+    for (const [file, note, kind] of n.writes ?? []) {
+      const tr = document.createElement('tr');
+      tr.className = 'filerow';
+      tr.tabIndex = 0;
+      tr.dataset.id = id;
+      tr.innerHTML = `<td class="step"><span class="num">${i + 1}</span></td><td><code></code></td><td></td><td><span class="tag ${kind}">${kinds[kind]}</span></td>`;
+      tr.querySelector('.step').append(n.title);
+      tr.querySelector('code').textContent = file;
+      tr.children[2].textContent = note;
+      const go = () => select(id);
+      tr.addEventListener('click', go);
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      body.appendChild(tr);
+    }
+  });
+  if (!body.children.length) body.innerHTML = '<tr><td colspan="4">This flow writes no file.</td></tr>';
+}
+
+function applyPath() {
+  const flow = FLOWS[view];
+  const keep = flow.pathNodes && path !== 'all' ? new Set(flow.pathNodes[path]) : null;
+  document.querySelectorAll('.node').forEach((el) => el.classList.toggle('dim', !!keep && !keep.has(el.dataset.id)));
+  document.querySelectorAll('.edge, .edge-label').forEach((el) => {
+    el.classList.toggle('dim', !!keep && !(keep.has(el.dataset.from) && keep.has(el.dataset.to)));
+  });
+}
+
+const KIND_NAME = { user: 'User decides', agent: 'Agent runs a skill', server: 'cip-tools server call', stagebox: 'Build or delegated stage', decision: 'Decision', end: 'Outcome or stop' };
+
+function select(id, { scroll = true } = {}) {
+  const flow = FLOWS[view];
+  const n = flow.nodes.find((x) => x.id === id);
+  if (!n) return;
+  selected = id;
+  document.querySelectorAll('.node').forEach((el) => el.classList.toggle('sel', el.dataset.id === id));
+  document.querySelectorAll('.filerow').forEach((el) => el.classList.toggle('sel', el.dataset.id === id));
+  const walk = walkOf(flow);
+  const idx = walk.indexOf(id);
+  $('count').textContent = idx >= 0 ? `${idx + 1} / ${walk.length}` : '';
+  const aside = $('inspector');
+  aside.innerHTML = `<div class="label"></div><h2></h2><div class="who"></div>`;
+  aside.querySelector('.label').textContent = `${idx + 1}. ${KIND_NAME[n.kind]} · ${flow.name}`;
+  aside.querySelector('h2').textContent = n.title;
+  aside.querySelector('.who').textContent = n.who ?? '';
+  const block = (title, build) => { const d = document.createElement('div'); d.innerHTML = `<div class="label">${title}</div>`; build(d); aside.appendChild(d); };
+  const para = (cls, text) => { const p = document.createElement('p'); p.className = cls; p.textContent = text; return p; };
+  if (n.text) aside.appendChild(para('txt', n.text));
+  const chipList = (title, items, cls) => block(title, (d) => {
+    const c = document.createElement('div'); c.className = 'chips';
+    for (const s of items) { const x = document.createElement('span'); x.className = `chip ${cls}`; x.textContent = s; c.appendChild(x); }
+    d.appendChild(c);
+  });
+  if (n.skill?.length) chipList('Skill and rules', n.skill, 'skill');
+  if (n.tools?.length) chipList('Tools and calls', n.tools, 'tool');
+  if (n.input) block('Input', (d) => d.appendChild(para('io', n.input)));
+  if (n.output) block('Output', (d) => d.appendChild(para('io', n.output)));
+  if (n.rules?.length) block('How it decides, in order', (d) => {
+    const ol = document.createElement('ol'); ol.className = 'rules';
+    for (const r of n.rules) { const li = document.createElement('li'); li.textContent = r; ol.appendChild(li); }
+    d.appendChild(ol);
+  });
+  if (n.known) block('Known gap', (d) => d.appendChild(para('known', n.known)));
+  if (n.example) block('Example', (d) => { const c = document.createElement('code'); c.textContent = n.example; d.appendChild(c); });
+  if (n.reads?.length) block('Reads', (d) => {
+    const ul = document.createElement('ul');
+    for (const r of n.reads) { const li = document.createElement('li'); const c = document.createElement('code'); c.textContent = r; li.appendChild(c); ul.appendChild(li); }
+    d.appendChild(ul);
+  });
+  if (n.writes?.length) block('Writes', (d) => {
+    const ul = document.createElement('ul');
+    for (const [file, note] of n.writes) {
+      const li = document.createElement('li'); const c = document.createElement('code'); c.textContent = file;
+      const s = document.createElement('span'); s.className = 'note'; s.textContent = note;
+      li.append(c, s); ul.appendChild(li);
+    }
+    d.appendChild(ul);
+  });
+  else block('Writes', (d) => d.appendChild(para('io', 'No file.')));
+  const chipOf = (states, name) => { const chip = document.createElement('span'); chip.className = `chip ${(states.find((s) => s[0] === name) ?? [null, 'plan'])[1]}`; chip.textContent = name; return chip; };
+  if (n.state && flow.states) block('Status after this step', (d) => { const c = document.createElement('div'); c.className = 'chips'; c.appendChild(chipOf(flow.states, n.state)); d.appendChild(c); });
+  if (n.estate && flow.estates) block(flow.estatesLabel.split(' · ')[0] + ' after this step', (d) => { const c = document.createElement('div'); c.className = 'chips'; c.appendChild(chipOf(flow.estates, n.estate)); d.appendChild(c); });
+  if (n.goto?.length) block('Continues in', (d) => {
+    const g = document.createElement('div'); g.className = 'goto';
+    for (const key of n.goto) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = FLOWS[key].name + ' →'; b.addEventListener('click', () => openFlow(key)); g.appendChild(b); }
+    d.appendChild(g);
+  });
+  if (flow.states) drawTrack($('track'), flow.states, n.state);
+  if (flow.estates) drawTrack($('etrack'), flow.estates, n.estate);
+  if (scroll) {
+    const el = document.querySelector(`.node[data-id="${id}"]`);
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }
+}
+
+function drawTrack(track, states, current) {
+  track.innerHTML = '';
+  states.forEach(([name, tone], i) => {
+    if (i) { const a = document.createElement('span'); a.className = 'arrow'; a.textContent = '→'; track.appendChild(a); }
+    const s = document.createElement('span');
+    s.className = `st ${tone}${name === current ? ' on' : ''}`;
+    s.textContent = name;
+    track.appendChild(s);
+  });
+}
+
+function step(delta) {
+  const walk = walkOf(FLOWS[view]);
+  const i = Math.max(0, walk.indexOf(selected));
+  select(walk[Math.min(walk.length - 1, Math.max(0, i + delta))]);
+}
+
+$('prev').addEventListener('click', () => step(-1));
+$('next').addEventListener('click', () => step(1));
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, .filerow, .seg button, .goto button')) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+});
+
+render();
+</script>
+
+</body>
+</html>
