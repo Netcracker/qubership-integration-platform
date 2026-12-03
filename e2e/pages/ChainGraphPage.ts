@@ -1,4 +1,5 @@
 import type { FrameLocator, Locator, Page } from "@playwright/test";
+import { waitForDialogReady } from "../support/dialog-ready.js";
 
 /** How long page interactions wait for an opening animation, in ms. */
 const SETTLE_MS = 10_000;
@@ -80,21 +81,7 @@ export class ChainGraphPage {
   async openElement(elementId: string, options: { waitForAnimation?: boolean } = {}): Promise<Locator> {
     await this.node(elementId).dblclick();
     if (options.waitForAnimation !== false) {
-      await this.elementForm.waitFor({ state: "visible" });
-      // A zooming modal can move a button between pointer-down and pointer-up.
-      await this.elementForm.evaluate((dialog, timeout) => new Promise<void>((resolve, reject) => {
-        const deadline = performance.now() + timeout;
-        const check = () => {
-          if (getComputedStyle(dialog).opacity === "1" && dialog.getAnimations().every((animation) => animation.playState === "finished")) {
-            resolve();
-          } else if (performance.now() >= deadline) {
-            reject(new Error("The element form did not finish its opening animation."));
-          } else {
-            requestAnimationFrame(check);
-          }
-        };
-        check();
-      }), SETTLE_MS);
+      await waitForDialogReady(this.elementForm);
     }
     return this.elementForm;
   }
