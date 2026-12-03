@@ -80,7 +80,7 @@ public class ImportService {
             List<Session> sessions;
             try {
                 sessions = Arrays.asList(objectMapper.readValue(new String(file.getBytes()), Session[].class));
-            } catch (IOException error) {
+            } catch (IOException | JacksonException error) {
                 log.error("Error while reading file: {}", error.getMessage());
                 throw new ImportException("Error while reading file " + file.getOriginalFilename(), error);
             }
