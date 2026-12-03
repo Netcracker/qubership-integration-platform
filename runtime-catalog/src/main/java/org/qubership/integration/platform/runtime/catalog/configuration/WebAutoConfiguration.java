@@ -24,6 +24,7 @@ import org.springframework.format.FormatterRegistry;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.ResourceHttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -72,6 +73,12 @@ public class WebAutoConfiguration implements WebMvcConfigurer {
         }
         for (int i = 0; i < converters.size(); i++) {
             if (converters.get(i) instanceof ResourceHttpMessageConverter) {
+                converters.add(nextPriorityIndex, converters.remove(i));
+                break;
+            }
+        }
+        for (int i = 0; i < converters.size(); i++) {
+            if (converters.get(i) instanceof StringHttpMessageConverter) {
                 converters.add(nextPriorityIndex, converters.remove(i));
                 break;
             }
