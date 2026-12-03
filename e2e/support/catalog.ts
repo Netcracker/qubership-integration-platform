@@ -801,9 +801,9 @@ export class Catalog {
     await this.call("post", "/v1/systems/discovery");
   }
 
-  /** The percentage the running discovery has reached, `"100"` once it is done or none ran. */
-  discoveryProgress(): Promise<string> {
-    return this.call<number | string>("get", "/v1/systems/discovery/progress").then(String);
+  /** The percentage the running discovery has reached, `100` once it is done or none ran. */
+  discoveryProgress(): Promise<number> {
+    return this.call<number>("get", "/v1/systems/discovery/progress");
   }
 
   discoveryResult(): Promise<DiscoveryResult> {
