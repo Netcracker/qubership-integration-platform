@@ -15,6 +15,7 @@
  */
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 import { test, expect } from "../../support/page-guard.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { FilterDialog } from "../../pages/FilterDialog.js";
 import { TableView } from "../../pages/TableView.js";
 import { ENGINE_CASE_TIMEOUT, SEED_LOGGING, type DeployedChain } from "../../support/corpus.js";
@@ -82,6 +83,7 @@ test.describe("admin sessions", () => {
       await rowOf(page, opened.id).getByRole("checkbox").check();
       await page.getByTestId("sessions-delete").click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Delete Sessions" });
+      await waitForDialogReady(confirm);
       await confirm.getByRole("button", { name: "OK" }).click();
       await expect(confirm).toBeHidden();
       await expect(rowOf(page, opened.id)).toHaveCount(0);
@@ -111,12 +113,14 @@ test.describe("admin sessions", () => {
       // The unfiltered list shows the two rows too, so the selection waits for the filter to apply.
       await expect(foreignRows(page, chain.name)).toHaveCount(0);
       await page.getByRole("row").filter({ has: page.getByRole("columnheader") }).getByRole("checkbox").check();
-      // The answer, not the request: the route records a delete before it answers.
-      const answered = page.waitForResponse((each) => each.request().method() === "DELETE" || each.url().endsWith("/sessions/bulk-delete"));
       await page.getByTestId("sessions-delete").click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Delete Sessions" });
-      await confirm.getByRole("button", { name: "OK" }).click();
-      await answered;
+      await waitForDialogReady(confirm);
+      // The answer, not the request: the route records a delete before it answers.
+      await Promise.all([
+        page.waitForResponse((each) => each.request().method() === "DELETE" || each.url().endsWith("/sessions/bulk-delete")),
+        confirm.getByRole("button", { name: "OK" }).click(),
+      ]);
       // The page sent the bare `DELETE /v1/sessions` here until #1108.
       expect(deletes.map((each) => each.sent)).toEqual(["POST /api/v1/cip/sessions-management/sessions/bulk-delete"]);
       // Every loaded row is every session of the chain, the ones `deployAndRecord` recorded included.

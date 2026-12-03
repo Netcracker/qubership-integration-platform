@@ -1137,9 +1137,9 @@ off disk and finish in seconds, so a broken registry costs nothing to discover. 
 split by subject: its tests check the suite rather than the product, so the run summary and the
 email count it, with `schema`, among the suite checks. `env` restarts services, which
 disturbs every spec in flight, so it runs after `process-snapshot`, which saves service identities
-and resource usage after `api`, `runtime`, and `ui`. Its `process-envelope` teardown checks the saved
-readings after the dependent projects finish, so resource assertion failures leave independent
-restart and global tests running. To rerun these checks alone, run `--project=process-snapshot`
+and resource usage after `api`, `runtime`, and `ui`. The `process-envelope` project checks the saved
+readings after collection. Restart and global tests can still run when a resource check fails.
+To rerun the resource checks, run `--project=process-envelope`
 with its dependencies, or reuse the captured run token on the same target with
 `E2E_RUN=<run> npm test -- --project=process-envelope --no-deps`.
 `global` runs one worker
@@ -1192,7 +1192,7 @@ them against the run rather than believing them:
 Run reconcile after the suite, never instead of it:
 
 ```bash
-npm test; npm run reconcile
+npm test && npm run reconcile
 ```
 
 It reads a whole run or none. A run narrowed by `--project` or `--grep` is refused, and a run given

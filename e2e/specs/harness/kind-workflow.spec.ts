@@ -262,6 +262,11 @@ test.describe("kind workflow", () => {
     }
   });
 
+  test("full coverage reconciliation requires a passing suite", () => {
+    const reconcile = step("Reconcile the coverage registry");
+    expect(reconcile.if).toBe("${{ !inputs.pull-request && steps.suite.outcome == 'success' && hashFiles('e2e/test-results/report.json') != '' }}");
+  });
+
   test("a pull request run skips the nightly's history and email", () => {
     for (const name of ["Fetch the run history", "Reconcile the coverage registry", "Write the run email"]) {
       expect(step(name).if, name).toContain("!inputs.pull-request");

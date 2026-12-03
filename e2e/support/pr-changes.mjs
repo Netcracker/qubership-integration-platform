@@ -34,6 +34,7 @@ export const JOB_PATHS = {
     "e2e/support/absent.ts",
     "e2e/support/build-*.ts",
     "e2e/support/colors.ts",
+    "e2e/support/dialog-ready.ts",
     "e2e/support/known-defect.ts",
     "e2e/support/pick-option.ts",
     "e2e/support/poll.ts",
@@ -108,7 +109,7 @@ export const KIND_RULES = [
   { paths: ["ui/**", "package-lock.json"], jobs: ["ui"] },
   { paths: ["vscode-extension/**"], jobs: [] },
   { paths: ["micro-engine/**"], jobs: ["micro"] },
-  { paths: ["e2e/specs/ui/**", "e2e/pages/**"], jobs: ["ui"] },
+  { paths: ["e2e/specs/ui/**", "e2e/pages/**", "e2e/support/dialog-ready.ts"], jobs: ["ui"] },
   { paths: ["e2e/specs/vscode*/**"], jobs: [] },
   { paths: ["e2e/specs/k8s/**"], jobs: ["micro"] },
   // Its teardown runs in `classic` too, through `suite-teardown`, the teardown of `brokers-seed`.
