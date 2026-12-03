@@ -4,9 +4,11 @@ import os
 import signal
 import stat
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from hosted_activity import ActivityLog, PUBLIC_TOOLS
 from hosted_evidence import DIR_FLAGS, FILE_FLAGS, json_object
 
 PRODUCT_ENVIRONMENT = {
@@ -22,7 +24,6 @@ PRODUCT_ENVIRONMENT = {
     "npm_config_cache",
 }
 OPENCODE_VERSION = "opencode v2.2.6"
-PUBLIC_TOOLS = ("bash", "read", "edit", "write", "apply_patch", "grep", "glob", "task")
 
 
 def profile(settings, review=False):
@@ -116,12 +117,21 @@ def progress_message(hosted):
     return f"{stage} | last event: {event} at {when}{shell}"
 
 
-def wait_with_progress(child, hosted, interval=60):
-    while child.poll() is None:
+def wait_with_progress(child, hosted, interval=60, activity=None):
+    heartbeat = time.monotonic() + interval
+    while True:
+        finished = child.poll() is not None
+        if activity:
+            for line in activity.lines():
+                print(line, flush=True)
+        if finished:
+            break
         try:
-            child.wait(timeout=interval)
+            child.wait(timeout=min(3, interval) if activity else interval)
         except subprocess.TimeoutExpired:
-            print(progress_message(hosted), flush=True)
+            if not activity or time.monotonic() >= heartbeat:
+                print(progress_message(hosted), flush=True)
+                heartbeat = time.monotonic() + interval
     print(progress_message(hosted), flush=True)
     return child.returncode
 
@@ -168,6 +178,7 @@ def launch(workspace, assignment, hosted, work, opencode, settings):
         json.dump(config, config_file, indent=2)
         config_file.write("\n")
 
+    activity = ActivityLog.from_checkout(hosted, workspace, head, shell_env)
     provisioner = Path(__file__).with_name("hosted_provision.mjs").resolve()
     preview_command = ["node", "--experimental-transform-types", str(provisioner)]
     stop_signal = None
@@ -202,7 +213,7 @@ def launch(workspace, assignment, hosted, work, opencode, settings):
                 stdout=output,
                 stderr=subprocess.STDOUT,
             )
-            status = wait_with_progress(child, hosted)
+            status = wait_with_progress(child, hosted, activity=activity)
         if status:
             print(
                 "Hosted work ended before reporting a fix. See the run report and controller log.",
