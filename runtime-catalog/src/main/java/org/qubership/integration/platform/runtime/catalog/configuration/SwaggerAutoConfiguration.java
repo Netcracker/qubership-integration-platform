@@ -34,8 +34,9 @@ import org.springframework.context.annotation.Bean;
 import tools.jackson.databind.JsonNode;
 
 import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 @Slf4j
 @AutoConfiguration
@@ -43,7 +44,7 @@ public class SwaggerAutoConfiguration {
 
     static {
         Schema<Object> jsonValue = new Schema<>();
-        jsonValue.setTypes(Set.of("object", "array", "string", "number", "boolean", "null"));
+        jsonValue.setTypes(new LinkedHashSet<>(List.of("object", "array", "string", "number", "boolean", "null")));
         jsonValue.setItems(new Schema<>());
         SpringDocUtils.getConfig().replaceWithSchema(JsonNode.class, jsonValue);
     }
