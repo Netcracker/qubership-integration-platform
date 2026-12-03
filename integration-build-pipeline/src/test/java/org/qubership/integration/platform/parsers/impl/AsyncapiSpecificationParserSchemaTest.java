@@ -12,6 +12,7 @@ import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -258,6 +259,56 @@ class AsyncapiSpecificationParserSchemaTest {
                 "Third: {$ref: '#/components/messages/Second'}"));
 
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parser.toSystemModel(parser.read(document), "kafka"));
+    }
+
+    @Test
+    void resolvesAPrototypeNamedSchemaComponent() throws Exception {
+        String document = """
+                asyncapi: 2.6.0
+                info: {title: Collision, version: 1.0.0}
+                servers:
+                  local: {url: 'localhost:9092', protocol: kafka}
+                channels:
+                  events:
+                    subscribe:
+                      operationId: receiveEvent
+                      message:
+                        payload:
+                          type: object
+                          properties:
+                            messageValue:
+                              $ref: '#/components/messages/__proto__'
+                            schemaValue:
+                              $ref: '#/components/schemas/__proto__'
+                components:
+                  messages:
+                    __proto__:
+                      payload: {type: integer}
+                  schemas:
+                    __proto__: {type: string}
+                """;
+
+        ParsedSystemModel model = parser.toSystemModel(parser.read(document), "kafka");
+        var schema = model.getOperations().getFirst().getResponseSchemas().get("payload");
+
+        assertEquals("string", schema.at("/definitions/__proto__/type").asText());
+    }
+
+    @Test
+    void resolvesAChainOfFourHundredSchemaComponents() {
+        List<String> schemas = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            String schema = i == 399
+                    ? "{type: string}"
+                    : "{type: object, properties: {next: {$ref: '#/components/schemas/S" + (i + 1) + "'}}}";
+            schemas.add("S" + i + ": " + schema);
+        }
+        String document = v2(payload("{$ref: '#/components/schemas/S0'}"), "{schemas: {" + String.join(", ", schemas) + "}}");
+
+        ParsedSystemModel model = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> parser.toSystemModel(parser.read(document), "kafka"));
+
+        assertTrue(model.getOperations().getFirst().getResponseSchemas().get("payload").at("/definitions/S399").isObject());
     }
 
     private static String v2(String message, String components) {

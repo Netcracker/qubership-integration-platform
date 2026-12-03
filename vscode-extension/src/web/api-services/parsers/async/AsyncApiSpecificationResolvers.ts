@@ -73,25 +73,24 @@ abstract class AbstractAsyncApiResolver
     operationObject: AsyncApiOperationObject,
     components: unknown,
   ): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
+    const result: Array<[string, unknown]> = [];
     const message = operationObject?.message;
     if (!message) {
-      return result;
+      return {};
     }
 
     if (message.payload != null) {
-      result[PAYLOAD_FIELD_NAME] = this.getPayloadNode(
+      result.push([
         PAYLOAD_FIELD_NAME,
-        message.payload,
-        components,
-      );
-      return result;
+        this.getPayloadNode(PAYLOAD_FIELD_NAME, message.payload, components),
+      ]);
+      return Object.fromEntries(result);
     }
 
     if (message.$ref) {
       const { key, schema } = this.getRefNode(message.$ref, components);
-      result[key] = schema;
-      return result;
+      result.push([key, schema]);
+      return Object.fromEntries(result);
     }
 
     if (message.oneOf) {
@@ -104,19 +103,19 @@ abstract class AbstractAsyncApiResolver
       return this.getRefsMessageNode(message.anyOf, components);
     }
 
-    return result;
+    return Object.fromEntries(result);
   }
 
   private getRefsMessageNode(
     refs: Array<Record<string, any>>,
     components: unknown,
   ): Record<string, unknown> {
-    const result: Record<string, unknown> = {};
+    const result: Array<[string, unknown]> = [];
     for (let i = 0; i < refs.length; i++) {
       const refNode = refs[i] ?? {};
       if (refNode.$ref) {
         const { key, schema } = this.getRefNode(refNode.$ref, components);
-        result[key] = schema;
+        result.push([key, schema]);
       } else if (refNode.payload !== undefined) {
         let key = PAYLOAD_FIELD_NAME;
         if (refNode.name) {
@@ -124,10 +123,10 @@ abstract class AbstractAsyncApiResolver
         } else if (refs.length > 1) {
           key = `${PAYLOAD_FIELD_NAME}_${i}`;
         }
-        result[key] = this.getPayloadNode(key, refNode.payload, components);
+        result.push([key, this.getPayloadNode(key, refNode.payload, components)]);
       }
     }
-    return result;
+    return Object.fromEntries(result);
   }
 
   // Returns a copy, so two operations sharing a channel message never share a schema.
