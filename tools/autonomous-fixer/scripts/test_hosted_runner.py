@@ -453,7 +453,10 @@ test "$E2E_PROVISION" = never
                 'jq -e \'.workflow == "fix-issue" and .hosted and .environment.CIP_TARGET == "k8s" '
                 'and (.environment | has("OPENROUTER_API_KEY") | not)\' "$1"\n'
                 """result=$(jq -r '.output_directory' "$1")
-mkdir "$result"
+mkdir -p "$result/step-0001-author"
+cat > "$result/step-0001-author/stdout.jsonl" <<'JSON'
+{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"filePath":"e2e/package.json"}}}}
+JSON
 cat > "$result/runtime-progress.json" <<'JSON'
 {"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",
  "last_event_at":"2026-12-01T10:01:02Z", "last_command":{"command":"private-fixture"}}
@@ -600,6 +603,7 @@ export async function releaseUiServer(owner: number) {
                 tools / "opencode",
                 expected=exit_code,
             )
+            self.assertIn("author | read e2e/package.json | completed", log)
             self.assertIn("author | last event: edit at 10:01:02 UTC", log)
             self.assertNotIn("private-fixture", log)
             self.assertEqual(

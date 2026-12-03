@@ -24,6 +24,7 @@ type Options struct {
 	Scope                                      []string
 	Signature                                  *agentsignature.Signature
 	AuthorSummary                              string
+	Screenshots                                func(context.Context) string
 }
 type Published struct {
 	Number int64  `json:"number"`
@@ -243,6 +244,9 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 			return out, err
 		}
 		title, body := draftFromAuthor(o.AuthorSummary, title)
+		if o.Screenshots != nil {
+			body += o.Screenshots(ctx)
+		}
 		body += fmt.Sprintf("\n\n---\n\nCloses #%d\n\n[Author report and evidence](https://github.com/%s/actions/runs/%d/attempts/%d)", o.Issue, o.Repository, o.Run, o.Attempt)
 		if parent != o.Base {
 			body += fmt.Sprintf("\n\nProduct validated at `%s`. Publication includes controller updates through `%s`.", o.Base, parent)

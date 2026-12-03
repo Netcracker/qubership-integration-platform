@@ -12,10 +12,16 @@ func TestDecodeGitHubCommands(t *testing.T) {
 	if event == nil || event.QuestionVersion != 2 || event.ContractVersion != 3 || event.QuestionID != "question/one" {
 		t.Fatalf("wrong event: %+v", event)
 	}
-	for _, body := range []string{"/agent fix\n", " /agent fix", "/agent answer q 1 yes", "/agent answer q 1 2 "} {
+	for _, body := range []string{"/agent fix\n/agent stop", "/agent fix later", " /agent fix", "/agent answer q 1 yes", "/agent answer q 1 2 "} {
 		payload.Comment.Body = body
 		if DecodeGitHubEvent("issue_comment", payload, "o/r", nil, 0) != nil {
 			t.Errorf("accepted %q", body)
+		}
+	}
+	for _, body := range []string{"/agent fix", "/agent fix\n", "/agent fix \r\n", "/agent fix\t"} {
+		payload.Comment.Body = body
+		if got := DecodeGitHubEvent("issue_comment", payload, "o/r", nil, 0); got == nil || got.Type != "fix" {
+			t.Errorf("expected fix for %q, got %+v", body, got)
 		}
 	}
 	payload.Comment.Body = "/agent fix"

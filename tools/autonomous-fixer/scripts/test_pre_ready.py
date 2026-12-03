@@ -50,7 +50,7 @@ class IntakeTest(unittest.TestCase):
             pre_ready.main()
         return stdout.getvalue().strip()
 
-    def capture_snapshot(self):
+    def _capture_snapshot(self):
         state = {
             "issue_at_intake": "Nested imports\n\nObserved behavior",
             "known_access_and_scope": "",
@@ -62,7 +62,7 @@ class IntakeTest(unittest.TestCase):
         return self.run_script("snapshot")
 
     def assess_snapshot(self, decision="diagnose"):
-        snapshot = self.capture_snapshot()
+        snapshot = self._capture_snapshot()
         self.env.update(
             GITHUB_EVENT_NAME="workflow_dispatch",
             ASSESSMENT_SNAPSHOT=snapshot,
@@ -159,7 +159,7 @@ class IntakeTest(unittest.TestCase):
             "issue.json",
             {**self.issue, "body": "Changed after the engineer read the snapshot"},
         )
-        captured = self.capture_snapshot()
+        captured = self._capture_snapshot()
         self.assertNotEqual(assessed, captured)
         result = self.summary()
         self.assertIn("The assessment and the current issue snapshot differ.", result)
@@ -186,7 +186,7 @@ class IntakeTest(unittest.TestCase):
     def test_discussion_change_keeps_a_matching_title_and_description_comparable(self):
         assessed = self.assess_snapshot()
         self.write("issue.json", {**self.issue, "comments": 4})
-        self.assertEqual(self.capture_snapshot(), assessed)
+        self.assertEqual(self._capture_snapshot(), assessed)
         self.write("current.json", {**self.issue, "comments": 5})
         self.write_report("request_info")
         result = self.summary()
@@ -228,6 +228,32 @@ class IntakeTest(unittest.TestCase):
         self.assertIn("Raw next step: `diagnose`", result)
         self.assertIn("`diagnose` 56.0%, `ready` 43.0%", result)
         self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
+
+    def test_operator_prompt_reflects_the_lead_for_implementation(self):
+        self.assess_snapshot("ready")
+        for ready, diagnose, expected in (
+            (0.69, 0.29, "Jev leans toward implementation. Confirm before assigning"),
+            (0.48, 0.50, "Engineer judgment needed"),
+        ):
+            with self.subTest(ready=ready):
+                self.write_report("uncertain")
+                report = pre_ready.read_json(self.root / "jev/report.json")
+                report["response"]["answers"] = {
+                    "next_step": {
+                        "choice": "ready" if ready > diagnose else "diagnose",
+                        "probabilities": {
+                            "ready": ready,
+                            "diagnose": diagnose,
+                            "request_info": 0.01,
+                            "uncertain": 0.01,
+                        },
+                    }
+                }
+                self.write("jev/report.json", report)
+                self.summary()
+                comment = (self.root / "comment.md").read_text()
+                self.assertIn(expected, comment.splitlines()[0])
+                self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
 
     def test_automatic_summary_uses_no_engineer_assessment(self):
         self.write(

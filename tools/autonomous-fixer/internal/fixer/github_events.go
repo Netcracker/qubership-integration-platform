@@ -95,11 +95,12 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	}
 	if name == "issue_comment" {
 		c := payload.Comment
-		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 || strings.ContainsAny(c.Body, "\r\n") {
+		body := strings.TrimRight(c.Body, " \t\r\n")
+		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 || strings.ContainsAny(body, "\r\n") {
 			return nil
 		}
 		event := &Event{Actor: c.User.Login, Source: Source{Kind: "comment", ID: c.ID, Action: "created"}}
-		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(c.Body)
+		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(body)
 		if command != nil {
 			event.Type = command[1]
 			if event.Type == "fix" && state == nil && !issue.ReadyForAgent() {
@@ -107,7 +108,7 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 			}
 			return event
 		}
-		answer := regexp.MustCompile(`^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*) ([^\r\n]+)$`).FindStringSubmatch(c.Body)
+		answer := regexp.MustCompile(`^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*) ([^\r\n]+)$`).FindStringSubmatch(body)
 		if answer == nil || strings.TrimSpace(answer[4]) == "" {
 			return nil
 		}
