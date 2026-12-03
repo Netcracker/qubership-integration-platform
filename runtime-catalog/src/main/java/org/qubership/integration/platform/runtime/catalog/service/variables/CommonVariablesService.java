@@ -286,9 +286,9 @@ public class CommonVariablesService {
             if (!extractedSystemFiles.isEmpty()) {
                 variablesForImport = importVariablesFile(Files.readString(extractedSystemFiles.get(0).toPath()));
             }
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             log.error("Unable to convert file to variables {}", e.getMessage());
-            throw new RuntimeException("Unable to convert file to variables");
+            throw new RuntimeException("Unable to convert file to variables", e);
         } finally {
             ExportImportUtils.deleteFile(directoryForExport);
         }
