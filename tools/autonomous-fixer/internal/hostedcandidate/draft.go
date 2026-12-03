@@ -90,6 +90,10 @@ func renderDraftSection(content string, allowCommands bool) string {
 					note = "\n" + draftText.Replace(result)
 				}
 			}
+			if strings.Contains(command, "/home/runner/work/_temp/") || strings.Contains(command, "$RUNNER_TEMP/") || strings.Contains(command, "${RUNNER_TEMP}/") {
+				lines[i] = "The worker ran this check in its temporary directory. See the linked author evidence." + note
+				continue
+			}
 			lines[i] = "\n<pre><code>" + commandText.Replace(command) + "</code></pre>\n" + note
 		} else if bullet, ok := strings.CutPrefix(line, "- "); ok {
 			lines[i] = "- " + draftText.Replace(bullet)

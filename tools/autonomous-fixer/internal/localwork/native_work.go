@@ -25,7 +25,7 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 
 This runner has no interactive operator. Monitor running checks until they finish. If you need a decision or missing input, state the question in your final report and end with Outcome: needs-human. Do not open an interactive input form.
 
-For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
+For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Frame the control and the nearby label or state a reviewer needs to recognize it. Capture the element or its container with the same framing before and after. Use the whole viewport when the change affects the page layout. Check that the difference is legible with both images side by side at PR width. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
 
 When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
 
@@ -42,8 +42,8 @@ Name the product path, symptom, and relevant before and after evidence.
 ## What
 Explain the change in behavior and the reason for the approach.
 ## How to verify
-Give the reviewer the commands or steps and the results you observed. Refer to retained evidence where useful.
-Put each copyable shell command on its own line starting with "Command: ". Use plain text and put its result on the next line. Refer to runner-only files by their artifact names in the evidence description.
+Give steps a maintainer can repeat from a fresh checkout. For a visual change, name the product screen, action, and visible result. If you measured it with a temporary script, report the measurement and the evidence filename.
+Use "Command: " only for commands that work with repository files and documented prerequisites. Start from the repository root and write each command on its own line without Markdown backticks. Use plain text and put its result on the next line. Refer to runner-only files by their artifact names in the evidence description.
 End-to-end decision: Name the regression test, target, command from this section, and observed results before and after the fix. If no end-to-end case is needed, name the reason in AGENTS.md and explain why it applies to this change.
 ## For the reviewer
 Name any generated contract change, changed test expectation, or decision the maintainer must review. Leave this section empty if there is nothing to flag.
