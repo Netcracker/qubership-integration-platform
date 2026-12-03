@@ -87,7 +87,7 @@
   align-items: center;
   padding: 4px 8px;
   border: 1px solid var(--vscode-border, #d9d9d9);
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--vscode-editorWidget-background, rgb(0 0 0 / 2%));
   max-width: 100%;
   overflow: hidden;
@@ -776,7 +776,7 @@ button.ai-activity-inline__row:not(:disabled):hover {
   margin-top: 1px;
   margin-right: 2px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 10px;
   line-height: 16px;
   text-transform: uppercase;
