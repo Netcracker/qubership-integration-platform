@@ -256,8 +256,7 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
                 and scores[0][1] - scores[1][1] >= 0.30
             ):
                 lines[comment_start] = (
-                    "**Jev leans toward implementation. "
-                    "Confirm before assigning**."
+                    "**Jev leans toward implementation. " "Confirm before assigning**."
                 )
             if scores:
                 lines.append(
