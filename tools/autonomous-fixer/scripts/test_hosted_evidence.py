@@ -82,6 +82,29 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertEqual(expected, actual)
         self.assertFalse((self.archive / "result/evidence/step-0002-author/after-light.png").exists())
 
+    def test_reserves_space_for_step_diagnostics_before_images(self):
+        step = "result/step-0002-author"
+        self.file(f"{step}/process.json", b'{"ExitCode":1}')
+        self.file(f"{step}/provider-requests.json", b"[]")
+        self.file("result/evidence/large.png", bytes(1024))
+        self.file("result/step-0001-author/evidence/before-light.png", bytes(1024))
+        with patch.object(hosted_evidence, "MAX_ARCHIVE_BYTES", 1024):
+            hosted_evidence.stage(self.hosted, self.archive)
+        for name in ("runtime-failure.json", "process.json", "provider-requests.json"):
+            self.assertTrue((self.archive / step / name).is_file(), name)
+
+    def test_records_conflicting_visual_directory_and_continues(self):
+        target = "result/evidence/step-0001-author"
+        self.file(target, b"canonical evidence")
+        self.file("result/step-0001-author/evidence/after-dark.png", b"image")
+        self.file("result/step-0002-author/evidence/after-dark.png", b"later")
+        hosted_evidence.stage(self.hosted, self.archive)
+        self.assertEqual((self.archive / target).read_bytes(), b"canonical evidence")
+        later = self.archive / "result/evidence/step-0002-author/after-dark.png"
+        self.assertEqual(later.read_bytes(), b"later")
+        omissions = json.loads((self.archive / "manifest.json").read_text())["omissions"]
+        self.assertIn(target, omissions["path_conflict"]["examples"])
+
     def test_stages_nonzero_exit_and_provider_error_without_copying_native_output(self):
         step = "result/step-0001-author"
         self.file(

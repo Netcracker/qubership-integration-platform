@@ -75,3 +75,17 @@ func TestScreenshotSectionReportsOnlyMissingImagesNamedInTheReport(t *testing.T)
 		t.Fatal(section)
 	}
 }
+
+func TestMissingScreenshotMatchesACompleteFilename(t *testing.T) {
+	dir := t.TempDir()
+	for _, report := range []string{"sidebar-before-light.png", "before-light.png.bak", "before-light.png/notes.txt"} {
+		if section := screenshotSection(context.Background(), dir, "42", "token", report); section != "" {
+			t.Errorf("%q produced %q", report, section)
+		}
+	}
+	for _, report := range []string{"See `before-light.png`.", "See ./images/before-light.png."} {
+		if section := screenshotSection(context.Background(), dir, "42", "token", report); !strings.Contains(section, "report mentions before-light.png") {
+			t.Errorf("%q produced %q", report, section)
+		}
+	}
+}

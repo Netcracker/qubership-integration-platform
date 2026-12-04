@@ -19,19 +19,26 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
+var reportPath = regexp.MustCompile(`[\pL\pN_./+%~@-]+`)
+
 var attachmentURL = regexp.MustCompile("^https://github[.]com/user-attachments/assets/[0-9a-fA-F-]{36}$")
 
 func screenshotSection(ctx context.Context, dir, repositoryID, token, summary string) string {
 	id, err := strconv.ParseInt(repositoryID, 10, 64)
 	canUpload := err == nil && id > 0
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	mentioned := make(map[string]bool)
+	for _, path := range reportPath.FindAllString(summary, -1) {
+		_, name := filepath.Split(strings.TrimSuffix(path, "."))
+		mentioned[name] = true
+	}
 	var links []string
 	for _, theme := range []string{"light", "dark"} {
 		for _, stage := range []string{"before", "after"} {
 			name := stage + "-" + theme + ".png"
 			data, err := fixer.ReadHostedFile(filepath.Join(dir, name), 16<<20)
 			if errors.Is(err, os.ErrNotExist) {
-				if strings.Contains(summary, name) {
+				if mentioned[name] {
 					links = append(links, fmt.Sprintf("The report mentions %s, but the worker did not retain it for publication.", name))
 				}
 				continue
