@@ -391,6 +391,20 @@ class Evidence:
                 else:
                     self.file(root, child)
 
+    def collect_visual_evidence(self, step, name):
+        target = ("result", "evidence", name)
+        with self.source_dir(step, ("result", name, "evidence")) as alternate:
+            if alternate is None:
+                return
+            with directory(self.destination, target, create=True) as staged:
+                for phase in ("before", "after"):
+                    for suffix in ("light.png", "dark.png", "measurements.json"):
+                        filename = f"{phase}-{suffix}"
+                        try:
+                            os.stat(filename, dir_fd=staged, follow_symlinks=False)
+                        except FileNotFoundError:
+                            self.file(alternate, (*target, filename))
+
     def collect(self, source):
         with self.source_dir(source, ("preparation",)) as prep:
             if prep is not None:
@@ -401,6 +415,7 @@ class Evidence:
                 return
             for name in RESULT:
                 self.file(result, ("result", name))
+            author_steps = []
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -413,9 +428,17 @@ class Evidence:
                                 self.runtime_failure(step, path)
                                 for name in STAGE:
                                     self.file(step, (*path, name))
+                                author_steps.append(path)
             with self.source_dir(result, ("result", "evidence")) as evidence:
                 if evidence is not None:
                     self.walk(evidence, ("result", "evidence"), 1)
+            for path in author_steps:
+                with self.source_dir(result, path) as step:
+                    if step is not None:
+                        try:
+                            self.collect_visual_evidence(step, path[-1])
+                        except NotADirectoryError:
+                            self.omit(("result", "evidence", path[-1]), "path_conflict")
 
 
 def stage(source, destination):

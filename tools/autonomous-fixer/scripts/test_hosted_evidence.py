@@ -62,6 +62,59 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertNotIn("preparation/extra.log", files)
         self.assertNotIn("result/step-0001-author/stdout.jsonl", files)
 
+    def test_collects_visual_evidence_from_either_author_directory(self):
+        step = "step-0001-author"
+        alternate = f"result/{step}/evidence"
+        canonical = f"result/evidence/{step}"
+        expected = {}
+        for stage in ("before", "after"):
+            for name in (
+                f"{stage}-light.png",
+                f"{stage}-dark.png",
+                f"{stage}-measurements.json",
+            ):
+                expected[name] = name.encode()
+                self.file(f"{alternate}/{name}", expected[name])
+        expected["before-light.png"] = b"canonical screenshot"
+        self.file(f"{canonical}/before-light.png", expected["before-light.png"])
+        self.file(f"{alternate}/auth.json", b"private")
+        linked = self.file("private", b"outside evidence")
+        (self.hosted / "result/step-0002-author/evidence").mkdir(parents=True)
+        (self.hosted / "result/step-0002-author/evidence/after-light.png").symlink_to(
+            linked
+        )
+        hosted_evidence.stage(self.hosted, self.archive)
+        actual = {p.name: p.read_bytes() for p in (self.archive / canonical).iterdir()}
+        self.assertEqual(expected, actual)
+        self.assertFalse(
+            (self.archive / "result/evidence/step-0002-author/after-light.png").exists()
+        )
+
+    def test_reserves_space_for_step_diagnostics_before_images(self):
+        step = "result/step-0002-author"
+        self.file(f"{step}/process.json", b'{"ExitCode":1}')
+        self.file(f"{step}/provider-requests.json", b"[]")
+        self.file("result/evidence/large.png", bytes(1024))
+        self.file("result/step-0001-author/evidence/before-light.png", bytes(1024))
+        with patch.object(hosted_evidence, "MAX_ARCHIVE_BYTES", 1024):
+            hosted_evidence.stage(self.hosted, self.archive)
+        for name in ("runtime-failure.json", "process.json", "provider-requests.json"):
+            self.assertTrue((self.archive / step / name).is_file(), name)
+
+    def test_records_conflicting_visual_directory_and_continues(self):
+        target = "result/evidence/step-0001-author"
+        self.file(target, b"canonical evidence")
+        self.file("result/step-0001-author/evidence/after-dark.png", b"image")
+        self.file("result/step-0002-author/evidence/after-dark.png", b"later")
+        hosted_evidence.stage(self.hosted, self.archive)
+        self.assertEqual((self.archive / target).read_bytes(), b"canonical evidence")
+        later = self.archive / "result/evidence/step-0002-author/after-dark.png"
+        self.assertEqual(later.read_bytes(), b"later")
+        omissions = json.loads((self.archive / "manifest.json").read_text())[
+            "omissions"
+        ]
+        self.assertIn(target, omissions["path_conflict"]["examples"])
+
     def test_stages_nonzero_exit_and_provider_error_without_copying_native_output(self):
         step = "result/step-0001-author"
         self.file(

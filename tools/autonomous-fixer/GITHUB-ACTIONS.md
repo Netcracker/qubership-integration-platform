@@ -1,6 +1,6 @@
 # Engineering on GitHub Actions
 
-In `hosted` mode, the engineering worker runs OpenCode 2.2.6 on a GitHub runner and calls the configured models through OpenRouter. The author follows the repository's `fix-issue` skill, edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the draft PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
+In `hosted` mode, the engineering worker runs OpenCode 2.2.6 on a GitHub runner and calls the configured models through OpenRouter. The author follows the repository's `fix-issue` skill, edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
 
 ## Repository setup
 
@@ -20,12 +20,12 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `QIP_AGENT_REVIEW_EFFORT` (default) | `xhigh` |
 | `AGENT_USE_ORG_BOT` | Set to `true` to publish from the organization account. |
 | `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. The fixer skips commands, issue events and submitted reviews from this login before allocating a runner. |
-| `AGENT_AUTO_PUBLISH` | Set to `true` for label-to-draft-PR operation. Leave unset for manual publication of the selected worker run and attempt. |
+| `AGENT_AUTO_PUBLISH` | Set to `true` to publish a verified candidate automatically. Leave unset for manual publication of the selected worker run and attempt. |
 
 | Repository secret | Where it is used |
 | --- | --- |
 | `OPENROUTER_API_KEY` | Model calls in the worker. A dedicated key lets you track its usage and revoke it independently. |
-| `AGENT_PUBLICATION_TOKEN` | Required for trusted engineering jobs when `AGENT_USE_ORG_BOT` is unset or disabled. Grant Variables read, Contents and Pull requests write, and Issues read on this repository. The publisher creates a branch and draft PR and reads the issue to confirm eligibility. |
+| `AGENT_PUBLICATION_TOKEN` | Required for trusted engineering jobs when `AGENT_USE_ORG_BOT` is unset or disabled. Grant Variables read, Contents and Pull requests write, and Issues read on this repository. The publisher creates a branch and PR and reads the issue to confirm eligibility. |
 
 With `AGENT_USE_ORG_BOT=true`, trusted jobs use the organization secret `GH_ACCESS_TOKEN`
 for new issue comments, labels, branches, and PRs. Existing GitHub Actions comments keep their
@@ -52,12 +52,12 @@ The inference process uses a loopback relay for its configured models. The real 
 
 ## First issue
 
-Start with one issue and check disk use, the preparation log, billed OpenRouter usage, and the draft PR before assigning more. During rollout, verify repository permissions, concurrency, callback delivery, artifact provenance, cancellation, and recovery after an interrupted job.
+Start with one issue and check disk use, the preparation log, billed OpenRouter usage, and the PR before assigning more. During rollout, verify repository permissions, concurrency, callback delivery, artifact provenance, cancellation, and recovery after an interrupted job.
 
 1. Open a narrowly scoped issue in the repository. If `AGENT_PRE_READY_ON_OPEN` is set to `true`, this starts **QIP issue triage**. You can also record your assessment and run the workflow manually. Use its English summary as advice before assigning work. See [Pre-ready issue advice](JEV-ENGINEERING.md#pre-ready-issue-advice).
 2. Add `ready-for-agent` as an allowed operator. Follow the controller's issue comment to **QIP agent work**. Compare the registered worker run and attempt, base commit, issue text, and any captured attachments.
-3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The draft and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
-4. With automatic publication enabled, the trusted worker completion leads to a draft PR. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
+3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The proposed changes and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
+4. With automatic publication enabled, the publisher opens the PR ready for review. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
 
 Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.
 
@@ -82,7 +82,7 @@ The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
 The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
 
-The draft PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the draft says so and links to the worker evidence. A publication retry keeps edits to an existing draft description.
+The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 
 ## Request changes in the same PR
 
@@ -131,7 +131,7 @@ The engineering author receives the job link and diagnostic evidence for each id
 
 A confirmed runner or service failure can trigger one retry of the failed jobs without calling a model. The coordinator leaves a note on the PR when a failure needs manual diagnosis or the same diagnostic returns after an automatic repair. If another test starts failing in that job, the author can address the new test in the same pass. For source errors, the comparison uses the reported file and location. Moving the error to a different line can trigger a new repair.
 
-If the head changes during a revision, the coordinator asks the reviewer to confirm any outstanding feedback on the old head. The maintainer resolves review threads, marks the draft ready, and decides when to merge.
+If the head changes during a revision, the coordinator asks the reviewer to confirm any outstanding feedback on the old head. The maintainer resolves review threads and decides when to merge.
 
 The `record` job in **QIP agent CI observation** records both merged and closed-unmerged PRs. Its comment and Actions artifact identify the published candidate, the last PR head, and the merge commit when applicable. The report timestamps the CI observation because checks can finish or rerun after closure. The comparison uses each version's patch against its own base. Missing historical evidence produces an unknown result. A changed patch can include work by the author, a maintainer, or both. Use the commit and discussion history when attributing a change.
 
@@ -153,13 +153,13 @@ the real stand, author and reviewers. OpenRouter billed $0.35611274 for 74 reque
 [Draft PR #2](https://github.com/AkhDmitrii/qubership-integration-platform/pull/2) used the original
 candidate after an operator reconciled the missing completion notification and retried publication. A later
 run on [issue #8](https://github.com/AkhDmitrii/qubership-integration-platform/issues/8) published
-[draft PR #9](https://github.com/AkhDmitrii/qubership-integration-platform/pull/9). Keep label-to-draft
+[draft PR #9](https://github.com/AkhDmitrii/qubership-integration-platform/pull/9). Keep label-to-PR
 delivery in the smoke test when deploying a new controller version.
 
 ## GitHub result signatures
 
 The result publication follows the [AI agent comment signature specification](https://github.com/Netcracker/qubership-ai-packages/blob/main/research/ai-autonomous-design/README.md#ai-agent-comment-signatures).
-A completed fix reports its usage on the last line of the draft PR description. When an author stops for help, its issue result comment carries the footer. The state comment tracks control events. It does not repeat the PR's charges.
+A completed fix reports its usage on the last line of the PR description. When an author stops for help, its issue result comment carries the footer. The state comment tracks control events. It does not repeat the PR's charges.
 If an initial run or revision fails after OpenRouter serves the author model, its result comment includes a footer when the run's usage measurements are available.
 
 Each footer identifies the main model and sums the available runtime measurements for the execution, including reviewer and retry requests. Cache reads have their own counter. Output includes reasoning. A missing value means the runtime could not establish a complete total. API-equivalent price estimates are not provider charges.

@@ -1,6 +1,6 @@
 # Autonomous fixer
 
-The autonomous fixer turns assigned GitHub issues into draft pull requests in `hosted` mode. The worker runs OpenCode through OpenRouter and verifies the fix on a QIP kind cluster. A separate job validates the candidate and publishes the draft PR. The controller tracks task state in a GitHub issue comment and checks run admission and candidate identity before authorizing publication. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
+The autonomous fixer turns assigned GitHub issues into pull requests in `hosted` mode. The worker runs OpenCode through OpenRouter and verifies the fix on a QIP kind cluster. A separate job validates the candidate and publishes the PR. The controller tracks task state in a GitHub issue comment and checks run admission and candidate identity before authorizing publication. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
 
 The local `experiment` command prepares model comparisons with independent workspaces and runtime archives. See [Local model experiments](EXPERIMENTS.md).
 
@@ -19,7 +19,7 @@ The documentation pipeline has a separate lifecycle because an issue in `In doc 
 | Operation | Model usage | GitHub changes |
 | --- | --- | --- |
 | `prepare` | None | Reads the issue and merged PRs and saves the evidence packet in Actions. |
-| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a draft help PR or records a no-change decision, closes the issue if open, and moves its project item to **Done**. |
+| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a help PR or records a no-change decision, closes the issue if open, and moves its project item to **Done**. |
 | `reconcile` | None | Inspects a previous publication. With **Apply** enabled, finishes an eligible publication using its recorded GitHub state. |
 
 Manual runs default to a dry run. The documentation queue can also start work daily or in response to `/agent docs`. Merging a verified documentation PR triggers reconciliation. The workflows use a GitHub App or a dedicated PAT.
@@ -71,7 +71,7 @@ The fixer uses these workflows.
 | --- | --- |
 | `.github/workflows/agent-control.yaml` | Routes issue and PR commands, handles worker completion, checks fixer changes, and provides manual cache preparation. |
 | `.github/workflows/agent-work.yaml` | Admits the exact run and saves its checkpoint. In `hosted` mode it starts OpenCode, then exports the author result and evidence. |
-| `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a draft pull request |
+| `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a pull request |
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
 | `.github/workflows/agent-ci.yaml` | Reports CI, batches failures with requested review changes, and records the final patch when an engineering PR closes. |
 | `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, the daily queue, and merged documentation PRs. |
