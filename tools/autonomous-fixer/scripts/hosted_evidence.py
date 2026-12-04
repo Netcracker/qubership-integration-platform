@@ -397,9 +397,9 @@ class Evidence:
             if alternate is None:
                 return
             with directory(self.destination, target, create=True) as staged:
-                for stage in ("before", "after"):
+                for phase in ("before", "after"):
                     for suffix in ("light.png", "dark.png", "measurements.json"):
-                        filename = f"{stage}-{suffix}"
+                        filename = f"{phase}-{suffix}"
                         try:
                             os.stat(filename, dir_fd=staged, follow_symlinks=False)
                         except FileNotFoundError:

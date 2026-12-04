@@ -68,7 +68,11 @@ class HostedEvidenceTest(unittest.TestCase):
         canonical = f"result/evidence/{step}"
         expected = {}
         for stage in ("before", "after"):
-            for name in (f"{stage}-light.png", f"{stage}-dark.png", f"{stage}-measurements.json"):
+            for name in (
+                f"{stage}-light.png",
+                f"{stage}-dark.png",
+                f"{stage}-measurements.json",
+            ):
                 expected[name] = name.encode()
                 self.file(f"{alternate}/{name}", expected[name])
         expected["before-light.png"] = b"canonical screenshot"
@@ -76,11 +80,15 @@ class HostedEvidenceTest(unittest.TestCase):
         self.file(f"{alternate}/auth.json", b"private")
         linked = self.file("private", b"outside evidence")
         (self.hosted / "result/step-0002-author/evidence").mkdir(parents=True)
-        (self.hosted / "result/step-0002-author/evidence/after-light.png").symlink_to(linked)
+        (self.hosted / "result/step-0002-author/evidence/after-light.png").symlink_to(
+            linked
+        )
         hosted_evidence.stage(self.hosted, self.archive)
         actual = {p.name: p.read_bytes() for p in (self.archive / canonical).iterdir()}
         self.assertEqual(expected, actual)
-        self.assertFalse((self.archive / "result/evidence/step-0002-author/after-light.png").exists())
+        self.assertFalse(
+            (self.archive / "result/evidence/step-0002-author/after-light.png").exists()
+        )
 
     def test_reserves_space_for_step_diagnostics_before_images(self):
         step = "result/step-0002-author"
@@ -102,7 +110,9 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertEqual((self.archive / target).read_bytes(), b"canonical evidence")
         later = self.archive / "result/evidence/step-0002-author/after-dark.png"
         self.assertEqual(later.read_bytes(), b"later")
-        omissions = json.loads((self.archive / "manifest.json").read_text())["omissions"]
+        omissions = json.loads((self.archive / "manifest.json").read_text())[
+            "omissions"
+        ]
         self.assertIn(target, omissions["path_conflict"]["examples"])
 
     def test_stages_nonzero_exit_and_provider_error_without_copying_native_output(self):
