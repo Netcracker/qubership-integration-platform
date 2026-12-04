@@ -62,6 +62,26 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertNotIn("preparation/extra.log", files)
         self.assertNotIn("result/step-0001-author/stdout.jsonl", files)
 
+    def test_collects_visual_evidence_from_either_author_directory(self):
+        step = "step-0001-author"
+        alternate = f"result/{step}/evidence"
+        canonical = f"result/evidence/{step}"
+        expected = {}
+        for stage in ("before", "after"):
+            for name in (f"{stage}-light.png", f"{stage}-dark.png", f"{stage}-measurements.json"):
+                expected[name] = name.encode()
+                self.file(f"{alternate}/{name}", expected[name])
+        expected["before-light.png"] = b"canonical screenshot"
+        self.file(f"{canonical}/before-light.png", expected["before-light.png"])
+        self.file(f"{alternate}/auth.json", b"private")
+        linked = self.file("private", b"outside evidence")
+        (self.hosted / "result/step-0002-author/evidence").mkdir(parents=True)
+        (self.hosted / "result/step-0002-author/evidence/after-light.png").symlink_to(linked)
+        hosted_evidence.stage(self.hosted, self.archive)
+        actual = {p.name: p.read_bytes() for p in (self.archive / canonical).iterdir()}
+        self.assertEqual(expected, actual)
+        self.assertFalse((self.archive / "result/evidence/step-0002-author/after-light.png").exists())
+
     def test_stages_nonzero_exit_and_provider_error_without_copying_native_output(self):
         step = "result/step-0001-author"
         self.file(

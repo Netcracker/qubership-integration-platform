@@ -391,6 +391,20 @@ class Evidence:
                 else:
                     self.file(root, child)
 
+    def collect_visual_evidence(self, step, name):
+        target = ("result", "evidence", name)
+        with self.source_dir(step, ("result", name, "evidence")) as alternate:
+            if alternate is None:
+                return
+            with directory(self.destination, target, create=True) as staged:
+                for stage in ("before", "after"):
+                    for suffix in ("light.png", "dark.png", "measurements.json"):
+                        filename = f"{stage}-{suffix}"
+                        try:
+                            os.stat(filename, dir_fd=staged, follow_symlinks=False)
+                        except FileNotFoundError:
+                            self.file(alternate, (*target, filename))
+
     def collect(self, source):
         with self.source_dir(source, ("preparation",)) as prep:
             if prep is not None:
@@ -401,6 +415,9 @@ class Evidence:
                 return
             for name in RESULT:
                 self.file(result, ("result", name))
+            with self.source_dir(result, ("result", "evidence")) as evidence:
+                if evidence is not None:
+                    self.walk(evidence, ("result", "evidence"), 1)
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -413,9 +430,7 @@ class Evidence:
                                 self.runtime_failure(step, path)
                                 for name in STAGE:
                                     self.file(step, (*path, name))
-            with self.source_dir(result, ("result", "evidence")) as evidence:
-                if evidence is not None:
-                    self.walk(evidence, ("result", "evidence"), 1)
+                                self.collect_visual_evidence(step, entry.name)
 
 
 def stage(source, destination):

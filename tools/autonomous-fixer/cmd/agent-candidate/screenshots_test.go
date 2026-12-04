@@ -7,6 +7,8 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -36,5 +38,40 @@ func TestScreenshotUploadReturnsOnlyGitHubAttachmentLinks(t *testing.T) {
 		} else if err == nil || got != "" {
 			t.Fatalf("accepted unexpected attachment %q", got)
 		}
+	}
+}
+
+func TestScreenshotSectionReportsOnlyMissingImagesNamedInTheReport(t *testing.T) {
+	dir := t.TempDir()
+	names := []string{"before-light.png", "after-light.png", "before-dark.png", "after-dark.png"}
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(dir, name), data.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusCreated, Body: io.NopCloser(strings.NewReader(`{"url":"https://github.com/user-attachments/assets/b117eb3a-ff04-43af-8734-4e106c60a649"}`))}, nil
+	})
+	summary := strings.Join(names, " ")
+	section := screenshotSection(context.Background(), dir, "42", "token", summary)
+	if strings.Count(section, "](https://github.com/user-attachments/") != 4 {
+		t.Fatal(section)
+	}
+	if err := os.Remove(filepath.Join(dir, "after-dark.png")); err != nil {
+		t.Fatal(err)
+	}
+	section = screenshotSection(context.Background(), dir, "42", "token", summary)
+	if strings.Count(section, "](https://github.com/user-attachments/") != 3 || !strings.Contains(section, "report mentions after-dark.png") {
+		t.Fatal(section)
+	}
+	if section := screenshotSection(context.Background(), t.TempDir(), "42", "token", "Updated logging."); section != "" {
+		t.Fatal(section)
 	}
 }

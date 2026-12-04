@@ -21,11 +21,9 @@ import (
 
 var attachmentURL = regexp.MustCompile("^https://github[.]com/user-attachments/assets/[0-9a-fA-F-]{36}$")
 
-func screenshotSection(ctx context.Context, dir, repositoryID, token string) string {
+func screenshotSection(ctx context.Context, dir, repositoryID, token, summary string) string {
 	id, err := strconv.ParseInt(repositoryID, 10, 64)
-	if err != nil || id <= 0 {
-		return ""
-	}
+	canUpload := err == nil && id > 0
 	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var links []string
 	for _, theme := range []string{"light", "dark"} {
@@ -33,9 +31,12 @@ func screenshotSection(ctx context.Context, dir, repositoryID, token string) str
 			name := stage + "-" + theme + ".png"
 			data, err := fixer.ReadHostedFile(filepath.Join(dir, name), 16<<20)
 			if errors.Is(err, os.ErrNotExist) {
+				if strings.Contains(summary, name) {
+					links = append(links, fmt.Sprintf("The report mentions %s, but the worker did not retain it for publication.", name))
+				}
 				continue
 			}
-			if err == nil {
+			if err == nil && canUpload {
 				var link string
 				link, err = uploadScreenshot(ctx, client, id, name, token, data)
 				if err == nil {
