@@ -3,7 +3,9 @@ package org.qubership.integration.platform.runtime.catalog.adapters;
 import org.qubership.integration.platform.chain.model.EnvironmentSourceType;
 import org.qubership.integration.platform.chain.model.ServiceEnvironment;
 
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 public class ServiceEnvironmentAdapter implements ServiceEnvironment {
     private final org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment delegate;
@@ -29,7 +31,7 @@ public class ServiceEnvironmentAdapter implements ServiceEnvironment {
 
     @Override
     public Map<String, Object> getProperties() {
-        return delegate.getProperties();
+        return Optional.ofNullable(delegate.getProperties()).orElseGet(HashMap::new);
     }
 
     @Override
