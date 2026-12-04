@@ -1,0 +1,7 @@
+syntax = "proto3";
+package orders;
+import "common-v1.0.0.proto";
+message Order {}
+service Orders {
+  rpc Submit (Order) returns (common.Empty);
+}

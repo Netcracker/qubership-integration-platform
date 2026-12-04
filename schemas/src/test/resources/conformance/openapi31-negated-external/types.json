@@ -1,0 +1,12 @@
+{
+  "Forbidden": {
+    "properties": {
+      "status": {
+        "const": "internal"
+      }
+    },
+    "required": [
+      "status"
+    ]
+  }
+}

@@ -76,47 +76,40 @@ public class ProtocolExtractionService {
             throw new SpecificationImportException(FILE_LIST_IS_EMPTY_ERROR_MESSAGE);
         }
 
-        String fileExtension = FilenameUtils.getExtension(files.stream()
-                .map(MultipartFile::getOriginalFilename).findFirst().orElse(""));
+        IOException parseFailure = null;
+        for (MultipartFile file : files) {
+            try {
+                OperationProtocol protocol = detectFileProtocol(file);
+                if (protocol != null) {
+                    return protocol;
+                }
+            } catch (IOException e) {
+                parseFailure = e;
+            }
+        }
+        if (parseFailure instanceof JsonParseException) {
+            throw new SpecificationImportException(SPECIFICATION_FILE_PROCESSING_ERROR, parseFailure);
+        }
+        if (parseFailure != null) {
+            throw new SpecificationImportException(UNABLE_TO_DEFINE_FILE_EXTENSION, parseFailure);
+        }
+        return null;
+    }
 
-        if (WSDL_EXTENSION.equalsIgnoreCase(fileExtension)
-                || XSD_EXTENSION.equalsIgnoreCase(fileExtension)) {
+    OperationProtocol detectFileProtocol(MultipartFile file) throws IOException {
+        String fileExtension = FilenameUtils.getExtension(file.getOriginalFilename());
+        if (WSDL_EXTENSION.equalsIgnoreCase(fileExtension) || XSD_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.SOAP;
         }
-
-        if (GRAPHQL_EXTENSION.equalsIgnoreCase(fileExtension)
-                || GRAPHQLS_EXTENSION.equalsIgnoreCase(fileExtension)) {
+        if (GRAPHQL_EXTENSION.equalsIgnoreCase(fileExtension) || GRAPHQLS_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.GRAPHQL;
         }
-
         if (PROTOBUF_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.GRPC;
         }
-
-        try {
-            if (YAML_EXTENSION.equalsIgnoreCase(fileExtension)
-                    || YML_EXTENSION.equalsIgnoreCase(fileExtension)) {
-                return getProtocolFromYaml(files);
-            } else {
-                return getProtocolFromJson(files);
-            }
-        } catch (JsonParseException e) {
-            throw new SpecificationImportException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
-        } catch (Exception e) {
-            throw new SpecificationImportException(UNABLE_TO_DEFINE_FILE_EXTENSION, e);
-        }
-    }
-
-    private OperationProtocol getProtocolFromYaml(Collection<MultipartFile> files) throws IOException {
-        MultipartFile file = files.iterator().next();
-        JsonNode jsonNode = yamlExportImportMapper.readTree(file.getInputStream());
-        return getProtocolFromNode(jsonNode);
-    }
-
-    private OperationProtocol getProtocolFromJson(Collection<MultipartFile> files) throws IOException {
-        MultipartFile file = files.iterator().next();
-        JsonNode jsonNode = objectMapper.readTree(file.getInputStream());
-        return getProtocolFromNode(jsonNode);
+        ObjectMapper mapper = YAML_EXTENSION.equalsIgnoreCase(fileExtension) || YML_EXTENSION.equalsIgnoreCase(fileExtension)
+                ? yamlExportImportMapper : objectMapper;
+        return getProtocolFromNode(mapper.readTree(file.getInputStream()));
     }
 
     private OperationProtocol getProtocolFromNode(JsonNode jsonNode) {

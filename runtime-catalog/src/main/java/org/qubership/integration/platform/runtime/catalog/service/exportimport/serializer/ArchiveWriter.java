@@ -1,11 +1,11 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer;
 
 import org.qubership.integration.platform.runtime.catalog.model.system.exportimport.ExportableObject;
+import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.zip.ZipOutputStream;
@@ -25,7 +25,7 @@ public class ArchiveWriter {
         try (ByteArrayOutputStream fos = new ByteArrayOutputStream()) {
             try (ZipOutputStream zipOut = new ZipOutputStream(fos)) {
                 for (ExportableObject exportedSystem : exportedSystems) {
-                    String entryPath = ARCH_PARENT_DIR + File.separator + exportedSystem.getId() + File.separator;
+                    String entryPath = ARCH_PARENT_DIR + "/" + ExportImportUtils.archiveNameForId(exportedSystem.getId()) + "/";
                     exportedSystem.accept(exportableObjectWriterVisitor, zipOut, entryPath);
                 }
             }

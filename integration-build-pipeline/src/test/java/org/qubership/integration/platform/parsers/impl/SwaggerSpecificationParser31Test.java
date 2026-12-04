@@ -22,12 +22,46 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
+
+    @Test
+    void resolvesComponentReferencesInPrefixItems() {
+        String spec = """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: getOrders
+                      responses:
+                        '200':
+                          description: Orders
+                          content:
+                            application/json:
+                              schema:
+                                type: array
+                                prefixItems:
+                                  - $ref: '#/components/schemas/OrderId'
+                                items: false
+                components:
+                  schemas:
+                    OrderId: {type: integer}
+                """;
+
+        JsonNode response = parse(spec).getOperations().getFirst()
+                .getResponseSchemas().get("200").get("application/json");
+
+        assertAll(
+                () -> assertEquals("#/definitions/OrderId", response.at("/prefixItems/0/$ref").asText()),
+                () -> assertEquals("integer", response.at("/definitions/OrderId/type").asText()),
+                () -> assertEquals("false", response.at("/items").asText()));
+    }
 
     @Test
     @DisplayName("OpenAPI 3.1: `type` is preserved on properties and $ref is inlined into definitions")
@@ -205,7 +239,8 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                       },
                       "Pets": {
                         "type": "array",
-                        "items": {"$ref": "#/components/schemas/Pet"}
+                        "items": {"$ref": "#/components/schemas/Pet"},
+                        "x-response-example": {"if": {"$ref": "#/components/schemas/Pet"}}
                       }
                     }
                   }
@@ -223,6 +258,7 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
         assertEquals("array", responseSchema.at("/type").asText());
         assertTrue(responseSchema.at("/$ref").isMissingNode(), "array schema must not get a spurious $ref");
         assertEquals("#/definitions/Pet", responseSchema.at("/items/$ref").asText());
+        assertEquals("#/components/schemas/Pet", responseSchema.at("/x-response-example/if/$ref").asText());
 
         // The item component is inlined as the real object, not a copy of the array node.
         JsonNode petDef = responseSchema.at("/definitions/Pet");

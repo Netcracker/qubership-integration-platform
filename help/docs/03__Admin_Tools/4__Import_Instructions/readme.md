@@ -102,6 +102,10 @@ Before further processing, the system shows a confirmation dialog. When the oper
   - Specifications Groups.
   - Services.
   - Variables.
+- A specification group deletion fails while a chain uses that group, one of its API versions,
+  or one of their operations. A version deletion fails while a chain uses that version or one
+  of its operations. Update those chain selections before retrying. See
+  [Working with API versions](../../02__Services/readme.md#working-with-api-versions).
 - Verify that override and ignore instructions, that are going to be uploaded, already exist in CIP:
   - If instructions from the file match with already existing ones, system overrides their values with the data from the file.
   - Otherwise, system creates new instructions under respective sections.

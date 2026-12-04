@@ -16,13 +16,14 @@
 
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationDeleteException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
-import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractLabel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
@@ -35,21 +36,16 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.re
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.ProtocolExtractionService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
-import org.qubership.integration.platform.runtime.catalog.util.MultipartFileUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.INVALID_INPUT_FILE_ERROR_MESSAGE;
 
 @Slf4j
 @Service
@@ -58,6 +54,7 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
     private final SystemService systemService;
     private final ProtocolExtractionService protocolExtractionService;
     private final ElementHelperService elementHelperService;
+    private final EntityManager entityManager;
 
     @Autowired
     public SpecificationGroupService(
@@ -66,12 +63,14 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
             SystemService systemService,
             ProtocolExtractionService protocolExtractionService,
             SpecificationGroupLabelsRepository specificationGroupLabelsRepository,
-            ElementHelperService elementHelperService
+            ElementHelperService elementHelperService,
+            EntityManager entityManager
     ) {
         super(specificationGroupRepository, actionLogger, specificationGroupLabelsRepository);
         this.systemService = systemService;
         this.protocolExtractionService = protocolExtractionService;
         this.elementHelperService = elementHelperService;
+        this.entityManager = entityManager;
     }
 
     public void checkSpecificationGroupUniqueness(IntegrationSystem system) {
@@ -89,85 +88,59 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
         }
     }
 
-    public SpecificationGroup createAndSaveSpecificationGroupWithProtocol(IntegrationSystem system,
-                                                                          String specificationName,
-                                                                          String protocol,
-                                                                          MultipartFile[] files,
-                                                                          String specificationUrl) {
+    @Transactional
+    public SpecificationGroup createImportGroup(IntegrationSystem system, String specificationName) {
         if (system == null) {
             throw new SpecificationImportException(SYSTEM_NOT_FOUND_ERROR_MESSAGE);
         }
         if (specificationGroupRepository.findByNameAndSystem(specificationName, system) != null) {
             throw new SpecificationImportException(SPECIFICATION_GROUP_NAME_ERROR_MESSAGE);
-        } else {
-            setSystemProtocol(system, protocol, files);
+        }
 
-            SpecificationGroup specificationGroup = new SpecificationGroup();
-            specificationGroup.setId(buildSpecificationGroupId(system, specificationName));
-            specificationGroup.setName(specificationName);
-            specificationGroup.setUrl(specificationUrl);
+        SpecificationGroup specificationGroup = new SpecificationGroup();
+        specificationGroup.setId(buildSpecificationGroupId(system, specificationName));
+        specificationGroup.setName(specificationName);
+        specificationGroup.setSystem(entityManager.getReference(IntegrationSystem.class, system.getId()));
+        entityManager.persist(specificationGroup);
 
-            specificationGroup = specificationGroupRepository.save(specificationGroup);
+        logSpecGroupAction(specificationGroup, system, LogOperation.CREATE);
+        return specificationGroup;
+    }
 
-            system.addSpecificationGroup(specificationGroup);
+    @Transactional
+    public void deleteEmptyImportGroup(String specificationGroupId) {
+        specificationGroupRepository.findByIdForUpdate(specificationGroupId).ifPresent(group -> {
+            // The request can still hold the empty group it created before the upload started.
+            entityManager.refresh(group);
+            if (group.getSystemModels().isEmpty()) {
+                deleteGroup(group);
+            }
+        });
+    }
 
-            systemService.update(system, false);
-
-            logSpecGroupAction(specificationGroup, system, LogOperation.CREATE);
-            return specificationGroup;
+    public void lockForImport(Collection<String> ids) {
+        if (!ids.isEmpty()) {
+            specificationGroupRepository.findAllByIdForUpdate(ids);
         }
     }
 
+    @Transactional(noRollbackFor = SpecificationDeleteException.class)
     public Optional<SpecificationGroup> deleteByIdExists(String specificationGroupId) {
-        Optional<SpecificationGroup> specificationGroupOptional = specificationGroupRepository.findById(specificationGroupId);
-        if (specificationGroupOptional.isPresent()) {
-            if (elementHelperService.isSystemModelUsedByElement(specificationGroupId)) {
-                throw new IllegalArgumentException("Specification group used by one or more chains");
-            }
-
-            SpecificationGroup specificationGroup = specificationGroupOptional.get();
-            specificationGroupRepository.delete(specificationGroup);
-            logSpecGroupAction(specificationGroup, specificationGroup.getSystem(), LogOperation.DELETE);
-            return Optional.of(specificationGroup);
-        }
-
-        return Optional.empty();
+        Optional<SpecificationGroup> group = specificationGroupRepository.findById(specificationGroupId);
+        group.ifPresent(this::deleteGroup);
+        return group;
     }
 
-    private void setSystemProtocol(IntegrationSystem system, String protocol, MultipartFile[] files) {
-        OperationProtocol operationProtocol;
-
-        try {
-            if (system.getProtocol() == null) {
-                if (StringUtils.isBlank(protocol)) {
-                    operationProtocol = protocolExtractionService.getOperationProtocol(MultipartFileUtils.extractArchives(files));
-                } else {
-                    operationProtocol = OperationProtocol.fromValue(protocol);
-                }
-
-                if (isNull(operationProtocol)) {
-                    throw new SpecificationImportException("Unsupported protocol: " + protocol);
-                } else {
-                    systemService.validateSpecificationProtocol(system, operationProtocol);
-                    system.setProtocol(operationProtocol);
-                }
-            } else {
-                operationProtocol = protocolExtractionService.getOperationProtocol(MultipartFileUtils.extractArchives(files));
-
-                if (operationProtocol != null && !system.getProtocol().equals(operationProtocol)) {
-                    throw new SpecificationImportException(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
-                }
-            }
-        } catch (IOException exception) {
-            throw new SpecificationImportException(INVALID_INPUT_FILE_ERROR_MESSAGE, exception);
+    private void deleteGroup(SpecificationGroup specificationGroup) {
+        if (elementHelperService.isSpecificationUsedByElement(specificationGroup.getId(),
+                specificationGroup.getSystemModels())) {
+            throw new SpecificationDeleteException("Specification group used by one or more chains");
         }
-    }
 
-    public SpecificationGroup createAndSaveSpecificationGroup(String systemId,
-                                                              String specificationName,
-                                                              String protocol,
-                                                              MultipartFile[] files) {
-        return createAndSaveSpecificationGroupWithProtocol(systemService.getByIdOrNull(systemId), specificationName, protocol, files, null);
+        IntegrationSystem system = specificationGroup.getSystem();
+        specificationGroupRepository.delete(specificationGroup);
+        system.removeSpecificationGroup(specificationGroup);
+        logSpecGroupAction(specificationGroup, system, LogOperation.DELETE);
     }
 
     public SpecificationGroup createAndSaveSpecificationGroup(IntegrationSystem system,
@@ -281,18 +254,10 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
         return specificationGroupsSorted;
     }
 
+    @Transactional
     public void delete(String specificationGroupId) {
-        if (elementHelperService.isSystemModelUsedByElement(specificationGroupId)) {
-            throw new SpecificationDeleteException("Specification group used by one or more chains");
-        }
-
-        SpecificationGroup specificationGroup = specificationGroupRepository.getReferenceById(specificationGroupId);
-        IntegrationSystem system = specificationGroup.getSystem();
-
-        specificationGroupRepository.delete(specificationGroup);
-        system.removeSpecificationGroup(specificationGroup);
-
-        logSpecGroupAction(specificationGroup, system, LogOperation.DELETE);
+        deleteByIdExists(specificationGroupId).orElseThrow(() ->
+                new EntityNotFoundException("Can't find specification group with id: " + specificationGroupId));
     }
 
     public SpecificationGroup update(SpecificationGroup specificationGroup) {

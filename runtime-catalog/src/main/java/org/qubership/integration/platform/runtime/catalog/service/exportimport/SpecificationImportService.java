@@ -25,6 +25,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlRootFileParser;
 import org.qubership.integration.platform.runtime.catalog.context.RequestIdContext;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.CatalogRuntimeException;
@@ -35,16 +37,17 @@ import org.qubership.integration.platform.runtime.catalog.model.system.Operation
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.ConfigParameter;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ConfigParameterService;
 import org.qubership.integration.platform.runtime.catalog.service.SpecificationGroupService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.parsers.OperationParserService;
 import org.qubership.integration.platform.runtime.catalog.util.MultipartFileUtils;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -53,16 +56,18 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
+import static org.qubership.integration.platform.runtime.catalog.service.AbstractSpecificationGroupService.SYSTEM_NOT_FOUND_ERROR_MESSAGE;
 
 @Slf4j
 @Service
@@ -73,7 +78,6 @@ public class SpecificationImportService {
     private static final Pattern WSDL_EXTENSION_PATTERN = Pattern.compile("^.*\\.(WSDL)$", Pattern.CASE_INSENSITIVE);
 
     private final OperationParserService operationParserService;
-    private final SpecificationSourceRepository specificationSourceRepository;
     private final SpecificationGroupRepository specificationGroupRepository;
     private final ProtocolExtractionService protocolExtractionService;
     private final ConfigParameterService configParameterService;
@@ -87,7 +91,6 @@ public class SpecificationImportService {
     @Autowired
     public SpecificationImportService(OperationParserService operationParserService,
                                       SpecificationGroupRepository specificationGroupRepository,
-                                      SpecificationSourceRepository specificationSourceRepository,
                                       ConfigParameterService configParameterService,
                                       ProtocolExtractionService protocolExtractionService,
                                       @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
@@ -99,7 +102,6 @@ public class SpecificationImportService {
     ) {
         this.operationParserService = operationParserService;
         this.specificationGroupRepository = specificationGroupRepository;
-        this.specificationSourceRepository = specificationSourceRepository;
         this.protocolExtractionService = protocolExtractionService;
         this.configParameterService = configParameterService;
         this.objectMapper = objectMapper;
@@ -148,14 +150,32 @@ public class SpecificationImportService {
         configParameterService.deleteByName(SPECIFICATION_IMPORT_STATUS_CONFIG_NAMESPACE, importId);
     }
 
+    public record GroupImport(String groupId, String importId) { }
+
+    private record SpecificationUpload(OperationProtocol protocol, List<SpecificationSource> sources) { }
+
+    public GroupImport importSpecificationGroup(String systemId, String name, String protocol, MultipartFile[] files) {
+        IntegrationSystem system = systemBaseService.getByIdOrNull(systemId);
+        if (system == null) {
+            throw new SpecificationImportException(SYSTEM_NOT_FOUND_ERROR_MESSAGE);
+        }
+
+        SpecificationUpload upload = prepareUpload(system, protocol, files);
+        SpecificationGroup group = specificationGroupService.createImportGroup(system, name);
+        return new GroupImport(group.getId(), startImport(group.getId(), upload, true));
+    }
+
     public String importSpecification(String specificationGroupId, MultipartFile[] files) {
         return importSpecification(specificationGroupId, files, false);
     }
 
     public String importSpecification(String specificationGroupId, MultipartFile[] files, boolean removeGroupOnFailure) {
-        deleteObsoleteImportSessionStatuses();
         IntegrationSystem system = specificationGroupRepository.getReferenceById(specificationGroupId).getSystem();
+        SpecificationUpload upload = prepareUpload(system, null, files);
+        return startImport(specificationGroupId, upload, removeGroupOnFailure);
+    }
 
+    private SpecificationUpload prepareUpload(IntegrationSystem system, String requestedProtocol, MultipartFile[] files) {
         Collection<MultipartFile> extractedFiles;
         try {
             extractedFiles = MultipartFileUtils.extractArchives(files);
@@ -163,47 +183,45 @@ public class SpecificationImportService {
             throw new SpecificationImportException(ExportImportConstants.INVALID_INPUT_FILE_ERROR_MESSAGE, exception);
         }
 
-        OperationProtocol importingFilesProtocol = protocolExtractionService.getOperationProtocol(extractedFiles);
-
-        systemBaseService.validateSpecificationProtocol(system, importingFilesProtocol);
-
-        OperationProtocol protocol = system.getProtocol();
-        if (isNull(protocol)) {
-            protocol = importingFilesProtocol;
-            system.setProtocol(importingFilesProtocol);
-        } else if (!system.getProtocol().equals(importingFilesProtocol)) {
+        OperationProtocol protocol = protocolExtractionService.getOperationProtocol(extractedFiles);
+        OperationProtocol expectedProtocol = system.getProtocol();
+        if (expectedProtocol == null && StringUtils.isNotBlank(requestedProtocol)) {
+            expectedProtocol = OperationProtocol.fromValue(requestedProtocol);
+            if (expectedProtocol == null) {
+                throw new SpecificationImportException("Unsupported protocol: " + requestedProtocol);
+            }
+        }
+        if (expectedProtocol != null && expectedProtocol != protocol) {
             throw new SpecificationImportException(ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE);
         }
+        if (protocol == null) {
+            throw new SpecificationImportException("Unsupported specification protocol");
+        }
+        systemBaseService.validateSpecificationProtocol(system, protocol);
+        return new SpecificationUpload(protocol, getSpecificationSources(protocol, extractedFiles));
+    }
 
-        List<SpecificationSource> specificationSources = getSpecificationSources(protocol, extractedFiles);
+    private String startImport(String specificationGroupId, SpecificationUpload upload, boolean removeGroupOnFailure) {
+        deleteObsoleteImportSessionStatuses();
         String importId = UUID.randomUUID().toString();
         startImportSessionStatus(importId);
-        String requestId = RequestIdContext.get();
-
         StringBuilder message = new StringBuilder();
-        try {
-            CompletableFuture<SystemModel> future = operationParserService.parse(
-                    protocol.type.toLowerCase(),
-                    specificationGroupId,
-                    specificationSources,
-                    false,
-                    Collections.emptySet(),
-                    message::append
-            ).thenApply(model -> compileModelLibraryOrDeleteModel(requestId, model));
+        CompletableFuture<SystemModel> future = operationParserService.parse(
+                upload.protocol().getType(),
+                specificationGroupId,
+                upload.sources(),
+                upload.protocol(),
+                Collections.emptySet(),
+                message::append
+        );
 
-            future.whenComplete((t, e) -> {
-                onImportSpecificationTaskComplete(importId, e, message.toString());
-                if (e != null) {
-                    specificationSourceRepository.deleteAll(specificationSources);
-                    if (removeGroupOnFailure) {
-                        removeSpecificationGroup(specificationGroupId);
-                    }
-                }
-            });
-        } catch (Exception e) {
-            specificationSourceRepository.saveAll(specificationSources);
-            throw new RuntimeException(e.getMessage());
-        }
+        future.whenComplete((model, error) -> {
+            Throwable cause = error instanceof CompletionException ? error.getCause() : error;
+            if (cause != null && removeGroupOnFailure && !(cause instanceof SpecificationSimilarVersionException)) {
+                removeSpecificationGroup(specificationGroupId);
+            }
+            onImportSpecificationTaskComplete(importId, cause, message.toString());
+        });
 
         return importId;
     }
@@ -219,7 +237,6 @@ public class SpecificationImportService {
                 .isMainSource(true)
                 .source(content)
                 .build();
-        specificationSourceRepository.save(source);
         Collection<SpecificationSource> sources = Collections.singletonList(source);
 
         String requestId = RequestIdContext.get();
@@ -227,7 +244,7 @@ public class SpecificationImportService {
                         specificationType.toLowerCase(),
                         specificationGroupId,
                         sources,
-                        true,
+                        null,
                         oldSystemModelsIds,
                         messageHandler)
                 .thenApply(model -> compileModelLibraryOrDeleteModel(requestId, model));
@@ -253,38 +270,27 @@ public class SpecificationImportService {
     // The rollback runs on the future's completion thread, which has no session of its own.
     private void removeSpecificationGroup(String specificationGroupId) {
         try {
-            transactionHandler.runInNewTransaction(() -> specificationGroupService.delete(specificationGroupId));
+            transactionHandler.runInNewTransaction(() -> specificationGroupService.deleteEmptyImportGroup(specificationGroupId));
         } catch (Exception exception) {
             log.warn("Failed to remove specification group {} after a failed import",
                     specificationGroupId, exception);
         }
     }
 
-    private boolean isMainSpecificationSource(OperationProtocol protocol, MultipartFile file) throws IOException {
-        return (OperationProtocol.SOAP.equals(protocol)
-                && WSDL_EXTENSION_PATTERN.matcher(String.valueOf(file.getOriginalFilename())).matches()
-                && isMainSource(file.getBytes())
-               )
-                || (List.of(
-                OperationProtocol.HTTP,
-                OperationProtocol.AMQP,
-                OperationProtocol.GRAPHQL,
-                OperationProtocol.KAFKA
-        ).contains(protocol));
+    private boolean isMainSpecificationSource(OperationProtocol protocol, MultipartFile file, String source) {
+        if (protocol == OperationProtocol.SOAP) {
+            return WSDL_EXTENSION_PATTERN.matcher(String.valueOf(file.getOriginalFilename())).matches()
+                    && wsdlRootFileParser.checkRootFile(XmlSourceEncoding.parserText(source));
+        }
+        if (protocol == OperationProtocol.HTTP || OperationProtocol.isAsyncProtocol(protocol)) {
+            try {
+                return protocolExtractionService.detectFileProtocol(file) == protocol;
+            } catch (IOException e) {
+                return false;
+            }
+        }
+        return protocol == OperationProtocol.GRAPHQL;
     }
-
-    /**
-     * Checks whether the given WSDL content represents a main source by verifying the presence
-     * of both {@literal <binding>} and {@literal <service>} elements.
-     *
-     * @param content the byte array of the WSDL file content
-     * @return true if both binding and service tags are found; false otherwise
-     */
-    private boolean isMainSource(byte[] content) {
-        String wsdlString = new String(content);
-        return wsdlRootFileParser.checkRootFile(wsdlString);
-    }
-
 
     private List<SpecificationSource> getSpecificationSources(
             OperationProtocol protocol,
@@ -292,10 +298,12 @@ public class SpecificationImportService {
     ) {
         List<SpecificationSource> specificationSources = files.stream().map(file -> {
             try {
-                String content = new String(file.getBytes());
+                byte[] bytes = file.getBytes();
+                String content = protocol == OperationProtocol.SOAP && XmlSourceEncoding.isXmlFile(file.getOriginalFilename())
+                        ? XmlSourceEncoding.fromBytes(bytes) : new String(bytes, StandardCharsets.UTF_8);
                 return SpecificationSource.builder()
                         .name(file.getOriginalFilename())
-                        .isMainSource(isMainSpecificationSource(protocol, file))
+                        .isMainSource(isMainSpecificationSource(protocol, file, content))
                         .source(content)
                         .build();
             } catch (IOException exception) {
@@ -303,22 +311,35 @@ public class SpecificationImportService {
             }
         }).collect(Collectors.toList());
         long mainSourceCount = specificationSources.stream().filter(SpecificationSource::isMainSource).count();
-        if (mainSourceCount > 1) {
-            log.error(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
-        } else if (mainSourceCount == 0) {
-            log.error(ExportImportConstants.NO_MAIN_SOURCE_ERROR_MESSAGE);
-            specificationSources.get(0).setMainSource(true);
+        if (mainSourceCount > 1 && protocol == OperationProtocol.HTTP) {
+            selectOpenApiRoot(specificationSources);
+        } else if (mainSourceCount > 1 && OperationProtocol.isAsyncProtocol(protocol)) {
+            throw new SpecificationImportException(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
         }
-        specificationSourceRepository.saveAll(specificationSources);
+        if (mainSourceCount == 0 && protocol != OperationProtocol.GRPC) {
+            specificationSources.getFirst().setMainSource(true);
+        }
         return specificationSources;
     }
 
-    private void onImportSpecificationTaskComplete(String importId, Throwable exception, String additionalMessage) {
+    private static void selectOpenApiRoot(List<SpecificationSource> sources) {
+        var parserSources = sources.stream()
+                .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
+                        source.getName(), source.getSource(), source.isMainSource()))
+                .toList();
+        try {
+            String root = SwaggerSpecificationParser.selectUploadRoot(parserSources);
+            sources.forEach(source -> source.setMainSource(root.equals(source.getName())));
+        } catch (SpecificationParserException | IllegalArgumentException e) {
+            throw new SpecificationImportException(e.getMessage(), e);
+        }
+    }
+
+    private void onImportSpecificationTaskComplete(String importId, Throwable cause, String additionalMessage) {
         String errorMessage = null;
         String stackTrace = null;
         boolean business = false;
-        if (nonNull(exception)) {
-            Throwable cause = nonNull(exception.getCause()) ? exception.getCause() : exception;
+        if (nonNull(cause)) {
             errorMessage = cause.getMessage();
             if (cause instanceof CatalogRuntimeException catalogRuntimeException
                     && catalogRuntimeException.getOriginalException() != null) {
@@ -336,7 +357,7 @@ public class SpecificationImportService {
             if (business) {
                 log.warn("Specification import {} rejected: {}", importId, errorMessage);
             } else {
-                log.error("Specification import {} failed: {}", importId, errorMessage, exception);
+                log.error("Specification import {} failed: {}", importId, errorMessage, cause);
             }
         }
         saveImportSessionStatus(importId, true, errorMessage, additionalMessage, stackTrace, business);

@@ -16,10 +16,19 @@
 
 package org.qubership.integration.platform.parsers.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.predic8.schema.Import;
 import com.predic8.schema.Include;
 import com.predic8.soamodel.WrongGrammarException;
+import com.predic8.wsdl.AbstractPortTypeMessage;
+import com.predic8.wsdl.AbstractSOAPBody;
+import com.predic8.wsdl.Binding;
+import com.predic8.wsdl.BindingMessage;
 import com.predic8.wsdl.Definitions;
+import com.predic8.wsdl.Part;
+import com.predic8.wsdl.Port;
 import com.predic8.wsdl.WSDLParser;
 import com.predic8.wsdl.WSDLParserContext;
 import com.predic8.xml.util.ExternalResolver;
@@ -31,9 +40,10 @@ import org.apache.woden.WSDLException;
 import org.apache.woden.WSDLFactory;
 import org.apache.woden.WSDLReader;
 import org.apache.woden.internal.resolver.SimpleURIResolver;
-import org.apache.woden.wsdl20.BindingOperation;
 import org.apache.woden.wsdl20.Description;
 import org.apache.woden.wsdl20.Endpoint;
+import org.apache.woden.wsdl20.InterfaceOperation;
+import org.apache.woden.wsdl20.enumeration.Direction;
 import org.apache.woden.wsdl20.xml.DescriptionElement;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
@@ -49,6 +59,7 @@ import org.qubership.integration.platform.parsers.model.wsdl.WsdlEndpoint;
 import org.qubership.integration.platform.parsers.model.wsdl.WsdlParseResult;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersion;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -56,6 +67,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,12 +75,16 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.xml.namespace.QName;
 
 import static java.util.Objects.nonNull;
 
@@ -113,6 +129,19 @@ public class WsdlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
+        return parseSources(sources, false, false);
+    }
+
+    public ParsedSystemModel parseHistoricalSpecification(Collection<SpecificationSource> sources) {
+        return parseSources(sources, true, true);
+    }
+
+    public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
+        return parseSources(sources, false, true);
+    }
+
+    private ParsedSystemModel parseSources(
+            Collection<SpecificationSource> sources, boolean historical, boolean storedSourcesOnly) {
         SpecificationSource mainSource = null;
         for (SpecificationSource source : sources) {
             if (source.isMainSource()) {
@@ -122,7 +151,10 @@ public class WsdlSpecificationParser implements SpecificationParser {
         if (mainSource == null) {
             throw new SpecificationParserException(NO_MAIN_SOURCE_ERROR_MESSAGE);
         }
-        return parse(sources, mainSource).systemModel();
+        if (mainSource.getSource() == null) {
+            throw missingWsdlSource(mainSource.getName());
+        }
+        return parse(sources, mainSource, historical, storedSourcesOnly).systemModel();
     }
 
     /**
@@ -134,24 +166,41 @@ public class WsdlSpecificationParser implements SpecificationParser {
      * @throws SpecificationParserException if the sources cannot be parsed
      */
     public WsdlParseResult parse(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
-        WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(mainSource.getSource());
-        if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
-            return parseWsdlV2(sources, mainSource);
-        }
-        return parseWsdlV1(sources, mainSource);
+        return parse(sources, mainSource, false, false);
     }
 
-    private WsdlParseResult parseWsdlV1(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
+    private WsdlParseResult parse(
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
+        SpecificationSource root = parserSource(mainSource);
+        List<SpecificationSource> decoded = sources.stream()
+                .map(source -> source == mainSource ? root : parserSource(source))
+                .toList();
+        WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(root.getSource());
+        if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
+            return parseWsdlV2(decoded, root, historical, storedSourcesOnly);
+        }
+        return parseWsdlV1(decoded, root, historical, storedSourcesOnly);
+    }
+
+    private static SpecificationSource parserSource(SpecificationSource source) {
+        String content = source.getSource();
+        return content == null ? source
+                : new SpecificationSource(source.getName(), XmlSourceEncoding.parserText(content), source.isMainSource());
+    }
+
+    private WsdlParseResult parseWsdlV1(
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
         try {
             WSDLParser parser = new WSDLParser();
-            parser.setResourceResolver(buildResourceResolver(sources));
+            parser.setResourceResolver(buildResourceResolver(sources, storedSourcesOnly));
 
             WSDLParserContext wsdlParserContext = new WSDLParserContext();
             wsdlParserContext.setInput(new ByteArrayInputStream(mainSource.getSource().getBytes(StandardCharsets.UTF_8)));
 
             Definitions definitions = parser.parse(wsdlParserContext);
             List<WsdlEndpoint> endpoints = collectSOAEndpoints(definitions);
-            ParsedSystemModel systemModel = toSystemModel(generateSOAOperationsList(definitions), endpoints);
+            ParsedSystemModel systemModel = toSystemModel(
+                    generateSOAOperationsList(definitions, new WsdlBodySchemas(sources, mainSource), historical), endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WrongGrammarException e) {
             String location = Arrays.stream(e.getLocation().toString().split("\n")).filter(StringUtils::isNotBlank)
@@ -163,7 +212,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
         }
     }
 
-    private WsdlParseResult parseWsdlV2(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
+    private WsdlParseResult parseWsdlV2(
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
         Path workingDir = createWorkingDirectory();
         try {
             Map<SpecificationSource, URI> sourceUriMap = materializeSources(sources, workingDir);
@@ -173,17 +223,31 @@ public class WsdlSpecificationParser implements SpecificationParser {
             reader.setFeature(WSDLReader.FEATURE_VALIDATION, true);
 
             SimpleURIResolver simpleURIResolver = new SimpleURIResolver();
-            reader.setURIResolver(uri -> "file".equals(uri.getScheme())
-                    ? simpleURIResolver.resolveURI(uri)
-                    : resolveSource(uri.getSchemeSpecificPart(), sources)
-                            .map(sourceUriMap::get)
-                            .orElse(simpleURIResolver.resolveURI(uri)));
+            Set<URI> materialized = new HashSet<>(sourceUriMap.values());
+            reader.setURIResolver(uri -> {
+                URI bundled = bundledWsdlSchema(uri);
+                if (bundled != null) {
+                    return bundled;
+                }
+                if ("file".equals(uri.getScheme()) && materialized.contains(uri.normalize())) {
+                    return simpleURIResolver.resolveURI(uri);
+                }
+                URI source = resolveSource(uri.getSchemeSpecificPart(), sources).map(sourceUriMap::get).orElse(null);
+                if (source != null) {
+                    return source;
+                }
+                if (storedSourcesOnly) {
+                    throw missingWsdlSource(uri.toString());
+                }
+                return simpleURIResolver.resolveURI(uri);
+            });
 
             DescriptionElement descElem = (DescriptionElement) reader.readWSDL(sourceUriMap.get(mainSource).toString());
             Description description = descElem.toComponent();
 
             List<WsdlEndpoint> endpoints = collectWoodenEndpoints(description);
-            ParsedSystemModel systemModel = toSystemModel(generateWoodenOperationsList(description), endpoints);
+            ParsedSystemModel systemModel = toSystemModel(
+                    generateWoodenOperationsList(description, new WsdlBodySchemas(sources, mainSource), historical), endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WSDLException e) {
             throw new SpecificationParserException(e.getMessage(), e);
@@ -192,10 +256,52 @@ public class WsdlSpecificationParser implements SpecificationParser {
         }
     }
 
+    private static URI bundledWsdlSchema(URI uri) throws WSDLException {
+        String name = switch (uri.toString()) {
+            case "http://www.w3.org/2001/XMLSchema.xsd", "http://www.w3.org/2000/08/XMLSchema.xsd" -> "XMLSchema.xsd";
+            case "http://www.w3.org/2001/XMLSchema.dtd" -> "XMLSchema.dtd";
+            case "http://www.w3.org/2001/datatypes.dtd" -> "datatypes.dtd";
+            case "http://www.w3.org/2001/xml.xsd" -> "xml.xsd";
+            case "http://www.w3.org/2007/03/wsdl/wsdl20.xsd" -> "wsdl20.xsd";
+            case "http://www.w3.org/2007/03/wsdl/wsdl20-extensions.xsd" -> "wsdl20-extensions.xsd";
+            case "http://www.w3.org/2007/03/wsdl/wsdl20-instance.xsd" -> "wsdl20-instance.xsd";
+            case "http://www.w3.org/2007/03/wsdl/http.xsd" -> "wsdl20-http.xsd";
+            case "http://www.w3.org/2007/03/wsdl/soap.xsd" -> "wsdl20-soap.xsd";
+            case "http://www.w3.org/2007/03/wsdl/rpc.xsd" -> "wsdl20-rpc.xsd";
+            default -> null;
+        };
+        if (name != null) {
+            return wodenResource(name);
+        }
+        String path = uri.toString();
+        int separator = path.lastIndexOf('/');
+        String candidate = path.substring(separator + 1);
+        if (Set.of("XMLSchema.dtd", "datatypes.dtd", "XMLSchema.xsd", "xml.xsd", "wsdl20.xsd",
+                "wsdl20-extensions.xsd", "wsdl20-instance.xsd", "wsdl20-http.xsd", "wsdl20-soap.xsd",
+                "wsdl20-rpc.xsd").contains(candidate)) {
+            URI bundled = wodenResource(candidate);
+            if (uri.equals(bundled)) {
+                return bundled;
+            }
+        }
+        return null;
+    }
+
+    private static URI wodenResource(String name) throws WSDLException {
+        try {
+            return Objects.requireNonNull(WSDLReader.class.getResource("/org/apache/woden/resolver/" + name)).toURI();
+        } catch (URISyntaxException error) {
+            throw new WSDLException(WSDLException.CONFIGURATION_ERROR, "Cannot locate the bundled WSDL schema " + name, error);
+        }
+    }
+
     private Map<SpecificationSource, URI> materializeSources(Collection<SpecificationSource> sources, Path workingDir) {
         Map<SpecificationSource, URI> sourceUriMap = new HashMap<>();
         int index = 0;
         for (SpecificationSource source : sources) {
+            if (source.getSource() == null) {
+                continue;
+            }
             String fileName = StringUtils.isEmpty(source.getName()) ? "source-" + index + ".wsdl" : source.getName();
             Path filePath = workingDir.resolve(fileName).normalize();
             if (!filePath.startsWith(workingDir)) {
@@ -214,10 +320,17 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return sourceUriMap;
     }
 
-    private ResourceResolver buildResourceResolver(Collection<SpecificationSource> sources) {
+    private ResourceResolver buildResourceResolver(Collection<SpecificationSource> sources, boolean storedSourcesOnly) {
         return new ExternalResolver() {
             @Override
             public Object resolve(Object input, Object baseDir) {
+                if (input instanceof InputStream stream) {
+                    try {
+                        return fixUtf(stream);
+                    } catch (IOException error) {
+                        throw new UncheckedIOException("Cannot read the WSDL parser input", error);
+                    }
+                }
                 String location = null;
                 if (input instanceof Import imp) {
                     location = imp.getSchemaLocation();
@@ -232,17 +345,27 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 }
                 return Optional.ofNullable(location)
                         .<Object>flatMap(l -> resolveLocation(l, sources))
-                        .orElseGet(() -> super.resolve(input, baseDir));
+                        .orElseGet(() -> {
+                            if (storedSourcesOnly) {
+                                throw missingWsdlSource(Objects.toString(input));
+                            }
+                            return super.resolve(input, baseDir);
+                        });
             }
         };
     }
 
     private Optional<SpecificationSource> resolveSource(String location, Collection<SpecificationSource> sources) {
         return sources.stream()
+                .filter(source -> source.getSource() != null)
                 .sorted(Comparator.comparing((SpecificationSource source) ->
                         Optional.ofNullable(source.getName()).map(String::length).orElse(0)).reversed())
                 .filter(source -> nonNull(source.getName()) && location.endsWith(source.getName()))
                 .findFirst();
+    }
+
+    private static SpecificationParserException missingWsdlSource(String name) {
+        return new SpecificationParserException("Missing WSDL source '" + name + "'");
     }
 
     private Optional<? extends InputStream> resolveLocation(String location, Collection<SpecificationSource> sources) {
@@ -266,34 +389,106 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 .collect(Collectors.toList());
     }
 
-    private List<ParsedOperation> generateSOAOperationsList(Definitions definitions) {
-        return definitions
+    private List<ParsedOperation> generateSOAOperationsList(Definitions definitions, WsdlBodySchemas schemas, boolean historical) {
+        List<Binding> endpointBindings = definitions
                 .getServices()
                 .stream()
                 .flatMap(service -> service.getPorts().stream())
-                .flatMap(port -> port.getBinding().getOperations().stream())
-                .map(bindingOperation -> (ParsedOperation) ParsedOperationImpl.builder()
-                        .name(bindingOperation.getName())
-                        .method(POST_VERB_NAME)
-                        .path(DEFAULT_PATH)
-                        .build()
-                )
+                .map(Port::getBinding)
+                .toList();
+        Stream<Binding> declaredBindings = definitions.getRegistry().getAllWsdls().stream()
+                .flatMap(document -> document.getLocalBindings().stream());
+        List<Binding> bindings = orderBindings(endpointBindings, declaredBindings, historical);
+        var bindingCounts = bindings.stream().distinct().collect(Collectors.groupingBy(Binding::getName, Collectors.counting()));
+        return bindings.stream().flatMap(binding -> binding.getOperations().stream()
+                        .map(bindingOperation -> {
+                            String name = bindingOperation.getName();
+                            var operation = definitions.getOperation(name, binding.getType());
+                            JsonNode request = operation == null ? null
+                                    : schemas.message(messageParts(operation.getInput(), bindingOperation.getInput()));
+                            JsonNode response = operation == null ? null
+                                    : schemas.message(messageParts(operation.getOutput(), bindingOperation.getOutput()));
+                            String namespace = bindingCounts.get(binding.getName()) > 1
+                                    ? binding.getQName().getNamespaceURI() : null;
+                            return parsedOperation(name, asText(binding.getProtocol()), binding.getName(), namespace, request, response);
+                        }))
                 .collect(Collectors.toList());
     }
 
-    private List<ParsedOperation> generateWoodenOperationsList(Description description) {
-        return Arrays.stream(description.getServices())
+    private List<ParsedOperation> generateWoodenOperationsList(Description description, WsdlBodySchemas schemas, boolean historical) {
+        var endpointBindings = Arrays.stream(description.getServices())
                 .flatMap(service -> Arrays.stream(service.getEndpoints()))
                 .map(Endpoint::getBinding)
-                .flatMap(binding -> Arrays.stream(binding.getBindingOperations()))
-                .map(BindingOperation::toElement)
-                .map(bindingOperationElement -> (ParsedOperation) ParsedOperationImpl.builder()
-                        .name(bindingOperationElement.getRef().getLocalPart())
-                        .method(POST_VERB_NAME)
-                        .path(DEFAULT_PATH)
-                        .build()
-                )
+                .toList();
+        var bindings = orderBindings(endpointBindings, Arrays.stream(description.getBindings()), historical);
+        var bindingCounts = bindings.stream().distinct().filter(binding -> binding.getName() != null)
+                .collect(Collectors.groupingBy(binding -> binding.getName().getLocalPart(), Collectors.counting()));
+        return bindings.stream().flatMap(binding -> Arrays.stream(binding.getBindingOperations())
+                        .map(bindingOperation -> {
+                            InterfaceOperation operation = bindingOperation.getInterfaceOperation();
+                            QName name = binding.getName();
+                            String localName = name == null ? null : name.getLocalPart();
+                            String namespace = bindingCounts.getOrDefault(localName, 0L) > 1 ? name.getNamespaceURI() : null;
+                            return parsedOperation(bindingOperation.toElement().getRef().getLocalPart(), asText(binding.getType()),
+                                    localName, namespace, schemas.message(messageParts(operation, Direction.IN)),
+                                    schemas.message(messageParts(operation, Direction.OUT)));
+                        }))
                 .collect(Collectors.toList());
+    }
+
+    private static <T> List<T> orderBindings(List<T> endpointBindings, Stream<T> declaredBindings, boolean historical) {
+        // Historical catalogs allocated operation IDs for each endpoint in order.
+        return historical ? endpointBindings : Stream.concat(endpointBindings.stream(), declaredBindings).distinct().toList();
+    }
+
+    private static List<WsdlBodySchemas.Part> messageParts(AbstractPortTypeMessage exchange, BindingMessage bindingMessage) {
+        var message = exchange == null ? null : exchange.getMessage();
+        if (message == null) {
+            return List.of();
+        }
+        List<Part> parts = bindingMessage == null ? message.getParts() : bindingMessage.getBindingElements().stream()
+                .filter(AbstractSOAPBody.class::isInstance)
+                .map(AbstractSOAPBody.class::cast)
+                .findFirst()
+                .map(AbstractSOAPBody::getParts)
+                .orElseGet(message::getParts);
+        return parts.stream().filter(java.util.Objects::nonNull)
+                .map(part -> new WsdlBodySchemas.Part(part.getName(),
+                        part.getElementPN() == null ? null : toQName(part.getQNameForPN(part.getElementPN())),
+                        part.getTypePN() == null ? null : toQName(part.getQNameForPN(part.getTypePN()))))
+                .toList();
+    }
+
+    private static List<WsdlBodySchemas.Part> messageParts(InterfaceOperation operation, Direction direction) {
+        if (operation == null) {
+            return List.of();
+        }
+        return Arrays.stream(operation.getInterfaceMessageReferences())
+                .filter(message -> direction == message.getDirection() && message.getElementDeclaration() != null)
+                .map(message -> message.getElementDeclaration().getName())
+                .map(name -> new WsdlBodySchemas.Part(name.getLocalPart(), name, null))
+                .toList();
+    }
+
+    private static QName toQName(Object qualifiedName) {
+        return qualifiedName instanceof groovy.xml.QName name ? new QName(name.getNamespaceURI(), name.getLocalPart()) : null;
+    }
+
+    private static ParsedOperation parsedOperation(
+            String name, String protocol, String binding, String bindingNamespace, JsonNode request, JsonNode response) {
+        ObjectNode specification = soapBindingNode(protocol, binding);
+        if (bindingNamespace != null) {
+            specification.put("bindingNamespace", bindingNamespace);
+        }
+        return ParsedOperationImpl.builder()
+                .name(name)
+                .method(POST_VERB_NAME)
+                .path(DEFAULT_PATH)
+                .specification(specification)
+                .requestSchema(request == null ? Map.of() : Map.of("application/xml", request))
+                .responseSchemas(response == null ? Map.of() : Map.of("200",
+                        JsonNodeFactory.instance.objectNode().set("application/xml", response)))
+                .build();
     }
 
     private List<WsdlEndpoint> collectSOAEndpoints(Definitions definitions) {
@@ -338,5 +533,34 @@ public class WsdlSpecificationParser implements SpecificationParser {
         } catch (IOException e) {
             log.warn("Failed to clean up temporary WSDL directory {}", directory, e);
         }
+    }
+
+    /**
+     * Records the SOAP binding of an operation so the catalog can type it without reparsing the WSDL.
+     * WSDL 1.1 (predic8) states the protocol as a SOAP11/SOAP12/HTTP token and the binding as its name;
+     * WSDL 2.0 (woden) states the protocol as the binding type URI and the binding as its QName local part.
+     */
+    private static ObjectNode soapBindingNode(String rawProtocol, String binding) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        node.put("protocol", normalizeProtocol(rawProtocol));
+        node.put("binding", binding);
+        return node;
+    }
+
+    private static String asText(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private static String normalizeProtocol(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (StringUtils.containsIgnoreCase(raw, "soap")) {
+            return "SOAP";
+        }
+        if (StringUtils.containsIgnoreCase(raw, "http")) {
+            return "HTTP";
+        }
+        return raw;
     }
 }

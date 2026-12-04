@@ -60,8 +60,6 @@ public class RolloutImportSnapshotToImportDirectoryService {
 
         try {
             Map<Path, byte[]> chainFiles = chainsToFilesConverter.convert(importConfig.getChains(), importConfig.getResources());
-            writeSection(rootDir, CHAINS_DIR_NAME, chainFiles);
-
             Map<Path, byte[]> serviceFiles = servicesToFilesConverter.convert(
                     importConfig.getServices(),
                     importConfig.getSpecifications(),
@@ -69,6 +67,7 @@ public class RolloutImportSnapshotToImportDirectoryService {
                     importConfig.getContextServices(),
                     importConfig.getResources()
             );
+            writeSection(rootDir, CHAINS_DIR_NAME, chainFiles);
             writeSection(rootDir, SERVICES_DIR_NAME, serviceFiles);
 
             return rootDir;

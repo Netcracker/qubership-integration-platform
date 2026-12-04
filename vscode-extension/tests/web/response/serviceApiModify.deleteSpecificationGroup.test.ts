@@ -7,9 +7,13 @@ import * as serviceApiRead from "../../../src/web/response/serviceApiRead";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
   fileApi: {
+    parseFile: (...args: unknown[]) => (require("../../../src/web/api-services/parsers/ContentParser").ContentParser.parseContentFromFile as jest.Mock)(...args),
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
+    readFileBytes: jest.fn().mockResolvedValue(new Uint8Array()),
+    writeFile: jest.fn(),
   },
 }));
 
@@ -17,6 +21,7 @@ jest.mock("../../../src/web/response/file", () => ({
   fileApi: {
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
   },
 }));
@@ -28,6 +33,7 @@ jest.mock("../../../src/web/api-services/parsers/ContentParser", () => ({
 }));
 
 jest.mock("../../../src/web/response/serviceApiRead", () => ({
+  findChainsReferencingApi: jest.fn().mockResolvedValue([]),
   getMainService: jest.fn(),
 }));
 
@@ -139,7 +145,7 @@ describe("deleteSpecificationGroup", () => {
     expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
   });
 
-  it("should skip spec files that fail to parse", async () => {
+  it("keeps the group when a specification cannot be read", async () => {
     mockParse.mockImplementation(async (uri: any) => {
       if (uri.path.includes("g1.specification-group")) return { id: "g1", name: "Group One" };
       if (uri.path.includes("s1.specification")) throw new Error("bad spec");
@@ -147,11 +153,9 @@ describe("deleteSpecificationGroup", () => {
       return { id: "unknown", name: "unknown" };
     });
 
-    await deleteSpecificationGroup(serviceFileUri, "g1");
+    await expect(deleteSpecificationGroup(serviceFileUri, "g1")).rejects.toThrow("s1.specification.cip.yaml");
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("Error reading specification file"), expect.any(Error));
-    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s2.specification.cip.yaml") }));
-    expect(mockDeleteFile).not.toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s1.specification.cip.yaml") }));
+    expect(mockDeleteFile).not.toHaveBeenCalled();
   });
 
   it("should swallow error deleting source file with not empty and still delete group", async () => {
@@ -179,17 +183,15 @@ describe("deleteSpecificationGroup", () => {
     expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s1.specification.cip.yaml") }));
   });
 
-  it("should swallow error deleting spec file and continue", async () => {
+  it("keeps the group when a specification cannot be deleted", async () => {
     mockDeleteFile.mockImplementation((uri: any) => {
       if (uri.path.includes("s1.specification.cip.yaml")) return Promise.reject(new Error("delete fail"));
       return Promise.resolve(undefined);
     });
 
-    await deleteSpecificationGroup(serviceFileUri, "g1");
+    await expect(deleteSpecificationGroup(serviceFileUri, "g1")).rejects.toThrow("delete fail");
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("Error deleting specification file"), expect.any(Error));
-    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s2.specification.cip.yaml") }));
-    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
+    expect(mockDeleteFile).not.toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
   });
 
   it("should throw and show error when group file delete fails and silent false", async () => {

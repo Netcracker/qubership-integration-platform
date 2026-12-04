@@ -1,0 +1,118 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "",
+    "service": "Payments",
+    "rpcMethod": "Pay",
+    "javaPackage": ""
+  },
+  "operationId": "Payments.Pay",
+  "path": "Payments",
+  "method": "Pay",
+  "sourceHash": "c59efcd7995d851d407afacbeda0ad5a59b3128e444542f6ced64da75607707f",
+  "specification": {
+    "operationId": "Payments.Pay",
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/definitions/PaymentRequest",
+            "$id": "http://system.catalog/schemas/requests/Payments.Pay",
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "definitions": {
+              "PaymentRequest": {
+                "type": "object",
+                "properties": {
+                  "order": {
+                    "$ref": "#/definitions/Order"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "Order": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/definitions/PaymentReply",
+              "$id": "http://system.catalog/schemas/responses/Payments.Pay",
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "definitions": {
+                "PaymentReply": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "requestSchema": {
+    "application/json": {
+      "$ref": "#/definitions/PaymentRequest",
+      "$id": "http://system.catalog/schemas/requests/Payments.Pay",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "PaymentRequest": {
+          "type": "object",
+          "properties": {
+            "order": {
+              "$ref": "#/definitions/Order"
+            }
+          },
+          "additionalProperties": false
+        },
+        "Order": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "responseSchemas": {
+    "200": {
+      "application/json": {
+        "$ref": "#/definitions/PaymentReply",
+        "$id": "http://system.catalog/schemas/responses/Payments.Pay",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "PaymentReply": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  }
+}

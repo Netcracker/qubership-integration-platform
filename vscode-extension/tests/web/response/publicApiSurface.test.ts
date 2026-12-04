@@ -16,7 +16,14 @@ import * as chainDiffEditorBarrel from "../../../src/web/chainDiffEditor";
 import * as exportImagesHandlerBarrel from "../../../src/web/exportImagesHandler";
 import * as exportImageUtilsBarrel from "../../../src/web/exportImageUtils";
 
-import { fileApi } from "../../../src/web/response/file/fileApiProvider";
+import type { FileApi } from "../../../src/web/response/file/fileApi";
+import { fileApi, setFileApi } from "../../../src/web/response/file/fileApiProvider";
+import { SpecificationGroupService } from "../../../src/web/api-services/SpecificationGroupService";
+import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { seedWorkspace, workspaceUri } from "../../fake-vscode";
+import { bindFileApi } from "../../fake-vscode/fileApi";
+import { resetImportWorkspace } from "../../helpers/importHarness";
+import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 
 // The consumer implements each of these through `setFileApi`. The list is plain strings rather than
 // `keyof FileApi`, so a rename shows up as a diff here instead of as a compile error.
@@ -27,6 +34,7 @@ const fileApiMethods = [
   "findFileById",
   "findFileByNavigationPath",
   "findFiles",
+  "findServiceFileInDirectory",
   "getContextService",
   "getDirectoriesToRemove",
   "getFileCreatedWhen",
@@ -37,13 +45,16 @@ const fileApiMethods = [
   "getMcpService",
   "getRootDirectory",
   "getService",
+  "getServiceSpecificationFiles",
   "getSpecApiFiles",
   "getSpecificationFiles",
   "getSpecificationGroupFiles",
   "parseFile",
   "readFile",
+  "readFileBytes",
   "readFileContent",
   "removeFile",
+  "validateServiceResource",
   "writeFile",
   "writeMainChain",
   "writeMainService",
@@ -94,10 +105,71 @@ describe("public API surface for custom actions in apps based on this extension"
 });
 
 describe("the FileApi contract the consumer implements", () => {
-  it("declares exactly the methods the consumer has to supply", () => {
+  it("exposes the required and optional file methods", () => {
     // `fileApi` is typed `FileApi` and built as an object literal, so its keys are the interface's
     // keys: a method added to or removed from `FileApi` moves this list.
     expect(Object.keys(fileApi).sort()).toEqual([...fileApiMethods]);
+  });
+
+  it("finds a service directory's API group through an older adapter", async () => {
+    const ids = resetImportWorkspace("c1f00000");
+    const id = "c1f00000-0000-4000-8000-000000000000";
+    try {
+      seedServiceDocument({ id });
+      const serviceDir = `services/${id}`;
+      seedWorkspace({
+        [`${serviceDir}/orders.api-group.cip.yaml`]:
+          `id: orders\nname: Orders\ncontent: { parentId: "${id}" }\n`,
+      });
+      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "getServiceSpecificationFiles" | "validateServiceResource"> =
+        Object.assign(Object.create(bindFileApi()), {
+          findServiceFileInDirectory: undefined,
+          getServiceSpecificationFiles: undefined,
+          getSpecificationGroupFiles: async () => [],
+          getSpecificationFiles: async () => [],
+          validateServiceResource: undefined,
+        });
+      setFileApi(adapter);
+      const groups = new SpecificationGroupService(workspaceUri(serviceDir));
+
+      await expect(groups.getSpecificationGroupById("orders", id)).resolves.toMatchObject({
+        id: "orders",
+        name: "Orders",
+        systemId: id,
+      });
+    } finally {
+      ids.restore();
+      bindFileApi();
+    }
+  });
+
+  it("creates an API group for a service before its file is saved", async () => {
+    const service = { id: "draft" } as Parameters<SpecificationGroupService["createSpecificationGroup"]>[0];
+    const groups = new SpecificationGroupService();
+
+    await expect(groups.createSpecificationGroup(service, "Orders", "HTTP")).resolves.toMatchObject({
+      id: "draft-Orders",
+      systemId: "draft",
+    });
+    expect(service.protocol).toBe("HTTP");
+    await expect(groups.getSpecificationGroupById("draft-Orders", service.id)).resolves.toBeNull();
+  });
+
+  it("writes service parameter changes through the installed adapter", async () => {
+    const ids = resetImportWorkspace("c1f00000");
+    const id = "c1f00000-0000-4000-8000-000000000000";
+    try {
+      const uri = seedServiceDocument({ id });
+      const adapter = bindFileApi();
+      const writer = jest.spyOn(adapter, "writeMainService");
+      expect(await getApiResponse({
+        type: "updateService", requestId: "save-service",
+        payload: { id, service: { name: "Renamed service" } },
+      }, uri)).toMatchObject({ name: "Renamed service" });
+      expect(writer).toHaveBeenCalledWith(uri, expect.objectContaining({ id, name: "Renamed service" }));
+    } finally {
+      ids.restore();
+    }
   });
 });
 

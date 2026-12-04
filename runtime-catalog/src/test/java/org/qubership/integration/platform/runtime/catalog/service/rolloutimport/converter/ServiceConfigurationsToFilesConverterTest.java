@@ -6,13 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ServiceConfigurationsToFilesConverterTest {
 
@@ -22,12 +29,14 @@ class ServiceConfigurationsToFilesConverterTest {
     private static final String SPEC_ID = "spec-001";
 
     private ObjectMapper objectMapper;
+    private ApplicationJsonSchemaProperties schemas;
     private ServiceConfigurationsToFilesConverter converter;
 
     @BeforeEach
     void setUp() {
         objectMapper = new ObjectMapper();
-        converter = new ServiceConfigurationsToFilesConverter(objectMapper, Collections.emptyList());
+        schemas = new ApplicationJsonSchemaProperties();
+        converter = new ServiceConfigurationsToFilesConverter(objectMapper, Collections.emptyList(), schemas);
     }
 
     @Test
@@ -103,6 +112,80 @@ class ServiceConfigurationsToFilesConverterTest {
 
         Path expected = Path.of(SERVICE_ID).resolve(SPEC_GROUP_ID + ".specification-group." + APP_NAME + ".yaml");
         assertThat(result).containsKey(expected);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void apiGroupOwnsApiAndKeepsItsResourcePath(boolean customSchemas) throws Exception {
+        if (customSchemas) {
+            schemas.setApi("https://schemas.example.test/interface");
+            schemas.setApiGroup("https://schemas.example.test/interface-group");
+            schemas.setInternalService("https://schemas.example.test/local");
+        }
+        ObjectNode groupContent = objectMapper.createObjectNode().put("parentId", SERVICE_ID);
+        groupContent.putArray("apis").add(SPEC_ID);
+        RolloutImportConfigurationItem group = item(SPEC_GROUP_ID, groupContent);
+        group.setSchema(schemas.getApiGroup());
+
+        ObjectNode apiContent = objectMapper.createObjectNode();
+        String resource = "source-payments/openapi.yaml";
+        apiContent.putArray("specifications").addObject().put("filePath", resource);
+        RolloutImportConfigurationItem api = item(SPEC_ID, apiContent);
+        api.setSchema(schemas.getApi());
+        RolloutImportConfigurationItem service = item(SERVICE_ID, objectMapper.createObjectNode());
+        service.setSchema(schemas.getInternalService());
+
+        Map<Path, byte[]> files = converter.convert(
+                Map.of(SERVICE_ID, service),
+                Map.of(SPEC_ID, api),
+                Map.of(SPEC_GROUP_ID, group),
+                Map.of(),
+                Map.of(resource, "openapi: 3.1.0"));
+
+        Path directory = Path.of(SERVICE_ID);
+        assertThat(files).containsKeys(
+                directory.resolve(SPEC_GROUP_ID + ".api-group.cip.yaml"),
+                directory.resolve(SPEC_ID + ".api.cip.yaml"),
+                directory.resolve("resources/" + resource));
+        assertThat(files.get(directory.resolve("resources/" + resource)))
+                .isEqualTo("openapi: 3.1.0".getBytes(StandardCharsets.UTF_8));
+        assertThat(objectMapper.readTree(files.get(directory.resolve(SERVICE_ID + ".service.cip.yaml")))
+                .path("$schema").asText()).isEqualTo(ServiceDocument.schema("internal-service"));
+        assertThat(service.getSchema()).isEqualTo(schemas.getInternalService());
+    }
+
+    @Test
+    void rejectsAnApiWithoutAGroup() {
+        RolloutImportConfigurationItem api = item(SPEC_ID, objectMapper.createObjectNode());
+        api.setSchema(schemas.getApi());
+
+        assertThatThrownBy(() -> converter.convert(
+                Map.of(), Map.of(SPEC_ID, api), Map.of(), Map.of(), Map.of()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll(SPEC_ID, "has no group");
+    }
+
+    @Test
+    void reportsBothGroupsThatListTheSameApi() {
+        RolloutImportConfigurationItem api = item(SPEC_ID, objectMapper.createObjectNode());
+        api.setSchema(schemas.getApi());
+        String paymentsId = "payments-group";
+        String refundsId = "refunds-group";
+        Map<String, RolloutImportConfigurationItem> groups = Map.of(paymentsId, owningGroup(paymentsId),
+                refundsId, owningGroup(refundsId));
+
+        assertThatThrownBy(() -> converter.convert(
+                Map.of(), Map.of(SPEC_ID, api), groups, Map.of(), Map.of()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll(SPEC_ID, paymentsId, refundsId);
+    }
+
+    private RolloutImportConfigurationItem owningGroup(String id) {
+        ObjectNode content = objectMapper.createObjectNode().put("parentId", SERVICE_ID);
+        content.putArray("apis").add(SPEC_ID);
+        RolloutImportConfigurationItem group = item(id, content);
+        group.setSchema(schemas.getApiGroup());
+        return group;
     }
 
     @Test

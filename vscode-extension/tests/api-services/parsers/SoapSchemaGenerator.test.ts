@@ -463,6 +463,7 @@ describe("SoapSchemaGenerator", () => {
           type: "object",
           properties: { card: { type: "string" } },
           required: ["card"],
+          not: { anyOf: [{ required: ["voucher"] }, { required: ["codes"] }, { required: ["note"] }] },
         },
         {
           type: "object",
@@ -470,16 +471,22 @@ describe("SoapSchemaGenerator", () => {
             voucher: { $ref: "#/definitions/Element_urn_test_voucher" },
           },
           required: ["voucher"],
+          not: { anyOf: [{ required: ["card"] }, { required: ["codes"] }, { required: ["note"] }] },
         },
         {
           type: "object",
           properties: {
-            codes: { type: "array", items: { type: "string" } },
+            codes: { type: "array", items: { type: "string" }, minItems: 1 },
           },
           required: ["codes"],
+          not: { anyOf: [{ required: ["card"] }, { required: ["voucher"] }, { required: ["note"] }] },
         },
         // `minOccurs="0"` leaves the option's own element optional inside it.
-        { type: "object", properties: { note: { type: "string" } } },
+        {
+          type: "object",
+          properties: { note: { type: "string" } },
+          not: { anyOf: [{ required: ["card"] }, { required: ["voucher"] }, { required: ["codes"] }] },
+        },
       ],
     });
   });
@@ -539,11 +546,13 @@ describe("SoapSchemaGenerator", () => {
           type: "object",
           properties: { left: { type: "string" } },
           required: ["left"],
+          not: { anyOf: [{ required: ["right"] }] },
         },
         {
           type: "object",
           properties: { right: { type: "integer" } },
           required: ["right"],
+          not: { anyOf: [{ required: ["left"] }] },
         },
       ],
     });
@@ -603,11 +612,13 @@ describe("SoapSchemaGenerator", () => {
         type: "object",
         properties: { baseA: { type: "string" } },
         required: ["baseA"],
+        not: { anyOf: [{ required: ["baseB"] }] },
       },
       {
         type: "object",
         properties: { baseB: { type: "integer" } },
         required: ["baseB"],
+        not: { anyOf: [{ required: ["baseA"] }] },
       },
     ];
 
@@ -616,11 +627,13 @@ describe("SoapSchemaGenerator", () => {
         type: "object",
         properties: { childA: { type: "string" } },
         required: ["childA"],
+        not: { anyOf: [{ required: ["childB"] }] },
       },
       {
         type: "object",
         properties: { childB: { type: "string" } },
         required: ["childB"],
+        not: { anyOf: [{ required: ["childA"] }] },
       },
     ];
 

@@ -1,13 +1,12 @@
-id: 0ae10000-0000-4000-8000-000000000000
-$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/service
-name: import-0ae10000
+---
+id: "0ae10000-0000-4000-8000-000000000000"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/service"
+name: "import-0ae10000"
 content:
-  integrationSystemType: INTERNAL
+  integrationSystemType: "INTERNAL"
   migrations: "[100, 101, 102]"
-  description: ""
-  activeEnvironmentId: 0ae1d0c5-0000-4000-8000-000000000003
+  protocol: HTTP
   extendedProtocol: HTTP
-  specification: ""
   environments:
     - id: 0ae1d0c5-0000-4000-8000-000000000003
       name: Orders test stand
@@ -23,5 +22,4 @@ content:
         getWithBody: "false"
         deleteWithBody: "false"
       labels: []
-  labels: []
-  protocol: HTTP
+  activeEnvironmentId: 0ae1d0c5-0000-4000-8000-000000000003

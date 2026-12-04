@@ -1,51 +1,8 @@
-// The OpenAPI specification import, driven end to end through the router over the Jest fake of
-// `vscode`, as `tests/web/import/soap.test.ts` drives the SOAP one: the router case,
-// `SpecificationImportApiHandler`, `SpecificationImportService`, `OpenApiSpecificationParser`,
-// `CipSpecificationGenerator`, `SpecificationGroupService`, `EnvironmentService` and
-// `SystemService`, with the real `VSCodeFileApi` writing into the fake's filesystem. The case
-// asserts the files that end up on disk, byte for byte, against the golden tree in
-// `src/web/test/golden/import/openapi/`.
-//
-// This protocol and AsyncAPI were the two the import covered with no end-to-end case of their own:
-// `detectProtocolFromParsedContent` returns HTTP for a document carrying `openapi` or `swagger`,
-// and `SpecificationProcessorService` dispatches it to `OpenApiSpecificationParser`. The fixture is
-// a `.yaml` file, so the protocol comes from the parsed content rather than from an extension
-// table — the only route by which an OpenAPI document is detected at all.
-//
-// `freezeSourceIds` makes the ids deterministic, and this path mints three for one file: the
-// `importId`, which no file carries, the `specificationSources[].id`, and the environment id, which
-// the service file also carries as `activeEnvironmentId`. The environment is created because the
-// document declares a `servers` entry, which `extractOpenApiServers` turns into a candidate named
-// after the server's `description`.
-//
-// Until #1081 the count was four: `createOperationsFromOpenApi` took the whole specification
-// `createCipSpecificationFromOpenApi` builds, read `content.operations` off it and threw the rest
-// away, including a `specificationSources[].id` that reached no file. It now calls
-// `buildOperationsFromOpenApi`, and the count is what the written document carries.
-//
-// The golden was generated from this fixture and then read against it by hand:
-//
-//   - three operations, in the order the document declares them: `listOrders` and `createOrder`
-//     under `/orders`, then `getOrder` under `/orders/{orderId}`. `createCipSpecificationFromOpenApi`
-//     walks `paths` and then each path item's methods, keeping the document's own order
-//   - `name` is the `operationId`, `method` is the method uppercased and `path` is the template as
-//     written. No operation here omits `operationId`, so `generateOperationId` is not reached
-//   - `specification` is the operation object with its fields reordered by
-//     `reorderSpecificationFields`, which puts `summary` and `responses` ahead of `operationId` and
-//     wraps each parameter through `processParameter`
-//   - `requestSchema` is the parameter list for an operation that declares no body, and a resolved
-//     draft-07 document keyed by media type for one that does. Each entry of `responseSchemas` is
-//     such a document too: a `$ref` into `components.schemas` resolves, carrying the `$id` the
-//     catalog's schema namespace uses, and an array response keeps the reference as
-//     `#/definitions/Order` with the definition beside it. The references inside `specification`
-//     are left as written, because that field is the operation object itself
-//   - the environment is named after the server entry and carries
-//     `http://orders.qip.test/api/v1`, and the service file is written twice: once by
-//     `ensureSystemProtocol` and once for the environment, of which only the second is visible here
+import { readFileSync } from "fs";
 import * as path from "path";
 import type { ExtensionContext } from "vscode";
 import * as yaml from "yaml";
-import { workspaceTree } from "../../fake-vscode";
+import { workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import type { FrozenIds } from "../../helpers/freezeSourceIds";
 import {
   errorMessagesShown,
@@ -53,7 +10,9 @@ import {
   fixtureFile,
   fixtureText,
   goldenTree,
+  postImportGroup,
   resetImportWorkspace,
+  serializedFile,
 } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
@@ -81,6 +40,151 @@ describe("the OpenAPI import", () => {
 
   afterEach(() => {
     frozen.restore();
+  });
+
+  test("imports two independent OpenAPI versions together", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const source = fixtureText(DOCUMENT);
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [
+        serializedFile(DOCUMENT, source),
+        serializedFile("orders-v2.yaml", source.replace("1.0.0", "2.0.0")),
+      ],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    expect(errorMessagesShown()).toEqual([]);
+    const versions = Object.entries(workspaceTree())
+      .filter(([name]) => name.endsWith(".api.cip.yaml"))
+      .map(([, document]) => yaml.parse(document).content.version);
+    expect(versions.sort()).toEqual(["1.0.0", "2.0.0"]);
+  });
+
+  test.each([
+    { rootServer: "https://orders.example.test", expected: ["https://orders.example.test"] },
+    { rootServer: undefined, expected: [] },
+  ])("uses the OpenAPI root's servers ($rootServer)", async ({ rootServer, expected }) => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const directory = path.resolve(
+      __dirname,
+      "../../../../schemas/src/test/resources/conformance/openapi31-linked-documents",
+    );
+    const source = (name: string, server?: string) => {
+      const text = readFileSync(path.join(directory, name), "utf8");
+      return serializedFile(name, server
+        ? text.replace(/^paths:/m, `servers:\n  - url: ${server}\npaths:`)
+        : text);
+    };
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [source("shared.yaml", "https://shared.example.test"), source("source.input.yaml", rootServer)],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    expect(errorMessagesShown()).toEqual([]);
+    const tree = workspaceTree();
+    const api = yaml.parse(tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    expect(api.content.specifications.find((file: { isRoot: boolean }) => file.isRoot).name)
+      .toBe("source.input.yaml");
+    expect(api.content.operations).toEqual([expect.objectContaining({ name: "readOrder" })]);
+    const service = yaml.parse(tree[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
+    const environments = service.content.environments ?? [];
+    expect(environments.map(({ address }: { address: string }) => address)).toEqual(expected);
+    expect(service.content.activeEnvironmentId).toBe(environments[0]?.id);
+  });
+
+  test("reopens nested schemas with the same filename after importing a group and a version", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const files = (version: string, quantity: string) => [
+      serializedFile("orders.openapi.json", JSON.stringify({
+        openapi: "3.0.3",
+        info: { title: "Orders", version },
+        paths: {
+          "/orders": {
+            post: {
+              operationId: "createOrderFromFolder",
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        quantity: { $ref: "./types/code.yaml" },
+                        status: { $ref: "./alternatives/code.yaml" },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: { "201": { description: "Order created" } },
+            },
+          },
+        },
+      })),
+      serializedFile("types/code.yaml", `type: ${quantity}\n`),
+      serializedFile("alternatives/code.yaml", "type: string\n"),
+    ];
+
+    const group = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: files("1.0.0", "integer"),
+    });
+    const version = await getApiResponse({
+      type: "importSpecification",
+      requestId: "add-version",
+      payload: {
+        systemId: SERVICE_ID,
+        specificationGroupId: group.specificationGroupId,
+        files: files("2.0.0", "number"),
+      },
+    }, serviceFile, {} as ExtensionContext);
+
+    expect(group.warningMessage).toBeUndefined();
+    expect(version.warningMessage).toBeUndefined();
+    const readQuantityAndStatus = async (version: string) => {
+      const apiId = `${GROUP_ID}-${version}`;
+      const [operation] = await getApiResponse({
+        type: "getOperations", requestId: version, payload: apiId,
+      }, serviceFile);
+      const operationInfo = await getApiResponse({
+        type: "getOperationInfo", requestId: version, payload: operation.id,
+      }, serviceFile);
+      const schema = operationInfo.requestSchema["application/json"];
+      const typeFor = (property: string) => {
+        const definition = schema.properties[property].$ref.split("/").at(-1);
+        return schema.definitions[definition].type;
+      };
+      return { quantity: typeFor("quantity"), status: typeFor("status") };
+    };
+
+    await expect(readQuantityAndStatus("1.0.0")).resolves.toMatchObject({
+      quantity: "integer",
+      status: "string",
+    });
+    await expect(readQuantityAndStatus("2.0.0")).resolves.toMatchObject({
+      quantity: "number",
+      status: "string",
+    });
+  });
+
+  test("copies an OpenAPI source with its UTF-8 byte order mark", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const file = serializedFile(DOCUMENT, "\uFEFF" + fixtureText(DOCUMENT));
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [file],
+    });
+
+    expect(result.warningMessage).toBeUndefined();
+    const saved = Object.keys(workspaceTree()).find((path) => path.endsWith(`/${DOCUMENT}`));
+    expect(saved).toBeDefined();
+    expect(await workspace.fs.readFile(workspaceUri(saved!))).toEqual(new Uint8Array(file.content));
   });
 
   test("writes the golden tree for an OpenAPI document", async () => {
@@ -112,7 +216,7 @@ describe("the OpenAPI import", () => {
     // naming the operation, rather than inside a whole-tree diff.
     const tree = workspaceTree();
     const specification = yaml.parse(
-      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.specification.cip.yaml`],
+      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`],
     );
     expect(
       specification.content.operations.map((operation: any) => [
@@ -121,9 +225,9 @@ describe("the OpenAPI import", () => {
         operation.path,
       ]),
     ).toEqual([
-      ["listOrders", "GET", "/orders"],
-      ["createOrder", "POST", "/orders"],
-      ["getOrder", "GET", "/orders/{orderId}"],
+      ["listOrders", "get", "/orders"],
+      ["createOrder", "post", "/orders"],
+      ["getOrder", "get", "/orders/{orderId}"],
     ]);
 
     // The environment the `servers` entry produced, which is what sets this golden apart from the
@@ -139,9 +243,6 @@ describe("the OpenAPI import", () => {
     const golden = goldenTree(GOLDEN_DIR);
     expect(tree).toEqual(expectedServiceTree(SERVICE_DIR, golden));
 
-    // The source file is copied through `file.text()` and re-encoded, so the golden copy of it has
-    // to equal the fixture: a transformation on the way would otherwise be frozen into the golden
-    // and never noticed.
     expect(golden[`resources/source-${SPECIFICATION_ID}/${DOCUMENT}`]).toBe(
       fixtureText(DOCUMENT),
     );

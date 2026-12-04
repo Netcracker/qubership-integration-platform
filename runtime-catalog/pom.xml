@@ -313,6 +313,12 @@
       </exclusions>
     </dependency>
     <dependency>
+      <groupId>com.networknt</groupId>
+      <artifactId>json-schema-validator</artifactId>
+      <version>1.5.9</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>org.testcontainers</groupId>
       <artifactId>postgresql</artifactId>
       <scope>test</scope>
@@ -683,6 +689,12 @@
       </testResource>
       <testResource>
         <directory>${pom.basedir}/src/main/resources</directory>
+      </testResource>
+      <testResource>
+        <directory>${project.basedir}/../schemas/src/test/resources</directory>
+        <includes>
+          <include>conformance/**</include>
+        </includes>
       </testResource>
     </testResources>
   </build>

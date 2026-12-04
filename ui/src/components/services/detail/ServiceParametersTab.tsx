@@ -92,21 +92,30 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
   } = useAsyncRequest(async () => {
     if (!system || !systemId) throw new Error("No system");
     const values = (await form.validateFields()) as ServiceFormValues;
-    const payload = {
-      ...system,
-      name: values.name,
-      description: values.description,
-      type: system.type,
-      labels: [
+    const changes: Partial<IntegrationSystem> = {};
+    if (values.name !== system.name) {
+      changes.name = values.name;
+    }
+    const description = values.description ?? "";
+    if (description !== (system.description ?? "")) {
+      changes.description = description;
+    }
+    const originalUserLabels =
+      system.labels
+        ?.filter((label) => !label.technical)
+        .map((label) => label.name) ?? [];
+    if (
+      userLabels.length !== originalUserLabels.length ||
+      userLabels.some((label, index) => label !== originalUserLabels[index])
+    ) {
+      changes.labels = [
         ...technicalLabels.map((name) => ({ name, technical: true })),
         ...userLabels.map((name) => ({ name, technical: false })),
-      ],
-    };
-    const updated: IntegrationSystem = await api.updateService(
-      systemId,
-      payload,
-    );
+      ];
+    }
+    const updated = await api.updateService(systemId, changes, system);
     setSystem(updated);
+    onSetLabelsAndForm(updated);
     serviceCache[systemId] = updated;
     return updated;
   });
@@ -160,7 +169,7 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
         form={form}
         layout="vertical"
         onChange={() => setHasChanges(true)}
-        disabled={disabled}
+        disabled={disabled || savingSystem}
       >
         <Form.Item
           label="Name"

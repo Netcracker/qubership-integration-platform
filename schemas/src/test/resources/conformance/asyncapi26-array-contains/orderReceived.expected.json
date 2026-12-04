@@ -1,0 +1,22 @@
+{
+  "operationId": "orderReceived",
+  "method": "subscribe",
+  "path": "orders",
+  "typed": {
+    "name": "orderReceived",
+    "type": "asyncapi",
+    "method": "subscribe",
+    "channel": "orders"
+  },
+  "requestSchema": {},
+  "responseSchemas": {
+    "payload": {
+      "type": "array",
+      "items": {"type": "string"},
+      "contains": {"$ref": "#/definitions/Priority"},
+      "definitions": {"Priority": {"const": "priority"}},
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

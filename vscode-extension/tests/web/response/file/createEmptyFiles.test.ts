@@ -116,7 +116,9 @@ describe("new files", () => {
   });
 
   it.each([
-    ["EXTERNAL", ".service.cip.yaml", "service"],
+    ["EXTERNAL", ".service.cip.yaml", "external-service"],
+    ["INTERNAL", ".service.cip.yaml", "internal-service"],
+    ["IMPLEMENTED", ".service.cip.yaml", "implemented-service"],
     ["CONTEXT", ".context-service.cip.yaml", "context-service"],
     ["MCP", ".mcp-service.cip.yaml", "mcp-service"],
   ])(
@@ -129,7 +131,7 @@ describe("new files", () => {
 
       const { path, document } = onlyWrittenFile();
       expect(path).toBe(
-        `/workspace/${result!.serviceId}/${result!.serviceId}${suffix}`,
+        `/workspace/services/${result!.serviceId}/${result!.serviceId}${suffix}`,
       );
       expect(document.$schema).toBe(`${SCHEMA}/${schema}`);
       expect(document.content).not.toHaveProperty("migrations");

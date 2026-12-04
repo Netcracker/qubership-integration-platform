@@ -1,0 +1,279 @@
+import type { API } from "@netcracker/qip-schemas";
+import { FileType, Uri, workspace as editorWorkspace } from "vscode";
+import { isScalar, parseDocument } from "yaml";
+import { CIP_SCHEMA_URLS, getCipSchemaType } from "../../services/cipSchemas";
+import {
+  extractFilename,
+  FILE_EXTENSIONS,
+  hasFileExtension,
+} from "./fileExtensions";
+import { fileApi } from "./fileApiProvider";
+
+export interface ServiceDocument {
+  id: string;
+  name: string;
+  $schema?: string;
+  parentId?: string;
+  description?: string;
+  content: Record<string, any>;
+}
+
+export interface ServiceFile {
+  uri: Uri;
+  document: ServiceDocument;
+  version?: string;
+}
+
+type ApiFile = ServiceFile & {
+  document: API & { content: NonNullable<API["content"]> };
+};
+
+export async function serviceDirectory(
+  workspace: Uri,
+  serviceId: string,
+): Promise<Uri> {
+  const services = Uri.joinPath(workspace, "services");
+  if (extractFilename(workspace) !== "services") {
+    return Uri.joinPath(services, serviceId);
+  }
+  const entries = await editorWorkspace.fs.readDirectory(workspace);
+  const isProject = entries.some(
+    ([name, type]) =>
+      type === FileType.Directory && (name === "services" || name === "chains"),
+  );
+  return Uri.joinPath(isProject ? services : workspace, serviceId);
+}
+
+export function serviceSchema(serviceType: string): string {
+  switch (serviceType) {
+    case "INTERNAL":
+      return CIP_SCHEMA_URLS.INTERNAL_SERVICE;
+    case "IMPLEMENTED":
+      return CIP_SCHEMA_URLS.IMPLEMENTED_SERVICE;
+    default:
+      return CIP_SCHEMA_URLS.EXTERNAL_SERVICE;
+  }
+}
+
+export function getServiceType(document: ServiceDocument, uri?: Uri): string {
+  const type = getCipSchemaType(document.$schema ?? "");
+  switch (type) {
+    case "EXTERNAL_SERVICE":
+      return "EXTERNAL";
+    case "INTERNAL_SERVICE":
+      return "INTERNAL";
+    case "IMPLEMENTED_SERVICE":
+      return "IMPLEMENTED";
+  }
+  if (document.content?.integrationSystemType) {
+    return document.content.integrationSystemType;
+  }
+  if (uri && hasFileExtension(uri, FILE_EXTENSIONS.contextService)) {
+    return "CONTEXT";
+  }
+  if (uri && hasFileExtension(uri, FILE_EXTENSIONS.mcpService)) {
+    return "MCP";
+  }
+  return "";
+}
+
+export function isApiFile(file: ServiceFile): file is ApiFile {
+  return (
+    getCipSchemaType(file.document.$schema ?? "") === "API" ||
+    hasFileExtension(file.uri, FILE_EXTENSIONS.api)
+  );
+}
+
+export function apiSources(
+  file: ServiceFile,
+): Array<{ path: string; root?: boolean }> {
+  return isApiFile(file)
+    ? (file.document.content?.specifications ?? []).map((source) => ({
+        path: resourceRelativePath(source.filePath),
+        root: source.isRoot,
+      }))
+    : (file.document.content?.specificationSources ?? []).map(
+        (source: any) => ({
+          path: resourceRelativePath(source.fileName),
+          root: source.mainSource,
+        }),
+      );
+}
+
+function resourceRelativePath(path: string): string {
+  return path?.startsWith("resources/") ? path.slice("resources/".length) : path;
+}
+
+export function apiRootSource(sources: ReturnType<typeof apiSources>) {
+  return sources.find(({ root }) => root) ?? sources[0];
+}
+
+export function resourceUri(file: Uri, relativePath: string): Uri {
+  const path = relativePath.split("/");
+  if (
+    !relativePath ||
+    path.some(
+      (part) => !part || part === "." || part === ".." || part.includes("\\"),
+    )
+  ) {
+    throw new Error(`Invalid service resource path "${relativePath}"`);
+  }
+  return Uri.joinPath(file, "..", "resources", ...path);
+}
+
+export async function readServiceFiles(serviceFile: Uri) {
+  const { groups: groupNames, apis: apiNames } = fileApi.getServiceSpecificationFiles
+    ? await fileApi.getServiceSpecificationFiles(serviceFile)
+    : await listSpecificationFiles(serviceFile);
+  const [groups, apis] = await Promise.all([
+    readDocuments(serviceFile, groupNames, true),
+    readDocuments(serviceFile, apiNames, false),
+  ]);
+  const groupsById = new Map<string, ServiceFile[]>();
+  const groupsByApi = new Map<string, ServiceFile[]>();
+  for (const group of groups.files) {
+    addOwner(groupsById, group.document.id, group);
+    for (const id of new Set<string>(group.document.content.apis ?? [])) {
+      addOwner(groupsByApi, id, group);
+    }
+  }
+  return {
+    groups: groups.files,
+    apis: apis.files,
+    unreadableGroups: groups.unreadable,
+    unreadableApis: apis.unreadable,
+    owners: (api: ServiceFile) => isApiFile(api)
+      ? groupsByApi.get(api.document.id) ?? []
+      : groupsById.get(api.document.content.parentId ?? api.document.parentId ?? "") ?? [],
+  };
+}
+
+function addOwner(index: Map<string, ServiceFile[]>, id: string, group: ServiceFile): void {
+  const owners = index.get(id);
+  if (owners) {
+    owners.push(group);
+  } else {
+    index.set(id, [group]);
+  }
+}
+
+async function listSpecificationFiles(serviceFile: Uri) {
+  const [groups, apis] = await Promise.all([
+    legacyAdapterNames(serviceFile, "group"),
+    legacyAdapterNames(serviceFile, "api"),
+  ]);
+  return { groups, apis };
+}
+
+async function legacyAdapterNames(service: Uri, kind: "group" | "api") {
+  const folder = Uri.joinPath(service, "..").toString();
+  const group = kind === "group";
+  const extension = group ? FILE_EXTENSIONS.apiGroup : FILE_EXTENSIONS.api;
+  const [names, current, legacy] = await Promise.all([
+    group ? fileApi.getSpecificationGroupFiles(service) : fileApi.getSpecificationFiles(service),
+    fileApi.findFiles(extension),
+    fileApi.findFiles(extension.replace(".cip.yaml", ".qip.yaml")),
+  ]);
+  const siblings = [...current, ...legacy].filter((uri) => Uri.joinPath(uri, "..").toString() === folder);
+  return [...new Set([...names, ...siblings.map(extractFilename)])];
+}
+
+export async function* serviceOperationFiles(service: Uri): AsyncGenerator<ServiceFile> {
+  const names = fileApi.getServiceSpecificationFiles
+    ? (await fileApi.getServiceSpecificationFiles(service)).apis
+    : await legacyAdapterNames(service, "api");
+  for (const name of names) {
+    const file = await readServiceDocument(Uri.joinPath(service, "..", name), "operations");
+    if (file) {
+      yield file;
+    }
+  }
+}
+
+async function readDocuments(service: Uri, names: string[], group: boolean) {
+  const files: ServiceFile[] = [];
+  const unreadable: Uri[] = [];
+  for (const name of names) {
+    const uri = Uri.joinPath(service, "..", name);
+    const file = await readServiceDocument(uri, group ? "group" : "api");
+    if (file) {
+      files.push(file);
+    } else {
+      unreadable.push(uri);
+    }
+  }
+  return { files, unreadable };
+}
+
+async function readServiceDocument(uri: Uri, kind: "group" | "api" | "operations"): Promise<ServiceFile | undefined> {
+  try {
+    let source: string | undefined;
+    const document = kind === "api"
+      ? await fileApi.parseFile(uri, (text) => {
+          source = text;
+        })
+      : await fileApi.parseFile(uri);
+    const content = document?.content;
+    const links = content?.apis;
+    if (
+      typeof document?.id !== "string" ||
+      (content !== undefined && content !== null && !isObject(content)) ||
+      (kind === "group" &&
+        links !== undefined &&
+        (!Array.isArray(links) || links.some((id) => typeof id !== "string")))
+    ) {
+      throw new Error(`Invalid service document ${uri.path}`);
+    }
+    return {
+      uri,
+      document: { ...document, content: content ?? {} },
+      ...(kind === "api" && { version: await readApiVersion(uri, content?.version, source) }),
+    };
+  } catch (error) {
+    console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
+    return undefined;
+  }
+}
+
+async function readApiVersion(
+  uri: Uri,
+  version: unknown,
+  source?: string,
+): Promise<string | undefined> {
+  if (typeof version === "number") {
+    const yaml = parseDocument(source ?? await fileApi.readFileContent(uri));
+    const scalar = yaml.getIn(["content", "version"], true);
+    if (isScalar(scalar)) {
+      return scalar.source;
+    }
+  }
+  return typeof version === "string" ? version : undefined;
+}
+
+export async function findApiFile(
+  modelId: string,
+  currentFile?: Uri,
+): Promise<ServiceFile | undefined> {
+  if (currentFile && hasFileExtension(currentFile, FILE_EXTENSIONS.service)) {
+    const { apis } = await readServiceFiles(currentFile);
+    const match = apis.find((api) => api.document.id === modelId);
+    if (match) {
+      return match;
+    }
+  }
+  for (const extension of [
+    FILE_EXTENSIONS.api,
+    FILE_EXTENSIONS.specification,
+  ]) {
+    try {
+      const uri = await fileApi.findFileById(modelId, extension);
+      return { uri, document: await fileApi.parseFile(uri) };
+    } catch {
+      // The next file type may contain the ID.
+    }
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}

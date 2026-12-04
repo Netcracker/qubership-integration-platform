@@ -24,5 +24,11 @@ properties:
       synchronization:
         type: boolean
         default: false
+      apis:
+        type: array
+        items:
+          type: string
+          subtype: reference
+          $refSchema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
 required:
   - content

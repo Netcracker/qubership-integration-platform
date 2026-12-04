@@ -1,0 +1,28 @@
+---
+lint:
+  # Fixture names identify the main source and exercise versioned imports.
+  ignores:
+    - id: FILE_NAMES_LOWER_SNAKE_CASE
+      files:
+        - schemas/src/test/resources/conformance/grpc-imported-service/common-v1.0.0.proto
+        - schemas/src/test/resources/conformance/grpc-imported-service/source.input.v2.0.0.proto
+        - schemas/src/test/resources/conformance/grpc-no-package/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-payments/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-qualified-types/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-required-json-name/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-scope/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-type-standard-import/source.input.proto
+        - schemas/src/test/resources/conformance/grpc-well-known-types/source.input.proto
+    - id: INDENT
+      files:
+        - schemas/src/test/resources/conformance/grpc-imported-service/common-v1.0.0.proto
+        - schemas/src/test/resources/conformance/grpc-imported-service/source.input.v2.0.0.proto
+        - schemas/src/test/resources/conformance/grpc-type-standard-import/source.input.proto
+    - id: MAX_LINE_LENGTH
+      files:
+        - schemas/src/test/resources/conformance/grpc-well-known-types/source.input.proto
+    - id: QUOTE_CONSISTENT
+      files:
+        - schemas/src/test/resources/conformance/grpc-qualified-types/source.input.proto
+        - vscode-extension/src/web/test/golden/import/grpc/resources/source-67c00000-0000-4000-8000-000000000000-orders-1.0.0/orders.proto
+        - vscode-extension/tests/fixtures/specifications/orders.proto

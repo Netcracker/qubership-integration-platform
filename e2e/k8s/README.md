@@ -18,7 +18,8 @@ npm run test:k8s
 
 ## Cluster
 
-`e2e/k8s/bootstrap-cluster.sh` prepares a cluster for the suite. Run it from any directory:
+`e2e/k8s/bootstrap-cluster.sh` prepares a cluster for the suite. The script uses `curl` to download
+the Gateway API and metrics-server manifests. Run it from any directory:
 
 ```bash
 e2e/k8s/bootstrap-cluster.sh

@@ -1,6 +1,7 @@
+import { bundleOpenApiSources } from "./bundleOpenApiSources";
 import {CipSpecificationGenerator} from "../../services/CipSpecificationGenerator";
 import {ContentParser} from "./ContentParser";
-import {OpenApiData} from "./parserTypes";
+import type { OpenApiData, OpenApiOperationLocation } from "./parserTypes";
 
 export class OpenApiSpecificationParser {
   private static readonly OPENAPI_32_VERSION_PREFIX = "3.2";
@@ -15,6 +16,9 @@ export class OpenApiSpecificationParser {
   static async parseOpenApiContent(
     content: string,
     warnings?: string[],
+    rootPath = "openapi.yaml",
+    documents: Array<{ path: string; text: string }> = [],
+    operation?: OpenApiOperationLocation,
   ): Promise<OpenApiData> {
     const specData = ContentParser.parseContentWithErrorHandling(
       content,
@@ -31,7 +35,7 @@ export class OpenApiSpecificationParser {
     // Basic validation
     this.validateOpenApiSpec(specData);
 
-    return specData as OpenApiData;
+    return await bundleOpenApiSources(specData as OpenApiData, rootPath, documents, operation);
   }
 
   /**
@@ -40,7 +44,7 @@ export class OpenApiSpecificationParser {
    * backend (SwaggerSpecificationParser) so offline imports stay byte-compatible
    * with the online import. 3.2-only constructs (the QUERY method, `$self`,
    * extended mediaType keys) degrade gracefully: the QUERY method is dropped
-   * because it is absent from `CipSpecificationGenerator.HTTP_METHODS`.
+   * because it is absent from `OPENAPI_HTTP_METHODS`.
    */
   private static normalizeUnsupportedOpenApiVersion(
     spec: any,
@@ -105,10 +109,12 @@ export class OpenApiSpecificationParser {
   static createOperationsFromOpenApi(
     openApiData: OpenApiData,
     specificationId: string,
+    operation?: OpenApiOperationLocation,
   ): any[] {
     const operations = CipSpecificationGenerator.buildOperationsFromOpenApi(
       openApiData,
       specificationId,
+      operation,
     );
 
     return operations.map((operation: any) => ({

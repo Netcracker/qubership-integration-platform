@@ -334,12 +334,13 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
     },
     rowClassName,
     onUpdateLabels: async (record, labels) => {
+      const entityLabels = labels.map((name) => ({ name, technical: false }));
       const updated: ServiceEntity = {
         ...record,
-        labels: labels.map((name) => ({ name, technical: false })),
+        labels: entityLabels,
       };
       if (isIntegrationSystem(record)) {
-        await api.updateService(record.id, updated);
+        await api.updateService(record.id, { labels: entityLabels }, record);
         await loadServices();
       } else if (isSpecificationGroup(record)) {
         const res = await api.updateApiSpecificationGroup(record.id, updated);

@@ -170,11 +170,11 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
         onOk: async () => {
           setSwitchingEnvId(env.id);
           try {
-            await api.updateService(systemId, {
-              activeEnvironmentId: env.id,
-              name: system?.name,
-              type: system?.type,
-            });
+            await api.updateService(
+              systemId,
+              { activeEnvironmentId: env.id },
+              { name: system?.name, type: system?.type },
+            );
             delete cacheRef.current[systemId];
             setLoading(true);
             const newEnvs = await api.getEnvironments(systemId);

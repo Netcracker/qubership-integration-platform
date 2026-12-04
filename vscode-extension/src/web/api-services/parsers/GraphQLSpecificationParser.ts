@@ -1,41 +1,28 @@
 import {
   DefinitionNode,
   DocumentNode,
+  FieldDefinitionNode,
   Kind,
   ObjectTypeDefinitionNode,
   parse,
   print,
-  SchemaDefinitionNode,
 } from "graphql";
-import { GraphQLData, GraphQLOperation, GraphQLType } from "./parserTypes";
+import { GraphQLData, GraphQLType } from "./parserTypes";
 
 export class GraphQLSpecificationParser {
   static async parseGraphQLContent(content: string): Promise<GraphQLData> {
     const document = parse(content);
 
     const schema = this.extractSchemaSDL(document);
-    const queryTypeName = this.resolveOperationTypeName(document, "query");
-    const mutationTypeName = this.resolveOperationTypeName(
-      document,
-      "mutation",
-    );
-
-    const { queries, mutations } = this.collectOperations(
-      document,
-      queryTypeName,
-      mutationTypeName,
-    );
-    const types = this.collectObjectTypes(document, [
-      queryTypeName,
-      mutationTypeName,
-    ]);
+    const rootTypes = this.resolveRootTypes(document);
+    const operations = this.collectOperations(document, rootTypes);
+    const types = this.collectObjectTypes(document, Object.values(rootTypes));
     const scalars = this.collectScalars(document);
 
     return {
       type: "GRAPHQL",
       schema,
-      queries,
-      mutations,
+      ...operations,
       types,
       scalars,
     };
@@ -45,35 +32,35 @@ export class GraphQLSpecificationParser {
     graphqlData: GraphQLData,
     specificationId: string,
   ): any[] {
-    const operations: any[] = [];
-
-    for (const query of graphqlData.queries) {
-      operations.push(this.buildOperation(specificationId, "query", query));
-    }
-
-    for (const mutation of graphqlData.mutations) {
-      operations.push(
-        this.buildOperation(specificationId, "mutation", mutation),
-      );
-    }
-
-    return operations;
+    const ids = new Set<string>();
+    return OPERATION_TYPES.flatMap((method) =>
+      (graphqlData[ROOT_TYPES[method].field] ?? []).map((operation) => {
+        const preferredId = `${specificationId}-${operation.name}`;
+        let id = preferredId;
+        for (let suffix = 1; ids.has(id); suffix++) {
+          id = `${preferredId}-${suffix}`;
+        }
+        ids.add(id);
+        return {
+          id,
+          name: operation.name,
+          method,
+          path: operation.sdl,
+          operationType: method,
+          sdl: operation.sdl,
+          specification: { operation: operation.sdl },
+        };
+      }),
+    );
   }
 
-  private static buildOperation(
-    specificationId: string,
-    method: string,
-    operation: GraphQLOperation,
-  ) {
-    return {
-      id: `${specificationId}-${operation.name}`,
-      name: operation.name,
+  static readOperationPaths(content: string): Map<string, Map<string, string>> {
+    const document = parse(content);
+    const fields = this.collectOperations(document, this.resolveRootTypes(document));
+    return new Map(OPERATION_TYPES.map((method) => [
       method,
-      path: operation.name,
-      specification: {
-        operation: operation.sdl,
-      },
-    };
+      new Map(fields[ROOT_TYPES[method].field].map(({ name, sdl }) => [name, sdl])),
+    ]));
   }
 
   private static extractSchemaSDL(document: DocumentNode): string {
@@ -95,71 +82,47 @@ export class GraphQLSpecificationParser {
     return print(schemaDocument).trim();
   }
 
-  private static resolveOperationTypeName(
-    document: DocumentNode,
-    operation: OperationType,
-  ): string {
-    const schemaDef = document.definitions.find(
+  private static resolveRootTypes(document: DocumentNode): RootTypes {
+    const rootTypes: RootTypes = {};
+    const hasExplicitSchema = document.definitions.some(
       (definition) => definition.kind === Kind.SCHEMA_DEFINITION,
-    ) as SchemaDefinitionNode | undefined;
-
-    if (schemaDef) {
-      const mapping = schemaDef.operationTypes.find(
-        (type) => type.operation === operation,
-      );
-      if (mapping) {
-        return mapping.type.name.value;
+    );
+    if (!hasExplicitSchema) {
+      for (const method of OPERATION_TYPES) {
+        rootTypes[method] = ROOT_TYPES[method].name;
       }
     }
-
-    const fallbackName = operation === "query" ? "Query" : "Mutation";
-    const typeDef = document.definitions.find(
-      (definition) =>
-        definition.kind === Kind.OBJECT_TYPE_DEFINITION &&
-        definition.name.value === fallbackName,
-    );
-
-    return typeDef ? fallbackName : "";
+    for (const definition of document.definitions) {
+      if (definition.kind === Kind.SCHEMA_DEFINITION || definition.kind === Kind.SCHEMA_EXTENSION) {
+        for (const root of definition.operationTypes ?? []) {
+          rootTypes[root.operation] = root.type.name.value;
+        }
+      }
+    }
+    return rootTypes;
   }
 
   private static collectOperations(
     document: DocumentNode,
-    queryTypeName: string,
-    mutationTypeName: string,
-  ): { queries: GraphQLOperation[]; mutations: GraphQLOperation[] } {
-    const queries: GraphQLOperation[] = [];
-    const mutations: GraphQLOperation[] = [];
-
+    rootTypes: RootTypes,
+  ): RootFields {
+    const fields: RootFields = { queries: [], mutations: [], subscriptions: [] };
     for (const definition of document.definitions) {
-      if (definition.kind !== Kind.OBJECT_TYPE_DEFINITION) {
+      if (definition.kind !== Kind.OBJECT_TYPE_DEFINITION && definition.kind !== Kind.OBJECT_TYPE_EXTENSION) {
         continue;
       }
 
-      const objectType = definition as ObjectTypeDefinitionNode;
-      const name = objectType.name.value;
-
-      if (name === queryTypeName) {
-        queries.push(...this.mapFieldsToOperations(objectType));
-      }
-      if (name === mutationTypeName) {
-        mutations.push(...this.mapFieldsToOperations(objectType));
+      for (const method of OPERATION_TYPES) {
+        if (definition.name.value === rootTypes[method]) {
+          fields[ROOT_TYPES[method].field].push(...(definition.fields ?? []).map((field) => ({
+            name: field.name.value,
+            sdl: print(field).trim(),
+          })));
+        }
       }
     }
 
-    return { queries, mutations };
-  }
-
-  private static mapFieldsToOperations(
-    objectType: ObjectTypeDefinitionNode,
-  ): GraphQLOperation[] {
-    if (!objectType.fields) {
-      return [];
-    }
-
-    return objectType.fields.map((field) => ({
-      name: field.name.value,
-      sdl: print(field).trim(),
-    }));
+    return fields;
   }
 
   private static collectObjectTypes(
@@ -194,4 +157,53 @@ export class GraphQLSpecificationParser {
   }
 }
 
-type OperationType = "query" | "mutation";
+const ROOT_TYPES = {
+  query: { name: "Query", field: "queries" },
+  mutation: { name: "Mutation", field: "mutations" },
+  subscription: { name: "Subscription", field: "subscriptions" },
+} as const;
+type OperationType = keyof typeof ROOT_TYPES;
+type RootTypes = Partial<Record<OperationType, string>>;
+type RootFields = Required<Pick<GraphQLData, (typeof ROOT_TYPES)[OperationType]["field"]>>;
+const OPERATION_TYPES = Object.keys(ROOT_TYPES) as OperationType[];
+
+export function hasHistoricalGraphqlOperation(
+  source: string,
+  method: string | undefined,
+  name: string,
+  sdl: string,
+): boolean {
+  if (method !== "query" && method !== "mutation") {
+    return false;
+  }
+  const field = readField(sdl);
+  if (field?.name.value !== name) {
+    return false;
+  }
+  const printed = print(field);
+  return parse(source).definitions.some((type) =>
+    (type.kind === Kind.OBJECT_TYPE_DEFINITION || type.kind === Kind.OBJECT_TYPE_EXTENSION) &&
+    type.name.value.toLowerCase() === method &&
+    type.fields?.some((candidate) => candidate.name.value === name && print(candidate) === printed),
+  );
+}
+
+export function sameGraphqlField(left: string, right: string): boolean {
+  if (left === right) {
+    return true;
+  }
+  const saved = readField(left);
+  const current = readField(right);
+  return saved !== undefined && current !== undefined && print(saved) === print(current);
+}
+
+function readField(sdl: string): FieldDefinitionNode | undefined {
+  try {
+    const definitions = parse(`type SavedField {\n${sdl}\n}`).definitions;
+    const [definition] = definitions;
+    return definitions.length === 1 && definition.kind === Kind.OBJECT_TYPE_DEFINITION &&
+      definition.fields?.length === 1 ? definition.fields[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}

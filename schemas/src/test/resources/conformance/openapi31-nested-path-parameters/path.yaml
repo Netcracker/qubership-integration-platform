@@ -1,0 +1,11 @@
+Orders:
+  post:
+    operationId: createOrder
+    parameters:
+      - $ref: './parameters.yaml#/limit'
+    responses:
+      '200':
+        description: Order created
+        content:
+          application/json:
+            schema: {type: integer, minimum: 5}

@@ -1,0 +1,62 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "payments",
+    "service": "PaymentService",
+    "rpcMethod": "Pay",
+    "javaPackage": "payments"
+  },
+  "operationId": "PaymentService.Pay",
+  "method": "Pay",
+  "path": "payments.PaymentService",
+  "requestSchema": {
+    "application/json": {
+      "$ref": "#/definitions/payments.Envelope.Request",
+      "$id": "http://system.catalog/schemas/requests/payments.PaymentService.Pay",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "payments.Envelope.Request": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "payload": {
+              "$ref": "#/definitions/SharedPayload"
+            }
+          },
+          "additionalProperties": false
+        },
+        "SharedPayload": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "responseSchemas": {
+    "200": {
+      "application/json": {
+        "$ref": "#/definitions/SharedPayload",
+        "$id": "http://system.catalog/schemas/responses/payments.PaymentService.Pay",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "SharedPayload": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  }
+}

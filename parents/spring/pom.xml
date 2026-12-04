@@ -97,7 +97,7 @@
     <spring-cloud.version>2025.0.1</spring-cloud.version>
     <springdoc.version>2.8.15</springdoc.version>
     <swagger-core.version>2.2.43</swagger-core.version>
-    <swagger-parser.version>2.1.38</swagger-parser.version>
+    <swagger-parser.version>2.1.41</swagger-parser.version>
     <wire.version>4.9.7</wire.version>
     <woden-core.version>1.0M10</woden-core.version>
 

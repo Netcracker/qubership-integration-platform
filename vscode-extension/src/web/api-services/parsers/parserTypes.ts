@@ -1,3 +1,9 @@
+export const OPENAPI_HTTP_METHODS = new Set([
+  "get", "post", "put", "delete", "patch", "head", "options", "trace",
+]);
+
+export type OpenApiOperationLocation = { path: string; method: string };
+
 export interface OpenApiData {
   openapi?: string;
   swagger?: string;
@@ -148,6 +154,7 @@ export interface GraphQLData {
   schema: string;
   queries: GraphQLOperation[];
   mutations: GraphQLOperation[];
+  subscriptions?: GraphQLOperation[];
   types: GraphQLType[];
   scalars: string[];
 }

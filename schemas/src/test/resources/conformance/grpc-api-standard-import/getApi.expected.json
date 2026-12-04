@@ -1,0 +1,22 @@
+{
+  "operationId": "Registry.GetApi",
+  "path": "registry.Registry",
+  "method": "GetApi",
+  "typed": {
+    "type": "protobuf",
+    "package": "registry",
+    "javaPackage": "registry",
+    "service": "Registry",
+    "rpcMethod": "GetApi"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      { "name": "registry", "options": [{ "name": "format", "value": { "value": "AQI=" } }] }
+    ],
+    "rejected": [
+      { "name": "registry", "options": [{ "name": "format", "value": { "value": 5 } }] }
+    ]
+  }
+}

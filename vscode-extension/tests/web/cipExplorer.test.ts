@@ -7,9 +7,17 @@
 // level-2 explorer cases walk the same two lines, but over plain files, where a mask and a strict
 // comparison answer alike.
 import { FileType, TreeItemCollapsibleState } from "vscode";
-import { resetWorkspace, seedWorkspace } from "../fake-vscode";
+import { resetWorkspace, seedWorkspace, workspace } from "../fake-vscode";
 import { bindFileApi } from "../fake-vscode/fileApi";
-import { CipExplorerItem, CipExplorerProvider } from "../../src/web/cipExplorer";
+import {
+  CipExplorerItem,
+  CipExplorerProvider,
+} from "../../src/web/cipExplorer";
+
+jest.mock("vscode", () => ({
+  ...jest.requireActual("../fake-vscode"),
+  TreeItem: class {},
+}));
 
 const SYMLINKED_FILE = FileType.File | FileType.SymbolicLink;
 
@@ -48,10 +56,8 @@ describe("the explorer tree over a symbolic link", () => {
         content: chainYaml(LINKED_CHAIN_ID, "linked chain"),
         type: SYMLINKED_FILE,
       },
-      [`services/${PLAIN_SERVICE_ID}/${PLAIN_SERVICE_ID}.service.cip.yaml`]: serviceYaml(
-        PLAIN_SERVICE_ID,
-        "plain service",
-      ),
+      [`services/${PLAIN_SERVICE_ID}/${PLAIN_SERVICE_ID}.service.cip.yaml`]:
+        serviceYaml(PLAIN_SERVICE_ID, "plain service"),
       [`services/${LINKED_SERVICE_ID}/${LINKED_SERVICE_ID}.service.cip.yaml`]: {
         content: serviceYaml(LINKED_SERVICE_ID, "linked service"),
         type: SYMLINKED_FILE,
@@ -72,11 +78,69 @@ describe("the explorer tree over a symbolic link", () => {
   });
 
   it("lists a service file reached through a link beside a plain one", async () => {
-    const services = await explorer.getChildren(category("Services"));
+    const [external] = await explorer.getChildren(category("Services"));
+    expect(external.label).toBe("External");
+    const services = await explorer.getChildren(external);
 
     expect(services.map((item) => item.label)).toEqual([
       `linked service-http-${LINKED_SERVICE_ID}`,
       `plain service-http-${PLAIN_SERVICE_ID}`,
     ]);
   });
+});
+
+describe("chain element identity in CIP Explorer", () => {
+  beforeEach(() => {
+    resetWorkspace();
+    bindFileApi();
+  });
+
+  test.each(["one workspace folder", "two workspace folders"])(
+    "gives elements from two copies of a chain distinct, stable IDs in %s",
+    async (layout) => {
+      const chain = `id: ${PLAIN_CHAIN_ID}\nname: Order\ncontent:\n  elements:\n    - id: shared-step\n      type: script\n`;
+      seedWorkspace({
+        "first/order.chain.cip.yaml": chain,
+        "second/order.chain.cip.yaml": chain,
+      });
+      if (layout === "two workspace folders") {
+        const root = workspace.workspaceFolders![0].uri;
+        workspace.workspaceFolders = [
+          {
+            uri: root.with({ path: "/workspace/first" }),
+            name: "first",
+            index: 0,
+          },
+          {
+            uri: root.with({ path: "/workspace/second" }),
+            name: "second",
+            index: 1,
+          },
+        ];
+      }
+      const explorer = new CipExplorerProvider();
+      const elementIds = async () => {
+        const chains = await explorer.getChildren(category("Chains"));
+        return Promise.all(
+          chains.map(async (item) => {
+            const children = await explorer.getChildren(item);
+            return children.map((child) => explorer.getTreeItem(child).id);
+          }),
+        );
+      };
+
+      const ids = await elementIds();
+      explorer.refresh();
+
+      expect({
+        elementsPerChain: ids.map((children) => children.length),
+        distinctIds: new Set(ids.flat()).size,
+        idsAfterRefresh: await elementIds(),
+      }).toEqual({
+        elementsPerChain: [1, 1],
+        distinctIds: 2,
+        idsAfterRefresh: ids,
+      });
+    },
+  );
 });

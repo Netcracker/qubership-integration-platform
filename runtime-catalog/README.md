@@ -11,6 +11,49 @@ Runtime Catalog Service is a Spring Boot Application and requires Java 21 and Ma
 [Dockerfile](Dockerfile) is provided to build a containerized application.
 It can be run locally using a [Docker compose configuration](../infrastructure).
 
+### Upgrading from Runtime Catalog 1.8.0
+
+Runtime Catalog 1.8.0 expects operation schemas in PostgreSQL. Catalog versions with API project files
+derive operation schemas from source files for new APIs. A 1.8.0 instance can fail to read operation
+details for those APIs.
+
+1. Pause catalog writes, including API uploads and service imports, and stop all 1.8.0 catalog
+   instances that share the database.
+2. Take a backup of the catalog database before starting the upgraded instances.
+3. Resume writes after the upgraded instances are ready.
+
+To roll back to 1.8.0, stop the upgraded instances and restore the pre-upgrade backup before
+restarting the old instances. The restore discards catalog changes made after the backup.
+For service archive portability, see [Exporting service archives](#exporting-service-archives).
+
+### Exporting service archives
+
+The catalog reads `CIP_EXPORT_LEGACY_FORMAT` at startup. The setting controls exports of External, Internal, and
+Implemented services, including the services selected for a chain or project export.
+
+| Value | Service archive |
+|-------|-----------------|
+| `false` (default) | Writes typed service, API group, and API documents. Each exported API ID appears in exactly one group's `content.apis`. |
+| `true` | Writes the service, groups, versions, and resources in the layout Runtime Catalog 1.8.0 reads. Version documents carry `parentId` and the operation schemas available at export. |
+
+For an API in the current format, legacy export needs readable source files to calculate its operation schemas.
+For a historical version, legacy export keeps its stored schemas, including an explicit empty schema.
+
+Both settings accept legacy, current, and mixed archives on import. The setting takes effect after a catalog restart
+and leaves stored services and workspace files as they are.
+
+An ordinary export returns HTTP `409 Conflict` if a selected API version cannot be represented in the current format.
+The response identifies the service, group, version, and reason. For example, `Cannot export service payments, API
+group checkout, version checkout-v1. Missing root specification source. Set CIP_EXPORT_LEGACY_FORMAT=true and retry.`
+The request returns the error body in place of the archive.
+
+1. To export only the usable versions through the API, pass their IDs in `usedSystemModelIds` with
+   `CIP_EXPORT_REMOVE_UNUSED_SPECS=true`.
+2. To export the complete service as it is or transfer it to Runtime Catalog 1.8.0, set
+   `CIP_EXPORT_LEGACY_FORMAT=true`, restart the catalog, and retry the export.
+3. To use the current format for a chain that needs the affected operation, import a new version with the
+   complete source files and update the chain to select that version before exporting the chain again.
+
 ## Configuration
 
 Application parameters can be set by environment variables.
@@ -46,7 +89,7 @@ Application parameters can be set by environment variables.
 | CIP_EXPORT_REMOVE_UNUSED_SPECS    | true                                                 | Enables removal of unsed specifications from exported data.                                                                            |
 | CIP_REGISTER_INGRESS_CHAIN_ROUTES | true                                                 | Marks integration endpoints to be registered in ingress.                                                                               |
 | CIP_REGISTER_EGRESS_CHAIN_ROUTES  | true                                                 | Marks outcoming routes to be registered in egress.                                                                                     |  
-| CIP_EXPORT_LEGACY_FORMAT          | false                                                | Export configuration in "old" format.                                                                                                  |  
+| CIP_EXPORT_LEGACY_FORMAT          | false                                                | Selects the configuration archive format. See [Exporting service archives](#exporting-service-archives).                                                                                                  |
 | CIP_EXPORT_MINIMIZE_QUOTES        | false                                                | `true` makes exports of chains, services, and import instructions quote only the strings that need quotes. `false` quotes every string. |
 | CHAIN_JSON_SCHEMA_URI             | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain` | `$schema` that export writes on chains. |
 | SERVICE_JSON_SCHEMA_URI           | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/service` | `$schema` that export writes on services. |
@@ -54,6 +97,11 @@ Application parameters can be set by environment variables.
 | MCP_SERVICE_JSON_SCHEMA_URI       | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/mcp-service` | `$schema` that export writes on MCP services. |
 | SPECIFICATION_GROUP_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group` | `$schema` that export writes on specification groups. |
 | SPECIFICATION_JSON_SCHEMA_URI     | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification` | `$schema` that export writes on specifications. |
+| API_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api` | Additional schema URI the catalog recognizes for API documents on import. Export writes the default URI. |
+| API_GROUP_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group` | Additional schema URI the catalog recognizes for api-group documents on import. Export writes the default URI. |
+| EXTERNAL_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service` | Additional schema URI the catalog recognizes for external-service documents on import. Export writes the default URI. |
+| INTERNAL_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/internal-service` | Additional schema URI the catalog recognizes for internal-service documents on import. Export writes the default URI. |
+| IMPLEMENTED_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/implemented-service` | Additional schema URI the catalog recognizes for implemented-service documents on import. Export writes the default URI. |
 
 An import that checks `$schema` accepts the configured value and the value that exports wrote before the move to
 the CIP namespace, `http://qubership.org/schemas/product/qip/<type>`.

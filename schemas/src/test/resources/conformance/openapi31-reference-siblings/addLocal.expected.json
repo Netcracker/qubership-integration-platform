@@ -1,0 +1,21 @@
+{
+  "operationId": "addLocal",
+  "path": "/local",
+  "method": "POST",
+  "typed": {
+    "type": "openapi",
+    "path": "/local",
+    "method": "post"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [
+      "ab"
+    ],
+    "rejected": [
+      "a",
+      "abcd",
+      5
+    ]
+  }
+}

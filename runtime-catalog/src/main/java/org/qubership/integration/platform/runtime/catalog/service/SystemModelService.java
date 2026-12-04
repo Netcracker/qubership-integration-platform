@@ -21,6 +21,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.codegen.SystemModelCodeGenerator;
 import org.qubership.integration.platform.compiler.CompilerService;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationDeleteException;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractLabel;
@@ -67,15 +68,45 @@ public class SystemModelService extends SystemModelBaseService {
             Set<String> modelIds = CollectionUtils.emptyIfNull(specGroup.getSystemModels()).stream()
                     .map(SystemModel::getId)
                     .collect(Collectors.toSet());
-            SystemModel modelDuplicate = systemModelRepository.findByIdInAndSpecificationGroupIdNot(modelIds,
+            SystemModel modelDuplicate = systemModelRepository.findFirstByIdInAndSpecificationGroupIdNot(modelIds,
                     specGroup.getId());
 
             if (modelDuplicate != null) {
                 throw new DuplicateKeyException(
-                        String.format("Specification with id=%s already exists on another specification group %s",
-                                modelDuplicate.getId(), modelDuplicate.getSpecificationGroup().getId()));
+                        String.format("Specification %s belongs to group %s and cannot be imported into group %s",
+                                modelDuplicate.getId(), modelDuplicate.getSpecificationGroup().getId(), specGroup.getId()));
             }
         }
+    }
+
+    public void checkApiOwnership(Collection<String> apiIds, String groupId) {
+        SystemModel existing = systemModelRepository.findFirstByIdInAndSpecificationGroupIdNot(apiIds, groupId);
+        if (existing != null) {
+            throw ownershipConflict(existing, groupId);
+        }
+    }
+
+    public void checkApiOwnershipAfterDeletes(
+            Collection<String> apiIds, String groupId, Set<String> deletedVersions, Set<String> deletedGroups
+    ) {
+        for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
+            SpecificationGroup owner = model.getSpecificationGroup();
+            if (owner.getId().equals(groupId)) {
+                continue;
+            }
+            boolean versionCanBeDeleted = deletedVersions.contains(model.getId())
+                    && !elementHelperService.isSpecificationUsedByElement(null, List.of(model));
+            boolean groupCanBeDeleted = deletedGroups.contains(owner.getId())
+                    && !elementHelperService.isSpecificationUsedByElement(owner.getId(), owner.getSystemModels());
+            if (!versionCanBeDeleted && !groupCanBeDeleted) {
+                throw ownershipConflict(model, groupId);
+            }
+        }
+    }
+
+    private static ApiOwnershipException ownershipConflict(SystemModel model, String groupId) {
+        return new ApiOwnershipException("API " + model.getId() + " belongs to group "
+                + model.getSpecificationGroup().getId() + " and cannot be imported into group " + groupId);
     }
 
     public SystemModel getSystemModelOrElseNull(String modelId) {
@@ -121,17 +152,11 @@ public class SystemModelService extends SystemModelBaseService {
         return isNull(data) ? null : Pair.of(data, name);
     }
 
+    @Transactional(noRollbackFor = SpecificationDeleteException.class)
     public Optional<SystemModel> deleteSystemModelByIdIfExists(String modelId) {
-        Optional<SystemModel> specificationOptional = systemModelRepository.findById(modelId);
-        if (specificationOptional.isPresent()) {
-            if (elementHelperService.isSystemModelUsedByElement(modelId)) {
-                throw new IllegalArgumentException("Specification used by one or more chains");
-            }
-
-            unlinkAndDelete(specificationOptional.get());
-        }
-
-        return specificationOptional;
+        Optional<SystemModel> specification = systemModelRepository.findById(modelId);
+        specification.ifPresent(this::deleteUnusedModel);
+        return specification;
     }
 
     /**
@@ -172,14 +197,19 @@ public class SystemModelService extends SystemModelBaseService {
         specification.addLabels(newLabels);
     }
 
-    public void deleteSystemModel(SystemModel model) {
+    @Transactional
+    public void deleteSystemModel(String modelId) {
+        SystemModel model = getSystemModel(modelId);
         if (!model.isDeprecated()) {
             throw new SpecificationDeleteException("Specification must be deprecated");
         }
-        if (elementHelperService.isSystemModelUsedByElement(model.getId())) {
+        deleteUnusedModel(model);
+    }
+
+    private void deleteUnusedModel(SystemModel model) {
+        if (elementHelperService.isSpecificationUsedByElement(null, List.of(model))) {
             throw new SpecificationDeleteException("Specification used by one or more chains");
         }
-
         unlinkAndDelete(model);
     }
 

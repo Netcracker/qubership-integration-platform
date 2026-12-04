@@ -1,17 +1,3 @@
-// A unit case for the GraphQL document shape the golden import cannot carry: an SDL with no
-// `schema` definition.
-//
-// `tests/web/import/graphql.test.ts` imports a fixture that declares `schema { query: OrderQuery,
-// mutation: OrderMutation }`, which is what takes `resolveOperationTypeName` through its mapping
-// arm and `extractSchemaSDL` through `print`. Most SDL in the wild declares neither and relies on
-// the `Query` and `Mutation` root types by name, and that path — `extractSchemaSDL`'s empty return
-// and `resolveOperationTypeName`'s fallback — is the one no fixture with a `schema` definition can
-// reach. Adding a second fixture would mean a second golden, so the case goes straight onto the
-// parser.
-//
-// One arm stays white after this case: `mapFieldsToOperations`'s `!objectType.fields` guard.
-// `graphql`'s `parse` gives an object type with no field block an empty `fields` array rather than
-// none, so no document reaches it.
 import { GraphQLSpecificationParser } from "../../../src/web/api-services/parsers/GraphQLSpecificationParser";
 
 const SCHEMALESS_SDL = `
@@ -50,16 +36,48 @@ describe("GraphQLSpecificationParser", () => {
         id: "spec-1-orders",
         name: "orders",
         method: "query",
-        path: "orders",
+        operationType: "query",
+        path: "orders(limit: Int = 20): [Order!]!",
+        sdl: "orders(limit: Int = 20): [Order!]!",
         specification: { operation: "orders(limit: Int = 20): [Order!]!" },
       },
       {
         id: "spec-1-createOrder",
         name: "createOrder",
         method: "mutation",
-        path: "createOrder",
+        operationType: "mutation",
+        path: "createOrder(name: String!): Order",
+        sdl: "createOrder(name: String!): Order",
         specification: { operation: "createOrder(name: String!): Order" },
       },
     ]);
+  });
+
+  it("keeps query and subscription IDs distinct for the same field name", async () => {
+    const data = await GraphQLSpecificationParser.parseGraphQLContent(`
+      type Query { order: String }
+      type Subscription { order: String }
+    `);
+    const operations = GraphQLSpecificationParser.createOperationsFromGraphQL(data, "spec-1");
+    expect(operations.map(({ id, method }) => ({ id, method }))).toEqual([
+      { id: "spec-1-order", method: "query" },
+      { id: "spec-1-order-1", method: "subscription" },
+    ]);
+  });
+
+  it("accepts GraphQL data created before subscriptions were supported", () => {
+    const operations = GraphQLSpecificationParser.createOperationsFromGraphQL(
+      {
+        type: "GRAPHQL",
+        schema: "",
+        queries: [{ name: "health", sdl: "health: String" }],
+        mutations: [],
+        types: [],
+        scalars: [],
+      },
+      "spec-1",
+    );
+
+    expect(operations.map(({ id }) => id)).toEqual(["spec-1-health"]);
   });
 });

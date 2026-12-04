@@ -1,0 +1,279 @@
+package org.qubership.integration.platform.io.readers.migrations.system;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.chain.impl.ImportSpecificationSourceImpl;
+import org.qubership.integration.platform.chain.model.ImportSpecificationSource;
+import org.qubership.integration.platform.io.model.exportimport.system.IntegrationSystemType;
+import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.io.model.exportimport.system.SpecificationSourceDto;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.io.readers.system.SystemImportModelMapper;
+import org.qubership.integration.platform.parsers.SpecificationSource;
+import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
+import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.*;
+
+public final class V103ServiceFileMigration {
+    public static final int VERSION = 103;
+    static final String MIGRATIONS = "migrations";
+    static final String SERVICE_TYPE = "integrationSystemType";
+    static final String SOURCES = "specificationSources";
+    private static final String OPERATIONS = "operations";
+
+    public static final String RETRY_IN_LEGACY_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=true and retry.";
+
+    private final YAMLMapper yamlMapper;
+
+    public V103ServiceFileMigration(YAMLMapper yamlMapper) {
+        this.yamlMapper = yamlMapper;
+    }
+
+    public void migrate(ServiceDocuments documents) {
+        ObjectNode service = documents.service();
+        ObjectNode serviceContent = content(service);
+        String protocol = serviceContent.path("protocol").textValue();
+        String type = serviceSpecificationType(service);
+        Map<String, ObjectNode> groups = new LinkedHashMap<>();
+        for (ObjectNode group : documents.groups()) {
+            group.put(SCHEMA, schema(API_GROUP));
+            content(group).putArray(APIS);
+            groups.put(group.path(ID).asText(), group);
+        }
+        Set<String> versionIds = new HashSet<>();
+        for (ObjectNode version : documents.versions()) {
+            String id = version.path(ID).asText();
+            ObjectNode group = groups.get(content(version).path(PARENT_ID).asText());
+            if (group == null || !versionIds.add(id)) {
+                throw new ApiOwnershipException("API " + id + " must have exactly one group in service " + service.path(ID).asText());
+            }
+            if (type == null) {
+                throw formatException(documents, group, id, "Unsupported service protocol " + protocol);
+            }
+            toApiDocument(documents, group, version, type);
+            ((ArrayNode) content(group).get(APIS)).add(id);
+        }
+
+        String serviceType = serviceContent.path(SERVICE_TYPE).asText(IntegrationSystemType.EXTERNAL.name());
+        service.put(SCHEMA, schema(serviceKind(IntegrationSystemType.valueOf(serviceType))));
+        serviceContent.remove(SERVICE_TYPE);
+        String previousMigrations = serviceContent.path(MIGRATIONS).asText("[]");
+        String prefix = previousMigrations.substring(0, previousMigrations.length() - 1);
+        serviceContent.put(MIGRATIONS, prefix + ("[".equals(prefix) ? "" : ", ") + VERSION + "]");
+    }
+
+    public static Map<String, String> readOwners(ServiceDocuments documents) {
+        String serviceId = documents.service().path(ID).asText();
+        Map<String, String> groupServices = new HashMap<>();
+        Map<String, String> owners = new LinkedHashMap<>();
+        for (ObjectNode group : documents.groups()) {
+            String groupId = group.path(ID).asText();
+            String parent = group.path(CONTENT).path(PARENT_ID).textValue();
+            if (groupServices.containsKey(groupId)) {
+                throw new ApiOwnershipException("API group " + groupId + " has multiple files");
+            }
+            groupServices.put(groupId, parent);
+            for (JsonNode api : group.path(CONTENT).path(APIS)) {
+                String id = api.asText();
+                String previous = owners.putIfAbsent(id, groupId);
+                if (previous != null && !previous.equals(groupId)) {
+                    throw new ApiOwnershipException("API " + id + " belongs to multiple groups " + List.of(previous, groupId));
+                }
+            }
+        }
+
+        Set<String> versionIds = new HashSet<>();
+        for (ObjectNode version : documents.versions()) {
+            String id = version.path(ID).asText();
+            String owner = owners.get(id);
+            if (!versionIds.add(id)) {
+                throw new ApiOwnershipException("API " + id + " has multiple files");
+            }
+            boolean api = hasSchema(version, API);
+            String parent = content(version).path(PARENT_ID).textValue();
+            if (!api && owner == null) {
+                owner = parent;
+            }
+            if (owner == null || !groupServices.containsKey(owner)) {
+                throw new ApiOwnershipException("API " + id + " has no group in service " + serviceId);
+            }
+            if (parent != null && !parent.equals(owner)) {
+                throw new ApiOwnershipException("API " + id + " belongs to multiple groups " + List.of(owner, parent));
+            }
+            if (api && !Objects.equals(serviceId, groupServices.get(owner))) {
+                throw new ApiOwnershipException("API " + id + " belongs to group " + owner
+                        + " in service " + groupServices.get(owner) + ", outside service " + serviceId);
+            }
+            content(version).put(PARENT_ID, owner);
+        }
+        owners.entrySet().removeIf(entry -> !Objects.equals(serviceId, groupServices.get(entry.getValue())));
+        owners.forEach((id, groupId) -> {
+            if (!versionIds.contains(id)) {
+                throw new ApiOwnershipException("API group " + groupId + " references missing API " + id);
+            }
+        });
+        return owners;
+    }
+
+    public static void validateApiTypes(ServiceDocuments documents) {
+        for (ObjectNode version : documents.versions()) {
+            if (hasSchema(version, API)) {
+                String expected = serviceSpecificationType(documents.service());
+                String actual = content(version).path(SPECIFICATION_TYPE).textValue();
+                if (expected == null || !expected.equals(actual)) {
+                    String serviceId = documents.service().path(ID).asText();
+                    throw new ApiOwnershipException("API " + version.path(ID).asText() + " uses " + actual
+                            + " in service " + serviceId + " with protocol " + content(documents.service()).path("protocol").asText());
+                }
+            }
+        }
+    }
+
+    private static String serviceSpecificationType(ObjectNode service) {
+        String protocol = service.path(CONTENT).path("protocol").asText(service.path("protocol").textValue());
+        return specificationType(protocol == null ? null : OperationProtocol.valueOf(protocol));
+    }
+
+    public static List<ImportSpecificationSource> readApi(ObjectNode version, Function<String, String> readSource) {
+        ObjectNode content = content(version);
+        String id = version.path(ID).asText();
+        List<SpecificationSourceDto> sources = new ArrayList<>();
+        int index = 0;
+        for (JsonNode resource : content.path(SPECIFICATIONS)) {
+            String path = resource.path("filePath").textValue();
+            if (StringUtils.isBlank(path)) {
+                throw new IllegalArgumentException("Missing filePath in API " + id);
+            }
+            sources.add(SpecificationSourceDto.builder()
+                    .id(resource.path(ID).asText(id + "-source-" + index))
+                    .name(path.startsWith(RESOURCES_FOLDER_PREFIX) ? path.substring(RESOURCES_FOLDER_PREFIX.length()) : path)
+                    .sourceHash(resource.path("sourceHash").textValue())
+                    .fileName(path)
+                    .mainSource(resource.path("isRoot").asBoolean(false))
+                    .build());
+            index++;
+        }
+        stripCommonSourceDirectory(sources);
+        List<ImportSpecificationSource> apiSources = sources.stream().map(SystemImportModelMapper::toModel).toList();
+        List<SpecificationSource> parserSources = new ArrayList<>();
+        for (ImportSpecificationSource source : apiSources) {
+            String text = readSource.apply(source.getFileName());
+            ((ImportSpecificationSourceImpl) source).setSource(text);
+            parserSources.add(new SpecificationSource(source.getName(), text, source.isMainSource()));
+        }
+        String type = content.path(SPECIFICATION_TYPE).textValue();
+        JsonNode operations = content.path(OPERATIONS);
+        ServicePackages packages = "protobuf".equals(type) && !operations.isEmpty()
+                ? ProtobufSpecificationParser.readServicePackages(parserSources) : ServicePackages.EMPTY;
+        for (JsonNode operation : operations) {
+            ServiceDocument.readApiOperation((ObjectNode) operation, type, packages);
+        }
+        return apiSources;
+    }
+
+    private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {
+        if (sources.isEmpty()) {
+            return;
+        }
+        String first = sources.getFirst().getName();
+        int separator = first.indexOf('/');
+        if (separator >= 0 && first.startsWith("source-")) {
+            String directory = first.substring(0, separator + 1);
+            if (sources.stream().allMatch(source -> source.getName().startsWith(directory))) {
+                sources.forEach(source -> source.setName(source.getName().substring(directory.length())));
+            }
+        }
+    }
+
+    static ObjectNode content(ObjectNode document) {
+        return (ObjectNode) document.path(CONTENT);
+    }
+
+    private void toApiDocument(ServiceDocuments documents, ObjectNode group, ObjectNode version, String type) {
+        ObjectNode content = content(version);
+        String id = version.path(ID).asText();
+        List<SpecificationSource> sources = new ArrayList<>();
+        ArrayNode specifications = content.putArray(SPECIFICATIONS);
+        JsonNode sourceDocuments = content.path(SOURCES);
+        boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
+        boolean useFirstSource = rootMayDefault && sourceDocuments.valueStream().noneMatch(source -> source.path("mainSource").asBoolean());
+        boolean hasRoot = false;
+        for (JsonNode source : sourceDocuments) {
+            String path = source.path("fileName").textValue();
+            String text = documents.resources().get(path);
+            if (text == null) {
+                throw formatException(documents, group, id, "Missing source file " + path);
+            }
+            boolean root = source.path("mainSource").asBoolean() || useFirstSource && specifications.isEmpty();
+            sources.add(new SpecificationSource(source.path("name").asText(), text, root));
+            ObjectNode resource = specifications.addObject();
+            resource.set(ID, source.get(ID));
+            resource.set("name", source.get("name"));
+            resource.put("filePath", path);
+            resource.put("isRoot", root);
+            hasRoot |= root;
+            if (source.hasNonNull("sourceHash")) {
+                resource.set("sourceHash", source.get("sourceHash"));
+            }
+        }
+        if (!hasRoot) {
+            throw formatException(documents, group, id, "Missing root specification source");
+        }
+        content.remove(List.of(PARENT_ID, SOURCES));
+        version.put(SCHEMA, schema(API));
+        content.put(SPECIFICATION_TYPE, type);
+        String sourceVersion = specificationVersion(type, sources);
+        if (sourceVersion != null) {
+            content.put(SPECIFICATION_VERSION, sourceVersion);
+        }
+
+        JsonNode operations = content.path(OPERATIONS);
+        ServicePackages packages = "protobuf".equals(type) && !operations.isEmpty()
+                ? ProtobufSpecificationParser.readServicePackages(sources) : ServicePackages.EMPTY;
+        for (JsonNode operation : operations) {
+            ServiceDocument.writeApiOperation((ObjectNode) operation, type, packages);
+            if ("wsdl".equals(type) && StringUtils.isBlank(operation.path("binding").textValue())) {
+                throw formatException(documents, group, id,
+                        "Cannot determine a unique WSDL binding for operation " + operation.path(ID).asText());
+            }
+        }
+    }
+
+    private static ServiceFormatException formatException(ServiceDocuments documents, ObjectNode group, String versionId, String reason) {
+        return new ServiceFormatException(documents.service().path(ID).asText(), group.path(ID).asText(), versionId, reason,
+                RETRY_IN_LEGACY_FORMAT);
+    }
+
+    private String specificationVersion(String type, List<SpecificationSource> sources) {
+        if (!"openapi".equals(type) && !"asyncapi".equals(type)) {
+            return null;
+        }
+        SpecificationSource root = sources.stream().filter(SpecificationSource::isMainSource).findFirst().orElseThrow();
+        try {
+            JsonNode source = yamlMapper.readTree(root.getSource());
+            return source == null ? null : source.path(type).asText(source.path("swagger").asText(null));
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+}

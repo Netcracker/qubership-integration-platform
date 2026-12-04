@@ -36,6 +36,7 @@ import static org.qubership.integration.platform.parsers.resolvers.async.AsyncCo
 public class AMQPSpecificationResolver extends AbstractAsyncApiSpecificationResolver {
 
     private static final String DEFAULT_SUMMARY = "AMQP operation";
+    private static final String PROPERTY_MAAS_CLASSIFIER_NAME = "maasClassifierName";
     private static final String PROPERTY_USERNAME = "username";
     private static final String PROPERTY_QUEUE_NAME = "queue";
     private static final String PROPERTY_EXCHANGE_NAME = "exchangeName";

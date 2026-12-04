@@ -46,13 +46,13 @@ API Specification statuses details:
 
 > ℹ️ **Notes:**
 > - It is only possible to delete **deprecated** API specifications, not used in any chain.
-> - API Specification versions are based on information from specification itself, hence microservices **must** provide proper specification files with actual metadata.
+> - See [API version selection](#api-version-selection) for how each format supplies its version.
 
 ## Process Initialization
 
 ---
 - In CIP UI: after logging in to the Web UI, user can click directly on the "Services" section to start working with the related functionality.
-- In CIP VSCode Extension: once the extension is launched, user should expand 'CIP' section (available on the left side of the window) and then locate "Services" subsection to start working with all the related functionalities.
+- In CIP VSCode Extension: once the extension is launched, user should expand 'CIP' section (available on the left side of the window) and open **Services** in **CIP Explorer**. Expand **External**, **Internal**, **Implemented**, **Context**, or **MCP** to find a service.
 
 ### Import through Rocky
 
@@ -72,4 +72,55 @@ A partial import reports the failures and keeps the successfully imported specif
 ---
 
 - In CIP UI: during the process of services creation, all the services will be stored in CIP catalog database and are available for export from UI.
-- In VS Code Extension: service based configurations in VS Code are saved locally under a project folder or workspace directory configured by the user on file system of that machine. A service is a `*.service.cip.yaml`, `*.context-service.cip.yaml`, or `*.mcp-service.cip.yaml` file, and the extension opens only files with the `.cip.yaml` extension.
+- In VS Code Extension: service based configurations in VS Code are saved locally under a project folder or workspace directory configured by the user on file system of that machine. A service is a `*.service.cip.yaml`, `*.context-service.cip.yaml`, or `*.mcp-service.cip.yaml` file. API and API Group documents use
+  `*.api.cip.yaml` and `*.api-group.cip.yaml`. VS Code also accepts
+  `*.api.qip.yaml` and `*.api-group.qip.yaml`.
+
+### Working with API versions
+
+When you add a specification from a source file, choose a version that is free in its API group. The catalog and the
+VS Code extension reject duplicate versions and keep the existing operations and source files. Adding a version to an
+older group in VS Code updates its list of API IDs and leaves its existing specifications in place.
+
+GraphQL imports queries, mutations, and subscriptions from the schema's root types. This includes fields added
+with `extend type`.
+
+In the catalog and VS Code, remove chain references to an API group, its versions, and its operations before deleting the group.
+Remove references to a version and its operations before deleting that version.
+
+### Exporting service archives
+
+The catalog exports External, Internal, and Implemented services as typed service, API group, and API files by
+default. Each exported API version appears in one group's `content.apis` list. The same rule applies to services
+included in a chain or project export.
+
+If the catalog reports HTTP `409 Conflict`, open the error details to find the service, group, and version IDs.
+A version without its original specification, for example, prevents the catalog from creating the archive.
+If the chain can use a newer version, select it and export the chain with only the service versions it uses.
+To export the complete service, ask the catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true`, restart
+the catalog, and retry. Runtime Catalog 1.8.0 requires UTF-8 XML source files and service IDs that
+fit in legacy filenames. If either condition prevents export, use the default format to keep the original
+source files and IDs. Open that archive in a current catalog or in VS Code.
+
+Imports accept legacy, current, and mixed service archives in both modes.
+
+### Fixing API ownership in VS Code
+
+After editing API references by hand, open **Problems**. If an API has a missing owner or belongs
+to multiple groups, open its file and copy the top-level `id`. In the same service folder, add
+that ID to the intended group's `content.apis` list and remove it from the lists of any other
+groups that contain it. Save the edited group files and check that the diagnostic clears.
+
+### API version selection
+
+OpenAPI and AsyncAPI use `info.version` when it is present. If an existing VS Code project uses a
+versioned filename, set `info.version` to the version you want to import. For example,
+`orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
+
+WSDL, GraphQL, and Protobuf can carry a three-part version
+in the source filename, such as `payments-v2.3.4.proto`. For an unversioned filename, the catalog
+assigns the next automatic version in the group. VS Code uses `1.0.0`.
+
+The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a
+`.proto` file that declares RPC methods supplies a version unless another such file imports it
+directly or indirectly. Files with the same filename version form one API version with their dependencies.

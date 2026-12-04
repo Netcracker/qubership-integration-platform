@@ -7,8 +7,10 @@ import { FILE_EXTENSIONS } from "../../../src/web/response/file/fileExtensions";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
   fileApi: {
-    getSpecificationGroupFiles: jest.fn(),
+    parseFile: (...args: unknown[]) => (require("../../../src/web/api-services/parsers/ContentParser").ContentParser.parseContentFromFile as jest.Mock)(...args),
+    getSpecificationGroupFiles: jest.fn().mockResolvedValue([]),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
     findFileById: jest.fn(),
   },
@@ -18,6 +20,7 @@ jest.mock("../../../src/web/response/file", () => ({
   fileApi: {
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
     findFileById: jest.fn(),
   },
@@ -30,6 +33,7 @@ jest.mock("../../../src/web/api-services/parsers/ContentParser", () => ({
 }));
 
 jest.mock("../../../src/web/response/serviceApiRead", () => ({
+  findChainsReferencingApi: jest.fn().mockResolvedValue([]),
   getMainService: jest.fn(),
   getService: jest.fn(),
   getContextService: jest.fn(),

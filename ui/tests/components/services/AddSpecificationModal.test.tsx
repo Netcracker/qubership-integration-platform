@@ -21,8 +21,13 @@ import {
   ApiSpecificationType,
   ElementWithChainName,
   ImportSpecificationResult,
+  SerializedFile,
   SpecApiFile,
 } from "../../../src/api/apiTypes.ts";
+import {
+  VSCodeExtensionApi,
+  VSCodeMessageWrapper,
+} from "../../../src/api/rest/vscodeExtensionApi.ts";
 import { openSelect } from "../../helpers/antdSelect.ts";
 
 Object.defineProperty(globalThis, "matchMedia", {
@@ -37,13 +42,6 @@ Object.defineProperty(globalThis, "matchMedia", {
     removeEventListener: jest.fn(),
     dispatchEvent: jest.fn(),
   })),
-});
-
-// A class of its own rather than the real one: the modal only asks `api instanceof
-// VSCodeExtensionApi`, and the real module pulls the whole api layer in behind it.
-jest.mock("../../../src/api/rest/vscodeExtensionApi.ts", () => {
-  class VSCodeExtensionApi {}
-  return { __esModule: true, VSCodeExtensionApi, isVsCode: false };
 });
 
 function doneImport(
@@ -122,10 +120,6 @@ jest.mock("../../../src/ModalContextProvider", () => ({
     closeContainingModal: () => mockCloseContainingModal(),
   }),
 }));
-
-const { VSCodeExtensionApi } = jest.requireMock<{
-  VSCodeExtensionApi: new () => unknown;
-}>("../../../src/api/rest/vscodeExtensionApi.ts");
 
 function renderModal(
   context: "catalog" | "extension",
@@ -219,6 +213,7 @@ describe("AddSpecificationModal", () => {
       await screen.findByText(/Supported file types:.*\.zip/),
     ).toBeInTheDocument();
     expect(fileInput().accept).toContain(".zip");
+    expect(screen.queryByRole("button", { name: "Choose folder" })).toBeNull();
   });
 
   it("should offer no archive when the api is the extension's", async () => {
@@ -310,6 +305,97 @@ describe("AddSpecificationModal", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
+
+  it.each([
+    {
+      groupMode: true,
+      method: "importSpecificationGroup",
+      metadata: { systemId: "service-1", name: "orders" },
+    },
+    {
+      groupMode: false,
+      method: "importSpecification",
+      metadata: { systemId: "service-1", specificationGroupId: "group-1" },
+    },
+  ])(
+    "should send folder-relative paths through $method",
+    async ({ groupMode, method, metadata }) => {
+      const postMessage = jest.fn(({ data }: VSCodeMessageWrapper<unknown>) => {
+        window.postMessage(
+          {
+            requestId: data.requestId,
+            payload:
+              data.type === method ||
+              data.type === "getImportSpecificationResult"
+                ? doneImport()
+                : [],
+          },
+          "*",
+        );
+      });
+      Object.defineProperty(globalThis, "acquireVsCodeApi", {
+        configurable: true,
+        value: () => ({ postMessage }),
+      });
+      const pickerClick = jest
+        .spyOn(HTMLInputElement.prototype, "click")
+        .mockImplementation(() => {});
+
+      try {
+        mockApi = new VSCodeExtensionApi();
+        render(
+          <AddSpecificationModal
+            systemId="service-1"
+            specificationGroupId={groupMode ? undefined : "group-1"}
+            groupMode={groupMode}
+          />,
+        );
+        if (groupMode) {
+          fireEvent.click(
+            await screen.findByRole("tab", { name: "From File" }),
+          );
+        }
+        fireEvent.click(
+          await screen.findByRole("button", { name: "Choose folder" }),
+        );
+        const picker = pickerClick.mock.contexts[0] as HTMLInputElement;
+        expect(picker).toHaveAttribute("webkitdirectory");
+        const paths = [
+          "orders.yaml",
+          "orders/types/code.yaml",
+          "orders/examples/code.yaml",
+        ];
+        const files = [...paths, "README.md"].map((path, index) => {
+          const content = Uint8Array.of(index).buffer;
+          const file = new File([content], path.split("/").pop()!);
+          return Object.defineProperties(file, {
+            webkitRelativePath: { value: `orders/${path}` },
+            arrayBuffer: { value: async () => content },
+          });
+        });
+        fireEvent.change(picker, { target: { files } });
+        fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+        await waitFor(() =>
+          expect(mockCloseContainingModal).toHaveBeenCalled(),
+        );
+        const request = postMessage.mock.calls
+          .map(([message]) => message)
+          .find(({ data }) => data.type === method);
+        expect(request?.command).toBe("cip");
+        const payload = request?.data.payload as { files: SerializedFile[] };
+        expect(payload).toMatchObject(metadata);
+        expect(
+          payload.files.map(({ name, content }) => [name, content]),
+        ).toEqual(
+          paths.map((path, index) => [path, Uint8Array.of(index).buffer]),
+        );
+      } finally {
+        pickerClick.mockRestore();
+        Reflect.deleteProperty(globalThis, "acquireVsCodeApi");
+      }
+    },
+  );
 
   it("should import a chosen file, close the modal, and report warnings", async () => {
     const onSuccess = jest.fn();

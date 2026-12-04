@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="HelloService"
+  targetNamespace="http://example.com/hello"
+  xmlns="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:tns="http://example.com/hello"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
+
+  <types>
+    <xsd:schema xmlns:tns="http://example.com/hello" targetNamespace="http://example.com/hello">
+      <xsd:include schemaLocation="request.xsd"/>
+      <xsd:element name="SayHelloRequest" type="tns:SharedRequest"/>
+      <xsd:element name="SayHelloResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="greeting" type="xsd:string"/>
+            <xsd:choice minOccurs="0">
+              <xsd:element name="firstName" type="xsd:string"/>
+              <xsd:element name="nickname" type="xsd:string"/>
+            </xsd:choice>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+
+  <message name="SayHelloRequest">
+    <part name="parameters" element="tns:SayHelloRequest"/>
+    <part name="metadata" type="xsd:string"/>
+  </message>
+  <message name="SayHelloResponse">
+    <part name="parameters" element="tns:SayHelloResponse"/>
+  </message>
+
+  <portType name="HelloPortType">
+    <operation name="sayHello">
+      <input message="tns:SayHelloRequest"/>
+      <output message="tns:SayHelloResponse"/>
+    </operation>
+  </portType>
+
+  <binding name="HelloBinding" type="tns:HelloPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="sayHello">
+      <soap:operation soapAction="http://example.com/hello/sayHello"/>
+      <input>
+      <soap:body use="literal" parts="parameters"/>
+      <soap:header message="tns:SayHelloRequest" part="metadata" use="literal"/>
+    </input>
+      <output><soap:body use="literal"/></output>
+    </operation>
+  </binding>
+
+</definitions>

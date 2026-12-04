@@ -1,6 +1,7 @@
 import type {
   WsdlMessage,
   WsdlMessagePart,
+  WsdlOperationDetails,
   WsdlParseResult,
   WsdlQualifiedName,
   WsdlSchemaEntry,
@@ -14,6 +15,7 @@ interface SoapOperationSchemas {
 interface SchemaBuildContext {
   definitions: Record<string, any>;
   definitionRefs: Map<string, string>;
+  namespace?: string;
 }
 
 interface SequenceElementSchema {
@@ -35,37 +37,34 @@ export class SoapSchemaGenerator {
     const result = new Map<string, SoapOperationSchemas>();
     Object.entries(this.wsdlData.operationDetails).forEach(
       ([operationName, details]) => {
-        const requestSchema = this.buildMessageContent(details.input);
-        const responseSchema = this.buildMessageContent(details.output);
-
-        if (!requestSchema && !responseSchema) {
-          return;
+        const schemas = this.buildSchemas(details);
+        if (schemas) {
+          result.set(operationName, schemas);
         }
-
-        const operationSchemas: SoapOperationSchemas = {};
-        if (requestSchema) {
-          operationSchemas.request = {
-            "application/xml": requestSchema,
-          };
-        }
-        if (responseSchema) {
-          operationSchemas.response = {
-            "200": {
-              "application/xml": responseSchema,
-            },
-          };
-        }
-
-        result.set(operationName, operationSchemas);
       },
     );
     return result;
   }
 
+  buildSchemas(details?: WsdlOperationDetails): SoapOperationSchemas | undefined {
+    const request = this.buildMessageContent(details?.input, details?.inputParts);
+    const response = this.buildMessageContent(details?.output, details?.outputParts);
+    if (!request && !response) {
+      return undefined;
+    }
+    return {
+      ...(request && { request: { "application/xml": request } }),
+      ...(response && { response: { "200": { "application/xml": response } } }),
+    };
+  }
+
   private buildMessageContent(
     messageRef?: WsdlQualifiedName,
+    bodyParts?: string[],
   ): Record<string, any> | undefined {
-    const message = this.resolveMessage(messageRef);
+    const message = this.wsdlData.version === "2.0" && messageRef
+      ? { parts: [{ element: messageRef }] as WsdlMessagePart[] }
+      : this.resolveMessage(messageRef);
     if (!message || message.parts.length === 0) {
       return undefined;
     }
@@ -74,7 +73,11 @@ export class SoapSchemaGenerator {
     const properties: Record<string, any> = {};
     const required: Set<string> = new Set<string>();
 
-    message.parts.forEach((part, index) => {
+    const parts = bodyParts?.map((name) => message.parts.find((part) => part.name === name)) ?? message.parts;
+    parts.forEach((part, index) => {
+      if (!part) {
+        return;
+      }
       const partSchema = this.buildSchemaForMessagePart(part, context);
       if (!partSchema) {
         return;
@@ -184,7 +187,7 @@ export class SoapSchemaGenerator {
       context,
     );
     context.definitionRefs.set(key, definitionName);
-    const schemaBody = this.buildElementSchemaBody(element, context);
+    const schemaBody = this.buildElementSchemaBody(element, { ...context, namespace: qName.namespace });
     context.definitions[definitionName] = schemaBody;
     return { $ref: `#/definitions/${definitionName}` };
   }
@@ -195,7 +198,7 @@ export class SoapSchemaGenerator {
   ): any {
     const typeAttr = element.getAttribute("type");
     if (typeAttr) {
-      const resolved = this.resolveQualifiedName(element, typeAttr);
+      const resolved = this.resolveQualifiedName(element, typeAttr, context.namespace);
       if (resolved) {
         return this.buildSchemaForTypeReference(resolved, context);
       }
@@ -239,12 +242,10 @@ export class SoapSchemaGenerator {
     const definitionName = this.generateDefinitionName("Type", qName, context);
     context.definitionRefs.set(key, definitionName);
 
-    let schemaBody: any;
-    if (typeDefinition.kind === "complex") {
-      schemaBody = this.buildComplexTypeSchema(typeDefinition.element, context);
-    } else {
-      schemaBody = this.buildSimpleTypeSchema(typeDefinition.element, context);
-    }
+    const scope = { ...context, namespace: qName.namespace };
+    const schemaBody = typeDefinition.kind === "complex"
+      ? this.buildComplexTypeSchema(typeDefinition.element, scope)
+      : this.buildSimpleTypeSchema(typeDefinition.element, scope);
 
     context.definitions[definitionName] = schemaBody;
 
@@ -269,7 +270,7 @@ export class SoapSchemaGenerator {
       if (extension) {
         const baseAttr = extension.getAttribute("base");
         const baseType = baseAttr
-          ? this.resolveQualifiedName(extension, baseAttr)
+          ? this.resolveQualifiedName(extension, baseAttr, context.namespace)
           : undefined;
         if (baseType) {
           return this.buildSchemaForTypeReference(baseType, context);
@@ -286,7 +287,7 @@ export class SoapSchemaGenerator {
       if (extension) {
         const baseAttr = extension.getAttribute("base");
         const baseType = baseAttr
-          ? this.resolveQualifiedName(extension, baseAttr)
+          ? this.resolveQualifiedName(extension, baseAttr, context.namespace)
           : undefined;
         let baseSchema: any = baseType
           ? this.buildSchemaForTypeReference(baseType, context)
@@ -345,10 +346,14 @@ export class SoapSchemaGenerator {
     let index = 0;
 
     this.forEachChildElement(choice, (child) => {
-      if (
-        child.namespaceURI !== XML_SCHEMA_NS ||
-        child.localName !== "element"
-      ) {
+      if (child.namespaceURI !== XML_SCHEMA_NS) {
+        return;
+      }
+      if (child.localName !== "element") {
+        const nested = this.buildGroup(child, context);
+        if (nested) {
+          options.push(nested);
+        }
         return;
       }
       index += 1;
@@ -366,7 +371,41 @@ export class SoapSchemaGenerator {
       options.push(optionSchema);
     });
 
-    return options.length > 0 ? { anyOf: options } : undefined;
+    if (options.length === 0) {
+      return undefined;
+    }
+
+    const fields = options.flatMap((option) => this.groupProperties(option));
+    const names = [...new Set(fields.map(([name]) => name))];
+    const maximum = this.occurrence(choice, "maxOccurs");
+    if (maximum === 1) {
+      for (const option of options) {
+        const allowed = new Set(this.groupProperties(option).map(([name]) => name));
+        this.forbidProperties(option, names.filter((name) => !allowed.has(name)));
+      }
+    }
+    if (names.length > 0 && this.occurrence(choice, "minOccurs") === 0) {
+      const absent = {};
+      this.forbidProperties(absent, names);
+      options.push(absent);
+    }
+    return maximum > 1
+      ? { type: "object", properties: Object.fromEntries(fields), anyOf: options }
+      : { anyOf: options };
+  }
+
+  private forbidProperties(schema: any, names: string[]): void {
+    if (names.length > 0) {
+      schema.not = { anyOf: names.map((name) => ({ required: [name] })) };
+    }
+  }
+
+  private groupProperties(schema: any): [string, any][] {
+    return [
+      ...Object.entries(schema.properties ?? {}),
+      ...(schema.anyOf ?? []).flatMap((part: any) => this.groupProperties(part)),
+      ...(schema.allOf ?? []).flatMap((part: any) => this.groupProperties(part)),
+    ];
   }
 
   private buildSequenceSchema(
@@ -375,13 +414,18 @@ export class SoapSchemaGenerator {
   ): any {
     const properties: Record<string, any> = {};
     const required: Set<string> = new Set<string>();
+    const groups: any[] = [];
     let index = 0;
 
     this.forEachChildElement(sequence, (child) => {
-      if (
-        child.namespaceURI !== XML_SCHEMA_NS ||
-        child.localName !== "element"
-      ) {
+      if (child.namespaceURI !== XML_SCHEMA_NS) {
+        return;
+      }
+      if (child.localName !== "element") {
+        const nested = this.buildGroup(child, context);
+        if (nested) {
+          groups.push(nested);
+        }
         return;
       }
       index += 1;
@@ -406,7 +450,31 @@ export class SoapSchemaGenerator {
     if (required.size > 0) {
       schema.required = Array.from(required);
     }
-    return schema;
+    const combined = groups.reduce((merged, group) => this.composeExtensionSchema(merged, group), schema);
+    return this.occurrence(sequence, "minOccurs") === 0
+      ? this.allowAbsentGroup(combined)
+      : combined;
+  }
+
+  private allowAbsentGroup(schema: any): any {
+    const { type, properties, ...present } = schema;
+    const names = [...new Set(this.groupProperties(schema).map(([name]) => name))];
+    if (names.length === 0 || Object.keys(present).length === 0) {
+      return schema;
+    }
+    const absent = {};
+    this.forbidProperties(absent, names);
+    return { type, properties, anyOf: [present, absent] };
+  }
+
+  private buildGroup(group: Element, context: SchemaBuildContext): any {
+    switch (group.localName) {
+      case "sequence":
+      case "all":
+        return this.buildSequenceSchema(group, context);
+      case "choice":
+        return this.buildChoiceSchema(group, context);
+    }
   }
 
   private buildSequenceElementSchema(
@@ -414,19 +482,15 @@ export class SoapSchemaGenerator {
     context: SchemaBuildContext,
     index: number,
   ): SequenceElementSchema | undefined {
-    const minOccursAttr = element.getAttribute("minOccurs");
-    const maxOccursAttr = element.getAttribute("maxOccurs");
-    const minOccurs = minOccursAttr ? parseInt(minOccursAttr, 10) : 1;
-    const isArray =
-      maxOccursAttr === "unbounded" ||
-      (maxOccursAttr ? parseInt(maxOccursAttr, 10) > 1 : false);
+    const minimum = this.occurrence(element, "minOccurs");
+    const maximum = this.occurrence(element, "maxOccurs");
 
     const elementRef = element.getAttribute("ref");
     let propertyName = element.getAttribute("name") || undefined;
     let schema: any | undefined;
 
     if (elementRef) {
-      const qName = this.resolveQualifiedName(element, elementRef);
+      const qName = this.resolveQualifiedName(element, elementRef, context.namespace);
       propertyName = propertyName || qName?.name || `field${index}`;
       if (qName) {
         schema = this.buildSchemaFromElement(qName, context);
@@ -440,18 +504,26 @@ export class SoapSchemaGenerator {
       return undefined;
     }
 
-    if (isArray) {
-      schema = {
-        type: "array",
-        items: schema,
-      };
+    if (maximum > 1) {
+      schema = { type: "array", items: schema };
+      if (minimum > 0) {
+        schema.minItems = minimum;
+      }
+      if (Number.isFinite(maximum)) {
+        schema.maxItems = maximum;
+      }
     }
 
     return {
       propertyName,
       schema,
-      required: minOccurs > 0,
+      required: minimum > 0,
     };
+  }
+
+  private occurrence(particle: Element, attribute: "minOccurs" | "maxOccurs"): number {
+    const value = particle.getAttribute(attribute)?.trim();
+    return value === "unbounded" ? Infinity : Number(value || "1");
   }
 
   private buildAnonymousElementSchema(
@@ -460,7 +532,7 @@ export class SoapSchemaGenerator {
   ): any {
     const typeAttr = element.getAttribute("type");
     if (typeAttr) {
-      const resolvedType = this.resolveQualifiedName(element, typeAttr);
+      const resolvedType = this.resolveQualifiedName(element, typeAttr, context.namespace);
       if (resolvedType) {
         return this.buildSchemaForTypeReference(resolvedType, context);
       }
@@ -484,11 +556,9 @@ export class SoapSchemaGenerator {
     if (restriction) {
       const baseAttr = restriction.getAttribute("base");
       const baseType = baseAttr
-        ? this.resolveQualifiedName(restriction, baseAttr)
+        ? this.resolveQualifiedName(restriction, baseAttr, context.namespace)
         : undefined;
-      const schema = baseType
-        ? this.mapPrimitiveType(baseType)
-        : { type: "string" };
+      const schema = this.restrictionBase(baseType, context);
 
       this.forEachChildElement(restriction, (facet) => {
         if (facet.namespaceURI !== XML_SCHEMA_NS) {
@@ -501,7 +571,11 @@ export class SoapSchemaGenerator {
         switch (facet.localName) {
           case "enumeration":
             if (value !== undefined) {
-              (schema.enum ??= []).push(value);
+              (schema.enum ??= []).push(
+                schema.type === "integer" || schema.type === "number"
+                  ? Number(value.trim())
+                  : schema.type === "boolean" ? ["1", "true"].includes(value.trim()) : value,
+              );
             }
             break;
           case "pattern":
@@ -537,7 +611,7 @@ export class SoapSchemaGenerator {
     if (listElement) {
       const itemTypeAttr = listElement.getAttribute("itemType");
       const itemType = itemTypeAttr
-        ? this.resolveQualifiedName(listElement, itemTypeAttr)
+        ? this.resolveQualifiedName(listElement, itemTypeAttr, context.namespace)
         : undefined;
       const itemSchema = itemType
         ? this.buildSchemaForTypeReference(itemType, context)
@@ -549,6 +623,18 @@ export class SoapSchemaGenerator {
     }
 
     return { type: "string" };
+  }
+
+  private restrictionBase(baseType: WsdlQualifiedName | undefined, context: SchemaBuildContext): any {
+    if (!baseType) {
+      return this.mapPrimitiveType();
+    }
+    const base = this.buildSchemaForTypeReference(baseType, context);
+    if (!base.$ref) {
+      return base;
+    }
+    const resolved = this.dereferenceDefinition(base, context);
+    return resolved.type ? { type: resolved.type, allOf: [base] } : this.mapPrimitiveType(baseType);
   }
 
   // A named base type resolves to a `$ref`, and `mergeObjectSchemas` needs the fields it points at:
@@ -699,6 +785,7 @@ export class SoapSchemaGenerator {
   private resolveQualifiedName(
     node: Element,
     value: string,
+    includedNamespace?: string,
   ): WsdlQualifiedName | undefined {
     const trimmed = value?.trim();
     if (!trimmed) {
@@ -719,7 +806,7 @@ export class SoapSchemaGenerator {
       return undefined;
     }
     if (!namespace) {
-      namespace = this.getSchemaTargetNamespace(node) || null;
+      namespace = this.getSchemaTargetNamespace(node) || includedNamespace || null;
     }
     return {
       namespace: namespace || undefined,
@@ -825,7 +912,33 @@ class XmlSchemaStore {
   private readonly simpleTypeMap = new Map<string, Element>();
 
   constructor(entries: WsdlSchemaEntry[]) {
-    entries.forEach((entry) => this.indexSchema(entry));
+    const baseUrl = "https://workspace.invalid/";
+    const entryUrl = (uri: string) => new URL(uri.split("/").map(encodeURIComponent).join("/"), baseUrl).href;
+    const byUri = new Map(entries.filter(({ uri }) => uri !== undefined).map((entry) => [entryUrl(entry.uri!), entry]));
+    const visited = new Map<Element, Set<string>>();
+    const index = (entry: WsdlSchemaEntry, inheritedNamespace = "") => {
+      const namespace = entry.targetNamespace ?? inheritedNamespace;
+      const namespaces = visited.get(entry.element) ?? new Set<string>();
+      if (namespaces.has(namespace)) {
+        return;
+      }
+      namespaces.add(namespace);
+      visited.set(entry.element, namespaces);
+      this.indexSchema(entry.element, namespace);
+      if (entry.uri !== undefined) {
+        this.forEachChildElement(entry.element, (child) => {
+          const location = child.getAttribute("schemaLocation");
+          if (child.namespaceURI !== XML_SCHEMA_NS || child.localName !== "include" || !location) {
+            return;
+          }
+          const included = byUri.get(new URL(location, entryUrl(entry.uri!)).href);
+          if (included && (!included.targetNamespace || included.targetNamespace === namespace)) {
+            index(included, namespace);
+          }
+        });
+      }
+    };
+    entries.forEach((entry) => index(entry));
   }
 
   getElement(qName: WsdlQualifiedName): Element | undefined {
@@ -871,13 +984,7 @@ class XmlSchemaStore {
     return `${qName.namespace ?? ""}#${qName.name}`;
   }
 
-  private indexSchema(entry: WsdlSchemaEntry): void {
-    const schemaElement = entry.element;
-    const targetNamespace =
-      schemaElement.getAttribute("targetNamespace") ||
-      entry.targetNamespace ||
-      undefined;
-
+  private indexSchema(schemaElement: Element, targetNamespace: string): void {
     this.forEachChildElement(schemaElement, (child) => {
       if (child.namespaceURI !== XML_SCHEMA_NS) {
         return;

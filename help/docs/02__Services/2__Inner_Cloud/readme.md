@@ -109,10 +109,7 @@ At the right top the next operation is available only for <ins>Web UI</ins>:
 ### View Specifications
 When particular specification group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
 
-- **Name** - specification name, which is also considered as a version. Specification name **must be unique** inside of
-  API Specification group for any type of service. For **Swagger** and **AsyncAPI** specifications, version is retrieved
-  from the appropriate _"version"_ parameter in the specification file. For **WSDL, GraphQL, Protobuf** specifications -
-  _filename_ will be considered as a specification version.
+- **Name** - the API version, which must be unique in its group. See [API version selection](../readme.md#api-version-selection).
 - **Status** - API Specification status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
   - 🟢 _**In Use**_ - status indicates that API Specification is utilized within at least one chain.
@@ -222,8 +219,9 @@ To add specification group to Inner Cloud service:
 2. Specify the **name** of the specification group on the opened pop-up.
 3. **Upload** file or archive with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
 > ℹ️ **Notes:**
+>
 > - For the service with _**grpc**_ protocol there could be uploaded `.zip` archive with more than one `.proto` file.
-> - For **WSDL**, **GraphQL**, **Protobuf** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
+> - See [API version selection](../readme.md#api-version-selection) for supported filenames.
 4. Confirm operation with **"Import File"** button.
 
 When API specification is added you will see the specification group with respective name and dates. All specifications will be placed under this specification group.
@@ -233,11 +231,12 @@ To add API specification into existing specification group:
 1. Select ![cloud-upload](img/cloud-upload.svg) "**Import Specification**" option for desired group.
 2. **Upload** file or archive with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
 > ℹ️ **Notes:**
+>
 > - **API Specification version must be unique inside of API Specification group for any type of service**. Import of API Specification with non-unique version will result in version duplication error.
 > - OpenAPI 3.2.0 specifications are imported using the OpenAPI 3.1 parser. Features available only in OpenAPI 3.2.0 are not supported and are dropped during import. The system shows a warning notification when this happens.
 > - For a **Kafka** operation in an **AsyncAPI 3.0** specification, the MaaS classifier name is the value of the operation's `x-maas-classifier-name` extension. When the operation has none, the extension on its channel is used, and a reply operation (declared with `reply`) takes the extension from its reply channel. An **AsyncAPI 2.x** specification takes the extension from the operation only.
 > - For service with _**grpc**_ protocol, import archive could contain more than one `.proto` file.
-> - Only for **WSDL**, **GraphQL**, **Protobuf** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
+> - See [API version selection](../readme.md#api-version-selection) for supported filenames.
 3. Confirm operation with **"Import File"** button.
 
 ### Add Environment
@@ -321,12 +320,12 @@ When environment is saved, its updated item will be available under the environm
 To import the service(s), click the icon ![cloud-upload](img/cloud-upload.svg), drag and drop **.zip** file into import area
 or click **"browse"** link and select **single** file with respective format from the explorer menu.
 When appropriate file is added to the window, click **"Import"** button to start the import process.
-API Specification version in archive **must be unique** for each API Specification.
+The catalog reads each API version from the project document’s `content.version`, falling back to its top-level `name`. Versions must be unique within a group.
 During the import, system follows next logic:
 - Verify Import Instructions, saved in the system. Proceed with the step below only if they exist:
   - Fetch the list of service IDs with **ignore** action and skip import process for them.
 - Find existing services, specification groups and specification by IDs from import archive:
-  - If there are specifications with IDs that already exist in the system, regardless of their parent specification groups and services, system **ignores** them.
+  - An existing API ID must belong to its original group. If an archive assigns it to another group, the catalog rejects the entire archive before importing any service. Keep the original group ID when importing another copy of that API.
   - If system already has entities with IDs, specified in import archive:
     - Merge data from archive, including **custom labels**, into existing entities.
     - **Technical labels** are going to be removed from existing entities if they are updated as a part of import process.
@@ -335,8 +334,6 @@ During the import, system follows next logic:
 - **"Discovered"** status of API specification for Inner Cloud Service will be switched to **"Manually uploaded"** as the result of manual import of the specification with the same ID.
 - Otherwise, if entities, that are being imported, don't exist, they are going to be created with the next specifics:
   - For all new services system will increment standard UUID, so it is possible to operate with it in order to maintain services uniqueness.
-  - For **Swagger** and **AsyncAPI** system will build specification version from "version" parameter in specification file.
-  - For **WSDL**, **GraphQL** and **Protobuf** API specification's, their versions will be generated by autoincrement (1.0.0, 2.0.0, etc.), but it is also possible to manually rename specifications before import.
 
 > ⚠️ When importing **grpc** services, it is absolutely required to have protobuf files properly
 > structured within the archive, according to the native logic, described in public

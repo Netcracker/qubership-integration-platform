@@ -19,9 +19,12 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import graphql.language.AstPrinter;
-import graphql.language.Definition;
 import graphql.language.Document;
+import graphql.language.FieldDefinition;
 import graphql.language.ObjectTypeDefinition;
+import graphql.language.SchemaDefinition;
+import graphql.language.SchemaExtensionDefinition;
+import graphql.parser.InvalidSyntaxException;
 import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +46,7 @@ import java.util.stream.Collectors;
 public class GraphqlSpecificationParser implements SpecificationParser {
     public static final String MUTATION_NAME = "mutation";
     public static final String QUERY_NAME = "query";
+    private static final String SUBSCRIPTION_NAME = "subscription";
     public static final String OPERATION_IN_SPEC_KEY = "operation";
 
     private final graphql.parser.Parser graphqlParser;
@@ -64,8 +68,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Consumer<String> messageHandler
     ) {
         try {
-            String specificationText = sources.stream().map(SpecificationSource::getSource).findFirst().orElse("");
-            List<ParsedOperation> operationList = getParsedOperations(specificationText);
+            List<ParsedOperation> operationList = getParsedOperations(parseDocument(sources));
             return ParsedSystemModelImpl.builder()
                     .operations(operationList)
                     .build();
@@ -74,32 +77,106 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         }
     }
 
-    private List<ParsedOperation> getParsedOperations(String specificationInput) {
-        ParserEnvironment parserEnvironment = ParserEnvironment.newParserEnvironment().document(specificationInput).parserOptions(graphqlParserOptions).build();
-        Document document = graphqlParser.parseDocument(parserEnvironment);
+    private Document parseDocument(Collection<SpecificationSource> sources) {
+        String specificationText = sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .findFirst()
+                .or(() -> sources.stream().findFirst())
+                .map(SpecificationSource::getSource)
+                .orElse("");
+        return parseDocument(specificationText);
+    }
+
+    private Document parseDocument(String specificationText) {
+        ParserEnvironment environment = ParserEnvironment.newParserEnvironment()
+                .document(specificationText).parserOptions(graphqlParserOptions).build();
+        return graphqlParser.parseDocument(environment);
+    }
+
+    public boolean hasHistoricalOperation(Collection<SpecificationSource> sources, String method, String name, String sdl) {
+        if (!QUERY_NAME.equals(method) && !MUTATION_NAME.equals(method)) {
+            return false;
+        }
+        FieldDefinition saved = readField(sdl);
+        if (saved == null || !saved.getName().equals(name)) {
+            return false;
+        }
+        String signature = AstPrinter.printAst(saved);
+        return parseDocument(sources).getDefinitionsOfType(ObjectTypeDefinition.class).stream()
+                .filter(definition -> method.equalsIgnoreCase(definition.getName()))
+                .flatMap(definition -> definition.getFieldDefinitions().stream())
+                .anyMatch(field -> field.getName().equals(name)
+                        && AstPrinter.printAst(field).equals(signature));
+    }
+
+    public boolean sameField(String first, String second) {
+        if (first.equals(second)) {
+            return true;
+        }
+        FieldDefinition saved = readField(first);
+        FieldDefinition current = readField(second);
+        return saved != null && current != null && AstPrinter.printAst(saved).equals(AstPrinter.printAst(current));
+    }
+
+    private FieldDefinition readField(String sdl) {
+        try {
+            Document document = parseDocument("type SavedField {\n" + sdl + "\n}");
+            if (document.getDefinitions().size() == 1
+                    && document.getDefinitions().getFirst() instanceof ObjectTypeDefinition object
+                    && object.getFieldDefinitions().size() == 1) {
+                return object.getFieldDefinitions().getFirst();
+            }
+        } catch (InvalidSyntaxException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private List<ParsedOperation> getParsedOperations(Document document) {
         List<ParsedOperation> operations = new ArrayList<>();
 
-        for (Definition definition : document.getDefinitions()) {
-            if (definition instanceof ObjectTypeDefinition) {
-                ObjectTypeDefinition objectTypeDefinition = (ObjectTypeDefinition) definition;
-                switch (objectTypeDefinition.getName().toLowerCase()) {
-                    case QUERY_NAME:
-                        operations.addAll(parseObjectTypeOperations(objectTypeDefinition, QUERY_NAME));
-                        break;
-                    case MUTATION_NAME:
-                        operations.addAll(parseObjectTypeOperations(objectTypeDefinition, MUTATION_NAME));
-                        break;
-                }
+        Map<String, String> declaredRoots = new HashMap<>();
+        List<SchemaDefinition> schemas = document.getDefinitionsOfType(SchemaDefinition.class);
+        if (schemas.stream().allMatch(SchemaExtensionDefinition.class::isInstance)) {
+            declaredRoots.putAll(Map.of(QUERY_NAME, "Query", MUTATION_NAME, "Mutation", SUBSCRIPTION_NAME, "Subscription"));
+        }
+        for (SchemaDefinition definition : schemas) {
+            definition.getOperationTypeDefinitions()
+                    .forEach(root -> declaredRoots.put(root.getName(), root.getTypeName().getName()));
+        }
+
+        for (ObjectTypeDefinition definition : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
+            String typeName = definition.getName();
+            if (typeName.equals(declaredRoots.get(QUERY_NAME))) {
+                operations.addAll(parseObjectTypeOperations(definition, QUERY_NAME));
+            } else if (typeName.equals(declaredRoots.get(MUTATION_NAME))) {
+                operations.addAll(parseObjectTypeOperations(definition, MUTATION_NAME));
+            } else if (typeName.equals(declaredRoots.get(SUBSCRIPTION_NAME))) {
+                operations.addAll(parseObjectTypeOperations(definition, SUBSCRIPTION_NAME));
             }
         }
 
         return operations;
     }
 
+    private static String printField(FieldDefinition field) {
+        if (field.getDescription() == null || field.getInputValueDefinitions().isEmpty()) {
+            return AstPrinter.printAst(field);
+        }
+        if (field.getInputValueDefinitions().stream().map(AstPrinter::printAst).anyMatch(argument -> argument.contains("\n"))) {
+            return AstPrinter.printAst(field);
+        }
+        FieldDefinition withoutArguments = field.transform(builder -> builder.inputValueDefinitions(List.of()));
+        String described = AstPrinter.printAst(withoutArguments);
+        String signature = AstPrinter.printAst(withoutArguments.transform(builder -> builder.description(null)));
+        return described.substring(0, described.length() - signature.length())
+                + AstPrinter.printAst(field.transform(builder -> builder.description(null)));
+    }
+
     private List<ParsedOperation> parseObjectTypeOperations(ObjectTypeDefinition objectTypeDefinition, String method) {
         return objectTypeDefinition.getFieldDefinitions().stream()
                 .map(field -> {
-                    String operationDefString = AstPrinter.printAst(field);
+                    String operationDefString = printField(field);
                     return (ParsedOperation) ParsedOperationImpl.builder()
                             .name(field.getName())
                             .method(method)

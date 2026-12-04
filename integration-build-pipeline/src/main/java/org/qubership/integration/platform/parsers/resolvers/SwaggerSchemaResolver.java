@@ -58,7 +58,7 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
             if (schemaRefs.isEmpty()) {
                 return schemaAsString;
             }
-            ObjectNode definitions = schemaNode.putObject(DEFINITIONS_NODE_NAME);
+            ObjectNode definitions = schemaNode.withObjectProperty(DEFINITIONS_NODE_NAME);
             schemaRefs.forEach(definitions::set);
             return OBJECT_MAPPER.writeValueAsString(schemaNode);
         } catch (JsonProcessingException e) {

@@ -172,7 +172,7 @@ public class GrpcCodeGenerator implements SystemModelCodeGenerator {
     }
 
     private static boolean isProtobufFile(String fileName) {
-        return fileName.endsWith(".proto");
+        return fileName.toLowerCase(Locale.ROOT).endsWith(".proto");
     }
 
     private static String getClassName(String fileName) {

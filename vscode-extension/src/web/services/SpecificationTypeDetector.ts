@@ -1,5 +1,12 @@
+import { DOMParser } from "@xmldom/xmldom";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
+import { normalizePath } from "../api-services/pathUtils";
 import { parseStructuredContent } from "../api-services/parsers/structuredContentParser";
+
+export interface SourceProtocol {
+  format: ApiSpecificationType;
+  protocol: ApiSpecificationType;
+}
 
 /**
  * Single source of truth for specification content detection: structured
@@ -23,6 +30,74 @@ export class SpecificationTypeDetector {
     http: ApiSpecificationType.HTTP,
     https: ApiSpecificationType.HTTP,
   };
+
+  static fileExtension(name: string): string {
+    const dot = name.lastIndexOf(".");
+    return dot === -1 ? "" : name.slice(dot).toLowerCase();
+  }
+
+  static detectByExtension(extension: string): ApiSpecificationType | null {
+    switch (extension) {
+      case ".wsdl": return ApiSpecificationType.SOAP;
+      case ".graphql":
+      case ".graphqls":
+      case ".gql": return ApiSpecificationType.GRAPHQL;
+      case ".proto": return ApiSpecificationType.GRPC;
+      default: return null;
+    }
+  }
+
+  static isWsdlContent(content: string): boolean {
+    const wsdl11 = "http://schemas.xmlsoap.org/wsdl/";
+    const wsdl20 = "http://www.w3.org/ns/wsdl";
+    if (!content.trimStart().startsWith("<") ||
+        !(content.includes(wsdl11) || content.includes(wsdl20))) {
+      return false;
+    }
+    const document = new DOMParser({ errorHandler: () => {} }).parseFromString(content, "text/xml");
+    const namespace = document?.documentElement?.namespaceURI;
+    return namespace === wsdl11 || namespace === wsdl20;
+  }
+
+  static async detectSource(
+    file: File,
+    cache: Map<string, Promise<string>>,
+  ): Promise<SourceProtocol | null> {
+    const extension = this.fileExtension(file.name);
+    if (extension === ".xsd") {
+      return null;
+    }
+    const byExtension = this.detectByExtension(extension);
+    if (byExtension) {
+      return { format: byExtension, protocol: byExtension };
+    }
+    const content = await this.readSource(file, cache);
+    if (!content) {
+      return null;
+    }
+    if (this.isWsdlContent(content)) {
+      return { format: ApiSpecificationType.SOAP, protocol: ApiSpecificationType.SOAP };
+    }
+    const parsed = this.parse(content);
+    const format = this.detectStructuredType(parsed);
+    return format === null ? null : {
+      format,
+      protocol: format === ApiSpecificationType.ASYNC ? this.detectAsyncProtocol(parsed) : format,
+    };
+  }
+
+  static readSource(file: File, cache?: Map<string, Promise<string>>): Promise<string> {
+    if (!cache) {
+      return file.text();
+    }
+    const key = normalizePath(file.name);
+    let content = cache.get(key);
+    if (!content) {
+      content = file.text();
+      cache.set(key, content);
+    }
+    return content;
+  }
 
   /** Parse content as JSON, then YAML. Returns null if both fail. */
   static parse(content: string): any {

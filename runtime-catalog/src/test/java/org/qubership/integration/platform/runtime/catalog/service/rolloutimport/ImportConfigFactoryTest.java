@@ -175,6 +175,31 @@ class ImportConfigFactoryTest {
     }
 
     @Test
+    void routesConfiguredApiSchemasAndRejectsUnconfiguredUrisWithTheSameSuffix() {
+        ApplicationJsonSchemaProperties schemas = new ApplicationJsonSchemaProperties();
+        schemas.setApi("https://schemas.example.test/interface");
+        schemas.setApiGroup("https://schemas.example.test/interface-group");
+        schemas.setExternalService("https://schemas.example.test/inbound");
+        schemas.setInternalService("https://schemas.example.test/local");
+        schemas.setImplementedService("https://schemas.example.test/implemented");
+
+        ImportConfig result = new ImportConfigFactory(schemas).fromConfigurationsAndResources(List.of(
+                configItem("api", schemas.getApi()),
+                configItem("group", schemas.getApiGroup()),
+                configItem("external", schemas.getExternalService()),
+                configItem("internal", schemas.getInternalService()),
+                configItem("implemented", schemas.getImplementedService()),
+                configItem("built-in", "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api"),
+                configItem("unconfigured-api", "https://unconfigured.example.test/api"),
+                configItem("unconfigured-group", "https://unconfigured.example.test/api-group"),
+                configItem("unconfigured-service", "https://unconfigured.example.test/external-service")), null);
+
+        assertThat(result.getSpecifications()).containsOnlyKeys("api", "built-in");
+        assertThat(result.getSpecificationGroups()).containsOnlyKeys("group");
+        assertThat(result.getServices()).containsOnlyKeys("external", "internal", "implemented");
+    }
+
+    @Test
     @DisplayName("Resource with encoded=false is stored with content as-is")
     void resourceNotEncodedStoredAsIs() {
         RolloutImportResourceItem resource = resourceItem(RESOURCE_FILE_NAME, "plain content", false);

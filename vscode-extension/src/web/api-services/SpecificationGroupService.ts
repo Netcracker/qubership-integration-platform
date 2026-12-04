@@ -1,143 +1,221 @@
 import { Uri } from "vscode";
-import * as vscode from "vscode";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
 import { fileApi } from "../response/file/fileApiProvider";
-import { getBaseFolder } from "../response/serviceApiUtils";
-import { YamlFileUtils } from "./YamlFileUtils";
+import { readServiceFiles } from "../response/file/serviceFiles";
+import { writeYamlChanges } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
-import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
+import {
+  extractFilename,
+  FILE_EXTENSIONS,
+  hasFileExtension,
+} from "../response/file/fileExtensions";
 import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
-import { ContentParser } from "./parsers/ContentParser";
 
-/**
- * Service for managing specification groups
- */
 export class SpecificationGroupService {
-  private readonly mainFolder?: Uri;
+  constructor(private readonly serviceFile?: Uri) {}
 
-  constructor(mainFolder?: Uri) {
-    this.mainFolder = mainFolder;
+  private async serviceFileFor(systemId: string): Promise<Uri> {
+    if (this.serviceFile) {
+      if (hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)) {
+        if ((await fileApi.parseFile(this.serviceFile))?.id === systemId) {
+          return this.serviceFile;
+        }
+      } else {
+        const service = await fileApi.findServiceFileInDirectory?.(
+          this.serviceFile,
+          systemId,
+        );
+        if (service) {
+          return service;
+        }
+      }
+    }
+    return await fileApi.findFileById(systemId, FILE_EXTENSIONS.service);
   }
 
-  /**
-   * Get specification group by ID
-   */
   async getSpecificationGroupById(
     groupId: string,
     systemId: string,
   ): Promise<SpecificationGroup | null> {
-    try {
-      const groupFileUri = await fileApi.findFileById(
-        groupId,
-        FILE_EXTENSIONS.specificationGroup,
-      );
-      const parsed = await ContentParser.parseContentFromFile(groupFileUri);
-
-      return {
-        id: parsed.id,
-        name: parsed.name,
-        systemId: parsed.content?.parentId || parsed.parentId,
-        specifications: [],
-        synchronization:
-          parsed.content?.synchronization || parsed.synchronization || false,
-      };
-    } catch (error) {
-      console.error(
-        `[SpecificationGroupService] Error getting specification group ${groupId}:`,
-        error,
-      );
+    const serviceFile = await this.serviceFileFor(systemId).catch(() => undefined);
+    if (!serviceFile) {
       return null;
     }
+    const { groups } = await readServiceFiles(serviceFile);
+    const group = groups.find(
+      ({ document }) =>
+        document.id === groupId &&
+        (document.content.parentId ?? document.parentId) === systemId,
+    );
+    return group
+      ? {
+          id: group.document.id,
+          name: group.document.name,
+          systemId,
+          specifications: [],
+          synchronization: group.document.content.synchronization ?? false,
+        }
+      : null;
   }
 
-  /**
-   * Create specification group
-   */
   async createSpecificationGroup(
     system: IntegrationSystem,
     name: string,
     protocol?: string,
   ): Promise<SpecificationGroup> {
-    const groupId = `${system.id}-${name}`;
-    const now = Date.now();
-
-    const specificationGroup: SpecificationGroup = {
-      id: groupId,
-      name: name,
-      systemId: system.id, // Store systemId for UI compatibility
-      specifications: [],
-      synchronization: false,
-    };
-
     if (protocol) {
       system.protocol = protocol;
     }
-
-    return specificationGroup;
+    return {
+      id: `${system.id}-${name}`,
+      name,
+      systemId: system.id,
+      specifications: [],
+      synchronization: false,
+    };
   }
 
-  /**
-   * Save specification group file
-   */
-  async saveSpecificationGroupFile(
+  async resolveSpecificationGroupForImport(
     systemId: string,
-    specificationGroup: SpecificationGroup,
-  ): Promise<void> {
-    try {
-      const baseFolder = await getBaseFolder(
-        this.mainFolder,
-        vscode.workspace.workspaceFolders?.[0]?.uri,
-      );
-      if (!baseFolder) {
-        throw new Error("No base folder available");
-      }
+    name: string,
+  ): Promise<SpecificationGroup> {
+    const { groups } = await readServiceFiles(
+      await this.serviceFileFor(systemId),
+    );
+    const existing = groups.find(({ document }) => document.name === name);
+    const ids = new Set(groups.map(({ document }) => document.id));
+    const names = new Set(groups.map(({ uri }) => extractFilename(uri)));
+    return {
+      id: existing?.document.id ?? availableId(
+        `${systemId}-${name}`,
+        (id) => ids.has(id) || names.has(`${id}${FILE_EXTENSIONS.apiGroup}`),
+      ),
+      name,
+      systemId,
+      specifications: [],
+      synchronization: existing?.document.content.synchronization ?? false,
+    };
+  }
 
-      const groupFile = Uri.joinPath(
-        baseFolder,
-        `${specificationGroup.id}${FILE_EXTENSIONS.specificationGroup}`,
-      );
-
-      console.log(
-        `[SpecificationGroupService] Saving specification group file:`,
-        {
-          systemId,
-          specificationGroupId: specificationGroup.id,
-          groupFile: groupFile.fsPath,
-        },
-      );
-
-      const yamlData = {
-        id: specificationGroup.id,
-        $schema: CIP_SCHEMA_URLS.SPECIFICATION_GROUP,
-        name: specificationGroup.name,
-        content: {
-          synchronization: specificationGroup.synchronization || false,
-          parentId: systemId,
-          labels: specificationGroup.labels
-            ? LabelUtils.fromEntityLabels(specificationGroup.labels)
-            : [],
-        },
-      };
-
-      console.log(`[SpecificationGroupService] YAML content:`, yamlData);
-      await YamlFileUtils.saveYamlFile(groupFile, yamlData);
-      console.log(
-        `[SpecificationGroupService] Saved specification group file: ${groupFile.fsPath}`,
-      );
-    } catch (error) {
-      console.error(
-        `[SpecificationGroupService] Error saving specification group file:`,
-        {
-          error: error instanceof Error ? error.message : String(error),
-          stack: error instanceof Error ? error.stack : undefined,
-          systemId,
-          specificationGroupId: specificationGroup.id,
-          mainFolder: this.mainFolder?.fsPath,
-        },
-      );
+  async prepareVersionImport(
+    systemId: string,
+    group: SpecificationGroup,
+  ): Promise<{
+    resolveApiId: (version: string, candidateId: string) => string;
+    resolveOperationId: (candidateId: string) => string;
+  }> {
+    const files = await readServiceFiles(await this.serviceFileFor(systemId));
+    if (files.unreadableGroups.length) {
       throw new Error(
-        `Failed to save specification group file: ${error instanceof Error ? error.message : "Unknown error"}`,
+        `Cannot read API group file ${files.unreadableGroups[0].path}`,
       );
     }
+    if (files.unreadableApis.length) {
+      throw new Error(
+        `Cannot read API version file ${files.unreadableApis[0].path}`,
+      );
+    }
+    const versions = new Set(
+      files.apis
+        .filter((api) =>
+          files.owners(api).some(({ document }) => document.id === group.id),
+        )
+        .map(({ version, document }) => version ?? document.name),
+    );
+    const usedIds = new Set(files.apis.map(({ document }) => document.id));
+    for (const { document } of files.groups) {
+      for (const id of document.content.apis ?? []) {
+        usedIds.add(id);
+      }
+    }
+    const usedNames = new Set(files.apis.map(({ uri }) => extractFilename(uri)));
+
+    const operationIds = new Set<string>();
+    for (const { document } of files.apis) {
+      if (Array.isArray(document.content.operations)) {
+        for (const operation of document.content.operations) {
+          if (typeof operation?.id === "string") {
+            operationIds.add(operation.id);
+          }
+        }
+      }
+    }
+
+    return {
+      resolveApiId: (version, candidateId) => {
+        if (versions.has(version)) {
+          throw new Error(
+            `Version "${version}" already exists in API group "${group.name}"`,
+          );
+        }
+        versions.add(version);
+        const id = availableId(candidateId,
+          (id) => usedIds.has(id) || usedNames.has(`${id}${FILE_EXTENSIONS.api}`));
+        usedIds.add(id);
+        return id;
+      },
+      resolveOperationId: (candidateId) => {
+        const id = availableId(candidateId, (id) => operationIds.has(id));
+        operationIds.add(id);
+        return id;
+      },
+    };
   }
+
+  async saveSpecificationGroupFile(
+    systemId: string,
+    group: SpecificationGroup,
+    afterWrite?: () => Promise<void>,
+  ): Promise<void> {
+    const serviceFile = await this.serviceFileFor(systemId);
+    const { groups } = await readServiceFiles(serviceFile);
+    const existing = groups.find(({ document }) => document.id === group.id);
+    const ids = group.specifications.map(({ id }) => id);
+    if (existing) {
+      const original = afterWrite ? await fileApi.readFileBytes(existing.uri) : undefined;
+      await writeYamlChanges(existing.uri, (document) => {
+        document.content ??= {};
+        document.content.apis = [...new Set([...(document.content.apis ?? []), ...ids])];
+      });
+      try {
+        await afterWrite?.();
+      } catch (error) {
+        await fileApi.writeFile(existing.uri, original!);
+        throw error;
+      }
+      return;
+    }
+
+    const uri = Uri.joinPath(
+      serviceFile,
+      "..",
+      `${group.id}${FILE_EXTENSIONS.apiGroup}`,
+    );
+    await fileApi.writeServiceFile(uri, {
+      id: group.id,
+      $schema: CIP_SCHEMA_URLS.API_GROUP,
+      name: group.name,
+      content: {
+        synchronization: group.synchronization,
+        parentId: systemId,
+        labels: LabelUtils.fromEntityLabels(group.labels ?? []),
+        apis: ids,
+      },
+    });
+    try {
+      await afterWrite?.();
+    } catch (error) {
+      await fileApi.deleteFile(uri);
+      throw error;
+    }
+  }
+}
+
+
+function availableId(candidate: string, isUsed: (id: string) => boolean): string {
+  let id = candidate;
+  for (let suffix = 2; isUsed(id); suffix++) {
+    id = `${candidate}-${suffix}`;
+  }
+  return id;
 }

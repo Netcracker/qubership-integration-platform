@@ -1,0 +1,27 @@
+{
+  "operationId": "orderLabels",
+  "method": "subscribe",
+  "path": "order-labels",
+  "typed": {
+    "name": "orderLabels",
+    "type": "asyncapi",
+    "method": "subscribe",
+    "channel": "order-labels"
+  },
+  "requestSchema": {},
+  "responseSchemas": {
+    "payload": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/definitions/Priority"
+      },
+      "definitions": {
+        "Priority": {
+          "const": "priority"
+        }
+      },
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

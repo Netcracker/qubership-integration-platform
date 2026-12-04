@@ -20,7 +20,6 @@ const mockGetSystemById = jest.fn();
 const mockCreateSpecificationGroup = jest.fn();
 const mockSaveSpecificationGroupFile = jest.fn();
 const mockGetSpecificationGroupById = jest.fn();
-const mockFailImportSession = jest.fn();
 
 jest.mock("vscode", () => createVscodeMock(), { virtual: true });
 jest.mock("yaml", () => ({
@@ -49,7 +48,7 @@ jest.mock("../../src/web/api-services/SpecificationGroupService", () => ({
 }));
 jest.mock("../../src/web/api-services/SpecificationProcessorService", () => ({
   SpecificationProcessorService: jest.fn().mockImplementation(() => ({
-    processSpecificationFiles: jest.fn().mockResolvedValue([]),
+    processSpecificationFilesWithSources: jest.fn().mockResolvedValue({ warnings: [], sourcesByApi: new Map() }),
     extractEnvironmentCandidates: jest.fn().mockReturnValue([]),
   })),
 }));
@@ -65,7 +64,6 @@ jest.mock("../../src/web/api-services/importProgressTracker", () => ({
     getInstance: jest.fn().mockReturnValue({
       startImportSession: jest.fn(),
       completeImportSession: jest.fn(),
-      failImportSession: mockFailImportSession,
       getImportSession: jest.fn(),
     }),
   },

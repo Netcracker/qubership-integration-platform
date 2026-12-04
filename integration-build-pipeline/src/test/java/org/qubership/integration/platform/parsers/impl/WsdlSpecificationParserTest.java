@@ -101,6 +101,96 @@ class WsdlSpecificationParserTest {
         assertEquals(1, operations.size());
         assertEquals("sayHello", operations.get(0).getName());
         assertEquals("POST", operations.get(0).getMethod());
+        assertEquals("string", operations.getFirst().getRequestSchema().get("application/xml")
+                .at("/properties/firstName/type").asText());
+        assertEquals("string", operations.getFirst().getResponseSchemas().get("200")
+                .at("/application~1xml/properties/greeting/type").asText());
+    }
+
+    @Test
+    void readsRequiredAndOptionalFieldsFromNamedGroups() {
+        String schema = """
+                <types>
+                  <xsd:schema targetNamespace="http://example.com/hello">
+                    <xsd:group name="CustomerFields">
+                      <xsd:sequence><xsd:element name="firstName" type="xsd:string"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:group name="OptionalFields">
+                      <xsd:sequence><xsd:element name="age" type="xsd:int"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:element name="Customer">
+                      <xsd:complexType><xsd:sequence>
+                        <xsd:group ref="tns:CustomerFields"/>
+                        <xsd:group ref="tns:OptionalFields" minOccurs="0"/>
+                      </xsd:sequence></xsd:complexType>
+                    </xsd:element>
+                  </xsd:schema>
+                </types>
+                """;
+        var source = new SpecificationSource("hello.wsdl", HELLO_WSDL
+                .replace("<message name=\"sayHelloRequest\">", schema + "<message name=\"sayHelloRequest\">")
+                .replace("<part name=\"firstName\" type=\"xsd:string\"/>", "<part name=\"customer\" element=\"tns:Customer\"/>"), true);
+
+        var request = parser.parseStoredSpecification(List.of(source)).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Customer/$ref").asText();
+        var customer = request.at(ref.substring(1));
+        assertEquals("string", customer.at("/properties/firstName/type").asText());
+        assertEquals("integer", customer.at("/properties/age/type").asText());
+        assertEquals("firstName", customer.at("/required/0").asText());
+        assertEquals(1, customer.path("required").size());
+    }
+
+    @Test
+    void importsWsdlWithAnUnrelatedReadme() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var readme = new SpecificationSource("README.md", "Hello service");
+        var model = parser.parseSpecification("hello", List.of(wsdl, readme), ignored -> { });
+        assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void readsStoredWsdlWithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+        assertEquals("string", operation.getRequestSchema().get("application/xml").at("/properties/firstName/type").asText());
+    }
+
+    @Test
+    void readsStoredWsdlV2WithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", """
+                <description xmlns="http://www.w3.org/ns/wsdl"
+                             xmlns:soap="http://www.w3.org/ns/wsdl/soap"
+                             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                             xmlns:tns="http://example.com/hello"
+                             targetNamespace="http://example.com/hello">
+                  <types>
+                    <xsd:schema targetNamespace="http://example.com/hello">
+                      <xsd:element name="firstName" type="xsd:string"/>
+                    </xsd:schema>
+                  </types>
+                  <interface name="HelloInterface">
+                    <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-only">
+                      <input messageLabel="In" element="tns:firstName"/>
+                    </operation>
+                  </interface>
+                  <binding name="HelloBinding" interface="tns:HelloInterface"
+                           type="http://www.w3.org/ns/wsdl/soap"
+                           soap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+                    <operation ref="tns:sayHello"/>
+                  </binding>
+                  <service name="HelloService" interface="tns:HelloInterface">
+                    <endpoint name="HelloEndpoint" binding="tns:HelloBinding" address="http://example.com/hello"/>
+                  </service>
+                </description>
+                """, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+
+        var requestSchema = operation.getRequestSchema().get("application/xml");
+        assertEquals("string", requestSchema.at("/definitions/Element_http_example_com_hello_firstName/type").asText());
     }
 
     @Test

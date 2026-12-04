@@ -1,0 +1,15 @@
+{
+  "typed": {
+    "type": "graphql",
+    "operationType": "query",
+    "sdl": "lastChange: Mutation"
+  },
+  "path": "lastChange: Mutation",
+  "method": "query",
+  "operationId": "lastChange",
+  "specification": {
+    "operation": "lastChange: Mutation"
+  },
+  "requestSchema": {},
+  "responseSchemas": {}
+}

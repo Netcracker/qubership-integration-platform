@@ -1,4 +1,5 @@
 import * as protobuf from "protobufjs";
+import { normalizePath } from "../pathUtils";
 import {
   ProtoOperationResolver,
   buildProtoOperationSpecification,
@@ -6,44 +7,143 @@ import {
 import { ProtoTypeDefinitionBuilder } from "./proto/ProtoTypeDefinitionBuilder";
 import type { ProtoData, ProtoMethod, ProtoService } from "./proto/ProtoTypes";
 
+const additionalProtoBuiltins = new Map<string, protobuf.INamespace>([
+  ["google/protobuf/api.proto", require("protobufjs/google/protobuf/api.json")],
+  ["google/protobuf/descriptor.proto", require("protobufjs/google/protobuf/descriptor.json")],
+  ["google/protobuf/source_context.proto", require("protobufjs/google/protobuf/source_context.json")],
+  ["google/protobuf/type.proto", require("protobufjs/google/protobuf/type.json")],
+]);
+
+const protoBuiltinImports = new Map<string, string[]>([
+  ["google/protobuf/api.proto", ["google/protobuf/source_context.proto", "google/protobuf/type.proto"]],
+  ["google/protobuf/type.proto", ["google/protobuf/any.proto", "google/protobuf/source_context.proto"]],
+]);
+
+type ProtoFilePackage = Required<Pick<ProtoService, "packageName" | "javaPackage">>;
+
+export function protoRpcName(packageName: string, service: string, method: string): string {
+  return [packageName, service, method].join(".");
+}
+
 export class ProtoSpecificationParser {
-  static async parseProtoContent(content: string): Promise<ProtoData> {
-    const parsed = protobuf.parse(content, {
-      keepCase: true,
-      alternateCommentMode: true,
-    });
-    const root = parsed.root;
-    root.resolveAll();
+  static describeSource(content: string): { imports: string[]; hasRpc: boolean } {
+    const parsed = protobuf.parse(content, { keepCase: true });
+    return {
+      imports: [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])],
+      hasRpc: this.collectServices(parsed.root).some((service) => service.methodsArray.length > 0),
+    };
+  }
 
-    const packageName = parsed.package ?? "";
-    const javaPackage = this.extractJavaPackage(content) ?? packageName;
+  static async parseProtoContent(
+    content: string,
+    path = "source.proto",
+    additionalDocuments: Array<{ path: string; text: string }> = [],
+  ): Promise<ProtoData> {
+    const root = new protobuf.Root();
+    const documents = new Map(
+      [{ path, text: content }, ...additionalDocuments].map(({ path, text }) => [
+        normalizePath(path),
+        text,
+      ]),
+    );
+    const loadedBuiltins = new Set<string>();
+    const loadBuiltin = (filename: string): boolean => {
+      if (loadedBuiltins.has(filename) || documents.has(filename)) {
+        return true;
+      }
+      const definition = additionalProtoBuiltins.get(filename) ?? protobuf.common.get(filename);
+      const google = definition?.nested?.google as protobuf.INamespace | undefined;
+      const standard = google?.nested?.protobuf as protobuf.INamespace | undefined;
+      const entries = standard?.nested;
+      if (!entries) {
+        return false;
+      }
+      loadedBuiltins.add(filename);
+      protoBuiltinImports.get(filename)?.forEach(loadBuiltin);
+      const namespace = root.define("google.protobuf");
+      namespace.addJSON(Object.fromEntries(
+        Object.entries(entries).filter(([name]) => !namespace.get(name)),
+      ));
+      return true;
+    };
+    const serviceOwners = new Map<protobuf.Service, ProtoFilePackage>();
+    let primary: { path: string; owner: ProtoFilePackage } | undefined;
 
-    const services = this.collectServices(root);
-    const typeDefinitions = ProtoTypeDefinitionBuilder.build(root);
+    for (const [filename, text] of documents) {
+      const { parsed, owner } = this.parseFile(text, root);
+      const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
+      const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
+      for (const imported of imports) {
+        if (
+          documents.has(normalizePath(directory + imported)) ||
+          documents.has(normalizePath(imported))
+        ) {
+          continue;
+        }
+        if (!loadBuiltin(imported) && parsed.imports?.includes(imported)) {
+          throw new Error(`Missing Protobuf source "${imported}" imported by "${filename}"`);
+        }
+      }
+      for (const service of this.collectServices(root)) {
+        if (!serviceOwners.has(service)) {
+          serviceOwners.set(service, owner);
+          if (service.methodsArray.length > 0 && (!primary || filename < primary.path)) {
+            primary = { path: filename, owner };
+          }
+        }
+      }
+    }
 
-    if (services.length === 0) {
+    if (serviceOwners.size === 0) {
       throw new Error(
         "Proto specification must declare at least one service definition",
       );
     }
-
-    const hasRpcMethods = services.some(
-      (service) => service.methods.length > 0,
-    );
-    if (!hasRpcMethods) {
+    if (!primary) {
       throw new Error(
         "Proto specification must declare at least one RPC method",
       );
     }
+
+    root.resolveAll();
+    const services = Array.from(serviceOwners, ([service, owner]) =>
+      this.convertService(service, owner),
+    );
+    const { packageName, javaPackage } = primary.owner;
 
     return {
       type: "PROTO",
       packageName,
       package: packageName,
       javaPackage,
+      rootPath: primary.path,
       services,
-      typeDefinitions,
+      typeDefinitions: ProtoTypeDefinitionBuilder.build(root),
     };
+  }
+
+  static readRpcPaths(sources: string[]): Map<string, string> {
+    const paths = new Map<string, string>();
+    for (const source of sources) {
+      const root = new protobuf.Root();
+      const { owner } = this.parseFile(source, root);
+      for (const service of this.collectServices(root)) {
+        const path = [owner.javaPackage, service.name].filter(Boolean).join(".");
+        for (const method of service.methodsArray) {
+          paths.set(protoRpcName(owner.packageName, service.name, method.name), path);
+        }
+      }
+    }
+    return paths;
+  }
+
+  private static parseFile(text: string, root: protobuf.Root): { parsed: protobuf.IParserResult; owner: ProtoFilePackage } {
+    const parsed = protobuf.parse(normalizeJavaPackageEscapes(text), root, {
+      keepCase: true,
+      alternateCommentMode: true,
+    });
+    const packageName = parsed.package ?? "";
+    return { parsed, owner: { packageName, javaPackage: this.readJavaPackage(root, packageName) } };
   }
 
   static createOperationsFromProto(
@@ -52,16 +152,28 @@ export class ProtoSpecificationParser {
   ): any[] {
     const resolver = new ProtoOperationResolver(protoData);
     const resolvedOperations = resolver.resolve();
+    const usedIds = new Set<string>();
 
     return resolvedOperations.map((operation) => {
+      const preferredId = `${specificationId}-${operation.operationId}`;
+      let id = preferredId;
+      for (let suffix = 1; usedIds.has(id); suffix++) {
+        id = `${preferredId}-${suffix}`;
+      }
+      usedIds.add(id);
       const requestSchema = cloneSchema(operation.requestSchema);
       const responseSchema = cloneSchema(operation.responseSchema);
 
       return {
-        id: `${specificationId}-${operation.operationId}`,
+        id,
         name: operation.operationId,
         method: operation.rpcName,
         path: operation.path,
+        // The API writer joins the Java package and service, omitting an empty package.
+        package: operation.packageName,
+        service: operation.serviceName,
+        rpcMethod: operation.rpcName,
+        javaPackage: operation.javaPackage,
         specification: buildProtoOperationSpecification(
           operation,
           requestSchema,
@@ -79,8 +191,8 @@ export class ProtoSpecificationParser {
     });
   }
 
-  private static collectServices(root: protobuf.Root): ProtoService[] {
-    const services: ProtoService[] = [];
+  private static collectServices(root: protobuf.Root): protobuf.Service[] {
+    const services: protobuf.Service[] = [];
     const queue: protobuf.NamespaceBase[] = [root];
 
     while (queue.length > 0) {
@@ -89,7 +201,7 @@ export class ProtoSpecificationParser {
 
       for (const element of nested) {
         if (element instanceof protobuf.Service) {
-          services.push(this.convertService(element));
+          services.push(element);
         } else if (
           element instanceof protobuf.Namespace ||
           element instanceof protobuf.Type
@@ -102,16 +214,19 @@ export class ProtoSpecificationParser {
     return services;
   }
 
-  private static convertService(service: protobuf.Service): ProtoService {
+  private static convertService(
+    service: protobuf.Service,
+    owner: ProtoFilePackage,
+  ): ProtoService {
     const qualifiedName = normalizeFullName(service.fullName);
-    const servicePackage = extractPackageName(qualifiedName);
     const methods = service.methodsArray.map((method) =>
-      this.convertMethod(service, method, servicePackage),
+      this.convertMethod(service, method),
     );
 
     return {
       name: service.name,
       qualifiedName,
+      ...owner,
       methods,
     };
   }
@@ -119,71 +234,31 @@ export class ProtoSpecificationParser {
   private static convertMethod(
     service: protobuf.Service,
     method: protobuf.Method,
-    servicePackage: string,
   ): ProtoMethod {
     const operationId = `${service.name}.${method.name}`;
-    const requestType = resolveMethodType(
-      method.resolvedRequestType,
-      method.requestType,
-      servicePackage,
-    );
-    const responseType = resolveMethodType(
-      method.resolvedResponseType,
-      method.responseType,
-      servicePackage,
-    );
-
     return {
       name: method.name,
       operationId,
       comment: method.comment ?? undefined,
-      requestType,
-      responseType,
+      requestType: normalizeFullName(method.resolvedRequestType!.fullName),
+      responseType: normalizeFullName(method.resolvedResponseType!.fullName),
       requestStream: Boolean(method.requestStream),
       responseStream: Boolean(method.responseStream),
     };
   }
 
-  private static extractJavaPackage(content: string): string | undefined {
-    const match = content.match(/option\s+java_package\s*=\s*"([^"]+)"/);
-    return match ? match[1] : undefined;
+  private static readJavaPackage(root: protobuf.Root, packageName: string): string {
+    const namespace = packageName ? root.lookup(`.${packageName}`) : null;
+    const javaPackage = namespace?.getOption("java_package") ?? root.getOption("java_package");
+    // The next file can share this namespace and declare its own Java package.
+    if (namespace?.options) {
+      delete namespace.options.java_package;
+    }
+    if (root.options) {
+      delete root.options.java_package;
+    }
+    return typeof javaPackage === "string" ? javaPackage : packageName;
   }
-}
-
-function resolveMethodType(
-  resolved: protobuf.ReflectionObject | null | undefined,
-  declaredType: string,
-  servicePackage: string,
-): string {
-  if (
-    resolved &&
-    "fullName" in resolved &&
-    typeof resolved.fullName === "string"
-  ) {
-    return normalizeFullName(resolved.fullName);
-  }
-  return ensureFullyQualified(declaredType, servicePackage);
-}
-
-function ensureFullyQualified(
-  typeName: string,
-  defaultPackage: string,
-): string {
-  if (!typeName) {
-    return typeName;
-  }
-  if (typeName.startsWith(".")) {
-    return typeName.substring(1);
-  }
-  if (typeName.includes(".")) {
-    return typeName;
-  }
-  return defaultPackage ? `${defaultPackage}.${typeName}` : typeName;
-}
-
-function extractPackageName(qualifiedName: string): string {
-  const lastDot = qualifiedName.lastIndexOf(".");
-  return lastDot >= 0 ? qualifiedName.substring(0, lastDot) : "";
 }
 
 function normalizeFullName(fullName: string): string {
@@ -192,4 +267,32 @@ function normalizeFullName(fullName: string): string {
 
 function cloneSchema<T>(schema: T): T {
   return JSON.parse(JSON.stringify(schema));
+}
+
+function normalizeJavaPackageEscapes(source: string): string {
+  if (!/\\[0-7xX]/.test(source)) {
+    return source;
+  }
+
+  const prefix = ["option", "java_package", "="];
+  const tokens = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[\w.]+|\S/g;
+  let matched = 0;
+  return source.replace(tokens, (token) => {
+    if (token.startsWith("//") || token.startsWith("/*")) {
+      return token;
+    }
+    if (matched === prefix.length && (token.startsWith('"') || token.startsWith("'"))) {
+      return token.replace(/(?:\\(?:[0-7]{1,3}|[xX][\da-fA-F]{1,2}))+|\\./g, (escapes) => {
+        const bytes = [...escapes.matchAll(/\\([0-7]{1,3}|[xX][\da-fA-F]{1,2})/g)]
+          .map(([, digits]) => /^[xX]/.test(digits) ? parseInt(digits.slice(1), 16) : parseInt(digits, 8));
+        if (bytes.length === 0) {
+          return escapes;
+        }
+        const decoded = new TextDecoder().decode(Uint8Array.from(bytes));
+        return /['"\\\r\n]/.test(decoded) ? escapes : decoded;
+      });
+    }
+    matched = token === prefix[matched] ? matched + 1 : token === prefix[0] ? 1 : 0;
+    return token;
+  });
 }

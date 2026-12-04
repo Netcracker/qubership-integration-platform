@@ -1,0 +1,146 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "payments",
+    "service": "PaymentService",
+    "rpcMethod": "UpdateMetadata",
+    "javaPackage": "payments"
+  },
+  "operationId": "PaymentService.UpdateMetadata",
+  "method": "UpdateMetadata",
+  "path": "payments.PaymentService",
+  "requestSchema": {
+    "application/json": {
+      "$ref": "#/definitions/google.protobuf.Struct",
+      "$id": "http://system.catalog/schemas/requests/payments.PaymentService.UpdateMetadata",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "google.protobuf.Struct": {
+          "type": "object",
+          "properties": {
+            "fields": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/google.protobuf.Value"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "google.protobuf.Value": {
+          "type": "object",
+          "properties": {
+            "nullValue": {
+              "$ref": "#/definitions/google.protobuf.NullValue"
+            },
+            "numberValue": {
+              "$ref": "#/definitions/double"
+            },
+            "stringValue": {
+              "type": "string"
+            },
+            "boolValue": {
+              "type": "boolean"
+            },
+            "structValue": {
+              "$ref": "#/definitions/google.protobuf.Struct"
+            },
+            "listValue": {
+              "$ref": "#/definitions/google.protobuf.ListValue"
+            }
+          },
+          "additionalProperties": false
+        },
+        "google.protobuf.NullValue": {
+          "type": "string",
+          "enum": [
+            "NULL_VALUE"
+          ]
+        },
+        "double": {
+          "type": "number"
+        },
+        "google.protobuf.ListValue": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/google.protobuf.Value"
+              }
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    }
+  },
+  "responseSchemas": {
+    "200": {
+      "application/json": {
+        "$ref": "#/definitions/google.protobuf.Struct",
+        "$id": "http://system.catalog/schemas/responses/payments.PaymentService.UpdateMetadata",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "google.protobuf.Struct": {
+            "type": "object",
+            "properties": {
+              "fields": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/definitions/google.protobuf.Value"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "google.protobuf.Value": {
+            "type": "object",
+            "properties": {
+              "nullValue": {
+                "$ref": "#/definitions/google.protobuf.NullValue"
+              },
+              "numberValue": {
+                "$ref": "#/definitions/double"
+              },
+              "stringValue": {
+                "type": "string"
+              },
+              "boolValue": {
+                "type": "boolean"
+              },
+              "structValue": {
+                "$ref": "#/definitions/google.protobuf.Struct"
+              },
+              "listValue": {
+                "$ref": "#/definitions/google.protobuf.ListValue"
+              }
+            },
+            "additionalProperties": false
+          },
+          "google.protobuf.NullValue": {
+            "type": "string",
+            "enum": [
+              "NULL_VALUE"
+            ]
+          },
+          "double": {
+            "type": "number"
+          },
+          "google.protobuf.ListValue": {
+            "type": "object",
+            "properties": {
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/google.protobuf.Value"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  }
+}

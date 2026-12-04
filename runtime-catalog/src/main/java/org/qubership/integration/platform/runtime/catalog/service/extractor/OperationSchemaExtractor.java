@@ -1,0 +1,307 @@
+package org.qubership.integration.platform.runtime.catalog.service.extractor;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.parsers.Parser;
+import org.qubership.integration.platform.parsers.SpecificationParser;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
+import org.qubership.integration.platform.parsers.model.ParsedOperation;
+import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
+import org.springframework.stereotype.Service;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+public class OperationSchemaExtractor {
+
+    private enum ParseMode { UPLOAD, STORED, HISTORICAL_WSDL }
+
+    private final Map<String, SpecificationParser> parsers = new HashMap<>();
+
+    public OperationSchemaExtractor(List<SpecificationParser> registeredParsers) {
+        for (SpecificationParser parser : registeredParsers) {
+            Parser registration = parser.getClass().getAnnotation(Parser.class);
+            if (registration != null) {
+                parsers.put(registration.value(), parser);
+            }
+        }
+    }
+
+    public record Schemas(JsonNode specification, Map<String, JsonNode> requestSchema, Map<String, JsonNode> responseSchemas) {
+        public Schemas {
+            requestSchema = requestSchema == null ? Map.of() : requestSchema;
+            responseSchemas = responseSchemas == null ? Map.of() : responseSchemas;
+        }
+    }
+
+    public ParsedSystemModel parse(
+            String parserName, String groupId, Collection<SpecificationSource> sources, Consumer<String> onWarning) {
+        return parse(parserName, groupId, sources, onWarning, ParseMode.UPLOAD, null);
+    }
+
+    private ParsedSystemModel parse(
+            String parserName, String groupId, Collection<SpecificationSource> sources,
+            Consumer<String> onWarning, ParseMode mode, Operation operation) {
+        SpecificationParser parser = parsers.get(parserName);
+        if (parser == null) {
+            throw new SpecificationImportException("No specification parser is registered for protocol '" + parserName + "'");
+        }
+        var parserSources = toParserSources(sources);
+        try {
+            if (parser instanceof SwaggerSpecificationParser swagger) {
+                if (operation != null && operation.getPath() != null && operation.getMethod() != null) {
+                    return swagger.parseOperation(parserSources, operation.getPath(), operation.getMethod(), onWarning);
+                }
+                return mode == ParseMode.UPLOAD ? swagger.parseUploadedSpecification(parserSources, onWarning)
+                        : swagger.parseStoredSpecification(parserSources);
+            }
+            if (parser instanceof WsdlSpecificationParser wsdl) {
+                if (mode == ParseMode.HISTORICAL_WSDL) {
+                    return wsdl.parseHistoricalSpecification(parserSources);
+                }
+                if (mode == ParseMode.STORED) {
+                    return wsdl.parseStoredSpecification(parserSources);
+                }
+            }
+            return parser.parseSpecification(groupId, parserSources, onWarning);
+        } catch (SpecificationParserException e) {
+            throw new SpecificationImportException(e.getMessage(), e.getCause());
+        }
+    }
+
+    public ParsedSystemModel parse(OperationProtocol protocol, List<SpecificationSource> sources) {
+        return parse(protocol.getType(), null, sources, ignored -> { });
+    }
+
+    public List<ParsedOperation> readHistoricalWsdlOperations(List<SpecificationSource> sources) {
+        return parse(OperationProtocol.SOAP.getType(), null, sources, ignored -> { }, ParseMode.HISTORICAL_WSDL, null).getOperations();
+    }
+
+    public Schemas resolve(Operation operation) {
+        SystemModel model = operation.getSystemModel();
+        List<ParsedOperation> parsed = needsSource(operation, model) ? readOperations(model, operation, true) : List.of();
+        return resolveWithParsedOperations(operation, model, new OperationLookup(parsed));
+    }
+
+    public Map<String, Schemas> resolveAll(SystemModel model) {
+        List<ParsedOperation> parsed;
+        try {
+            parsed = model.getOperations().stream()
+                    .filter(operation -> needsSource(operation, model))
+                    .findFirst()
+                    .map(operation -> readOperations(model, operation, false))
+                    .orElseGet(List::of);
+        } catch (SpecificationImportException exception) {
+            if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.HTTP) {
+                throw exception;
+            }
+            return resolveAvailableOperations(model, this::resolve);
+        }
+        OperationLookup lookup = new OperationLookup(parsed);
+        return resolveAvailableOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
+    }
+
+    private Map<String, Schemas> resolveAvailableOperations(
+            SystemModel model, Function<Operation, Schemas> resolveOperation) {
+        Map<String, Schemas> schemas = new HashMap<>();
+        for (Operation operation : model.getOperations()) {
+            try {
+                schemas.put(operation.getId(), resolveOperation.apply(operation));
+            } catch (SpecificationImportException exception) {
+                log.warn("Skipping schema extraction for operation {} during legacy export: {}", operation.getId(), exception.getMessage());
+            }
+        }
+        return schemas;
+    }
+
+    private static List<org.qubership.integration.platform.parsers.SpecificationSource> toParserSources(
+            Collection<SpecificationSource> sources) {
+        return sources.stream()
+                .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
+                        source.getName(), source.getSource(), source.isMainSource()))
+                .toList();
+    }
+
+    private boolean needsSource(Operation operation, SystemModel model) {
+        return model != null && (model.isApi()
+                || operation.getRequestSchema() == null || operation.getResponseSchemas() == null);
+    }
+
+    private List<ParsedOperation> readOperations(SystemModel model, Operation operation, boolean singleOperation) {
+        List<SpecificationSource> sources = model.getSpecificationSources();
+        if (!model.isApi() && sources.isEmpty()) {
+            return List.of();
+        }
+        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        if (!model.isApi() && (protocol == null || protocol == OperationProtocol.METAMODEL)) {
+            return List.of();
+        }
+        try {
+            if (sources.isEmpty() || protocol == null) {
+                throw new SpecificationImportException("The API must have a source file and a protocol");
+            }
+            for (SpecificationSource source : sources) {
+                if (protocol != OperationProtocol.HTTP && protocol != OperationProtocol.SOAP && source.getSource() == null) {
+                    String path = StringUtils.defaultIfBlank(source.getArchiveFilePath(), source.getName());
+                    throw new SpecificationImportException("Missing source file '" + path + "'");
+                }
+            }
+            return parse(protocol.getType(), null, sources, ignored -> { }, ParseMode.STORED, singleOperation ? operation : null).getOperations();
+        } catch (SpecificationImportException e) {
+            if (model.isApi()) {
+                throw sourceFailure(model, operation.getId(), e);
+            }
+            return List.of();
+        }
+    }
+
+    private Schemas resolveWithParsedOperations(
+            Operation operation, SystemModel model, OperationLookup parsed) {
+        boolean api = model != null && model.isApi();
+        Map<String, JsonNode> request = api ? null : operation.getRequestSchema();
+        Map<String, JsonNode> responses = api ? null : operation.getResponseSchemas();
+        JsonNode specification = operation.getSpecification();
+        if (request != null && responses != null) {
+            return new Schemas(specification, request, responses);
+        }
+        ParsedOperation match = match(operation, parsed);
+        if (match == null && api) {
+            if (matchesHistoricalGraphqlOperation(operation, model)) {
+                return new Schemas(specification, request, responses);
+            }
+            throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
+        }
+        if (api && (specification == null || specification.isNull()
+                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP
+                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.GRPC
+                        && !specification.has("requestBody"))) {
+            specification = match.getSpecification();
+        }
+        return new Schemas(specification, request != null || match == null ? request : match.getRequestSchema(),
+                responses != null || match == null ? responses : match.getResponseSchemas());
+    }
+
+    private boolean matchesHistoricalGraphqlOperation(Operation operation, SystemModel model) {
+        // Older imports saved fields from conventionally named types even when the schema used other roots.
+        if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.GRAPHQL) {
+            return false;
+        }
+        String sdl = savedGraphqlField(operation);
+        return sdl != null && parsers.get(OperationProtocol.GRAPHQL.getType()) instanceof GraphqlSpecificationParser parser
+                && parser.hasHistoricalOperation(toParserSources(model.getSpecificationSources()),
+                        operation.getMethod(), operation.getName(), sdl);
+    }
+
+    private static String savedGraphqlField(Operation operation) {
+        JsonNode specification = operation.getSpecification();
+        String sdl = specification == null ? null : specification.path(GraphqlSpecificationParser.OPERATION_IN_SPEC_KEY).textValue();
+        String path = operation.getPath();
+        return sdl != null && (sdl.equals(path) || Objects.equals(path, operation.getName())) ? sdl : null;
+    }
+
+    private record OperationKey(String path, String method) {
+        OperationKey {
+            method = method == null ? null : method.toUpperCase(Locale.ROOT);
+        }
+    }
+
+    private record OperationLookup(List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey) {
+        OperationLookup(List<ParsedOperation> operations) {
+            this(operations, operations.stream().collect(Collectors.groupingBy(
+                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))));
+        }
+
+        List<ParsedOperation> candidates(String path, String method) {
+            return byKey.getOrDefault(new OperationKey(path, method), List.of());
+        }
+    }
+
+    private ParsedOperation match(Operation operation, OperationLookup parsed) {
+        if (parsed.operations().isEmpty()) {
+            return null;
+        }
+        List<ParsedOperation> candidates = parsed.candidates(operation.getPath(), operation.getMethod());
+        JsonNode specification = operation.getSpecification();
+        OperationProtocol protocol = operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol();
+        if (protocol == OperationProtocol.GRPC) {
+            return matchProtobuf(operation, parsed, candidates);
+        }
+        if (specification != null && specification.hasNonNull("binding")
+                && protocol == OperationProtocol.SOAP) {
+            return candidates.stream()
+                    .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                    .filter(candidate -> candidate.getSpecification() != null
+                            && specification.path("binding").equals(candidate.getSpecification().path("binding"))
+                            && (!specification.hasNonNull("bindingNamespace")
+                                    || specification.path("bindingNamespace").equals(candidate.getSpecification().path("bindingNamespace")))
+                            && (!specification.hasNonNull("protocol")
+                                    || specification.path("protocol").equals(candidate.getSpecification().path("protocol"))))
+                    .findFirst().orElse(null);
+        }
+        if (candidates.size() == 1) {
+            return candidates.getFirst();
+        }
+        if (candidates.isEmpty() && protocol == OperationProtocol.GRAPHQL) {
+            String path = operation.getPath();
+            String sdl = StringUtils.defaultIfEmpty(savedGraphqlField(operation),
+                    Objects.equals(path, operation.getName()) ? null : path);
+            return parsed.operations().stream()
+                    .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
+                    .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                    .filter(candidate -> sdl == null || parsers.get(protocol.getType()) instanceof GraphqlSpecificationParser graphql
+                            && graphql.sameField(sdl, candidate.getPath()))
+                    .findFirst().orElse(null);
+        }
+        return candidates.stream().filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                .findFirst().orElse(null);
+    }
+
+    private static ParsedOperation matchProtobuf(Operation operation, OperationLookup parsed, List<ParsedOperation> candidates) {
+        String wireOperation = operation.getSystemModel().isApi() ? ServiceDocument.protobufOperationName(operation.getSpecification()) : null;
+        if (wireOperation != null) {
+            return parsed.operations().stream()
+                    .filter(candidate -> wireOperation.equals(ServiceDocument.protobufOperationName(candidate.getSpecification())))
+                    .findFirst().orElse(null);
+        }
+        boolean historicalPath = candidates.isEmpty() && StringUtils.startsWith(operation.getPath(), "null.");
+        List<ParsedOperation> matches = historicalPath
+                ? parsed.candidates(operation.getPath().substring("null.".length()), operation.getMethod()) : candidates;
+        return matches.stream()
+                .filter(candidate -> Objects.equals(candidate.getMethod(), operation.getMethod()))
+                .filter(candidate -> !historicalPath || Objects.equals(candidate.getName(), operation.getName()))
+                .findFirst().orElse(null);
+    }
+
+    private SpecificationImportException sourceFailure(SystemModel model, String operationId, SpecificationImportException cause) {
+        String sourceNames = model.getSpecificationSources().stream()
+                .map(source -> StringUtils.defaultIfBlank(source.getArchiveFilePath(), source.getName()))
+                .collect(Collectors.joining(", "));
+        if (sourceNames.isEmpty()) {
+            sourceNames = "<missing>";
+        }
+        Throwable detail = cause.getCause() == null ? cause : cause.getCause();
+        return new SpecificationImportException(
+                "Cannot read source files [" + sourceNames + "] for operation '" + operationId + "'. "
+                        + detail.getMessage(),
+                (Throwable) cause);
+    }
+}

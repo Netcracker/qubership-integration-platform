@@ -88,12 +88,13 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the first source into a system model, deriving the protocol from the specification's
-     * servers. The declared servers become the model's environments; the caller reconciles them
+     * Parses the first source marked as main into a system model, or the first source in iteration
+     * order if none is marked as main. The parser derives the protocol from the specification's
+     * servers and uses them as the model's environments. The caller reconciles those environments
      * against the owning system.
      *
      * @param groupId the id of the specification group the model will belong to; unused here
-     * @param sources the specification sources to parse; only the first is read
+     * @param sources the specification sources from which to select the root document
      * @param messageHandler receives human-readable warnings raised while parsing; unused here
      * @return the parsed system model
      * @throws SpecificationParserException if the source cannot be parsed
@@ -106,8 +107,9 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     ) {
         try {
             String specificationText = sources.stream()
+                    .filter(SpecificationSource::isMainSource).findFirst()
+                    .or(() -> sources.stream().findFirst())
                     .map(SpecificationSource::getSource)
-                    .findFirst()
                     .orElse("");
             AsyncapiSpecification importedAsyncApi = read(specificationText);
             return toSystemModel(importedAsyncApi, resolveProtocol(importedAsyncApi));

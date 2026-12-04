@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<description xmlns="http://www.w3.org/ns/wsdl"
+             xmlns:soap="http://www.w3.org/ns/wsdl/soap"
+             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+             xmlns:tns="http://example.com/hello"
+             targetNamespace="http://example.com/hello">
+  <types>
+    <xsd:schema targetNamespace="http://example.com/hello">
+      <xsd:element name="SayHelloRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="firstName" type="xsd:string"/>
+            <xsd:element name="lastName" type="xsd:string" minOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="SayHelloResponse">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="greeting" type="xsd:string"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+
+  <interface name="HelloInterface">
+    <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-out">
+      <input messageLabel="In" element="tns:SayHelloRequest"/>
+      <output messageLabel="Out" element="tns:SayHelloResponse"/>
+    </operation>
+  </interface>
+
+  <binding name="HelloBinding" interface="tns:HelloInterface"
+           type="http://www.w3.org/ns/wsdl/soap"
+           soap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+    <operation ref="tns:sayHello"/>
+  </binding>
+
+  <service name="HelloService" interface="tns:HelloInterface">
+    <endpoint name="HelloEndpoint" binding="tns:HelloBinding" address="http://example.com/hello"/>
+  </service>
+</description>

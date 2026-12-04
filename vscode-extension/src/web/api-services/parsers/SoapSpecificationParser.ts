@@ -1,86 +1,114 @@
 import { WsdlParser } from "./soap/WsdlParser";
-import type { WsdlParseResult } from "./soap/WsdlTypes";
-import { WsdlLoader, WsdlResolver } from "./soap/WsdlLoader";
+import { WsdlDocumentRegistry } from "./soap/WsdlDocumentRegistry";
+import type { WsdlBoundOperation, WsdlParseResult } from "./soap/WsdlTypes";
+import { WsdlLoader, type WsdlResource } from "./soap/WsdlLoader";
 import { SoapSchemaGenerator } from "./soap/SoapSchemaGenerator";
 
 const wsdlParser = new WsdlParser();
 
 interface SoapParseOptions {
   fileName?: string;
-  additionalDocuments?: Array<{ uri: string; content: string }>;
+  additionalDocuments?: WsdlResource[];
 }
 
 export class SoapSpecificationParser {
+  static importedWsdlPaths(documents: WsdlResource[]): Set<string> {
+    const resolve = this.documentResolver(documents);
+    const imports = new Map<string, string[]>();
+    const referenced = new Set<string>();
+    const registry = new WsdlDocumentRegistry(documents);
+    for (const { uri, document } of registry.getAllEntries()) {
+      const root = document.documentElement;
+      const paths: string[] = [];
+      for (const child of Array.from(root?.childNodes ?? [])) {
+        if (child.nodeType !== 1) {
+          continue;
+        }
+        const element = child as Element;
+        if (element.namespaceURI !== root?.namespaceURI ||
+            (element.localName !== "import" && element.localName !== "include")) {
+          continue;
+        }
+        const location = element.getAttribute("location");
+        const dependency = location ? resolve(location, uri) : null;
+        if (dependency && dependency.uri !== uri) {
+          paths.push(dependency.uri);
+          referenced.add(dependency.uri);
+        }
+      }
+      imports.set(uri, paths);
+    }
+
+    const dependencies = new Set<string>();
+    for (const [uri, paths] of imports) {
+      if (!referenced.has(uri)) {
+        paths.forEach((path) => dependencies.add(path));
+      }
+    }
+    for (const path of dependencies) {
+      imports.get(path)?.forEach((dependency) => dependencies.add(dependency));
+    }
+    return dependencies;
+  }
+
   static async parseWsdlContent(
     content: string,
     options?: SoapParseOptions,
   ): Promise<WsdlParseResult> {
     const mainUri = this.normalizePath(options?.fileName ?? "main.wsdl");
-    const additionalDocuments = options?.additionalDocuments ?? [];
-    const documentsMap = new Map<string, string>();
-    additionalDocuments.forEach((document) => {
-      const normalizedUri = this.normalizePath(document.uri);
-      documentsMap.set(normalizedUri, document.content);
-      const fileName = normalizedUri.split("/").pop();
-      if (fileName) {
-        documentsMap.set(fileName, document.content);
-      }
-      if (document.uri !== normalizedUri) {
-        documentsMap.set(document.uri, document.content);
-      }
-    });
-
-    const resolver: WsdlResolver = async (importUri, baseUri) => {
-      const candidates = this.resolveImportCandidates(importUri, baseUri);
-      for (const candidate of candidates) {
-        const normalized = this.normalizePath(candidate);
-        if (documentsMap.has(normalized)) {
-          return {
-            uri: normalized,
-            content: documentsMap.get(normalized)!,
-          };
-        }
-      }
-      return null;
-    };
-
-    const loader = new WsdlLoader(resolver);
+    const resolve = this.documentResolver(options?.additionalDocuments ?? []);
+    const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri));
     const resources = await loader.load(mainUri, content);
-
     return wsdlParser.parse(resources, mainUri);
+  }
+
+  private static documentResolver(documents: WsdlResource[]) {
+    const documentsMap = new Map<string, WsdlResource>();
+    const documentsByName = new Map<string, WsdlResource>();
+    documents.forEach((document) => {
+      const normalizedUri = this.normalizePath(document.uri);
+      const resource = { uri: normalizedUri, content: document.content };
+      documentsMap.set(normalizedUri, resource);
+      documentsByName.set(normalizedUri.split("/").pop()!, resource);
+    });
+    return (importUri: string, baseUri: string): WsdlResource | null => {
+      const normalized = this.normalizePath(importUri);
+      const relative = this.normalizePath(`${this.getDirectory(baseUri)}/${importUri}`);
+      return documentsMap.get(relative) ?? documentsMap.get(normalized) ??
+        documentsByName.get(normalized.split("/").pop()!) ?? null;
+    };
   }
 
   static createOperationsFromWsdl(
     wsdlData: WsdlParseResult,
     specificationId: string,
   ): any[] {
-    const operations: any[] = [];
-    const seen = new Set<string>();
+    const ids = new Set<string>();
     const schemaGenerator = new SoapSchemaGenerator(wsdlData);
-    const schemaMap = schemaGenerator.buildOperationSchemas();
 
-    wsdlData.operations.forEach((operationName) => {
-      if (seen.has(operationName)) {
-        return;
+    const operations: WsdlBoundOperation[] = wsdlData.boundOperations
+      ?? Array.from(new Set(wsdlData.operations), (name) => ({ name, details: wsdlData.operationDetails[name] }));
+    return operations.map(({ name, binding, bindingNamespace, protocol, details }) => {
+      const prefix = `${specificationId}-${name}`;
+      let id = prefix;
+      for (let suffix = 1; ids.has(id); suffix++) {
+        id = `${prefix}-${suffix}`;
       }
-      seen.add(operationName);
-
-      const schemas = schemaMap.get(operationName);
-
-      operations.push({
-        id: `${specificationId}-${operationName}`,
-        name: operationName,
+      ids.add(id);
+      const schemas = schemaGenerator.buildSchemas(details);
+      return {
+        id,
+        name,
         method: "POST",
         path: "",
-        specification: {
-          operationId: operationName,
-        },
+        ...(binding && { binding }),
+        ...(bindingNamespace !== undefined && { bindingNamespace }),
+        ...(protocol && { protocol }),
+        specification: { operationId: name },
         requestSchema: schemas?.request ?? {},
         responseSchemas: schemas?.response ?? {},
-      });
+      };
     });
-
-    return operations;
   }
 
   static extractAddressFromWsdlData(wsdlData: WsdlParseResult): string | null {
@@ -104,32 +132,6 @@ export class SoapSpecificationParser {
         return segments;
       }, [])
       .join("/");
-  }
-
-  private static resolveImportCandidates(
-    importUri: string,
-    baseUri: string,
-  ): string[] {
-    const candidates = new Set<string>();
-    const normalizedImport = this.normalizePath(importUri);
-    if (normalizedImport) {
-      candidates.add(normalizedImport);
-    }
-
-    const baseDir = this.getDirectory(baseUri);
-    if (baseDir) {
-      const combined = this.normalizePath(`${baseDir}/${importUri}`);
-      if (combined) {
-        candidates.add(combined);
-      }
-    }
-
-    const fileName = normalizedImport.split("/").pop();
-    if (fileName) {
-      candidates.add(fileName);
-    }
-
-    return Array.from(candidates);
   }
 
   private static getDirectory(uri: string): string {

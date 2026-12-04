@@ -14,8 +14,12 @@ import { Uri } from "vscode";
 import * as vscode from "vscode";
 import { fileApi } from "./file/fileApiProvider";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { FILE_EXTENSIONS } from "./file/fileExtensions";
-import { ContentParser } from "../api-services/parsers/ContentParser";
+import { FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
+import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
+import { deriveMethodPath, isTypedOperation } from "../api-services/parsers/deriveTypedMethodPath";
+import { GraphQLSpecificationParser } from "../api-services/parsers/GraphQLSpecificationParser";
+import { ProtoSpecificationParser, protoRpcName } from "../api-services/parsers/ProtoSpecificationParser";
+import { extractOperationSchemas, type HistoricalOperation } from "../api-services/parsers/operationSchemas";
 
 export async function getCurrentServiceId(
   serviceFileUri: Uri,
@@ -63,8 +67,8 @@ export async function getService(
     name: service.name,
     description: service.content?.description || "",
     activeEnvironmentId: service.content?.activeEnvironmentId || "",
-    type: service.content?.integrationSystemType || "",
-    internalServiceName: "",
+    type: getServiceType(service, actualServiceFileUri) as IntegrationSystemType,
+    internalServiceName: service.content?.internalServiceName || "",
     protocol: storedProtocol === "soap" ? "http" : storedProtocol,
     extendedProtocol: service.content?.extendedProtocol || "",
     specification: service.content?.specification || "",
@@ -78,7 +82,7 @@ export async function getContextService(
 ): Promise<ContextSystem> {
   // A chain asks for the context services its elements use, which live in their own files.
   const ext = FILE_EXTENSIONS;
-  const contextServiceFileUri = serviceFileUri.path.endsWith(ext.contextService)
+  const contextServiceFileUri = hasFileExtension(serviceFileUri, ext.contextService)
     ? serviceFileUri
     : await fileApi.findFileById(serviceId, ext.contextService);
   let service = await fileApi.getContextService(
@@ -99,7 +103,7 @@ export async function getContextServices(
   serviceFileUri: Uri,
 ): Promise<ContextSystem[]> {
   const ext = FILE_EXTENSIONS;
-  if (serviceFileUri.path.endsWith(ext.contextService)) {
+  if (hasFileExtension(serviceFileUri, ext.contextService)) {
     const service: any = await getMainService(serviceFileUri);
     if (!service) {
       return [];
@@ -122,7 +126,7 @@ export async function getMcpServices(
   serviceFileUri: Uri,
 ): Promise<MCPSystem[]> {
   const ext = FILE_EXTENSIONS;
-  if (serviceFileUri.path.endsWith(ext.mcpService)) {
+  if (hasFileExtension(serviceFileUri, ext.mcpService)) {
     const service: any = await getMainService(serviceFileUri);
     if (!service) {
       return [];
@@ -253,10 +257,9 @@ export async function getApiSpecifications(
   currentFile: Uri,
   serviceId: string,
 ): Promise<SpecificationGroup[]> {
-  const ext = FILE_EXTENSIONS;
-  const serviceFileUri = currentFile.path.endsWith(ext.service)
+  const serviceFileUri = hasFileExtension(currentFile, FILE_EXTENSIONS.service)
     ? currentFile
-    : await fileApi.findFileById(serviceId, ext.service);
+    : await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
 
   const service: any = await getMainService(serviceFileUri);
 
@@ -267,44 +270,19 @@ export async function getApiSpecifications(
     throw Error("ServiceId mismatch");
   }
 
-  const specGroupFiles =
-    await fileApi.getSpecificationGroupFiles(serviceFileUri);
-  const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-  const result: SpecificationGroup[] = [];
-
-  for (const fileName of specGroupFiles) {
-    try {
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await fileApi.parseFile(fileUri);
-
-      if (parsed && parsed.content && parsed.content.parentId === serviceId) {
-        const specifications = await getSpecificationModel(
-          serviceFileUri,
-          serviceId,
-          parsed.id,
-        );
-        const chains = await getChainsUsingSpecificationGroup(
-          serviceId,
-          parsed.id,
-        );
-
-        const group = {
-          id: parsed.id,
-          name: parsed.name,
-          specifications: specifications,
-          synchronization: parsed.content.synchronization || false,
-          labels: LabelUtils.toEntityLabels(parsed.content?.labels || []),
-          chains: chains,
-          systemId: parsed.content.parentId,
-        };
-        result.push(group);
-      }
-    } catch (e) {
-      console.error(`Failed to parse specification group file ${fileName}`, e);
-    }
-  }
-
-  return result;
+  const files = await readServiceFiles(serviceFileUri);
+  const groups = files.groups.filter(({ document }) =>
+    ((document.content.parentId ?? document.parentId) === serviceId),
+  );
+  return await Promise.all(groups.map(async ({ document }) => ({
+    id: document.id,
+    name: document.name,
+    specifications: await readGroupSpecifications(files, serviceId, document.id),
+    synchronization: document.content.synchronization ?? false,
+    labels: LabelUtils.toEntityLabels(document.content.labels || []),
+    chains: await getChainsUsingSpecificationGroup(serviceId, document.id),
+    systemId: serviceId,
+  })));
 }
 
 export async function getLatestApiSpecification(
@@ -333,187 +311,163 @@ export async function getSpecificationModel(
   serviceId: string,
   groupId: string,
 ): Promise<Specification[]> {
-  let actualServiceFileUri = serviceFileUri;
-  const ext = FILE_EXTENSIONS;
-
-  if (!serviceFileUri.path.endsWith(ext.service)) {
-    try {
-      actualServiceFileUri = await fileApi.findFileById(serviceId, ext.service);
-    } catch (e) {
-      console.warn(
-        `Could not find service file for ${serviceId}, using original URI`,
-      );
-    }
+  let uri: Uri;
+  try {
+    uri = await resolveServiceFile(serviceFileUri, serviceId);
+  } catch {
+    return [];
   }
-
-  const specFiles = await fileApi.getSpecificationFiles(actualServiceFileUri);
-  const serviceFolderUri = vscode.Uri.joinPath(actualServiceFileUri, "..");
-  const result: Specification[] = [];
-
-  for (const fileName of specFiles) {
-    try {
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await fileApi.parseFile(fileUri);
-
-      if (parsed && parsed.content && parsed.content.parentId === groupId) {
-        const operations = await parseOperations(
-          parsed.content.operations,
-          parsed.id,
-        );
-        const chains = await getChainsUsingSpecification(serviceId, parsed.id);
-
-        const spec = {
-          id: parsed.id,
-          name: parsed.name,
-          description: parsed.content.description || "",
-          version: parsed.content.version || "",
-          deprecated: parsed.content.deprecated || false,
-          labels: LabelUtils.toEntityLabels(parsed.content?.labels || []),
-          specificationGroupId: parsed.content.parentId,
-          source: parsed.content.content || "",
-          systemId: serviceId,
-          operations: operations,
-          chains: chains,
-          createdWhen: await fileApi.getFileCreatedWhen(fileUri),
-        };
-        result.push(spec);
-      }
-    } catch (e) {
-      console.error(`Failed to parse specification file ${fileName}`, e);
-    }
-  }
-
-  return result;
+  return await readGroupSpecifications(await readServiceFiles(uri), serviceId, groupId);
 }
 
-export async function getSpecificationModelSource(
-  modelId: string,
-): Promise<string> {
-  const specFileUri = await fileApi.findFileById(
-    modelId,
-    FILE_EXTENSIONS.specification,
-  );
-  const parsed = await fileApi.parseFile(specFileUri);
-  const mainSource = parsed.content.specificationSources.find(
-    (source: any) => source.mainSource,
-  );
-  return await fileApi.readFileContent(
-    vscode.Uri.joinPath(specFileUri, "..", "resources", mainSource.fileName),
-  );
+async function resolveServiceFile(currentFile: Uri, serviceId: string): Promise<Uri> {
+  if (hasFileExtension(currentFile, FILE_EXTENSIONS.service)) {
+    const service = await getMainService(currentFile);
+    if (service.id === serviceId) {
+      return currentFile;
+    }
+  }
+  return await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
+}
+
+async function readGroupSpecifications(
+  files: Awaited<ReturnType<typeof readServiceFiles>>,
+  serviceId: string,
+  groupId: string,
+): Promise<Specification[]> {
+  return await Promise.all(files.apis.filter((api) => {
+    const owners = files.owners(api);
+    return owners.length === 1 && owners[0].document.id === groupId;
+  }).map(async (api) => {
+    const { document, uri, version } = api;
+    return {
+      id: document.id,
+      name: document.name,
+      description: document.content.description ?? document.description ?? "",
+      version: version ?? "",
+      deprecated: document.content.deprecated ?? false,
+      labels: LabelUtils.toEntityLabels(document.content.labels || []),
+      specificationGroupId: groupId,
+      source: document.content.content ?? "",
+      systemId: serviceId,
+      operations: await parseOperations(api),
+      chains: await getChainsUsingSpecification(serviceId, document.id),
+      createdWhen: await fileApi.getFileCreatedWhen(uri),
+    };
+  }));
+}
+
+export async function getSpecificationModelSource(modelId: string): Promise<string> {
+  const api = await findApiFile(modelId);
+  if (!api) {
+    throw new Error(`API ${modelId} was not found`);
+  }
+  const main = apiRootSource(apiSources(api));
+  if (!main) {
+    throw new Error(`API ${modelId} has no source file`);
+  }
+  return await fileApi.readFileContent(resourceUri(api.uri, main.path));
 }
 
 export async function getOperations(
   serviceFileUri: Uri,
   modelId: string,
 ): Promise<SystemOperation[]> {
-  const ext = FILE_EXTENSIONS;
-  let actualServiceFileUri = serviceFileUri;
-
-  const parts = modelId.split("-");
-  if (parts.length >= 5 && !serviceFileUri.path.endsWith(ext.service)) {
-    const serviceId = parts.slice(0, 5).join("-");
-    try {
-      actualServiceFileUri = await fileApi.findFileById(serviceId, ext.service);
-    } catch (e) {
-      console.warn(
-        `Could not find service file for ${serviceId}, using original URI`,
-      );
-    }
+  const api = await findApiFile(modelId, serviceFileUri);
+  if (!api && !hasFileExtension(serviceFileUri, FILE_EXTENSIONS.service)) {
+    throw new Error(`Unable to find file with extension ${FILE_EXTENSIONS.api} or ${FILE_EXTENSIONS.specification} for API ${modelId}`);
   }
-
-  if (actualServiceFileUri.path.endsWith(ext.service)) {
-    const specFiles = await fileApi.getSpecificationFiles(actualServiceFileUri);
-    const serviceFolderUri = vscode.Uri.joinPath(actualServiceFileUri, "..");
-
-    for (const fileName of specFiles) {
-      try {
-        const specFileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-        const parsed = await fileApi.parseFile(specFileUri);
-
-        if (parsed && parsed.id === modelId) {
-          return await parseOperations(parsed.content.operations, parsed.id);
-        }
-      } catch (e) {
-        console.error(`Failed to parse specification file ${fileName}`, e);
-      }
-    }
-  } else {
-    const specFileUri = await fileApi.findFileById(modelId, ext.specification);
-    try {
-      const parsed = await fileApi.parseFile(specFileUri);
-
-      return await parseOperations(parsed.content.operations, parsed.id);
-    } catch (e) {
-      console.error(`Failed to parse specification file ${specFileUri}`, e);
-    }
-  }
-
-  return [];
+  return await parseOperations(api);
 }
 
 export async function getOperationInfo(
-  serviceFileUri: Uri,
+  currentFile: Uri,
   operationId: string,
 ): Promise<OperationInfo> {
-  let actualServiceFileUri = serviceFileUri;
-
-  const parts = operationId.split("-");
-  if (parts.length >= 5) {
-    const serviceId = parts.slice(0, 5).join("-");
-    const service: any = await getMainService(serviceFileUri);
-
-    if (service.id !== serviceId) {
-      const ext = FILE_EXTENSIONS;
-      try {
-        actualServiceFileUri = await fileApi.findFileById(
-          serviceId,
-          ext.service,
-        );
-      } catch (e) {
-        console.warn(
-          `Could not find service file for ${serviceId}, using original URI`,
-        );
-      }
+  const local = hasFileExtension(currentFile, FILE_EXTENSIONS.service);
+  if (local) {
+    const match = await findOperation(currentFile, operationId);
+    if (match) {
+      return match;
     }
   }
-
-  const specFiles = await fileApi.getSpecificationFiles(actualServiceFileUri);
-  const serviceFolderUri = vscode.Uri.joinPath(actualServiceFileUri, "..");
-
-  for (const fileName of specFiles) {
-    try {
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await ContentParser.parseContentFromFile(fileUri);
-
-      if (parsed && parsed.content && parsed.content.operations) {
-        const operation = parsed.content.operations.find((op: any) => {
-          return op.id === operationId || operationId.endsWith(`-${op.id}`);
-        });
-        if (operation) {
-          return {
-            id: operation.id,
-            specification: operation.specification || {},
-            requestSchema: operation.requestSchema || {},
-            responseSchemas: operation.responseSchemas || {},
-          };
-        }
-      }
-    } catch (e) {
-      console.error(`Failed to parse specification file ${fileName}`, e);
+  const services = await fileApi.findFiles(FILE_EXTENSIONS.service);
+  for (const service of services) {
+    if (local && service.toString() === currentFile.toString()) {
+      continue;
+    }
+    const match = await findOperation(service, operationId);
+    if (match) {
+      return match;
     }
   }
-
   throw new Error(`Operation with id ${operationId} not found`);
 }
 
-async function parseOperations(
-  operations: any[],
-  modelId: string,
-): Promise<SystemOperation[]> {
+async function findOperation(service: Uri, operationId: string): Promise<OperationInfo | undefined> {
+  for await (const api of serviceOperationFiles(service)) {
+    const operations = api.document.content.operations;
+    if (!Array.isArray(operations)) {
+      continue;
+    }
+    const operation = operations.find((entry) => entry?.id === operationId);
+    if (operation) {
+      requireUniqueOperationIds(api, operations);
+      return isApiFile(api)
+        ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
+        : await readHistoricalOperationInfo(api, operation);
+    }
+  }
+}
+
+function requireUniqueOperationIds(api: ServiceFile, operations: Array<{ id?: unknown } | null>): void {
+  const ids = new Set<string>();
+  for (const operation of operations) {
+    const id = operation?.id;
+    if (typeof id !== "string") {
+      continue;
+    }
+    if (ids.has(id)) {
+      throw new Error(`Duplicate operation ID "${id}" in API "${api.document.id}" (${api.uri.path})`);
+    }
+    ids.add(id);
+  }
+}
+
+async function readHistoricalOperationInfo(api: ServiceFile, operation: HistoricalOperation): Promise<OperationInfo> {
+  const needsExtraction = [operation.specification, operation.requestSchema, operation.responseSchemas]
+    .some((value) => value === undefined || value === null);
+  const extracted = needsExtraction && apiSources(api).length
+    ? await extractOperationSchemas(api, operation).catch(() => undefined)
+    : undefined;
+  return {
+    id: operation.id,
+    specification: operation.specification ?? extracted?.specification ?? {},
+    requestSchema: operation.requestSchema ?? extracted?.requestSchema ?? {},
+    responseSchemas: operation.responseSchemas ?? extracted?.responseSchemas ?? {},
+  };
+}
+
+async function parseOperations(api: ServiceFile | undefined): Promise<SystemOperation[]> {
+  if (!api) {
+    return [];
+  }
+  const modelId = api.document.id;
+  const operations = api.document.content?.operations;
   if (!Array.isArray(operations) || operations.length === 0) {
     return [];
   }
 
+  requireUniqueOperationIds(api, operations);
+
+  const protoPaths = isApiFile(api) && api.document.content.specificationType === "protobuf"
+    ? await readProtoPaths(api)
+    : undefined;
+  const graphqlPaths = isApiFile(api) && api.document.content.specificationType === "graphql" &&
+    operations.some((operation) => isTypedOperation(operation) && operation.type === "graphql" &&
+      !deriveMethodPath(operation).path)
+    ? await readGraphqlPaths(api)
+    : undefined;
   const chains: any[] = [];
   await fileApi.findAndBuildChainsRecursively(
     fileApi.getRootDirectory(),
@@ -521,96 +475,111 @@ async function parseOperations(
     chains,
   );
 
-  return operations.map((op) => ({
-    id: op.id,
-    name: op.name,
-    description: op.description || "",
-    method: op.method || "",
-    path: op.path || "",
-    modelId: modelId,
-    chains: chains
-      .filter((chainYaml) =>
-        chainYaml.content?.elements?.some(
-          (element: any) =>
-            element?.properties?.integrationOperationId === op.id &&
-            element?.properties?.integrationSpecificationId === modelId,
-        ),
-      )
-      .map((chainYaml) => ({
-        id: chainYaml.id,
-        name: chainYaml.name,
-        description: chainYaml.content.description,
-      })),
-  }));
+  return operations.map((op) => {
+    const typed = isTypedOperation(op) ? op : undefined;
+    const { method, path } = typed ? deriveMethodPath(typed) : {
+      method: typeof op.method === "string" ? op.method : undefined,
+      path: typeof op.path === "string" ? op.path : undefined,
+    };
+    const sourcePath = typed?.type === "protobuf"
+      ? protoPaths?.get(protoRpcName(typed.package, typed.service, typed.rpcMethod))
+      : typed?.type === "graphql" && typed.name !== undefined && !path
+        ? graphqlPaths?.get(typed.operationType)?.get(typed.name)
+        : undefined;
+    return {
+      id: op.id,
+      name: op.name ?? "",
+      description: op.description || "",
+      method: method ?? "",
+      path: sourcePath ?? path ?? "",
+      ...(typed?.type === "asyncapi" ? { channel: typed.channel } : {}),
+      modelId: modelId,
+      chains: chains
+        .filter((chainYaml) =>
+          chainYaml.content?.elements?.some(
+            (element: any) =>
+              element?.properties?.integrationOperationId === op.id &&
+              element?.properties?.integrationSpecificationId === modelId,
+          ),
+        )
+        .map((chainYaml) => ({
+          id: chainYaml.id,
+          name: chainYaml.name,
+          description: chainYaml.content.description,
+        })),
+    };
+  });
 }
 
-async function getChainsUsingSpecificationGroup(
-  serviceId: string,
-  groupId: string,
-): Promise<BaseEntity[]> {
-  const result: BaseEntity[] = [];
-
-  await fileApi.findAndBuildChainsRecursively(
-    fileApi.getRootDirectory(),
-    (chainYaml: any): BaseEntity | undefined => {
-      if (chainYaml.content.elements) {
-        for (const element of chainYaml.content.elements) {
-          if (
-            element?.properties?.integrationSystemId === serviceId &&
-            element?.properties?.integrationSpecificationGroupId === groupId
-          ) {
-            return {
-              id: chainYaml.id,
-              name: chainYaml.name,
-              description: chainYaml.content.description,
-            };
-          }
-        }
-      }
-      return undefined;
-    },
-    result,
-  );
-
-  return result;
+async function readGraphqlPaths(api: ServiceFile): Promise<Map<string, Map<string, string>> | undefined> {
+  const root = apiRootSource(apiSources(api));
+  if (root) {
+    try {
+      const content = await fileApi.readFileContent(resourceUri(api.uri, root.path));
+      return GraphQLSpecificationParser.readOperationPaths(content);
+    } catch {
+      // Keep the operation visible while its source is being edited.
+    }
+  }
+  return undefined;
 }
 
-async function getChainsUsingSpecification(
-  serviceId: string,
-  specificationId: string,
-): Promise<BaseEntity[]> {
-  const result: BaseEntity[] = [];
+async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | undefined> {
+  const protoSources = apiSources(api).filter(({ path }) => path.endsWith(".proto"));
+  try {
+    const contents = await Promise.all(protoSources.map(({ path }) =>
+      fileApi.readFileContent(resourceUri(api.uri, path)),
+    ));
+    return ProtoSpecificationParser.readRpcPaths(contents);
+  } catch {
+    // Keep the saved operation visible while source files are being edited.
+    return undefined;
+  }
+}
 
-  await fileApi.findAndBuildChainsRecursively(
-    fileApi.getRootDirectory(),
-    (chainYaml: any): BaseEntity | undefined => {
-      if (chainYaml.content.elements) {
-        for (const element of chainYaml.content.elements) {
-          if (
-            element?.properties?.integrationSystemId === serviceId &&
-            element?.properties?.integrationSpecificationId === specificationId
-          ) {
-            return {
-              id: chainYaml.id,
-              name: chainYaml.name,
-              description: chainYaml.content.description,
-            };
-          }
-        }
+async function getChainsUsingSpecificationGroup(serviceId: string, groupId: string): Promise<BaseEntity[]> {
+  return await findChainsReferencingApi(serviceId, groupId, []);
+}
+
+async function getChainsUsingSpecification(serviceId: string, specificationId: string): Promise<BaseEntity[]> {
+  return await findChainsReferencingApi(serviceId, undefined, [specificationId]);
+}
+
+export async function findChainsReferencingApi(
+  serviceId: string | undefined,
+  groupId: string | undefined,
+  versionIds: Iterable<string>,
+  operationIds: Iterable<string> = [],
+): Promise<BaseEntity[]> {
+  const versions = new Set(versionIds);
+  const operations = new Set(operationIds);
+  const result: BaseEntity[] = [];
+  const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
+  for (const root of roots) {
+    await fileApi.findAndBuildChainsRecursively(root, (chain: any) => {
+      if (chain.content?.elements?.some(matches)) {
+        return { id: chain.id, name: chain.name, description: chain.content.description };
       }
       return undefined;
-    },
-    result,
-  );
-
+    }, result);
+  }
   return result;
+
+  function matches(element: any): boolean {
+    const props = element?.properties;
+    return Boolean(
+      props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
+      (groupId !== undefined && props.integrationSpecificationGroupId === groupId ||
+        versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
+    ) || Boolean(element?.children?.some(matches));
+  }
 }
 
 export async function getServices(
   serviceFileUri: Uri,
 ): Promise<IntegrationSystem[]> {
   const ext = FILE_EXTENSIONS;
-  if (serviceFileUri.path.endsWith(ext.service)) {
+  if (hasFileExtension(serviceFileUri, ext.service)) {
     const service: any = await getMainService(serviceFileUri);
     if (!service) {
       return [];

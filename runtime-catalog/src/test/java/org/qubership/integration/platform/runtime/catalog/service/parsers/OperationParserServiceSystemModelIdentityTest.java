@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.parsers;
 
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,17 +35,18 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.EnvironmentBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelBaseService;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.ImportedOperationIds;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
@@ -52,27 +54,10 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyIterable;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/**
- * Guards that {@link OperationParserService#parse} keeps a single {@link SystemModel} instance per
- * id inside the session, so importing a specification does not fail on flush.
- *
- * <p>{@code SystemModel} carries an assigned id, so {@code SystemModelRepository.save} routes to
- * {@code EntityManager.merge}, which returns a separate managed copy rather than managing the
- * argument. If the model is wired into the group's {@code cascade = ALL} collection before it is
- * saved, that collection keeps the pre-merge instance while the managed copy holds the same id. On
- * flush, Hibernate cascades over the group's collection, finds a second object for the id already
- * associated with the session, and throws {@code NonUniqueObjectException} — the failure a user hit
- * when importing a petstore specification.
- *
- * <p>The test drives the real {@code parse} flow. The fake {@code SystemModelRepository} reproduces
- * merge semantics: the first save of an assigned-id entity returns a fresh managed copy, and a later
- * save of the instance already managed for that id returns that same instance. The assertion checks
- * the invariant the flush cascade needs — the model reachable through the group's collection is the
- * same instance the session manages for its id.
- */
 @ExtendWith(MockitoExtension.class)
 class OperationParserServiceSystemModelIdentityTest {
 
@@ -82,13 +67,13 @@ class OperationParserServiceSystemModelIdentityTest {
     private static final String SYSTEM_MODEL_ID = GROUP_ID + "-" + DECLARED_VERSION;
 
     @Mock
-    private OperationRepository operationRepository;
+    private EntityManager entityManager;
     @Mock
     private SystemModelRepository systemModelRepository;
     @Mock
-    private SpecificationGroupRepository specificationGroupRepository;
+    private OperationRepository operationRepository;
     @Mock
-    private SpecificationSourceRepository specificationSourceRepository;
+    private SpecificationGroupRepository specificationGroupRepository;
     @Mock
     private SystemModelBaseService systemModelBaseService;
     @Mock
@@ -108,11 +93,11 @@ class OperationParserServiceSystemModelIdentityTest {
         specificationGroup.setName("petstore");
 
         service = new OperationParserService(
-                List.of(new DeclaredVersionParser()),
-                operationRepository,
+                new OperationSchemaExtractor(List.of(new DeclaredVersionParser())),
+                entityManager,
                 systemModelRepository,
+                new ImportedOperationIds(operationRepository),
                 specificationGroupRepository,
-                specificationSourceRepository,
                 systemModelBaseService,
                 actionLogger,
                 transactionHandler,
@@ -122,14 +107,17 @@ class OperationParserServiceSystemModelIdentityTest {
     @Test
     @DisplayName("parse keeps one SystemModel instance per id in the group's cascade collection")
     void parseKeepsOneSystemModelInstancePerIdInTheGroupCollection() throws Exception {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
         when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
                 .thenReturn(0L);
-        when(specificationSourceRepository.saveAll(anyIterable())).thenReturn(Collections.emptyList());
-        modelSpringDataSaveAsMerge();
+        doAnswer(invocation -> {
+            SystemModel argument = invocation.getArgument(0);
+            persistenceContext.put(argument.getId(), argument);
+            return null;
+        }).when(entityManager).persist(any(SystemModel.class));
 
         CompletableFuture<SystemModel> future = service.parse(
-                PARSER_NAME, GROUP_ID, List.of(), false, Set.of(), message -> { });
+                PARSER_NAME, GROUP_ID, List.of(), null, Set.of(), message -> { });
         SystemModel persisted = future.get();
 
         List<SystemModel> modelsInGroup = specificationGroup.getSystemModels();
@@ -145,61 +133,32 @@ class OperationParserServiceSystemModelIdentityTest {
     @Test
     @DisplayName("parse rejects a specification whose declared version already exists")
     void parseRejectsADuplicateDeclaredVersion() {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
         when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
                 .thenReturn(1L);
 
         CompletableFuture<SystemModel> future = service.parse(
-                PARSER_NAME, GROUP_ID, List.of(), false, Set.of(), message -> { });
+                PARSER_NAME, GROUP_ID, List.of(), null, Set.of(), message -> { });
 
         assertThatThrownBy(future::get)
                 .hasCauseInstanceOf(SpecificationSimilarVersionException.class);
         assertThat(specificationGroup.getSystemModels()).isEmpty();
+        verifyNoInteractions(environmentBaseService, systemModelRepository, entityManager);
     }
 
     @Test
     @DisplayName("parse rejects a specification whose id already exists in the system")
     void parseRejectsADuplicateSystemModelId() {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
         when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
                 .thenReturn(0L);
 
         CompletableFuture<SystemModel> future = service.parse(
-                PARSER_NAME, GROUP_ID, List.of(), false, Set.of(SYSTEM_MODEL_ID), message -> { });
+                PARSER_NAME, GROUP_ID, List.of(), null, Set.of(SYSTEM_MODEL_ID), message -> { });
 
         assertThatThrownBy(future::get)
                 .hasCauseInstanceOf(SpecificationSimilarIdException.class);
         assertThat(specificationGroup.getSystemModels()).isEmpty();
-    }
-
-    /**
-     * Stubs the repository to reproduce Spring Data {@code save} on an assigned-id entity, which
-     * delegates to {@code EntityManager.merge}: the first save copies the transient entity into a new
-     * managed instance, while a save of the instance already managed for that id returns that same
-     * instance.
-     */
-    private void modelSpringDataSaveAsMerge() {
-        when(systemModelRepository.save(any(SystemModel.class))).thenAnswer(invocation -> {
-            SystemModel argument = invocation.getArgument(0);
-            SystemModel managed = persistenceContext.get(argument.getId());
-            if (managed == argument) {
-                return managed;
-            }
-            if (managed == null) {
-                managed = mergedCopy(argument);
-                persistenceContext.put(argument.getId(), managed);
-            }
-            return managed;
-        });
-    }
-
-    private static SystemModel mergedCopy(SystemModel source) {
-        SystemModel copy = SystemModel.builder().id(source.getId()).build();
-        copy.setName(source.getName());
-        copy.setVersion(source.getVersion());
-        copy.setDescription(source.getDescription());
-        copy.setSource(source.getSource());
-        return copy;
     }
 
     @Parser(PARSER_NAME)

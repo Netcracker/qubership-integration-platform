@@ -23,14 +23,18 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServicesNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportSystemsAndInstructionsResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.IgnoreResult;
+import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportEntityType;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportInstructionAction;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportInstructionsConfig;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.system.ImportSystemResult;
 import org.qubership.integration.platform.runtime.catalog.model.system.EnvironmentLabel;
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.model.system.SystemModelSource;
 import org.qubership.integration.platform.runtime.catalog.model.system.exportimport.ExportedSystemObject;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractLabel;
@@ -38,6 +42,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.EntityType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.instructions.ImportInstruction;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.*;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.ImportSystemStatus;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.SystemDeserializationResult;
@@ -67,6 +72,7 @@ import java.io.InputStream;
 import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -102,11 +108,13 @@ public class SystemExportImportService {
     private final ServiceSerializer serviceSerializer;
     private final ServiceDeserializer serviceDeserializer;
     private final ArchiveWriter archiveWriter;
+    private final FileMigrationService fileMigrationService;
     private final ImportSessionService importProgressService;
     private final ImportInstructionsService importInstructionsService;
     private final ElementHelperService elementHelperService;
     private final ChainService chainService;
     private final SpecificationGroupService specificationGroupService;
+    private final ImportedOperationIds importedOperationIds;
 
     @Value("${cip.export.remove-unused-specifications}")
     private boolean removeUnusedSpecs;
@@ -123,11 +131,13 @@ public class SystemExportImportService {
             ServiceSerializer serviceSerializer,
             ServiceDeserializer serviceDeserializer,
             ArchiveWriter archiveWriter,
+            FileMigrationService fileMigrationService,
             ImportSessionService importProgressService,
             ImportInstructionsService importInstructionsService,
             ElementHelperService elementHelperService,
             ChainService chainService,
-            SpecificationGroupService specificationGroupService
+            SpecificationGroupService specificationGroupService,
+            ImportedOperationIds importedOperationIds
     ) {
         this.transactionTemplate = transactionTemplate;
         this.yamlMapper = yamlExportImportMapper;
@@ -139,58 +149,23 @@ public class SystemExportImportService {
         this.serviceSerializer = serviceSerializer;
         this.serviceDeserializer = serviceDeserializer;
         this.archiveWriter = archiveWriter;
+        this.fileMigrationService = fileMigrationService;
         this.importProgressService = importProgressService;
         this.importInstructionsService = importInstructionsService;
         this.elementHelperService = elementHelperService;
         this.chainService = chainService;
         this.specificationGroupService = specificationGroupService;
+        this.importedOperationIds = importedOperationIds;
     }
 
-    private void removeUnusedSpecifications(IntegrationSystem integrationSystem, List<String> usedSystemModelIds) {
-        List<SpecificationGroup> specificationGroupToRemove = new ArrayList<>();
-
-        for (SpecificationGroup specificationGroup : integrationSystem.getSpecificationGroups()) {
-            List<SystemModel> systemModelsToRemove = new ArrayList<>();
-
-            for (SystemModel systemModel : specificationGroup.getSystemModels()) {
-                if (!usedSystemModelIds.contains(systemModel.getId())) {
-                    systemModelsToRemove.add(systemModel);
-                }
-            }
-
-            specificationGroup.getSystemModels().removeAll(systemModelsToRemove);
-
-            if (specificationGroup.getSystemModels().isEmpty()) {
-                specificationGroupToRemove.add(specificationGroup);
-            }
-        }
-
-        integrationSystem.getSpecificationGroups().removeAll(specificationGroupToRemove);
-    }
-
-    private ExportedSystemObject exportOneSystem(IntegrationSystem system, List<String> usedSystemModelIds) {
+    private ExportedSystemObject exportOneSystem(IntegrationSystem system, Set<String> selectedVersionIds, boolean legacy) {
         try {
-            ExportedSystemObject exportedSystem;
-            if (system != null) {
-                if (removeUnusedSpecs && !CollectionUtils.isEmpty(usedSystemModelIds)) {
-                    removeUnusedSpecifications(system, usedSystemModelIds);
-                }
-                exportedSystem = serviceSerializer.serialize(system);
-            } else {
-                throw new IllegalArgumentException("Unsupported system type");
-            }
-
-            return exportedSystem;
+            return serviceSerializer.serialize(system, selectedVersionIds, legacy);
         } catch (IllegalArgumentException e) {
-            String systemId = system != null && system.getId() != null ? "with system id: " + system.getId() + " " : "";
-            String errMessage = "Error while serializing system " + systemId + e.getMessage();
-            log.error(errMessage);
-            throw new RuntimeException(errMessage, e);
+            String message = "Cannot serialize service " + system.getId() + ". " + e.getMessage();
+            log.error(message, e);
+            throw new IllegalStateException(message, e);
         }
-    }
-
-    private List<ExportedSystemObject> exportSystems(List<IntegrationSystem> systems, List<String> usedSystemModelIds) {
-        return systems.stream().map(system -> exportOneSystem(system, usedSystemModelIds)).collect(Collectors.toList());
     }
 
     public byte[] exportSystemsRequest(List<String> systemIds, List<String> usedSystemModelIds) {
@@ -205,7 +180,11 @@ public class SystemExportImportService {
             return null;
         }
 
-        List<ExportedSystemObject> exportedSystems = exportSystems(systems, usedSystemModelIds);
+        Set<String> selectedVersionIds = removeUnusedSpecs && !CollectionUtils.isEmpty(usedSystemModelIds)
+                ? Set.copyOf(usedSystemModelIds) : null;
+        boolean legacy = fileMigrationService.isLegacyExport();
+        List<ExportedSystemObject> exportedSystems = systems.stream()
+                .map(system -> exportOneSystem(system, selectedVersionIds, legacy)).toList();
         byte[] archive = archiveWriter.writeArchive(exportedSystems);
         for (IntegrationSystem system : systems) {
             logSystemExportImport(system, null, LogOperation.EXPORT);
@@ -330,36 +309,118 @@ public class SystemExportImportService {
                 throw e;
             }
 
-            Set<String> servicesToImport = importInstructionsService.performServiceIgnoreInstructions(
-                            extractedSystemFiles.stream()
-                                    .map(ExportImportUtils::extractSystemIdFromFileName)
-                                    .collect(Collectors.toSet()),
-                            false)
-                    .idsToImport();
-            for (File singleSystemFile : extractedSystemFiles) {
-                String serviceId = extractSystemIdFromFileName(singleSystemFile);
-                if (!servicesToImport.contains(serviceId)) {
-                    response.add(ImportSystemResult.builder()
-                            .id(serviceId)
-                            .name(serviceId)
-                            .status(ImportSystemStatus.IGNORED)
-                            .build());
-                    log.info("Service {} ignored as a part of import exclusion list", serviceId);
-                    continue;
+            try {
+                Set<String> servicesToImport = importInstructionsService.performServiceIgnoreInstructions(
+                                extractedSystemFiles.stream()
+                                        .map(ExportImportUtils::extractSystemIdFromFileName)
+                                        .collect(Collectors.toSet()),
+                                false)
+                        .idsToImport();
+                ImportSystemResult ownershipError = transactionTemplate.execute(status ->
+                        validateApiOwnership(extractedSystemFiles, servicesToImport, systemIds, systemModelService::checkApiOwnership));
+                if (ownershipError != null) {
+                    return List.of(ownershipError);
                 }
 
-                ImportSystemResult result = importOneSystemInTransaction(singleSystemFile, deployLabel, systemIds, technicalLabels);
-                if (result != null) {
-                    response.add(result);
+                for (File singleSystemFile : extractedSystemFiles) {
+                    String serviceId = extractSystemIdFromFileName(singleSystemFile);
+                    if (!servicesToImport.contains(serviceId)) {
+                        response.add(ImportSystemResult.builder()
+                                .id(serviceId)
+                                .name(serviceId)
+                                .status(ImportSystemStatus.IGNORED)
+                                .build());
+                        log.info("Service {} ignored as a part of import exclusion list", serviceId);
+                        continue;
+                    }
+
+                    ImportSystemResult result = importOneSystemInTransaction(singleSystemFile, deployLabel, systemIds, technicalLabels);
+                    if (result != null) {
+                        response.add(result);
+                    }
                 }
+            } finally {
+                deleteFile(exportDirectory);
             }
-
-            deleteFile(exportDirectory);
         } else {
             throw new RuntimeException("Unsupported file extension: " + fileExtension);
         }
 
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public void verifyArchiveApiOwnership(File directory, SystemsCommitRequest request, File instructionsFile) {
+        if (request == null || request.getImportMode() == ImportMode.NONE) {
+            return;
+        }
+        List<File> files;
+        try {
+            files = extractSystemsFromImportDirectory(directory.getAbsolutePath(), SERVICE_YAML_NAME_POSTFIX);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Cannot read service files", e);
+        }
+        if (files.isEmpty()) {
+            return;
+        }
+        List<ImportInstruction> instructions = instructionsFile.exists()
+                ? importInstructionsService.getImportInstructionsForPreview(instructionsFile)
+                : importInstructionsService.getAllImportInstructions();
+        Set<String> ignored = instructions.stream()
+                .filter(instruction -> instruction.getEntityType() == ImportEntityType.SERVICE
+                        && instruction.getAction() == ImportInstructionAction.IGNORE)
+                .map(ImportInstruction::getId).collect(Collectors.toSet());
+        Set<String> included = files.stream().map(ExportImportUtils::extractSystemIdFromFileName)
+                .filter(id -> !ignored.contains(id)).collect(Collectors.toSet());
+        List<String> selected = request.getImportMode() == ImportMode.FULL ? List.of() : request.getSystemIds();
+        Set<String> deletedVersions = requestedDeletes(instructions, ImportEntityType.SPECIFICATION);
+        Set<String> deletedGroups = requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP);
+        BiConsumer<Collection<String>, String> checkOwnership = deletedVersions.isEmpty() && deletedGroups.isEmpty()
+                ? systemModelService::checkApiOwnership
+                : (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletedVersions, deletedGroups);
+        ImportSystemResult error = validateApiOwnership(files, included, selected, checkOwnership);
+        if (error != null) {
+            throw new ApiOwnershipException(error.getMessage());
+        }
+    }
+
+    private static Set<String> requestedDeletes(List<ImportInstruction> instructions, ImportEntityType entityType) {
+        return instructions.stream()
+                .filter(instruction -> instruction.getEntityType() == entityType && instruction.getAction() == ImportInstructionAction.DELETE)
+                .map(ImportInstruction::getId).collect(Collectors.toSet());
+    }
+
+    private ImportSystemResult validateApiOwnership(
+            List<File> files, Set<String> included, List<String> selected, BiConsumer<Collection<String>, String> checkOwnership
+    ) {
+        Map<String, String> archiveOwners = new HashMap<>();
+        for (File file : files) {
+            String serviceId = extractSystemIdFromFileName(file);
+            if (!included.contains(serviceId) || !CollectionUtils.isEmpty(selected) && !selected.contains(serviceId)) {
+                continue;
+            }
+            try {
+                Map<String, String> owners = serviceDeserializer.readApiOwners(file, serviceId);
+                Map<String, List<String>> apiIdsByGroup = new HashMap<>();
+                owners.forEach((apiId, groupId) -> {
+                    String existing = archiveOwners.putIfAbsent(apiId, groupId);
+                    if (existing != null) {
+                        throw new ApiOwnershipException("API " + apiId + " appears in groups "
+                                + existing + " and " + groupId + " in the archive");
+                    }
+                    apiIdsByGroup.computeIfAbsent(groupId, key -> new ArrayList<>()).add(apiId);
+                });
+                apiIdsByGroup.forEach((groupId, apiIds) -> checkOwnership.accept(apiIds, groupId));
+            } catch (ApiOwnershipException e) {
+                return ImportSystemResult.builder()
+                        .id(serviceId)
+                        .name(serviceId)
+                        .status(ImportSystemStatus.ERROR)
+                        .message(e.getMessage())
+                        .build();
+            }
+        }
+        return null;
     }
 
     @Transactional(propagation = NOT_SUPPORTED)
@@ -473,6 +534,11 @@ public class SystemExportImportService {
         Collection<SystemModel> newSystemModels = new ArrayList<>();
         if (oldSystem != null) {
             status = ImportSystemStatus.UPDATED;
+            Set<String> existingGroupIds = oldSystem.getSpecificationGroups().stream()
+                    .map(SpecificationGroup::getId).collect(Collectors.toSet());
+            specificationGroupService.lockForImport(system.getSpecificationGroups().stream()
+                    .map(SpecificationGroup::getId).filter(existingGroupIds::contains).toList());
+            preserveApiProtocol(system, oldSystem);
             newSystemModels.addAll(prepareIntegrationSystemForUpdate(system, oldSystem, deployLabel, messageHandler, technicalLabels));
         } else {
             status = ImportSystemStatus.CREATED;
@@ -481,6 +547,7 @@ public class SystemExportImportService {
                     .map(SpecificationGroup::getSystemModels)
                     .flatMap(Collection::stream)
                     .forEach(newSystemModels::add);
+            importedOperationIds.allocate(newSystemModels);
         }
 
         touchSystemFields(system);
@@ -525,6 +592,21 @@ public class SystemExportImportService {
                 systemModel.getOperations().forEach(auditingHandler::markModified);
             });
         });
+    }
+
+    private void preserveApiProtocol(IntegrationSystem incoming, IntegrationSystem existing) {
+        OperationProtocol current = existing.getProtocol();
+        OperationProtocol requested = incoming.getProtocol();
+        if (current == null || current == requested || existing.getSpecificationGroups().stream()
+                .flatMap(group -> group.getSystemModels().stream())
+                .noneMatch(SystemModel::isApi)) {
+            return;
+        }
+        if (requested != null) {
+            throw new IllegalArgumentException("Service " + existing.getId()
+                    + " has APIs using " + current + " and cannot import protocol " + requested);
+        }
+        incoming.setProtocol(current);
     }
 
     private Collection<SystemModel> prepareIntegrationSystemForUpdate(
@@ -647,6 +729,7 @@ public class SystemExportImportService {
             Consumer<String> messageHandler,
             Set<String> technicalLabels) {
         Collection<SystemModel> addedNewModels = new ArrayList<>();
+        Map<SystemModel, SpecificationGroup> modelsToAttach = new LinkedHashMap<>();
 
         Map<String, SystemModel> oldModelsIdFlatMap = new HashMap<>();
         Map<String, SpecificationGroup> oldSpecGroupsIdMap = new HashMap<>(oldSystem.getSpecificationGroups().size());
@@ -659,23 +742,9 @@ public class SystemExportImportService {
 
         for (Iterator<SpecificationGroup> newSpecGroupIterator = newSystem.getSpecificationGroups().iterator(); newSpecGroupIterator.hasNext(); ) {
             SpecificationGroup newSpecGroup = newSpecGroupIterator.next();
-            SpecificationGroup sameOldSpecGroup = null;
-            // <name, spec>
-            Map<String, SystemModel> oldSpecGroupModelsNameMap = null;
-
-            // check spec group conflicts
-            if (oldSpecGroupsNameMap.containsKey(newSpecGroup.getName())) {
-                if (oldSpecGroupsIdMap.containsKey(newSpecGroup.getId())) {
-                    sameOldSpecGroup = oldSpecGroupsIdMap.get(newSpecGroup.getId());
-                    try {
-                        oldSpecGroupModelsNameMap = sameOldSpecGroup.getSystemModels().stream().collect(Collectors.toMap(
-                                SystemModel::getName, Function.identity()));
-                    } catch (IllegalStateException exception) {
-                        throw new DuplicateKeyException("Specification with not unique name found in specification group " + sameOldSpecGroup.getName(), exception);
-                    }
-                } else {
-                    addSuffixToSpecificationGroupName(newSpecGroup, oldSystem, newSystem);
-                }
+            SpecificationGroup sameOldSpecGroup = oldSpecGroupsIdMap.get(newSpecGroup.getId());
+            if (sameOldSpecGroup == null && oldSpecGroupsNameMap.containsKey(newSpecGroup.getName())) {
+                addSuffixToSpecificationGroupName(newSpecGroup, oldSystem, newSystem);
             }
 
             // spec id must be unique in a system
@@ -691,22 +760,23 @@ public class SystemExportImportService {
 
             // if group already exists
             if (sameOldSpecGroup != null) {
+                Map<String, SystemModel> oldVersions = sameOldSpecGroup.getSystemModels().stream().collect(Collectors.toMap(
+                        SystemExportImportService::modelVersion, Function.identity(), (first, second) -> first));
                 for (SystemModel newSpecGroupModel : newSpecGroup.getSystemModels()) {
-                    // spec name must be unique in a group
-                    if (oldSpecGroupModelsNameMap.containsKey(newSpecGroupModel.getName())) {
-                        addUniqueSpecificationLabels(oldSpecGroupModelsNameMap.get(newSpecGroupModel.getName()), newSpecGroupModel.getLabels());
+                    String version = modelVersion(newSpecGroupModel);
+                    SystemModel existing = oldVersions.get(version);
+                    if (existing != null) {
+                        addUniqueSpecificationLabels(existing, newSpecGroupModel.getLabels());
                         // compare sources for a warning message
-                        String warnMessage = newSpecGroupModel.isSourcesEquals(
-                                oldSpecGroupModelsNameMap.get(newSpecGroupModel.getName()).getSpecificationSources(), false)
+                        String warnMessage = newSpecGroupModel.isSourcesEquals(existing.getSpecificationSources(), false)
                                 ? ("It already exists in specification group '" + sameOldSpecGroup.getName() + "'. ")
                                 : ("Specification with same version and different file(s) content already exists. ");
-                        messageHandler.accept(SPECIFICATION_EXISTS_ERROR_MESSAGE_START + newSpecGroupModel.getName()
+                        messageHandler.accept(SPECIFICATION_EXISTS_ERROR_MESSAGE_START + version
                                               + "' from group '" + newSpecGroupModel.getSpecificationGroup().getName()
                                               + SPECIFICATION_EXISTS_ERROR_MESSAGE_END + warnMessage);
                     } else {
-                        // spec has a unique name in a group
-                        sameOldSpecGroup.addSystemModel(newSpecGroupModel);
                         addedNewModels.add(newSpecGroupModel);
+                        modelsToAttach.put(newSpecGroupModel, sameOldSpecGroup);
                     }
                 }
                 replaceSpecificationGroupTechnicalLabels(sameOldSpecGroup, technicalLabels);
@@ -717,6 +787,8 @@ public class SystemExportImportService {
                 addedNewModels.addAll(newSpecGroup.getSystemModels());
             }
         }
+        importedOperationIds.allocate(addedNewModels);
+        modelsToAttach.forEach((model, group) -> group.addSystemModel(model));
         return addedNewModels;
     }
 
@@ -845,13 +917,18 @@ public class SystemExportImportService {
 
         // check specifications
         for (SpecificationGroup specificationGroup : system.getSpecificationGroups()) {
-            if (isNotUniqueByName(specificationGroup.getSystemModels())) {
+            List<SystemModel> models = specificationGroup.getSystemModels();
+            if (models.stream().map(SystemExportImportService::modelVersion).distinct().count() != models.size()) {
                 throw new DuplicateKeyException("Specification with not unique version found in specification group " + specificationGroup.getName());
             }
         }
 
         specificationGroupService.checkSpecificationGroupUniqueness(system);
         systemModelService.checkSystemModelUniqueness(system);
+    }
+
+    private static String modelVersion(SystemModel model) {
+        return StringUtils.defaultIfBlank(model.getVersion(), model.getName());
     }
 
     private boolean isNotUniqueByName(List<? extends AbstractSystemEntity> entities) {

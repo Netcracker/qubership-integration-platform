@@ -30,7 +30,8 @@ export interface FileApi {
 
   readFile(parameters: any, propertyFilename: string): Promise<string>;
 
-  parseFile(fileUri: Uri): Promise<any>;
+  /** Parse a file. Adapters can pass the text used for parsing to `onSource`. */
+  parseFile(fileUri: Uri, onSource?: (source: string) => void): Promise<any>;
 
   getLibrary(): Promise<LibraryData>;
 
@@ -45,6 +46,8 @@ export interface FileApi {
   removeFile(mainFolderUri: Uri, propertyFilename: string): Promise<void>;
 
   // Service-related methods
+  findServiceFileInDirectory?(directory: Uri, id: string): Promise<Uri | undefined>;
+
   getMainService(serviceFileUri: Uri): Promise<any>;
 
   getService(serviceFileUri: Uri, serviceId: string): Promise<any>;
@@ -61,12 +64,21 @@ export interface FileApi {
 
   getSpecificationFiles(serviceFileUri: Uri): Promise<string[]>;
 
+  getServiceSpecificationFiles?(serviceFileUri: Uri): Promise<{
+    groups: string[];
+    apis: string[];
+  }>;
+
   // File operations
   writeFile(fileUri: Uri, data: Uint8Array): Promise<void>;
 
   readFileContent(fileUri: Uri): Promise<string>;
 
+  readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
+
   deleteFile(fileUri: Uri): Promise<void>;
+
+  validateServiceResource?(serviceFile: Uri, resource: Uri, kind: "file" | "directory"): Promise<void>;
 
   getFileType(fileUri: Uri): Promise<string>;
 

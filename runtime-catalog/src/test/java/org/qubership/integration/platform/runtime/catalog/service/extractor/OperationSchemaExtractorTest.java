@@ -1,0 +1,359 @@
+package org.qubership.integration.platform.runtime.catalog.service.extractor;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qubership.integration.platform.library.constants.CamelOptions;
+import org.qubership.integration.platform.parsers.Parser;
+import org.qubership.integration.platform.parsers.SpecificationParser;
+import org.qubership.integration.platform.parsers.model.ParsedOperation;
+import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
+import org.qubership.integration.platform.runtime.catalog.service.OperationService;
+import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.ElementTemplateUtils;
+import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.JsonSchemaParser;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class OperationSchemaExtractorTest {
+
+    private static final String SOURCE = """
+            openapi: 3.0.3
+            info: {title: Payments, version: "1.1"}
+            paths:
+              /payments:
+                post:
+                  operationId: createPayment
+                  requestBody:
+                    content:
+                      application/json:
+                        schema: {type: string}
+                  responses:
+                    "204": {description: Created}
+            """;
+    private final OperationSchemaExtractor extractor = ExtractorTestParsers.extractor();
+
+    @Test
+    void historicalOperationRetainsStoredResponseWithoutSource() {
+        Operation operation = operation(false, null);
+        Map<String, JsonNode> response = Map.of("200", new ObjectMapper().createObjectNode());
+        operation.setResponseSchemas(response);
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.requestSchema()).isEmpty();
+        assertThat(schemas.responseSchemas()).isEqualTo(response);
+    }
+
+    @Test
+    void historicalOperationRetainsAnExplicitEmptyRequestAndDerivesTheMissingResponse() {
+        Operation operation = operation(false, SOURCE);
+        operation.setRequestSchema(Map.of());
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.requestSchema()).isEmpty();
+        assertThat(schemas.responseSchemas()).containsKey("204");
+    }
+
+    @Test
+    void historicalOperationRetainsAnExplicitEmptyResponseAndDerivesTheMissingRequest() {
+        Operation operation = operation(false, SOURCE);
+        operation.setResponseSchemas(Map.of());
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.requestSchema()).containsKey("application/json");
+        assertThat(schemas.responseSchemas()).isEmpty();
+    }
+
+    @Test
+    void newApiReadsItsSourceAndReturnsAnEmptyResponseBody() {
+        Operation operation = operation(true, SOURCE);
+        operation.setRequestSchema(Map.of());
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.requestSchema()).containsKey("application/json");
+        assertThat(schemas.responseSchemas()).containsEntry("204", new ObjectMapper().createObjectNode());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void typedOperationSpecificationUsesTheSameSourceAsTheResponseSchema(boolean typed) {
+        String source = """
+                openapi: 3.0.3
+                info: {title: Payments, version: "1.1"}
+                paths:
+                  /payments:
+                    post:
+                      operationId: createPayment
+                      summary: Revised payment
+                      responses:
+                        "200":
+                          description: Created
+                          content:
+                            application/json:
+                              schema: {type: integer}
+                """;
+        Operation operation = operation(typed, source);
+        JsonNode stored = new ObjectMapper().createObjectNode().put("summary", "Original payment");
+        operation.setSpecification(stored);
+
+        OperationSchemaExtractor.Schemas schemas = extractor.resolve(operation);
+
+        assertThat(schemas.responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("integer");
+        if (typed) {
+            assertThat(schemas.specification().path("summary").asText()).isEqualTo("Revised payment");
+            assertThat(schemas.specification().at("/responses/200/content/application~1json/schema/type").asText())
+                    .isEqualTo("integer");
+        } else {
+            assertThat(schemas.specification()).isEqualTo(stored);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/removed", "/payments"})
+    void legacyExportRetainsMatchedOperationsWhenAnotherNoLongerMatches(String path) {
+        Operation good = operation(true, SOURCE);
+        good.setMethod("post");
+        SystemModel model = good.getSystemModel();
+        model.addProvidedOperation(Operation.builder().id("unmatched").name("unmatched").path(path).method("GET").build());
+
+        assertThat(extractor.resolveAll(model)).containsOnlyKeys(good.getId())
+                .containsEntry(good.getId(), extractor.resolve(good));
+    }
+
+    @Test
+    void legacyExportIndexesEachParsedRouteOnce() {
+        int routeCount = 40;
+        SystemModel model = model(true, OperationProtocol.HTTP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("openapi.yaml").source(SOURCE).build());
+        var pathReads = new AtomicInteger();
+        List<ParsedOperation> routes = new ArrayList<>();
+        for (int index = 0; index < routeCount; index++) {
+            String path = "/route-" + index;
+            ParsedOperation parsed = mock(ParsedOperation.class);
+            when(parsed.getPath()).thenAnswer(invocation -> {
+                pathReads.incrementAndGet();
+                return path;
+            });
+            when(parsed.getMethod()).thenReturn("get");
+            routes.add(parsed);
+            model.addProvidedOperation(Operation.builder().id("route-" + index).path(path).method("GET").build());
+        }
+        OperationSchemaExtractor indexed = new OperationSchemaExtractor(List.of(
+                new FixedOpenApiParser(ParsedSystemModelImpl.builder().operations(routes).build())));
+
+        assertThat(indexed.resolveAll(model)).hasSize(routeCount);
+        assertThat(pathReads.get()).isEqualTo(routeCount);
+    }
+
+    @Parser("swagger")
+    private record FixedOpenApiParser(ParsedSystemModel result) implements SpecificationParser {
+        @Override
+        public ParsedSystemModel parseSpecification(String groupId,
+                Collection<org.qubership.integration.platform.parsers.SpecificationSource> sources, Consumer<String> messageHandler) {
+            return result;
+        }
+    }
+
+    @Test
+    void operationsWithTheSameNameReadOnlyTheirOwnVersion() {
+        Operation first = operation(true, SOURCE);
+        first.setId("payment-v1-post");
+        Operation second = operation(true, SOURCE.replace("type: string", "type: integer"));
+        second.setId("payment-v2-post");
+        second.getSystemModel().setId("payments-v3");
+
+        var firstSchema = extractor.resolve(first).requestSchema().get("application/json");
+        var secondSchema = extractor.resolve(second).requestSchema().get("application/json");
+
+        assertThat(firstSchema.path("type").asText()).isEqualTo("string");
+        assertThat(secondSchema.path("type").asText()).isEqualTo("integer");
+    }
+
+    @Test
+    void newApiReportsTheSourceFileAndOperationWhenParsingFails() {
+        Operation operation = operation(true, "invalid source");
+
+        assertThatThrownBy(() -> extractor.resolve(operation))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("openapi.yaml")
+                .hasMessageContaining("create-payment");
+    }
+
+    @Test
+    void newApiReportsAMissingReferencedFileAndTheOperation() {
+        String source = SOURCE.replace("{type: string}", "{$ref: './schemas.yaml#/Payment'}");
+        Operation operation = operation(true, source);
+
+        assertThatThrownBy(() -> extractor.resolve(operation))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("schemas.yaml")
+                .hasMessageContaining("openapi.yaml")
+                .hasMessageContaining("create-payment");
+    }
+
+    @Test
+    void apiWithNoSourcesReportsTheOperationWhenResolvingItsSchema() {
+        Operation operation = operation(true, null);
+        assertThatThrownBy(() -> extractor.resolve(operation)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("create-payment").hasMessageContaining("<missing>");
+    }
+
+    @Test
+    void missingProtobufSourceReportsItsArchivePathDuringLegacyExport() {
+        SystemModel model = model(true, OperationProtocol.GRPC);
+        model.addProvidedSpecificationSource(SpecificationSource.builder()
+                .name("types.proto").archiveFilePath("shared/types.proto").build());
+        model.addProvidedOperation(Operation.builder().id("payment").name("Create").build());
+
+        assertThatThrownBy(() -> extractor.resolveAll(model)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("payment").hasMessageContaining("Missing source file 'shared/types.proto'");
+    }
+
+    @Test
+    void legacyExportCanReadAnOperationWithABrokenNeighbor() {
+        Operation good = operation(true, SOURCE + """
+                  /other:
+                    get:
+                      responses:
+                        "200":
+                          description: Other
+                          content:
+                            application/json:
+                              schema: {$ref: './details.yaml'}
+                """);
+        SystemModel model = good.getSystemModel();
+        model.addProvidedOperation(Operation.builder().id("other").name("other").path("/other").method("GET").build());
+
+        Map<String, OperationSchemaExtractor.Schemas> schemas = extractor.resolveAll(model);
+        assertThat(schemas).containsOnlyKeys(good.getId());
+        assertThat(schemas.get(good.getId()).responseSchemas()).containsKey("204");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsNonRootGraphqlFieldsWithoutMatchingHistoricalMetadata(boolean hasSavedField) {
+        SystemModel model = model(true, OperationProtocol.GRAPHQL);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("schema.graphql")
+                .isMainSource(true).source("""
+                        schema { query: Query }
+                        type Query { lastChange: Mutation }
+                        type Mutation { audit: String }
+                        """).build());
+        String sdl = hasSavedField ? "audit: Int" : "audit: String";
+        Operation operation = Operation.builder().id("audit").method("mutation").name("audit").path(sdl)
+                .specification(hasSavedField ? new ObjectMapper().createObjectNode().put("operation", sdl) : null)
+                .build();
+        model.addProvidedOperation(operation);
+
+        assertThatThrownBy(() -> extractor.resolve(operation))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("schema.graphql")
+                .hasMessageContaining("operation 'audit'")
+                .hasMessageContaining("The source has no matching operation");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rpc", "package"})
+    void savedProtobufOperationRequiresTheSameWireIdentity(String changed) {
+        String proto = """
+                syntax = "proto3";
+                package payments;
+                option java_package = "com.example";
+                message Payment { string account = 1; }
+                service Payments { rpc Pay(Payment) returns (Payment); }
+                """;
+        var model = model(true, OperationProtocol.GRPC);
+        var source = SpecificationSource.builder().name("payments.proto").isMainSource(true).source(proto).build();
+        model.addProvidedSpecificationSource(source);
+        var metadata = new ObjectMapper().createObjectNode();
+        metadata.putObject("x-grpc").put("wireOperation", "payments.Payments.Pay");
+        var operation = Operation.builder().id("payment").name("Payments.Pay").method("Pay").path("com.example.Payments")
+                .specification(metadata).build();
+        model.addProvidedOperation(operation);
+        assertThat(extractor.resolve(operation).requestSchema().get("application/json").toString()).contains("account");
+
+        source.setSource("rpc".equals(changed) ? proto.replace("rpc Pay", "rpc pay")
+                : proto.replace("package payments", "package replacement"));
+
+        assertThatThrownBy(() -> extractor.resolve(operation)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("The source has no matching operation");
+    }
+
+    static Operation operation(boolean api, String source) {
+        SystemModel model = model(api, OperationProtocol.HTTP);
+        if (source != null) {
+            model.addProvidedSpecificationSource(SpecificationSource.builder()
+                    .name("openapi.yaml").isMainSource(true).source(source).build());
+        }
+        Operation operation = Operation.builder().id("create-payment").name("createPayment").path("/payments").method("POST").build();
+        model.addProvidedOperation(operation);
+        return operation;
+    }
+
+    @Test
+    void detailedDesignIncludesSchemasReadFromAnApiSource() {
+        SystemModel model = model(true, OperationProtocol.HTTP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("orders.yaml").isMainSource(true).source("""
+                openapi: 3.0.3
+                info: {title: Orders, version: '1.0'}
+                paths:
+                  /orders:
+                    post:
+                      operationId: createOrder
+                      requestBody:
+                        content:
+                          application/json:
+                            schema: {type: object, properties: {quantity: {type: integer}}}
+                      responses:
+                        '200':
+                          description: Order created
+                          content:
+                            application/json:
+                              schema: {type: object, properties: {orderId: {type: string}}}
+                """).build());
+        Operation operation = Operation.builder().id("create").name("createOrder").method("POST").path("/orders").build();
+        model.addProvidedOperation(operation);
+        OperationService operationService = mock(OperationService.class);
+        when(operationService.getOperationWithSchemas("create", false))
+                .thenAnswer(call -> new OperationService.OperationWithSchemas(operation, extractor.resolve(operation)));
+        var mapper = new ObjectMapper();
+        var utils = new ElementTemplateUtils(new JsonSchemaParser(mapper), operationService);
+        Map<String, Object> design = new HashMap<>();
+
+        utils.addJSONSchemas(Map.of(CamelOptions.OPERATION_ID, "create"), design);
+
+        JsonNode rendered = mapper.valueToTree(design);
+        assertThat(rendered.path("requestSchema").path("application/json").toString()).contains("quantity");
+        assertThat(rendered.path("responseSchema").path("200").path("application/json").toString()).contains("orderId");
+    }
+
+    static SystemModel model(boolean api, OperationProtocol protocol) {
+        SpecificationGroup group = SpecificationGroup.builder()
+                .id("payments").system(IntegrationSystem.builder().protocol(protocol).build()).build();
+        return SystemModel.builder().id("payments-v2").api(api).specificationGroup(group).build();
+    }
+}

@@ -1,0 +1,22 @@
+{
+  "operationId": "readRoot",
+  "path": "/root",
+  "method": "GET",
+  "typed": {
+    "type": "openapi",
+    "path": "/root",
+    "method": "get"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "az"
+    ],
+    "rejected": [
+      "bz",
+      "ab",
+      5
+    ]
+  }
+}

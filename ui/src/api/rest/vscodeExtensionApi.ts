@@ -97,6 +97,24 @@ export const STARTUP_EVENT = "startup";
 export const COMPARED_DOCUMENTS_REQUEST_EVENT = "comparedDocumentsRequest";
 export const isVsCode = isVsCodeWebview();
 
+function serializeSpecificationFiles(files: File[]): Promise<SerializedFile[]> {
+  const folderPrefix = files[0]?.webkitRelativePath?.match(/^[^/]+\//)?.[0];
+  const prefixLength =
+    folderPrefix &&
+    files.every((file) => file.webkitRelativePath?.startsWith(folderPrefix))
+      ? folderPrefix.length
+      : 0;
+  return Promise.all(
+    files.map(async (file) => ({
+      name: file.webkitRelativePath?.slice(prefixLength) || file.name,
+      size: file.size,
+      type: file.type,
+      lastModified: file.lastModified,
+      content: await file.arrayBuffer(),
+    })),
+  );
+}
+
 export class VSCodeExtensionApi implements Api {
   vscode: VSCodeApi<never>;
   responseResolvers: Record<string, MessageResolver> = {};
@@ -434,20 +452,10 @@ export class VSCodeExtensionApi implements Api {
     files: File[],
     systemId: string,
   ): Promise<ImportSpecificationResult> => {
-    const serializedFiles: SerializedFile[] = await Promise.all(
-      files.map(async (file) => ({
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        lastModified: file.lastModified,
-        content: await file.arrayBuffer(),
-      })),
-    );
-
     return <ImportSpecificationResult>(
       await this.sendMessageToExtension("importSpecification", {
         specificationGroupId,
-        files: serializedFiles,
+        files: await serializeSpecificationFiles(files),
         systemId,
       })
     ).payload;
@@ -469,22 +477,10 @@ export class VSCodeExtensionApi implements Api {
     files: File[],
     protocol?: string,
   ): Promise<ImportSpecificationResult> => {
-    const serializedFiles: SerializedFile[] = await Promise.all(
-      files.map(async (file) => {
-        return {
-          name: file.name,
-          size: file.size,
-          type: file.type,
-          lastModified: file.lastModified,
-          content: await file.arrayBuffer(),
-        };
-      }),
-    );
-
     const request: ImportSpecificationGroupRequest = {
       systemId,
       name,
-      files: serializedFiles,
+      files: await serializeSpecificationFiles(files),
       protocol,
     };
     return <ImportSpecificationResult>(
@@ -504,12 +500,12 @@ export class VSCodeExtensionApi implements Api {
 
   updateService = async (
     systemId: string,
-    service: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem> => {
     return <IntegrationSystem>(
       await this.sendMessageToExtension("updateService", {
         id: systemId,
-        service,
+        service: changes,
       })
     ).payload;
   };

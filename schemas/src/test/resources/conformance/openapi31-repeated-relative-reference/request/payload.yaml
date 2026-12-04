@@ -1,0 +1,4 @@
+type: object
+properties:
+  quantity31:
+    $ref: ./types/code.yaml

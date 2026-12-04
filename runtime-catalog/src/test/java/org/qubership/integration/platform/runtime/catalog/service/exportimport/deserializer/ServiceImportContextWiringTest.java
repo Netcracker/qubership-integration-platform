@@ -18,9 +18,11 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport.
 
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.IntegrationSystemDtoMapper;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SpecificationGroupDtoMapper;
@@ -49,6 +51,9 @@ class ServiceImportContextWiringTest {
             .withBean("defaultYamlMapper", YAMLMapper.class, YAMLMapper::new)
             .withBean(VersionsGetterService.class)
             .withBean(FileMigrationService.class)
+            .withBean(GraphqlSpecificationParser.class, () -> new GraphqlSpecificationParser(
+                    GraphQLCodegenConfiguration.graphqlParser(),
+                    GraphQLCodegenConfiguration.graphqlOperationParserOptions(), new YAMLMapper()))
             .withBean(IntegrationSystemReader.class)
             .withBean(ApplicationJsonSchemaProperties.class)
             .withBean(IntegrationSystemDtoMapper.class)

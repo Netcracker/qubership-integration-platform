@@ -58,12 +58,40 @@ describe("Test schemas over samples", () => {
       verbose: true,
       allErrors: true,
       discriminator: true,
-      keywords: ["subtype", "resourceType", "metaInfo"]
+      keywords: ["subtype", "resourceType", "metaInfo", "$refSchema"]
     });
     getSchemas()
       .map((document) => document.content)
       .map((content) => parseYaml(content))
       .forEach((sch) => ajv.addSchema(sch, sch["$id"]));
+  });
+
+  test("requires an address only for a manual environment", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment";
+    const environment = { id: "local", name: "Local" };
+    expect(ajv.validate(schema, environment)).toBe(false);
+    expect(ajv.errors?.map(({ params }) => params.missingProperty)).toEqual(["sourceType"]);
+    expect(ajv.validate(schema, { ...environment, sourceType: "MANUAL" })).toBe(false);
+    expect(ajv.errors).toContainEqual(expect.objectContaining({ params: { missingProperty: "address" } }));
+    expect(ajv.validate(schema, { ...environment, sourceType: "MAAS_BY_CLASSIFIER" })).toBe(true);
+  });
+
+  test.each([
+    { type: "openapi", id: "get-order", path: "/orders", method: "get" },
+    { type: "graphql", id: "get-order", name: "order", operationType: "query" },
+  ])("reports only the missing format for a $type operation", (operation) => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const document = {
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: { specifications: [{ filePath: "orders.yaml" }], operations: [operation] },
+    };
+
+    expect(ajv.validate(schema, document)).toBe(false);
+    expect(ajv.errors?.map(({ keyword, instancePath, params }) => ({ keyword, instancePath, params }))).toEqual([
+      { keyword: "required", instancePath: "/content", params: { missingProperty: "specificationType" } },
+    ]);
   });
 
   test.each(
