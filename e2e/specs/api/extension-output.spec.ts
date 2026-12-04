@@ -45,6 +45,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import type { APIResponse } from "@playwright/test";
+import { currentMigrationVersions, floorKey } from "../../fixtures/archives/frozen.js";
 import type { Catalog } from "../../support/catalog.js";
 import { importChainArchive } from "../../support/chain-import.js";
 import { test, expect } from "../../support/fixtures.js";
@@ -515,7 +516,12 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
           if (file.includes("/resources/")) {
             expect(text, file).toBe(saved);
           } else {
-            expect(yaml.load(text), file).toEqual(yaml.load(saved));
+            const expected = yaml.load(saved);
+            if (file === serviceFile(serviceId)) {
+              const service = expected as { content: { migrations: string } };
+              service.content.migrations = floorKey(currentMigrationVersions("service"));
+            }
+            expect(yaml.load(text), file).toEqual(expected);
           }
         }
       });

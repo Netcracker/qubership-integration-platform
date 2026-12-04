@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
+import { currentMigrationVersions, floorKey } from "../../fixtures/archives/frozen.js";
 import { SCHEMA_BASE_URL } from "../../registry/discriminators.js";
 import { test, expect } from "../../support/fixtures.js";
 import { leftBehind } from "../../support/teardown.js";
@@ -130,7 +131,8 @@ test.describe("service round trip", { tag: ["@catalog"] }, () => {
         if (entry.endsWith(".service.qip.yaml")) {
           const { integrationSystemType, ...kept } = content;
           expect(doc, entry).toEqual({
-            id, name, $schema: `${SCHEMA_BASE_URL}${integrationSystemType?.toLowerCase()}-service`, content: kept,
+            id, name, $schema: `${SCHEMA_BASE_URL}${integrationSystemType?.toLowerCase()}-service`,
+            content: { ...kept, migrations: floorKey(currentMigrationVersions("service")) },
           });
         } else if (entry.endsWith(".specification-group.qip.yaml")) {
           const serviceId = content.parentId!;
