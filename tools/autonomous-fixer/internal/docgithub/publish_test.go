@@ -20,6 +20,8 @@ import (
 )
 
 type publicationAPI struct {
+	reviewRequests, reviewFailure                    int
+	reviewed                                         bool
 	disableDocs                                      bool
 	defaultBranch                                    string
 	markDoneOnClose                                  bool
@@ -156,6 +158,8 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			branch = "main"
 		}
 		write(map[string]string{"full_name": a.plan.Repository, "default_branch": branch})
+	case path == "/actions/variables/AGENT_DOCS_REVIEWER":
+		write(map[string]string{"value": "kitsuldaniil"})
 	case path == "/actions/variables/AGENT_DOCS_ENABLED":
 		value := "true"
 		if a.disableDocs {
@@ -265,6 +269,24 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]string{"sha": strings.Repeat("c", 40)})
 	case path == "/git/commits" && r.Method == "POST":
 		write(map[string]string{"sha": strings.Repeat("d", 40)})
+	case path == "/pulls/3/reviews":
+		if a.reviewed {
+			write([]any{map[string]any{"state": "APPROVED", "submitted_at": "2026-12-01T12:00:00Z", "user": map[string]string{"login": "KitsulDaniil"}}})
+		} else {
+			write([]any{})
+		}
+	case path == "/pulls/3/requested_reviewers" && r.Method == "POST":
+		var body struct{ Reviewers []string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Reviewers) != 1 || body.Reviewers[0] != "kitsuldaniil" {
+			w.WriteHeader(400)
+			return
+		}
+		a.reviewRequests++
+		if a.reviewFailure != 0 {
+			w.WriteHeader(a.reviewFailure)
+			return
+		}
+		write(a.pr)
 	case path == "/pulls/3/files":
 		write(a.prFiles)
 		if a.changeHeadDuringFiles {
@@ -326,7 +348,7 @@ func TestPublishNoChangeIsIdempotentForClosedIssue(t *testing.T) {
 			t.Fatal(result, e)
 		}
 	}
-	if a.commentCreates != 1 || a.prCreates != 0 || a.closeCalls != 0 || a.doneCalls != 1 || a.project != "DONE" {
+	if a.commentCreates != 1 || a.prCreates != 0 || a.closeCalls != 0 || a.doneCalls != 1 || a.reviewRequests != 0 || a.project != "DONE" {
 		t.Fatalf("%+v", a)
 	}
 	const signature = "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.0042</sub>"
@@ -777,6 +799,9 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	if a.prCreates != 1 || a.doneCalls != 0 || a.closeCalls != 0 {
 		t.Fatal("PR was duplicated or task completed before merge")
 	}
+	if a.reviewRequests != 1 {
+		t.Fatalf("review requests = %d, want 1", a.reviewRequests)
+	}
 	prBody := a.pr.Body
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
 	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 {
@@ -794,6 +819,37 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	}
 	if a.doneCalls != 1 || a.pr.Body != prBody || strings.Contains(a.comments[0].Body, "<sub>🤖") {
 		t.Fatal("merge completion repeated the signature or updated the PR")
+	}
+}
+
+func TestReconcileRecoversReviewRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		pending, reviewed bool
+		want              int
+	}{
+		{"retry rejected request", false, false, 2},
+		{"request already pending", true, false, 1},
+		{"review already submitted", false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, run, _ := publicationFixture(t, true)
+			c, api := apiFixture(t, plan)
+			options := PublishOptions{Actor: "alice", Apply: true}
+			api.reviewFailure = http.StatusForbidden
+			if _, err := Publish(t.Context(), c, plan, run, options); err == nil || !strings.Contains(err.Error(), "request documentation review on PR #3") {
+				t.Fatalf("publish error = %v", err)
+			}
+			api.reviewFailure = 0
+			if tc.pending {
+				api.pr.RequestedReviewers = []fixer.GitHubUser{{Login: "KitsulDaniil"}}
+			}
+			api.reviewed = tc.reviewed
+			state, err := Reconcile(t.Context(), c, plan, options)
+			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.prCreates != 1 || api.doneCalls != 0 {
+				t.Fatalf("status=%s requests=%d PRs=%d completions=%d err=%v", state.Status, api.reviewRequests, api.prCreates, api.doneCalls, err)
+			}
+		})
 	}
 }
 
@@ -871,7 +927,7 @@ func TestDryRunAndClosedUnmergedPR(t *testing.T) {
 	plan, run, _ := publicationFixture(t, true)
 	c, a := apiFixture(t, plan)
 	result, e := Publish(context.Background(), c, plan, run, PublishOptions{})
-	if e != nil || result.Applied || a.commentCreates != 0 {
+	if e != nil || result.Applied || a.commentCreates != 0 || a.reviewRequests != 0 {
 		t.Fatal(result, e)
 	}
 	if _, e = Publish(context.Background(), c, plan, run, PublishOptions{Actor: "alice", Apply: true}); e != nil {

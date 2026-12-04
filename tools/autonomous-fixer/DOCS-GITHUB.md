@@ -18,6 +18,7 @@ Configure these settings in the repository's Actions variables and secrets.
 
 | Repository variable | Value |
 | --- | --- |
+| `AGENT_DOCS_REVIEWER` | Optional GitHub login to request a review from when the agent opens a draft documentation PR. The reviewer must have access to the repository. |
 | `AGENT_DOCS_ENABLED` | Set to `true` to enable the workflow. |
 | `AGENT_DOCS_PROJECT_NUMBER` | The number of the project linked to the issue. Defaults to `12`. |
 | `AGENT_DOCS_PUBLISHER_LOGIN` | Publisher login for the single-PAT and GitHub App configurations. |
