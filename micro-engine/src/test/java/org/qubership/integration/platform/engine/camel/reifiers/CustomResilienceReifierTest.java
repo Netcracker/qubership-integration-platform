@@ -1,12 +1,15 @@
 package org.qubership.integration.platform.engine.camel.reifiers;
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.circuitbreaker.event.CircuitBreakerEvent;
 import io.github.resilience4j.core.EventConsumer;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Route;
+import org.apache.camel.TypeConverter;
 import org.apache.camel.component.resilience4j.ResilienceProcessor;
 import org.apache.camel.model.CircuitBreakerDefinition;
+import org.apache.camel.model.Resilience4jConfigurationDefinition;
 import org.apache.camel.spi.Registry;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
@@ -20,6 +23,7 @@ import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePr
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -35,6 +39,60 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameUtils.ReplaceCamelCase.class)
 class CustomResilienceReifierTest {
+
+    @Test
+    void shouldPreserveCamelDefaultWaitDurationWhenConfigurationIsOmitted() throws Exception {
+        CircuitBreakerDefinition definition = new CircuitBreakerDefinition();
+        definition.setResilience4jConfiguration(new Resilience4jConfigurationDefinition(definition));
+        CustomResilienceReifier reifier = reifierWithDefinition(definition);
+        CircuitBreakerConfig camelDefaults = CircuitBreakerConfig.custom()
+                .waitDurationInOpenState(Duration.ofMillis(60_000))
+                .slowCallDurationThreshold(Duration.ofMillis(60_000))
+                .build();
+        ResilienceProcessor processor = new ResilienceProcessor(camelDefaults, null, null, null, null, false, null, null);
+
+        CircuitBreakerConfig actual = reifier.getCircuitBreakerConfig(processor);
+
+        assertEquals(60_000L, actual.getWaitIntervalFunctionInOpenState().apply(1));
+        assertEquals(Duration.ofSeconds(60), actual.getSlowCallDurationThreshold());
+    }
+
+    @Test
+    void shouldConvertConfiguredDurationsFromSeconds() throws Exception {
+        CircuitBreakerDefinition definition = definition();
+        definition.getResilience4jConfiguration().waitDurationInOpenState("60");
+        definition.getResilience4jConfiguration().slowCallDurationThreshold("60");
+        CustomResilienceReifier reifier = reifierWithDefinition(definition);
+        CircuitBreakerConfig camelDefaults = CircuitBreakerConfig.custom()
+                .waitDurationInOpenState(Duration.ofMillis(60))
+                .slowCallDurationThreshold(Duration.ofMillis(60))
+                .build();
+        ResilienceProcessor processor = new ResilienceProcessor(camelDefaults, null, null, null, null, false, null, null);
+
+        CircuitBreakerConfig actual = reifier.getCircuitBreakerConfig(processor);
+
+        assertEquals(60_000L, actual.getWaitIntervalFunctionInOpenState().apply(1));
+        assertEquals(Duration.ofSeconds(60), actual.getSlowCallDurationThreshold());
+    }
+
+    private static CircuitBreakerDefinition definition() {
+        CircuitBreakerDefinition definition = new CircuitBreakerDefinition();
+        definition.setResilience4jConfiguration(new Resilience4jConfigurationDefinition(definition));
+        return definition;
+    }
+
+    private static CustomResilienceReifier reifierWithDefinition(CircuitBreakerDefinition definition) throws Exception {
+        Route route = mock(Route.class);
+        CamelContext camelContext = mock(CamelContext.class);
+        if (definition.getResilience4jConfiguration().getSlowCallDurationThreshold() != null) {
+            TypeConverter typeConverter = mock(TypeConverter.class);
+            when(route.getCamelContext()).thenReturn(camelContext);
+            when(camelContext.getTypeConverter()).thenReturn(typeConverter);
+            when(camelContext.resolvePropertyPlaceholders("60")).thenReturn("60");
+            when(typeConverter.mandatoryConvertTo(Long.class, "60")).thenReturn(60L);
+        }
+        return new CustomResilienceReifier(route, definition);
+    }
 
     @Test
     void shouldReturnWarnWhenMetadataMissing() throws Exception {
