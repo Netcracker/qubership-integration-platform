@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-location", value = "/tmp/truststore/defaulttruststore.jks")
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-password", value = "qwerty123")
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-type", value = "JKS")
-@TestConfigProperty(key = "camel.component.kafka.legacy-header-names", value = "kafka.KEY,kafka.TOPIC")
+@TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = "kafka.KEY,kafka.TOPIC")
 class KafkaCustomComponentCustomizerProducerTest {
 
     @Inject
