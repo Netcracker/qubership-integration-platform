@@ -22,7 +22,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.mockito.ArgumentCaptor;
 import org.qubership.integration.platform.chain.model.ImportEnvironment;
 import org.qubership.integration.platform.chain.model.ImportSpecificationGroup;
 import org.qubership.integration.platform.chain.model.ImportSystem;
@@ -31,19 +30,19 @@ import org.qubership.integration.platform.io.model.exportimport.system.Integrati
 import org.qubership.integration.platform.io.model.exportimport.system.IntegrationSystemType;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
+import org.qubership.integration.platform.io.readers.migrations.system.V101ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
+import org.qubership.integration.platform.io.readers.migrations.versions.strategies.MigrationFieldStrategy;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class IntegrationSystemReaderTest {
@@ -58,7 +57,6 @@ class IntegrationSystemReaderTest {
     void setUp() throws Exception {
         // Migration is exercised by its own tests; here it passes the document through unchanged.
         fileMigrationService = mock(FileMigrationService.class);
-        when(fileMigrationService.migrate(anyString(), any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(fileMigrationService.migrate(any(ObjectNode.class), any())).thenAnswer(invocation -> invocation.getArgument(0));
         VersionsGetterService versionsGetterService = mock(VersionsGetterService.class);
 
@@ -108,9 +106,9 @@ class IntegrationSystemReaderTest {
         assertEquals(java.util.List.of("prod"), result.getLabels());
     }
 
-    @DisplayName("read leaves a separate group file unversioned when the system file has no migration metadata")
+    @DisplayName("read migrates a flat group file without a migration marker")
     @Test
-    void leavesSeparateFileUnversionedWithoutSystemMetadata() throws Exception {
+    void migratesFlatGroupWithoutMigrationMarker() throws Exception {
         Path systemFile = serviceDir.resolve("sys-3.service.qip.yaml");
         Files.writeString(systemFile, """
                 id: sys-3
@@ -124,11 +122,16 @@ class IntegrationSystemReaderTest {
                 parentId: sys-3
                 """);
 
-        reader.read(systemFile.toFile());
+        YAMLMapper mapper = new YAMLMapper();
+        VersionsGetterService versions = new VersionsGetterService(List.of(new MigrationFieldStrategy()));
+        IntegrationSystemReader legacyReader = new IntegrationSystemReader(mapper,
+                new FileMigrationService(mapper, versions, List.of()), versions,
+                List.of(new V101ServiceImportFileMigration()));
 
-        ArgumentCaptor<ObjectNode> migrated = ArgumentCaptor.forClass(ObjectNode.class);
-        verify(fileMigrationService).migrate(migrated.capture(), any());
-        assertFalse(migrated.getValue().has("migrations"));
+        ImportSystem result = legacyReader.read(systemFile.toFile());
+
+        assertEquals("group-1", result.getSpecificationGroups().getFirst().getId());
+        assertEquals("sys-3", result.getSpecificationGroups().getFirst().getParentId());
     }
 
     @DisplayName("read binds current-format group and specification files from text, keeping unquoted number-like strings")

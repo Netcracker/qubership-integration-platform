@@ -17,6 +17,7 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.deserializer;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +74,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -290,42 +292,47 @@ class ServiceDeserializerTest {
 
     @ParameterizedTest
     @EnumSource(IntegrationSystemType.class)
-    void ordinaryExportKeepsAnApiAndASourcelessSpecificationInOneGroup(
+    void ordinaryExportRejectsTheWholeServiceWhenASelectedVersionHasNoSource(
             IntegrationSystemType type, @TempDir Path archiveDir) throws Exception {
         IntegrationSystem system = buildSystemGraph();
         system.setIntegrationSystemType(type);
         SpecificationGroup group = system.getSpecificationGroups().getFirst();
+        group.getSystemModels().getFirst().setApi(true);
         SystemModel historical = addSourcelessModel(group);
 
-        Path serviceFile = unpackSystem(system, archiveDir, false);
-        Path directory = serviceFile.getParent();
-        JsonNode service = yamlMapper.readTree(serviceFile.toFile());
-        JsonNode exportedGroup = yamlMapper.readTree(directory.resolve(GROUP_ID + ".api-group.cip.yaml").toFile());
-        JsonNode api = yamlMapper.readTree(directory.resolve(MODEL_ID + ".api.cip.yaml").toFile());
-        JsonNode specification = yamlMapper.readTree(directory.resolve(historical.getId() + ".specification.cip.yaml").toFile());
+        assertThatThrownBy(() -> unpackSystem(system, archiveDir, false))
+                .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, historical.getId(), "source", "CIP_EXPORT_LEGACY_FORMAT=true");
+        try (var files = Files.list(archiveDir)) {
+            assertEquals(0, files.count());
+        }
 
+        Path serviceFile = unpackSystem(system, archiveDir, false, Set.of(MODEL_ID));
+        JsonNode service = yamlMapper.readTree(serviceFile.toFile());
+        JsonNode exportedGroup = yamlMapper.readTree(serviceFile.resolveSibling(GROUP_ID + ".api-group.cip.yaml").toFile());
+        JsonNode api = yamlMapper.readTree(serviceFile.resolveSibling(MODEL_ID + ".api.cip.yaml").toFile());
         assertTrue(service.path("$schema").asText().endsWith(type.name().toLowerCase(Locale.ROOT) + "-service"));
+        assertTrue(service.at("/content/migrations").asText().contains("103"));
         assertFalse(service.path("content").has("integrationSystemType"));
         assertEquals(MODEL_ID, exportedGroup.at("/content/apis/0").asText());
         assertEquals(1, exportedGroup.at("/content/apis").size());
         assertFalse(api.path("content").has("parentId"));
         assertEquals("source-model-1/main.wsdl", api.at("/content/specifications/0/filePath").asText());
-        assertEquals(GROUP_ID, specification.at("/content/parentId").asText());
-        assertEquals(yamlMapper.createObjectNode(), specification.at("/content/operations/0/requestSchema"));
-        assertEquals("object", specification.at("/content/operations/0/responseSchemas/200/type").asText());
 
-        assertEquals(Map.of(MODEL_ID, GROUP_ID), deserializer.readApiOwners(serviceFile.toFile(), SYSTEM_ID));
         IntegrationSystem restored = deserializer.deserializeSystem(serviceFile.toFile());
         assertEquals(type, restored.getIntegrationSystemType());
-        List<SystemModel> versions = restored.getSpecificationGroups().getFirst().getSystemModels();
-        assertEquals(2, versions.size());
-        SystemModel newApi = versions.stream().filter(SystemModel::isApi).findFirst().orElseThrow();
-        assertEquals(MODEL_ID, newApi.getId());
-        assertEquals("model-1-createPayment", newApi.getOperations().getFirst().getId());
-        SystemModel oldSpec = versions.stream().filter(version -> !version.isApi()).findFirst().orElseThrow();
-        assertEquals("historical-operation", oldSpec.getOperations().getFirst().getId());
-        assertEquals(Map.of(), oldSpec.getOperations().getFirst().getRequestSchema());
-        assertEquals(historical.getOperations().getFirst().getResponseSchemas(), oldSpec.getOperations().getFirst().getResponseSchemas());
+        SystemModel restoredApi = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        assertTrue(restoredApi.isApi());
+        assertEquals(MODEL_ID, restoredApi.getId());
+        assertEquals("model-1-createPayment", restoredApi.getOperations().getFirst().getId());
+    }
+
+    @Test
+    void ordinaryExportRejectsMetamodel() {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.METAMODEL);
+
+        assertThatThrownBy(() -> serializer.serialize(system))
+                .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, MODEL_ID, "METAMODEL", "CIP_EXPORT_LEGACY_FORMAT=true");
     }
 
     @Test
@@ -355,16 +362,15 @@ class ServiceDeserializerTest {
     }
 
     @Test
-    void ambiguousHistoricalWsdlKeepsItsSpecificationDocument() {
+    void ordinaryExportRejectsAmbiguousHistoricalWsdlBinding() {
         SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
         Operation saved = model.getOperations().getFirst();
         saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
         when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
                 wsdlCandidate("First", Map.of(), Map.of()), wsdlCandidate("Second", Map.of(), Map.of())));
 
-        JsonNode content = serializer.serialize(model).getObjectNode().path("content");
-        assertEquals(GROUP_ID, content.path("parentId").asText());
-        assertEquals(saved.getName(), content.at("/operations/0/specification/operationId").asText());
+        assertThatThrownBy(() -> serializer.serialize(model))
+                .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, MODEL_ID, "WSDL binding", "CIP_EXPORT_LEGACY_FORMAT=true");
     }
 
     @Test
@@ -400,16 +406,15 @@ class ServiceDeserializerTest {
     }
 
     @Test
-    void unreadableHistoricalWsdlKeepsTheSavedOperation() {
+    void ordinaryExportRejectsUnreadableHistoricalWsdl() {
         SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
         Operation saved = model.getOperations().getFirst();
         saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
         when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources()))
                 .thenThrow(new SpecificationImportException("Invalid WSDL"));
 
-        JsonNode content = serializer.serialize(model).getObjectNode().path("content");
-        assertEquals(saved.getId(), content.at("/operations/0/id").asText());
-        assertEquals(GROUP_ID, content.path("parentId").asText());
+        assertThatThrownBy(() -> serializer.serialize(model))
+                .hasMessageContainingAll(MODEL_ID, saved.getId(), "WSDL binding");
     }
 
     @Test
@@ -431,7 +436,7 @@ class ServiceDeserializerTest {
         SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
         model.setApi(true);
         model.getSpecificationSources().clear();
-        assertThatThrownBy(() -> serializer.serialize(model)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> serializer.serialize(model))
                 .hasMessageContaining(MODEL_ID);
     }
 
@@ -558,6 +563,44 @@ class ServiceDeserializerTest {
         SystemModel restoredSpecification = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst();
         assertFalse(restoredSpecification.isApi());
         assertEquals(Map.of("application/json", request), restoredSpecification.getOperations().getFirst().getRequestSchema());
+    }
+
+    @Test
+    void legacyExportRejectsAnApiWhoseOperationSchemasCannotBeDerived(@TempDir Path archiveDir) {
+        IntegrationSystem system = buildSystemGraph();
+        SystemModel api = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        api.setApi(true);
+        when(schemaExtractor.resolveAll(api)).thenReturn(Map.of());
+
+        assertThatThrownBy(() -> unpackSystem(system, archiveDir, true))
+                .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, MODEL_ID, api.getOperations().getFirst().getId());
+    }
+
+    @Test
+    void legacyExportUsesResolvedOpenApiReferencesAndKeepsEditedMetadata(@TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        SystemModel api = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        api.setApi(true);
+        Operation operation = api.getOperations().getFirst();
+        ObjectNode stored = yamlMapper.createObjectNode().put("summary", "Edited summary");
+        stored.putArray("parameters").addObject().putObject("schema").put("$ref", "#/components/schemas/code_2");
+        ((ArrayNode) stored.get("parameters")).addObject().putObject("schema").put("$ref", "#/components/schemas/Edited");
+        stored.putObject("x-example").put("$ref", "#/components/schemas/code_2");
+        operation.setSpecification(stored);
+        ObjectNode resolved = stored.deepCopy().put("summary", "Original summary");
+        resolved.putObject("x-example").put("$ref", "#/components/schemas/code_1");
+        ((ObjectNode) resolved.at("/parameters/1/schema")).put("$ref", "#/components/schemas/Original");
+        ((ObjectNode) resolved.at("/parameters/0/schema")).put("$ref", "#/components/schemas/code_1");
+        when(schemaExtractor.resolveAll(api)).thenReturn(Map.of(operation.getId(),
+                new OperationSchemaExtractor.Schemas(resolved, Map.of(), Map.of())));
+
+        Path file = unpackSystem(system, archiveDir, true).resolveSibling("specification-" + MODEL_ID + ".yaml");
+        JsonNode fragment = yamlMapper.readTree(file.toFile()).at("/operations/0/specification");
+        assertEquals("#/components/schemas/code_1", fragment.at("/parameters/0/schema/$ref").asText());
+        assertEquals("#/components/schemas/Edited", fragment.at("/parameters/1/schema/$ref").asText());
+        assertEquals("Edited summary", fragment.path("summary").asText());
+        assertEquals("#/components/schemas/code_2", fragment.at("/x-example/$ref").asText());
     }
 
     @ParameterizedTest
@@ -687,10 +730,14 @@ class ServiceDeserializerTest {
     }
 
     private Path unpackSystem(IntegrationSystem system, Path archiveDir, boolean legacy) throws Exception {
+        return unpackSystem(system, archiveDir, legacy, null);
+    }
+
+    private Path unpackSystem(IntegrationSystem system, Path archiveDir, boolean legacy, Set<String> selectedVersions) throws Exception {
         ReflectionTestUtils.setField(fileMigrationService, "isLegacyExport", legacy);
         ExportableObjectWriterVisitor visitor = new ExportableObjectWriterVisitor(yamlMapper);
         ReflectionTestUtils.setField(visitor, "isLegacyExport", legacy);
-        byte[] zip = new ArchiveWriter(visitor).writeArchive(List.of(serializer.serialize(system)));
+        byte[] zip = new ArchiveWriter(visitor).writeArchive(List.of(serializer.serialize(system, selectedVersions, legacy)));
         List<File> files = ExportImportUtils.extractSystemsFromZip(
                 new ByteArrayInputStream(zip), archiveDir.toString(), SERVICE_YAML_NAME_POSTFIX);
         assertEquals(1, files.size());
@@ -777,24 +824,21 @@ class ServiceDeserializerTest {
     private File writeArchive(IntegrationSystem system, Path archiveDir) throws Exception {
         ExportedIntegrationSystem exportedSystem = (ExportedIntegrationSystem) serializer.serialize(system);
 
-        Path serviceFile = archiveDir.resolve(
-                ExportImportUtils.generateMainSystemFileExportName(exportedSystem.getId(), false));
+        Path serviceFile = archiveDir.resolve(exportedSystem.getFileName());
         writeYaml(serviceFile, exportedSystem);
 
         for (ExportedSpecificationGroup exportedGroup : exportedSystem.getSpecificationGroups()) {
-            Path groupFile = archiveDir.resolve(
-                    ExportImportUtils.generateSpecificationGroupFileExportName(exportedGroup.getId(), false));
+            Path groupFile = archiveDir.resolve(exportedGroup.getFileName());
             writeYaml(groupFile, exportedGroup);
 
             for (ExportedSpecification exportedSpecification : exportedGroup.getSpecifications()) {
-                Path specFile = archiveDir.resolve(ExportImportUtils.generateSpecificationFileExportName(
-                        exportedSpecification.getId(), false));
+                Path specFile = archiveDir.resolve(exportedSpecification.getFileName());
                 writeYaml(specFile, exportedSpecification);
 
                 for (ExportedSpecificationSource source : exportedSpecification.getSpecificationSources()) {
                     Path target = FALLBACK_SOURCE_NAME.equals(fileNameOf(source.getName()))
-                            ? archiveDir.resolve(RESOURCES_FOLDER_PREFIX + source.getName())
-                            : archiveDir.resolve(source.getName());
+                            ? archiveDir.resolve(source.getName())
+                            : archiveDir.resolve(source.getName().substring(RESOURCES_FOLDER_PREFIX.length()));
                     writeFile(target, source.getSource());
                 }
             }

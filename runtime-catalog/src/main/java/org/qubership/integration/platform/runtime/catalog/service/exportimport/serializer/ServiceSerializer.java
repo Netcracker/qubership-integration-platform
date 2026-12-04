@@ -16,19 +16,17 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.io.model.exportimport.system.IntegrationSystemDto;
-import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
-import org.qubership.integration.platform.io.model.exportimport.system.SpecificationGroupDto;
-import org.qubership.integration.platform.io.model.exportimport.system.SystemModelDto;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
-import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
-import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
+import org.qubership.integration.platform.io.readers.migrations.system.ServiceDocuments;
+import org.qubership.integration.platform.io.readers.migrations.system.ServiceFormatException;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileRevert;
+import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
+import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -36,7 +34,6 @@ import org.qubership.integration.platform.runtime.catalog.model.system.exportimp
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.*;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.IntegrationSystemDtoMapper;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SpecificationGroupDtoMapper;
-import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SystemEntitySeam;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SystemModelDtoMapper;
 import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.parsers.OperationIds;
@@ -54,7 +51,9 @@ import java.util.Set;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
-import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.*;
+import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
+import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
+import static org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration.RETRY_IN_LEGACY_FORMAT;
 
 @Component
 @Slf4j
@@ -91,78 +90,118 @@ public class ServiceSerializer {
     }
 
     public ExportedSystemObject serialize(IntegrationSystem system) {
-        IntegrationSystemDto integrationSystemDto = integrationSystemDtoMapper.toExternalEntity(system);
-        ObjectNode systemNode = yamlMapper.valueToTree(integrationSystemDto);
-        if (!fileMigrationService.isLegacyExport() && system.getIntegrationSystemType() != null) {
-            String kind = serviceKind(SystemEntitySeam.toModelType(system.getIntegrationSystemType()));
-            systemNode.put(SCHEMA, schema(kind));
-            ((ObjectNode) systemNode.path(CONTENT)).remove("integrationSystemType");
-        }
-        systemNode = fileMigrationService.revertMigrationIfNeeded(systemNode);
-
-        Map<String, String> exportedSources = new HashMap<>();
-        List<ExportedSpecificationGroup> exportedSpecificationGroups = system.getSpecificationGroups()
-                .stream()
-                .map(group -> serialize(group, exportedSources))
-                .toList();
-
-        return new ExportedIntegrationSystem(system.getId(), systemNode, exportedSpecificationGroups);
+        return serialize(system, null, fileMigrationService.isLegacyExport());
     }
 
-    public ExportedSpecificationGroup serialize(SpecificationGroup specificationGroup) {
-        return serialize(specificationGroup, new HashMap<>());
-    }
-
-    private ExportedSpecificationGroup serialize(SpecificationGroup specificationGroup, Map<String, String> exportedSources) {
-        SpecificationGroupDto dto = specificationGroupDtoMapper.toExternalEntity(specificationGroup);
-        ObjectNode node = yamlMapper.valueToTree(dto);
-
-        List<ExportedSpecification> exportedSpecifications = specificationGroup.getSystemModels()
-                .stream()
-                .map(model -> serialize(model, exportedSources))
-                .toList();
-        if (!fileMigrationService.isLegacyExport()) {
-            node.put(SCHEMA, schema(API_GROUP));
-            ArrayNode apiIds = ((ObjectNode) node.path(CONTENT)).putArray(APIS);
-            exportedSpecifications.stream().filter(specification -> hasSchema(specification.getObjectNode(), API))
-                    .map(ExportedSpecification::getId).forEach(apiIds::add);
-        }
-        return new ExportedSpecificationGroup(
-                specificationGroup.getId(), fileMigrationService.revertMigrationIfNeeded(node), exportedSpecifications);
-    }
-
-    public ExportedSpecification serialize(SystemModel specification) {
-        return serialize(specification, new HashMap<>());
-    }
-
-    private ExportedSpecification serialize(SystemModel specification, Map<String, String> exportedSources) {
-        SystemModelDto dto = systemModelDtoMapper.toExternalEntity(specification);
-        ObjectNode node = yamlMapper.valueToTree(dto);
-        OperationProtocol protocol = specification.getSpecificationGroup().getSystem().getProtocol();
-        String specificationType = specificationType(SystemEntitySeam.toModelProtocol(protocol));
-        if (fileMigrationService.isLegacyExport()) {
-            restoreLegacySchemas(node, specification);
-            node = fileMigrationService.revertMigrationIfNeeded(node);
-        } else if (specificationType != null && (specification.isApi() || hasSources(specification))) {
-            if (specification.getSpecificationSources().isEmpty()) {
-                throw new IllegalArgumentException("API " + specification.getId() + " has no source files");
+    public ExportedSystemObject serialize(IntegrationSystem system, Set<String> selectedVersionIds, boolean legacy) {
+        Map<String, String> resources = new HashMap<>();
+        List<ObjectNode> groups = new ArrayList<>();
+        List<ObjectNode> versions = new ArrayList<>();
+        for (SpecificationGroup group : system.getSpecificationGroups()) {
+            List<SystemModel> selected = group.getSystemModels().stream()
+                    .filter(model -> selectedVersionIds == null || selectedVersionIds.contains(model.getId())).toList();
+            if (selectedVersionIds != null && selected.isEmpty()) {
+                continue;
             }
-            toApiDocument(node, specificationType, specification.getSpecificationSources());
+            groups.add(yamlMapper.valueToTree(specificationGroupDtoMapper.toExternalEntity(group)));
+            for (SystemModel model : selected) {
+                versions.add(prepareVersion(model, legacy, resources));
+            }
         }
 
-        List<ExportedSpecificationSource> exportedSpecificationSources = new ArrayList<>();
-        for (SpecificationSource source : specification.getSpecificationSources()) {
+        ObjectNode service = yamlMapper.valueToTree(integrationSystemDtoMapper.toExternalEntity(system));
+        ServiceDocuments documents = new ServiceDocuments(service, groups, versions, resources);
+        if (legacy) {
+            documents = new V103ServiceFileRevert(fileMigrationService).revert(documents);
+        } else {
+            new V103ServiceFileMigration(yamlMapper).migrate(documents);
+        }
+        return toExportedSystem(documents, legacy);
+    }
+
+    public ExportedSpecification serialize(SystemModel model) {
+        IntegrationSystem system = model.getSpecificationGroup().getSystem();
+        ExportedIntegrationSystem exported = (ExportedIntegrationSystem) serialize(
+                system, Set.of(model.getId()), fileMigrationService.isLegacyExport());
+        return exported.getSpecificationGroups().getFirst().getSpecifications().getFirst();
+    }
+
+    private ObjectNode prepareVersion(SystemModel model, boolean legacy, Map<String, String> resources) {
+        ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
+        if (legacy && model.isApi()) {
+            restoreLegacySchemas(node, model);
+        } else if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
+                && hasSources(model)) {
+            restoreWsdlBindings(node, model);
+        }
+        for (SpecificationSource source : model.getSpecificationSources()) {
+            if (source.getSource() == null) {
+                if (!legacy) {
+                    SpecificationGroup group = model.getSpecificationGroup();
+                    throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                            "Missing source file " + source.getName(), RETRY_IN_LEGACY_FORMAT);
+                }
+                continue;
+            }
             String path = ExportImportUtils.getFullSpecificationFileName(source).replace('\\', '/');
-            String content = source.getSource();
-            String previous = content == null ? null : exportedSources.putIfAbsent(path, content);
-            if (previous == null) {
-                exportedSpecificationSources.add(new ExportedSpecificationSource(source.getId(), content, path));
-            } else if (!previous.equals(content)) {
+            String previous = resources.putIfAbsent(path, source.getSource());
+            if (previous != null && !previous.equals(source.getSource())) {
                 throw new IllegalArgumentException("Different API sources use the same archive path '" + path + "'");
             }
         }
+        for (JsonNode resource : node.path(CONTENT).path(SPECIFICATION_SOURCES)) {
+            ObjectNode source = (ObjectNode) resource;
+            source.put("fileName", source.path("fileName").asText().replace('\\', '/'));
+        }
+        return node;
+    }
 
-        return new ExportedSpecification(specification.getId(), node, exportedSpecificationSources);
+    private ExportedIntegrationSystem toExportedSystem(ServiceDocuments documents, boolean legacy) {
+        String parentPath = legacy ? "/" + PARENT_ID : "/" + CONTENT + "/" + APIS;
+        Map<String, List<ObjectNode>> versionsByGroup = new HashMap<>();
+        if (legacy) {
+            for (ObjectNode version : documents.versions()) {
+                versionsByGroup.computeIfAbsent(version.at(parentPath).asText(), ignored -> new ArrayList<>()).add(version);
+            }
+        } else {
+            Map<String, ObjectNode> versionsById = new HashMap<>();
+            documents.versions().forEach(version -> versionsById.put(version.path(ID).asText(), version));
+            for (ObjectNode group : documents.groups()) {
+                List<ObjectNode> versions = new ArrayList<>();
+                group.at(parentPath).forEach(id -> versions.add(versionsById.get(id.asText())));
+                versionsByGroup.put(group.path(ID).asText(), versions);
+            }
+        }
+        Set<String> writtenResources = new HashSet<>();
+        List<ExportedSpecificationGroup> groups = documents.groups().stream().map(group -> {
+            String id = group.path(ID).asText();
+            List<ExportedSpecification> versions = versionsByGroup.getOrDefault(id, List.of()).stream()
+                    .map(version -> toExportedVersion(documents, version, legacy, writtenResources)).toList();
+            String name = legacy ? ServiceFileUtil.generateSpecificationGroupFileExportName(id, true)
+                    : ServiceFileUtil.generateApiGroupFileExportName(id);
+            return new ExportedSpecificationGroup(id, group, versions, name);
+        }).toList();
+        String serviceId = documents.service().path(ID).asText();
+        return new ExportedIntegrationSystem(serviceId, documents.service(), groups,
+                ServiceFileUtil.generateMainSystemFileExportName(serviceId, legacy));
+    }
+
+    private ExportedSpecification toExportedVersion(
+            ServiceDocuments documents, ObjectNode version, boolean legacy, Set<String> writtenResources
+    ) {
+        JsonNode resources = legacy ? version.path(SPECIFICATION_SOURCES) : version.path(CONTENT).path(SPECIFICATIONS);
+        List<ExportedSpecificationSource> sources = new ArrayList<>();
+        for (JsonNode resource : resources) {
+            String path = resource.path(legacy ? "fileName" : "filePath").asText();
+            if (writtenResources.add(path)) {
+                sources.add(new ExportedSpecificationSource(
+                        resource.path(ID).textValue(), documents.resources().get(path), ServiceFileUtil.sourceEntryName(path, legacy)));
+            }
+        }
+        String id = version.path(ID).asText();
+        String name = legacy ? ServiceFileUtil.generateSpecificationFileExportName(id, true)
+                : ServiceFileUtil.generateApiFileExportName(id);
+        return new ExportedSpecification(id, version, sources, name);
     }
 
     private static boolean hasSources(SystemModel model) {
@@ -170,59 +209,16 @@ public class ServiceSerializer {
                 && model.getSpecificationSources().stream().allMatch(source -> source.getSource() != null);
     }
 
-    private void toApiDocument(ObjectNode document, String type, List<SpecificationSource> sources) {
-        ObjectNode content = (ObjectNode) document.path(CONTENT);
-        JsonNode operations = content.path(OPERATIONS);
-        Map<String, JsonNode> wsdlOperations = Map.of();
-        if ("wsdl".equals(type)) {
-            wsdlOperations = readMissingWsdlMetadata(document.path(ID).asText(), operations, sources);
-            for (JsonNode operation : operations) {
-                if (needsWsdlBindingFromSchemas(operation) && !wsdlOperations.containsKey(operation.path(ID).asText())) {
-                    return;
-                }
-            }
-        }
-
-        document.put(SCHEMA, schema(API));
-        content.remove(PARENT_ID);
-        content.put(SPECIFICATION_TYPE, type);
-        String version = specificationVersion(type, sources);
-        if (version != null) {
-            content.put(SPECIFICATION_VERSION, version);
-        }
-
-        content.remove(SPECIFICATION_SOURCES);
-        ArrayNode resources = content.putArray(SPECIFICATIONS);
-        for (SpecificationSource source : sources) {
-            ObjectNode resource = resources.addObject();
-            resource.put(ID, source.getId());
-            resource.put("name", source.getName());
-            resource.put("filePath", ExportImportUtils.getFullSpecificationFileName(source).replace('\\', '/'));
-            resource.put("isRoot", source.isMainSource());
-            if (source.getSourceHash() != null) {
-                resource.put("sourceHash", source.getSourceHash());
-            }
-        }
-
-        ServicePackages protobufPackages = ServicePackages.EMPTY;
-        if ("protobuf".equals(type) && !operations.isEmpty()) {
-            var parserSources = sources.stream()
-                    .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(source.getName(), source.getSource()))
-                    .toList();
-            protobufPackages = ProtobufSpecificationParser.readServicePackages(parserSources);
-        }
+    private void restoreWsdlBindings(ObjectNode document, SystemModel model) {
+        JsonNode operations = document.path(CONTENT).path(OPERATIONS);
+        Map<String, JsonNode> bindings = readMissingWsdlMetadata(document.path(ID).asText(), operations, model.getSpecificationSources());
         for (JsonNode operation : operations) {
-            ObjectNode operationObject = (ObjectNode) operation;
-            ServiceDocument.writeApiOperation(operationObject, type, protobufPackages);
-            if ("wsdl".equals(type) && !operation.hasNonNull("binding")) {
-                JsonNode parsed = wsdlOperations.get(operation.path(ID).asText());
-                if (parsed != null) {
-                    operationObject.put("protocol", parsed.path("protocol").asText("SOAP"));
-                    if (parsed.hasNonNull("bindingNamespace")) {
-                        operationObject.set("bindingNamespace", parsed.get("bindingNamespace"));
-                    }
-                }
-                operationObject.put("binding", parsed == null ? "" : parsed.path("binding").asText());
+            JsonNode parsed = bindings.get(operation.path(ID).asText());
+            if (parsed != null) {
+                ObjectNode object = (ObjectNode) operation;
+                ObjectNode metadata = object.get(SPECIFICATION) instanceof ObjectNode existing
+                        ? existing : object.putObject(SPECIFICATION);
+                parsed.fields().forEachRemaining(field -> metadata.set(field.getKey(), field.getValue()));
             }
         }
     }
@@ -292,48 +288,39 @@ public class ServiceSerializer {
         return !operation.hasNonNull(field) || operation.get(field).equals(yamlMapper.valueToTree(candidate));
     }
 
-    private String specificationVersion(String type, List<SpecificationSource> sources) {
-        if (!"openapi".equals(type) && !"asyncapi".equals(type)) {
-            return null;
-        }
-        SpecificationSource root = sources.stream().filter(SpecificationSource::isMainSource)
-                .findFirst().orElse(sources.getFirst());
-        if (root.getSource() == null) {
-            return null;
-        }
-        try {
-            JsonNode source = yamlMapper.readTree(root.getSource());
-            if (source == null) {
-                return null;
-            }
-            return source.path(type).asText(source.path("swagger").asText(null));
-        } catch (JsonProcessingException e) {
-            return null;
-        }
-    }
-
     private void restoreLegacySchemas(ObjectNode document, SystemModel model) {
         JsonNode operations = document.path(CONTENT).path(OPERATIONS);
-        if (operations.isEmpty() || model.getSpecificationSources().isEmpty()) {
+        if (operations.isEmpty()) {
             return;
         }
         Map<String, OperationSchemaExtractor.Schemas> schemas;
         try {
             schemas = schemaExtractor.resolveAll(model);
         } catch (SpecificationImportException e) {
-            log.warn("Cannot derive operation schemas for legacy export of API {}", model.getId(), e);
-            return;
+            throw legacySchemaFailure(model, "Cannot derive operation schemas from the API sources", e);
         }
+        boolean openApi = model.isApi() && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP;
         for (JsonNode operation : operations) {
-            OperationSchemaExtractor.Schemas extracted = schemas.get(operation.path(ID).asText());
-            if (extracted != null && operation instanceof ObjectNode operationObject) {
-                setDerivedSchema(operationObject, REQUEST_SCHEMA, extracted.requestSchema());
-                setDerivedSchema(operationObject, RESPONSE_SCHEMAS, extracted.responseSchemas());
-                if (!operation.hasNonNull(SPECIFICATION) && extracted.specification() != null) {
-                    operationObject.set(SPECIFICATION, extracted.specification());
-                }
+            String operationId = operation.path(ID).asText();
+            OperationSchemaExtractor.Schemas extracted = schemas.get(operationId);
+            if (extracted == null) {
+                throw legacySchemaFailure(model, "Cannot derive schemas for operation " + operationId, null);
+            }
+            ObjectNode operationObject = (ObjectNode) operation;
+            setDerivedSchema(operationObject, REQUEST_SCHEMA, extracted.requestSchema());
+            setDerivedSchema(operationObject, RESPONSE_SCHEMAS, extracted.responseSchemas());
+            if (!operation.hasNonNull(SPECIFICATION) && extracted.specification() != null) {
+                operationObject.set(SPECIFICATION, extracted.specification());
+            } else if (openApi && extracted.specification() != null) {
+                SwaggerSpecificationParser.alignComponentReferences(operationObject.path(SPECIFICATION), extracted.specification());
             }
         }
+    }
+
+    private static ServiceFormatException legacySchemaFailure(SystemModel model, String reason, Throwable cause) {
+        SpecificationGroup group = model.getSpecificationGroup();
+        return new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(), reason,
+                "Restore the API sources and retry.", cause);
     }
 
     private void setDerivedSchema(ObjectNode operation, String field, Map<String, JsonNode> schema) {

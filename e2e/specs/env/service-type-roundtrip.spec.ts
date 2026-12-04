@@ -27,7 +27,7 @@ import yaml from "js-yaml";
 import { readSpecificationFixture } from "../../fixtures/templating.js";
 import { logWindowStart } from "../../support/logs.js";
 import { tokenized } from "../../support/run.js";
-import { entryNames, entryText } from "../../support/zip.js";
+import { entryNames, entryText, zipOf } from "../../support/zip.js";
 import type { Catalog } from "../../support/catalog.js";
 import { RESTART_TIMEOUT } from "./constants.js";
 
@@ -229,6 +229,30 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
     const operation = operations[0];
     const model = specifications.find(({ id }) => id === operation.modelId)!;
     const originalInfo = await catalog.operationInfo(operation.id);
+    const serviceId = services.external;
+    const groupId = started.specificationGroupId!;
+    const historicalId = `${model.id}-historical`;
+    const historicalOperationId = `${historicalId}-createOrder`;
+    const serviceDirectory = `services/${serviceId}`;
+    const historicalSchemas = {
+      requestSchema: {},
+      responseSchemas: { "201": { "application/json": { type: "string" } } },
+    };
+    const historicalProject = await zipOf([
+      [`${serviceDirectory}/${serviceId}.service.cip.yaml`, yaml.dump({
+        id: serviceId, name: tokenized(run, "rt-external"),
+        $schema: `${SCHEMA_BASE_URL}external-service`, content: { protocol: "HTTP" },
+      })],
+      [`${serviceDirectory}/${groupId}.specification-group.cip.yaml`, yaml.dump({
+        id: groupId, name: tokenized(run, "legacy-api"), content: { parentId: serviceId },
+      })],
+      [`${serviceDirectory}/${historicalId}.specification.cip.yaml`, yaml.dump({
+        id: historicalId, name: "0.9", content: { version: "0.9", parentId: groupId, operations: [{
+          id: historicalOperationId, name: "createOrder", method: "POST", path: "/orders", ...historicalSchemas,
+        }] },
+      })],
+    ]);
+    expect(await importedIds(catalog, "/v1/import/system", historicalProject)).toEqual([serviceId]);
     const legacyPlainZip = await catalog.exportSystems(plain());
     const legacyContextZip = await catalog.download(
       `/v1/catalog/context-system/export?systemIds=${services.context}`,
@@ -242,6 +266,7 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
         ...plain().map((id) => `services/${id}/service-${id}.yaml`),
         `services/${services.external}/specGroup-${started.specificationGroupId}.yaml`,
         `services/${services.external}/specification-${model.id}.yaml`,
+        `${serviceDirectory}/specification-${historicalId}.yaml`,
         `services/${services.external}/source-${model.id}/${input.name}`,
       ].sort(),
     );
@@ -277,6 +302,11 @@ test.describe("service type round trip", { tag: ["@catalog"] }, () => {
 
     expect(await importedIds(catalog, "/v1/import/system", legacyPlainZip)).toEqual(plain());
     expect(await catalog.operationInfo(operation.id)).toEqual(originalInfo);
+    const historicalDocument = yaml.load(await entryText(legacyPlainZip, `${serviceDirectory}/specification-${historicalId}.yaml`));
+    expect(historicalDocument).toMatchObject({
+      id: historicalId, parentId: groupId, operations: [{ id: historicalOperationId, ...historicalSchemas }],
+    });
+    expect(await catalog.operationInfo(historicalOperationId)).toMatchObject(historicalSchemas);
 
     // Nothing scans for context-service-<id>.yaml or mcp-service-<id>.yaml, in this version or any
     // older one. The file is written and discovered by nothing, so the import finds an empty

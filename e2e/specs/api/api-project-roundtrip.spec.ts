@@ -55,6 +55,7 @@ import { resolve } from "node:path";
 import yaml from "js-yaml";
 import { SCHEMA_BASE_URL } from "../../registry/discriminators.js";
 import { readSpecificationFixture } from "../../fixtures/templating.js";
+import { validateDocument } from "../../fixtures/validate.js";
 import type { Catalog, ImportSessionV3, RolloutConfigurationItem, RolloutImportRequest } from "../../support/catalog.js";
 import { chainEntry, importChainArchive } from "../../support/chain-import.js";
 import { test, expect } from "../../support/fixtures.js";
@@ -310,31 +311,53 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
         await catalog.deleteSpecificationGroup(comparison.specificationGroupId!);
       });
 
-      const exported = await test.step("Export the merged project", async () => {
-        const exported = await catalog.exportSystems([id]);
-        expect(await entryNames(exported)).toEqual([
-          service[0], legacy[0], `${root}/${groupId}.api-group.cip.yaml`,
+      await test.step("Reject a complete export and a chain export that selects the historical version", async () => {
+        const responses = [
+          await catalog.raw("get", `/v1/export/system?systemIds=${id}`),
+          await catalog.exportSystemsByPost([id], [selection.integrationSpecificationId]),
+        ];
+        for (const response of responses) {
+          expect(response.status()).toBe(409);
+          expect(response.headers()["content-disposition"]).toBeUndefined();
+          const { errorMessage } = await response.json();
+          for (const part of [id, groupId, legacyId, "source", "CIP_EXPORT_LEGACY_FORMAT=true"]) {
+            expect(errorMessage).toContain(part);
+          }
+        }
+      });
+
+      const exported = await test.step("Export only the two selected API versions", async () => {
+        const response = await catalog.exportSystemsByPost([id], [apiId("1.1"), apiId("1.2")]);
+        expect(response.status()).toBe(200);
+        const archive = await response.body();
+        expect(await entryNames(archive)).toEqual([
+          service[0], `${root}/${groupId}.api-group.cip.yaml`,
           ...api("1.1").map(([file]) => file), ...api("1.2").map(([file]) => file),
         ].sort());
-        expect(yaml.load(await entryText(exported, `${root}/${groupId}.api-group.cip.yaml`))).toMatchObject({
+        expect(yaml.load(await entryText(archive, service[0]))).toMatchObject({
+          id,
+          content: { migrations: expect.stringContaining("103") },
+        });
+        expect(yaml.load(await entryText(archive, `${root}/${groupId}.api-group.cip.yaml`))).toMatchObject({
           id: groupId,
           content: { apis: expect.arrayContaining([apiId("1.1"), apiId("1.2")]) },
         });
-        expect(yaml.load(await entryText(exported, legacy[0]))).toMatchObject({
-          id: legacyId,
-          content: { parentId: groupId, operations: [{ id: legacyOperation, responseSchemas: fixture.historicalResponse }] },
-        });
-        expect(await entryText(exported, `${root}/resources/${sourcePath("1.1")}`)).toBe(sourceText("1.1"));
-        return exported;
+        for (const file of [service[0], `${root}/${groupId}.api-group.cip.yaml`,
+          `${root}/${apiId("1.1")}.api.cip.yaml`, `${root}/${apiId("1.2")}.api.cip.yaml`]) {
+          expect(validateDocument(yaml.load(await entryText(archive, file))), file).toEqual([]);
+        }
+        expect(await entryText(archive, `${root}/resources/${sourcePath("1.1")}`)).toBe(sourceText("1.1"));
+        return archive;
       });
 
-      await test.step("Reimport the export and read the operations", async () => {
-        await catalog.deleteChain(chain.id);
-        chainId = undefined;
-        await catalog.deleteSystem(id);
-        await expectImportedServices(await catalog.importArchive("/v1/import/system", exported, "api-project-export.zip"), [{ id }]);
+      await test.step("Reimport the selected versions without losing the chain's historical version", async () => {
+        const repeated = await catalog.importArchive("/v1/import/system", exported, "api-project-export.zip");
+        expect(repeated.status(), await repeated.text()).toBe(200);
+        expect(await repeated.json()).toEqual([expect.objectContaining({ id, status: "UPDATED" })]);
+        expect((await catalog.listModels(groupId)).map((model) => model.id).sort()).toEqual([legacyId, apiId("1.1"), apiId("1.2")].sort());
         expect(await catalog.operationInfo(operationId("1.1"))).toEqual(info);
         expect(await catalog.operationInfo(legacyOperation)).toMatchObject({ responseSchemas: fixture.historicalResponse });
+        expect((await catalog.getElement(chain.id, caller.id)).properties).toMatchObject(selection);
       });
     } finally {
       if (chainId) await catalog.deleteChain(chainId);
@@ -1108,7 +1131,7 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
 
   for (const [title, distinctRequest] of [
     ["an old VS Code WSDL operation keeps its request on reimport", true],
-    ["an old VS Code WSDL with ambiguous bindings keeps its saved schemas", false],
+    ["an old VS Code WSDL keeps its saved schemas when ordinary export rejects its ambiguous binding", false],
   ] as const) {
     test(title, async ({ catalog, run }) => {
       const id = randomUUID();
@@ -1147,21 +1170,21 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
           expect(await catalog.operationInfo(operationId)).toMatchObject(incomingSchemas);
         });
 
-        const archive = await test.step("Export the operation with its binding or saved schemas", async () => {
+        if (!distinctRequest) {
+          const response = await catalog.raw("get", `/v1/export/system?systemIds=${id}`);
+          expect(response.status()).toBe(409);
+          expect((await response.json()).errorMessage).toContain("Cannot determine a unique WSDL binding");
+          expect(await catalog.operationInfo(operationId)).toMatchObject(incomingSchemas);
+          return;
+        }
+
+        const archive = await test.step("Export the operation with its binding", async () => {
           const exported = await catalog.exportSystems([id]);
           expect(await entryText(exported, `${directory}/resources/${sourcePath}`)).toBe(wsdl);
-          if (distinctRequest) {
-            const api = yaml.load(await entryText(exported, `${directory}/${apiId}.api.cip.yaml`));
-            expect(api).toMatchObject({
-              content: { operations: [{ id: operationId, protocol: "SOAP", binding: "HelloOtherBinding" }] },
-            });
-          } else {
-            expect(await entryNames(exported)).not.toContain(`${directory}/${apiId}.api.cip.yaml`);
-            const legacy = yaml.load(await entryText(exported, `${directory}/${apiId}.specification.cip.yaml`));
-            expect(legacy).toMatchObject({ content: { operations: [{ id: operationId, ...incomingSchemas }] } });
-            const group = yaml.load(await entryText(exported, `${directory}/${groupId}.api-group.cip.yaml`));
-            expect(group).toMatchObject({ content: { apis: [] } });
-          }
+          const api = yaml.load(await entryText(exported, `${directory}/${apiId}.api.cip.yaml`));
+          expect(api).toMatchObject({
+            content: { operations: [{ id: operationId, protocol: "SOAP", binding: "HelloOtherBinding" }] },
+          });
           return exported;
         });
 
@@ -1170,9 +1193,7 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
           await expectImportedServices(await catalog.importArchive("/v1/import/system", archive), [{ id }]);
           expect(await catalog.operationInfo(operationId)).toMatchObject({
             id: operationId,
-            specification: distinctRequest
-              ? { operationId: "sayHello", protocol: "SOAP", binding: "HelloOtherBinding" }
-              : { operationId: "sayHello" },
+            specification: { operationId: "sayHello", protocol: "SOAP", binding: "HelloOtherBinding" },
             ...incomingSchemas,
           });
         });

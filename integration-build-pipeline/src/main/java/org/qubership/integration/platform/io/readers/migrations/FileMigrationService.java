@@ -108,17 +108,17 @@ public class FileMigrationService {
             return null;
         }
 
-        if (isLegacyExport) {
-            ObjectNode result = node;
-            for (RevertMigration migration : revertMigrations) {
-                if (migration.supportsDocument(result)) {
-                    result = migration.revert(result);
-                }
-            }
-            return result;
-        }
+        return isLegacyExport ? revert(node) : node;
+    }
 
-        return node;
+    public ObjectNode revert(ObjectNode node) {
+        ObjectNode result = node;
+        for (RevertMigration migration : revertMigrations) {
+            if (migration.supportsDocument(result)) {
+                result = migration.revert(result);
+            }
+        }
+        return result;
     }
 
     private Collection<Integer> getVersionsToMigrate(ObjectNode documentNode,

@@ -127,6 +127,10 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         return OpenApiSourceFiles.selectMainSource(sources).getName();
     }
 
+    public static void alignComponentReferences(JsonNode storedOperation, JsonNode resolvedOperation) {
+        OpenApiSourceFiles.alignOperationSchemaReferences(storedOperation, resolvedOperation);
+    }
+
     private ParsedSystemModel parse(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
             OperationLocation operation, boolean reportVersionBridge) {

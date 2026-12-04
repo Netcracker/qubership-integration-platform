@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE;
@@ -49,6 +50,8 @@ final class OpenApiSourceFiles {
     private static final Set<String> HTTP_METHODS = Arrays.stream(PathItem.HttpMethod.values())
             .map(method -> method.name().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     private static final Set<String> PATH_MAPS = Set.of("paths", "pathItems", "webhooks");
+    private static final String COMPONENT_SCHEMA_PREFIX = "#/components/schemas/";
+    private static final Pattern COMPONENT_SUFFIX = Pattern.compile("_[0-9]+$");
     private static final String WEBHOOKS = "webhooks";
     private static final String EXAMPLES = "examples";
     private static final Set<String> VALUE_FIELDS = Set.of("example", "value", "default", "const", "enum");
@@ -621,6 +624,34 @@ final class OpenApiSourceFiles {
                     yield NAMED_OBJECTS.contains(name) ? NAMED_MAP : OBJECT;
                 }
             };
+        }
+    }
+
+    static void alignOperationSchemaReferences(JsonNode stored, JsonNode resolved) {
+        alignSchemaReferences(stored, resolved, NodeKind.OBJECT);
+    }
+
+    private static void alignSchemaReferences(JsonNode stored, JsonNode resolved, NodeKind kind) {
+        if (stored instanceof ObjectNode object && resolved.isObject()) {
+            if (kind == NodeKind.SCHEMA) {
+                String oldRef = object.path("$ref").asText();
+                String newRef = resolved.path("$ref").asText();
+                if (oldRef.startsWith(COMPONENT_SCHEMA_PREFIX) && !oldRef.equals(newRef)
+                        && COMPONENT_SUFFIX.matcher(oldRef).replaceFirst("").equals(COMPONENT_SUFFIX.matcher(newRef).replaceFirst(""))) {
+                    object.set("$ref", resolved.get("$ref"));
+                }
+            }
+            for (Map.Entry<String, JsonNode> field : object.properties()) {
+                String name = field.getKey();
+                if (field.getValue().isContainerNode() && !isLiteralField(kind, name, field.getValue(), false)) {
+                    alignSchemaReferences(field.getValue(), resolved.path(name), kind.child(name));
+                }
+            }
+        } else if (stored.isArray() && resolved.isArray()) {
+            NodeKind itemKind = kind == NodeKind.NAMED_MAP ? NodeKind.OBJECT : kind;
+            for (int i = 0; i < Math.min(stored.size(), resolved.size()); i++) {
+                alignSchemaReferences(stored.get(i), resolved.get(i), itemKind);
+            }
         }
     }
 

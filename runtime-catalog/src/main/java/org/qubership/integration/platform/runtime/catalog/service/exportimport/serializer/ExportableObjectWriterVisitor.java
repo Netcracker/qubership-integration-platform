@@ -18,7 +18,6 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport.
 
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.runtime.catalog.model.system.exportimport.*;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,8 +28,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 
 @Slf4j
 @Component
@@ -48,25 +45,17 @@ public class ExportableObjectWriterVisitor {
 
     public void visit(ExportedIntegrationSystem exportedIntegrationSystem, ZipOutputStream zipOut, String entryPath) throws IOException {
         ExportImportUtils.writeSystemObject(zipOut,
-                entryPath + ExportImportUtils.generateMainSystemFileExportName(exportedIntegrationSystem.getId(), isLegacyExport),
+                entryPath + exportedIntegrationSystem.getFileName(),
                 yamlMapper.writeValueAsString(exportedIntegrationSystem.getObjectNode()));
     }
 
     public void visit(ExportedSpecificationGroup exportedSpecificationGroup, ZipOutputStream zipOut, String entryPath) throws IOException {
-        String id = exportedSpecificationGroup.getId();
-        String fileName = ServiceDocument.hasSchema(exportedSpecificationGroup.getObjectNode(), ServiceDocument.API_GROUP)
-                ? ExportImportUtils.generateApiGroupFileExportName(id)
-                : ExportImportUtils.generateSpecificationGroupFileExportName(id, isLegacyExport);
-        ExportImportUtils.writeSystemObject(zipOut, entryPath + fileName,
+        ExportImportUtils.writeSystemObject(zipOut, entryPath + exportedSpecificationGroup.getFileName(),
                 yamlMapper.writeValueAsString(exportedSpecificationGroup.getObjectNode()));
     }
 
     public void visit(ExportedSpecification exportedSpecification, ZipOutputStream zipOut, String entryPath) throws IOException {
-        String id = exportedSpecification.getId();
-        String fileName = ServiceDocument.hasSchema(exportedSpecification.getObjectNode(), ServiceDocument.API)
-                ? ExportImportUtils.generateApiFileExportName(id)
-                : ExportImportUtils.generateSpecificationFileExportName(id, isLegacyExport);
-        ExportImportUtils.writeSystemObject(zipOut, entryPath + fileName,
+        ExportImportUtils.writeSystemObject(zipOut, entryPath + exportedSpecification.getFileName(),
                 yamlMapper.writeValueAsString(exportedSpecification.getObjectNode()));
     }
 
@@ -76,8 +65,7 @@ public class ExportableObjectWriterVisitor {
             return;
         }
 
-        String sourceDirectory = isLegacyExport ? entryPath : entryPath + RESOURCES_FOLDER_PREFIX;
-        String fileName = sourceEntryPath(sourceDirectory, exportedSpecificationSource.getName());
+        String fileName = sourceEntryPath(entryPath, exportedSpecificationSource.getName());
         ExportImportUtils.writeSourceEntry(zipOut, new ZipEntry(fileName), exportedSpecificationSource.getSource());
     }
 

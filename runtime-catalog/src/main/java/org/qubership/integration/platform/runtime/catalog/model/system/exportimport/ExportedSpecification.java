@@ -28,10 +28,12 @@ import java.util.zip.ZipOutputStream;
 @Getter
 @Setter
 public class ExportedSpecification extends ExportedSystemObject {
+    private final String fileName;
     private List<ExportedSpecificationSource> specificationSources;
 
-    public ExportedSpecification(String id, ObjectNode objectNode, List<ExportedSpecificationSource> specificationSources) {
+    public ExportedSpecification(String id, ObjectNode objectNode, List<ExportedSpecificationSource> specificationSources, String fileName) {
         super(id, objectNode);
+        this.fileName = fileName;
         this.specificationSources = specificationSources;
     }
 

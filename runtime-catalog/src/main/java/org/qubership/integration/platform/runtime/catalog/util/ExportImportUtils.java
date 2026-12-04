@@ -23,6 +23,7 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
@@ -176,10 +177,7 @@ public class ExportImportUtils {
     }
 
     public static String generateSpecificationFileExportName(String id, boolean isLegacyExport) {
-        String name = archiveNameForId(id);
-        return isLegacyExport
-                ? SPECIFICATION_FILE_PREFIX + name + "." + YAML_EXTENSION
-                : exportFileName(name, SPECIFICATION_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return ServiceFileUtil.generateSpecificationFileExportName(id, isLegacyExport);
     }
 
     public static void writeZip(ZipOutputStream zipOut, SystemModel systemModel) {
@@ -236,10 +234,7 @@ public class ExportImportUtils {
     }
 
     public static String generateMainSystemFileExportName(String id, boolean isLegacyExport) {
-        String name = archiveNameForId(id);
-        return isLegacyExport
-                ? SERVICE_YAML_NAME_PREFIX + name + "." + YAML_EXTENSION
-                : exportFileName(name, SERVICE_YAML_NAME_POSTFIX, EXPORT_FILE_APP_NAME);
+        return ServiceFileUtil.generateMainSystemFileExportName(id, isLegacyExport);
     }
 
     public static String generateMainContextServiceFileExportName(String id, boolean isLegacyExport) {
@@ -261,18 +256,15 @@ public class ExportImportUtils {
     }
 
     public static String generateApiFileExportName(String id) {
-        return exportFileName(archiveNameForId(id), API_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return ServiceFileUtil.generateApiFileExportName(id);
     }
 
     public static String generateApiGroupFileExportName(String id) {
-        return exportFileName(archiveNameForId(id), API_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return ServiceFileUtil.generateApiGroupFileExportName(id);
     }
 
     public static String generateSpecificationGroupFileExportName(String id, boolean isLegacyExport) {
-        String name = archiveNameForId(id);
-        return isLegacyExport
-                ? SPECIFICATION_GROUP_FILE_PREFIX + name + "." + YAML_EXTENSION
-                : exportFileName(name, SPECIFICATION_GROUP_FILE_POSTFIX, EXPORT_FILE_APP_NAME);
+        return ServiceFileUtil.generateSpecificationGroupFileExportName(id, isLegacyExport);
     }
 
     public static String generateChainFileExportName(String id, boolean isLegacyExport) {
@@ -311,20 +303,7 @@ public class ExportImportUtils {
     }
 
     public static String archiveNameForId(String id) {
-        if (id.isEmpty()) {
-            throw new IllegalArgumentException("A service archive document must have a nonempty ID");
-        }
-        StringBuilder name = new StringBuilder(id.length());
-        for (int i = 0; i < id.length(); i++) {
-            char character = id.charAt(i);
-            if ("%/\\:*?\"<>|".indexOf(character) >= 0 || character < 32
-                    || i == id.length() - 1 && (character == '.' || character == ' ')) {
-                name.append('%').append(String.format("%02X", (int) character));
-            } else {
-                name.append(character);
-            }
-        }
-        return name.toString();
+        return ServiceFileUtil.archiveNameForId(id);
     }
 
     public static Path resolveServiceArchivePath(Path serviceDirectory, String relativeName) {

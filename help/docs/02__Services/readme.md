@@ -87,6 +87,20 @@ with `extend type`.
 
 In the catalog, you can delete a group once chains stop referencing the group, its versions, and its operations.
 
+### Exporting service archives
+
+The catalog exports External, Internal, and Implemented services as typed service, API group, and API files by
+default. Each exported API version appears in one group's `content.apis` list. The same rule applies to services
+included in a chain or project export.
+
+If the catalog reports HTTP `409 Conflict`, open the error details to find the service, group, and version IDs.
+A version without its original specification, for example, prevents the catalog from creating the archive.
+If the chain can use a newer version, select it and export the chain with only the service versions it uses.
+To export the complete service, ask the catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true`, restart
+the catalog, and retry. This mode writes service archives that Runtime Catalog 1.8.0 can read.
+
+Imports accept legacy, current, and mixed service archives in both modes.
+
 ### Fixing API ownership in VS Code
 
 After editing API references by hand, open **Problems**. If an API has a missing owner or belongs

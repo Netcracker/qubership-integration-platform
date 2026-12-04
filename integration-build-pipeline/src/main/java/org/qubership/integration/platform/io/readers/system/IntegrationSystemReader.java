@@ -19,7 +19,6 @@ package org.qubership.integration.platform.io.readers.system;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.node.TextNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -37,19 +36,18 @@ import org.qubership.integration.platform.io.model.exportimport.system.Integrati
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.io.model.exportimport.system.SpecificationGroupContentDto;
 import org.qubership.integration.platform.io.model.exportimport.system.SpecificationGroupDto;
-import org.qubership.integration.platform.io.model.exportimport.system.SpecificationSourceDto;
 import org.qubership.integration.platform.io.model.exportimport.system.SystemModelDto;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.ImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.MigrationException;
 import org.qubership.integration.platform.io.readers.migrations.common.MigrationUtil;
+import org.qubership.integration.platform.io.readers.migrations.system.ServiceDocuments;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
-import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
-import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
 import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -62,12 +60,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -81,7 +77,6 @@ import static org.qubership.integration.platform.io.model.exportimport.ExportImp
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_FILE_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_GROUP_FILE_POSTFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SPECIFICATION_GROUP_FILE_PREFIX;
-import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATION_TYPE;
 
 /**
@@ -172,7 +167,7 @@ public class IntegrationSystemReader {
                         model, dto, migratedSystemNode, migrationsOf(originalSystemNode), archiveDirectory));
             } else {
                 model.setSpecificationGroups(
-                        readSeparateGroupsAndModels(systemFile, model.getId(), originalSystemNode));
+                        readSeparateGroupsAndModels(systemFile, (ObjectNode) originalSystemNode, migrationsOf(originalSystemNode)));
             }
             return model;
         } catch (RuntimeException e) {
@@ -236,7 +231,7 @@ public class IntegrationSystemReader {
             setGroupParentId(groupDto, model.getId());
             applySynchronization(groupDto, groupNode);
 
-            ImportSpecificationGroup group = buildGroup((ObjectNode) yamlMapper.valueToTree(groupDto), migrations);
+            ImportSpecificationGroup group = SystemImportModelMapper.toModel(groupDto);
             if (!Objects.equals(group.getParentId(), model.getId())) {
                 continue;
             }
@@ -316,8 +311,13 @@ public class IntegrationSystemReader {
         if (systemModelNode.isMissingNode() || systemModelNode.isNull() || !systemModelNode.isObject()) {
             return;
         }
-        ImportSystemModel systemModel =
-                buildModel(prepareSystemModelNode(systemModelNode, groupId), migrations, archiveDirectory);
+        ImportSystemModel systemModel;
+        try {
+            ObjectNode document = migrate(prepareSystemModelNode(systemModelNode, groupId), migrations);
+            systemModel = buildVersion(document, archiveDirectory, new HashMap<>());
+        } catch (IOException | MigrationException e) {
+            throw new IllegalArgumentException("Cannot read version in group " + groupId, e);
+        }
         groups.stream()
                 .filter(group -> Objects.equals(group.getId(), systemModel.getParentId()))
                 .findFirst()
@@ -361,180 +361,79 @@ public class IntegrationSystemReader {
         }
     }
 
-    private List<ImportSpecificationGroup> readSeparateGroupsAndModels(
-            File systemFile,
-            String systemId,
-            JsonNode originalSystemNode
-    ) throws IOException {
-        List<SiblingDocument> files = readSiblingDocuments(systemFile);
-        String migrations = migrationsOf(originalSystemNode);
+    private List<ImportSpecificationGroup> readSeparateGroupsAndModels(File systemFile, ObjectNode systemNode, String migrations)
+            throws IOException, MigrationException {
+        ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations);
+        V103ServiceFileMigration.readOwners(documents);
+        Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
+        String systemId = systemNode.path(ID).textValue();
+        for (ObjectNode group : documents.groups()) {
+            SpecificationGroupDto dto = yamlMapper.treeToValue(group, SpecificationGroupDto.class);
+            ImportSpecificationGroup model = SystemImportModelMapper.toModel(dto);
+            if (Objects.equals(model.getParentId(), systemId)) {
+                groups.put(model.getId(), model);
+            }
+        }
 
-        GroupDocuments groupDocuments = readGroupDocuments(files, migrations);
-        files.stream().filter(file -> file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API)
-                .forEach(file -> readModel(file, migrations, systemFile.getParentFile(), systemId, groupDocuments));
-
-        List<ImportSpecificationGroup> groups = new ArrayList<>(groupDocuments.groups().values());
-        groups.removeIf(group -> !Objects.equals(group.getParentId(), systemId));
-        return groups;
+        for (ObjectNode version : documents.versions()) {
+            ImportSpecificationGroup group = groups.get(version.path(CONTENT).path(PARENT_ID).textValue());
+            if (group != null) {
+                group.getSystemModels().add(buildVersion(version, systemFile.getParentFile(), documents.resources()));
+            }
+        }
+        return new ArrayList<>(groups.values());
     }
 
     public Map<String, String> readApiOwners(File systemFile, String systemId) {
         try {
-            List<SiblingDocument> files = readSiblingDocuments(systemFile);
-            if (files.isEmpty()) {
-                return Map.of();
-            }
-
-            String migrations = migrationsOf(yamlMapper.readTree(systemFile));
-            GroupDocuments groupDocuments = readGroupDocuments(files, migrations);
-            Map<String, String> result = new LinkedHashMap<>();
-            groupDocuments.apiOwners().forEach((id, owners) -> {
-                ImportSpecificationGroup owner = owners.getFirst();
-                if (Objects.equals(owner.getParentId(), systemId)) {
-                    result.put(id, owner.getId());
-                }
-            });
-
-            Set<String> apiIds = new HashSet<>();
-            for (SiblingDocument apiFile : files.stream().filter(file -> file.kind() == DocumentKind.API).toList()) {
-                String apiId = apiFile.document().path(ID).asText();
-                String owner = apiOwner(apiId, systemId, groupDocuments).getId();
-                if (!apiIds.add(apiId)) {
-                    throw new ApiOwnershipException("API " + apiId + " has multiple files in group " + owner);
-                }
-            }
-            return result;
-        } catch (IOException e) {
+            ObjectNode service = readObjectNode(systemFile);
+            return V103ServiceFileMigration.readOwners(readServiceDocuments(systemFile, service, migrationsOf(service)));
+        } catch (IOException | MigrationException e) {
             throw new ApiOwnershipException("Cannot read API ownership in service " + systemId, e);
         }
     }
 
-    private GroupDocuments readGroupDocuments(List<SiblingDocument> files, String migrations) {
-        Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
-        Map<String, List<ImportSpecificationGroup>> apiOwners = new HashMap<>();
-        files.stream().filter(file -> file.kind() == DocumentKind.GROUP || file.kind() == DocumentKind.API_GROUP)
-                .forEach(file -> readGroup(file, migrations, groups, apiOwners));
-        apiOwners.forEach((id, owners) -> {
-            if (owners.size() != 1) {
-                throw new ApiOwnershipException("API " + id + " belongs to multiple groups "
-                        + owners.stream().map(ImportSpecificationGroup::getId).toList());
-            }
-        });
-        return new GroupDocuments(groups, apiOwners);
-    }
-
-    private record GroupDocuments(
-            Map<String, ImportSpecificationGroup> groups,
-            Map<String, List<ImportSpecificationGroup>> apiOwners
-    ) { }
-
-    private static ImportSpecificationGroup apiOwner(String id, String systemId, GroupDocuments documents) {
-        List<ImportSpecificationGroup> owners = documents.apiOwners().getOrDefault(id, List.of());
-        if (owners.isEmpty()) {
-            throw new ApiOwnershipException("API " + id + " has no group in service " + systemId);
-        }
-        ImportSpecificationGroup owner = owners.getFirst();
-        if (!Objects.equals(owner.getParentId(), systemId)) {
-            throw new ApiOwnershipException("API " + id + " belongs to group " + owner.getId()
-                    + " in service " + owner.getParentId() + ", outside service " + systemId);
-        }
-        return owner;
-    }
-
-    private void readGroup(
-            SiblingDocument file,
-            String migrations,
-            Map<String, ImportSpecificationGroup> groups,
-            Map<String, List<ImportSpecificationGroup>> apiOwners
-    ) {
-        try {
-            SpecificationGroupDto dto = readGroupDto(file.document(), file.file(), migrations);
-            ImportSpecificationGroup group = SystemImportModelMapper.toModel(dto);
-            groups.putIfAbsent(group.getId(), group);
-            if (dto.getContent() != null && dto.getContent().getApis() != null) {
-                dto.getContent().getApis().stream().distinct()
-                        .forEach(id -> apiOwners.computeIfAbsent(id, key -> new ArrayList<>()).add(group));
-            }
-        } catch (IOException | MigrationException exception) {
-            throw new ApiOwnershipException("Cannot read API group file " + file.file().getName(), exception);
-        }
-    }
-
-    private void readModel(
-            SiblingDocument file,
-            String migrations,
-            File archiveDirectory,
-            String systemId,
-            GroupDocuments groupDocuments
-    ) {
-        try {
+    private ServiceDocuments readServiceDocuments(File systemFile, ObjectNode service, String migrations)
+            throws IOException, MigrationException {
+        List<ObjectNode> groups = new ArrayList<>();
+        List<ObjectNode> versions = new ArrayList<>();
+        for (SiblingDocument file : readSiblingDocuments(systemFile)) {
             ObjectNode document = file.document();
-            if (file.kind() == DocumentKind.API) {
-                String id = document.path(ID).asText();
-                ImportSpecificationGroup owner = apiOwner(id, systemId, groupDocuments);
-                owner.getSystemModels().add(buildApi(document, file.file(), archiveDirectory, owner.getId()));
-            } else {
-                ImportSystemModel model = buildModel(document, file.file(), migrations, archiveDirectory);
-                ImportSpecificationGroup owner = groupDocuments.groups().get(model.getParentId());
-                if (owner != null && Objects.equals(owner.getParentId(), systemId)) {
-                    owner.getSystemModels().add(model);
+            if (file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API) {
+                if (file.kind() == DocumentKind.API) {
+                    document.put(ServiceDocument.SCHEMA, ServiceDocument.schema(ServiceDocument.API));
                 }
+                versions.add(migrate(document, migrations));
+            } else {
+                groups.add(migrate(document, migrations));
             }
-        } catch (IOException exception) {
-            throw new IllegalArgumentException("Cannot read API file " + file.file().getName(), exception);
         }
+        return new ServiceDocuments(service, groups, versions, new HashMap<>());
     }
 
-    private ImportSystemModel buildApi(ObjectNode document, File file, File archiveDirectory, String ownerId) throws IOException {
-        SystemModelDto dto = yamlMapper.readValue(file, SystemModelDto.class);
-        if (!(document.path(CONTENT) instanceof ObjectNode content) || dto.getContent() == null) {
-            throw new IllegalArgumentException("Missing content in API " + dto.getId());
+    private ImportSystemModel buildVersion(ObjectNode document, File archiveDirectory, Map<String, String> resources)
+            throws IOException {
+        boolean api = ServiceDocument.hasSchema(document, ServiceDocument.API);
+        List<ImportSpecificationSource> sources = api
+                ? V103ServiceFileMigration.readApi(document,
+                        path -> resources.computeIfAbsent(path, key -> readSpecificationSource(key, key, archiveDirectory)))
+                : List.of();
+        JsonNode content = document.path(CONTENT);
+        if (api && "graphql".equals(content.path(SPECIFICATION_TYPE).textValue())) {
+            deriveGraphqlPaths(content.path(OPERATIONS_FIELD), sources);
         }
-
-        content.put(PARENT_ID, ownerId);
-        List<SpecificationSourceDto> sources = new ArrayList<>();
-        int sourceIndex = 0;
-        for (JsonNode resource : content.path(SPECIFICATIONS)) {
-            String filePath = resource.path("filePath").textValue();
-            if (StringUtils.isBlank(filePath)) {
-                throw new IllegalArgumentException("Missing filePath in API " + dto.getId());
-            }
-            sources.add(SpecificationSourceDto.builder()
-                    .id(resource.path(ID).asText(dto.getId() + "-source-" + sourceIndex))
-                    .name(filePath.startsWith(RESOURCES_FOLDER_PREFIX)
-                            ? filePath.substring(RESOURCES_FOLDER_PREFIX.length()) : filePath)
-                    .sourceHash(resource.path("sourceHash").textValue())
-                    .fileName(filePath)
-                    .mainSource(resource.path("isRoot").asBoolean(false))
-                    .build());
-            sourceIndex++;
+        SystemModelDto dto = yamlMapper.treeToValue(document, SystemModelDto.class);
+        if (api) {
+            dto.setName(StringUtils.defaultIfBlank(dto.getName(), dto.getContent().getVersion()));
+            dto.getContent().setVersion(StringUtils.defaultIfBlank(dto.getContent().getVersion(), dto.getName()));
         }
-        stripCommonSourceDirectory(sources);
-        List<ImportSpecificationSource> apiSources = sources.stream().map(SystemImportModelMapper::toModel).toList();
-        readSpecificationSources(apiSources, archiveDirectory);
-
-        String specificationType = content.path(SPECIFICATION_TYPE).textValue();
-        ServicePackages protobufPackages = ServicePackages.EMPTY;
-        if ("protobuf".equals(specificationType) && !content.path(OPERATIONS_FIELD).isEmpty()) {
-            List<SpecificationSource> parserSources = apiSources.stream()
-                    .map(source -> new SpecificationSource(source.getName(), source.getSource())).toList();
-            protobufPackages = ProtobufSpecificationParser.readServicePackages(parserSources);
+        ImportSystemModelImpl model = (ImportSystemModelImpl) SystemImportModelMapper.toModel(dto);
+        model.setApi(api);
+        if (api) {
+            model.setSpecificationSources(sources);
+        } else {
+            readSpecificationSources(model.getSpecificationSources(), archiveDirectory);
         }
-        for (JsonNode operation : content.path(OPERATIONS_FIELD)) {
-            if (operation instanceof ObjectNode operationObject) {
-                ServiceDocument.readApiOperation(operationObject, specificationType, protobufPackages);
-            }
-        }
-        if ("graphql".equals(specificationType)) {
-            deriveGraphqlPaths(content.path(OPERATIONS_FIELD), apiSources);
-        }
-
-        SystemModelDto converted = yamlMapper.treeToValue(document, SystemModelDto.class);
-        converted.setName(StringUtils.defaultIfBlank(dto.getName(), dto.getContent().getVersion()));
-        converted.getContent().setVersion(StringUtils.defaultIfBlank(dto.getContent().getVersion(), dto.getName()));
-        ImportSystemModelImpl model = (ImportSystemModelImpl) SystemImportModelMapper.toModel(converted);
-        model.setApi(true);
-        model.setSpecificationSources(apiSources);
         return model;
     }
 
@@ -569,66 +468,6 @@ public class IntegrationSystemReader {
 
     private record GraphqlOperationKey(String method, String name) { }
 
-    private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {
-        if (sources.isEmpty()) {
-            return;
-        }
-        String first = sources.getFirst().getName();
-        int separator = first.indexOf('/');
-        if (separator >= 0 && first.startsWith(SOURCE_PREFIX)) {
-            String directory = first.substring(0, separator + 1);
-            if (sources.stream().allMatch(source -> source.getName().startsWith(directory))) {
-                sources.forEach(source -> source.setName(source.getName().substring(directory.length())));
-            }
-        }
-    }
-
-    private ImportSpecificationGroup buildGroup(ObjectNode node, String migrations) {
-        return buildGroup(node, null, migrations);
-    }
-
-    /**
-     * {@code file} is the group's own file, or {@code null} for a group inlined in the system file.
-     * Binding a current-format file from text keeps unquoted number-like strings; a tree would turn
-     * {@code 1.10} into {@code 1.1}.
-     */
-    private ImportSpecificationGroup buildGroup(ObjectNode node, File file, String migrations) {
-        try {
-            return SystemImportModelMapper.toModel(readGroupDto(node, file, migrations));
-        } catch (MigrationException exception) {
-            throw new RuntimeException("Failed to migrate specification group data", exception);
-        } catch (Exception exception) {
-            throw new RuntimeException("Failed to construct specification group from YAML", exception);
-        }
-    }
-
-    private SpecificationGroupDto readGroupDto(ObjectNode node, File file, String migrations)
-            throws IOException, MigrationException {
-        return file != null && node.has(CONTENT)
-                ? yamlMapper.readValue(file, SpecificationGroupDto.class)
-                : yamlMapper.treeToValue(node.has(CONTENT) ? node : migrate(node, migrations), SpecificationGroupDto.class);
-    }
-
-    private ImportSystemModel buildModel(ObjectNode node, String migrations, File archiveDirectory) {
-        return buildModel(node, null, migrations, archiveDirectory);
-    }
-
-    /** {@code file} is the model's own file, or {@code null} for a model inlined in the system file. */
-    private ImportSystemModel buildModel(ObjectNode node, File file, String migrations, File archiveDirectory) {
-        try {
-            SystemModelDto dto = file != null && node.has(CONTENT)
-                    ? yamlMapper.readValue(file, SystemModelDto.class)
-                    : yamlMapper.treeToValue(node.has(CONTENT) ? node : migrate(node, migrations), SystemModelDto.class);
-            ImportSystemModel systemModel = SystemImportModelMapper.toModel(dto);
-            readSpecificationSources(systemModel.getSpecificationSources(), archiveDirectory);
-            return systemModel;
-        } catch (MigrationException exception) {
-            throw new RuntimeException("Failed to migrate specification data", exception);
-        } catch (Exception exception) {
-            throw new RuntimeException("Failed to construct specification from YAML", exception);
-        }
-    }
-
     private void readSpecificationSources(List<ImportSpecificationSource> sources, File archiveDirectory) {
         for (ImportSpecificationSource source : sources) {
             ((ImportSpecificationSourceImpl) source).setSource(readSpecificationSource(source, archiveDirectory));
@@ -636,12 +475,23 @@ public class IntegrationSystemReader {
     }
 
     private ObjectNode migrate(ObjectNode node, String migrations) throws MigrationException {
-        if (migrations != null) {
-            node.set("migrations", TextNode.valueOf(migrations));
+        List<ImportFileMigration> applicableMigrations = serviceImportFileMigrations.stream()
+                .map(ImportFileMigration.class::cast).toList();
+        if (node.path(CONTENT) instanceof ObjectNode content) {
+            if (migrations != null) {
+                content.put("migrations", migrations);
+                var versions = versionsGetterService.getVersions(node);
+                if (versions.isPresent() && !versions.get().contains(101)
+                        && applicableMigrations.stream().anyMatch(migration -> migration.getVersion() == 101)) {
+                    List<Integer> present = new ArrayList<>(versions.get());
+                    present.add(101);
+                    content.put("migrations", present.toString());
+                }
+            }
+        } else {
+            node.put("migrations", migrations == null ? "[]" : migrations);
         }
-        return fileMigrationService.migrate(
-                node,
-                serviceImportFileMigrations.stream().map(ImportFileMigration.class::cast).toList());
+        return fileMigrationService.migrate(node, applicableMigrations);
     }
 
     /**
@@ -653,7 +503,10 @@ public class IntegrationSystemReader {
      * its id.
      */
     private String readSpecificationSource(ImportSpecificationSource source, File archiveDirectory) {
-        String fileName = extractSpecSourceFileName(source);
+        return readSpecificationSource(extractSpecSourceFileName(source), source.getName(), archiveDirectory);
+    }
+
+    private String readSpecificationSource(String fileName, String sourceName, File archiveDirectory) {
         Path directory = archiveDirectory.toPath().toAbsolutePath().normalize();
         Path sourcePath = directory.resolve(fileName).normalize();
         if (!sourcePath.startsWith(directory)) {
@@ -667,7 +520,7 @@ public class IntegrationSystemReader {
             return null;
         }
         try {
-            if (XmlSourceEncoding.isXmlFile(fileName) || XmlSourceEncoding.isXmlFile(source.getName())) {
+            if (XmlSourceEncoding.isXmlFile(fileName) || XmlSourceEncoding.isXmlFile(sourceName)) {
                 return XmlSourceEncoding.fromBytes(Files.readAllBytes(sourcePath));
             }
             return Files.readString(sourcePath);
@@ -719,7 +572,7 @@ public class IntegrationSystemReader {
         }
     }
 
-    private record SiblingDocument(File file, ObjectNode document, DocumentKind kind) { }
+    private record SiblingDocument(ObjectNode document, DocumentKind kind) { }
 
     private List<SiblingDocument> readSiblingDocuments(File systemFile) throws IOException {
         List<SiblingDocument> documents = new ArrayList<>();
@@ -737,7 +590,8 @@ public class IntegrationSystemReader {
                 continue;
             }
 
-            ObjectNode document = readObjectNode(file);
+            String yaml = Files.readString(file.toPath());
+            ObjectNode document = (ObjectNode) yamlMapper.readTree(yaml);
             DocumentKind effective = Stream.of(DocumentKind.values())
                     .filter(kind -> ServiceDocument.hasSchema(document, kind.schema))
                     .findFirst().orElse(null);
@@ -747,7 +601,8 @@ public class IntegrationSystemReader {
                         || id != null && name.substring(0, name.lastIndexOf('.')).equals(legacy.legacyPrefix + id));
                 effective = legacyName ? legacy : typed;
             }
-            documents.add(new SiblingDocument(file, document, effective));
+            preserveVersionSpelling(yaml, document, effective);
+            documents.add(new SiblingDocument(document, effective));
         }
         return documents;
     }
@@ -760,11 +615,21 @@ public class IntegrationSystemReader {
         return (ObjectNode) node;
     }
 
-    private String migrateToCurrentFileVersion(String systemYaml) throws MigrationException {
-        List<ImportFileMigration> migrations = serviceImportFileMigrations.stream()
-                .map(ImportFileMigration.class::cast)
-                .toList();
-        return fileMigrationService.migrate(systemYaml, migrations);
+    private void preserveVersionSpelling(String yaml, ObjectNode document, DocumentKind kind) throws IOException {
+        // After tree binding, an unquoted version such as 1.10 would be read as 1.1.
+        if ((kind == DocumentKind.API || kind == DocumentKind.MODEL) && document.path(CONTENT) instanceof ObjectNode content) {
+            SystemModelDto dto = yamlMapper.readValue(yaml, SystemModelDto.class);
+            document.put("name", dto.getName());
+            content.put("version", dto.getContent().getVersion());
+        } else if (kind == DocumentKind.GROUP || kind == DocumentKind.API_GROUP) {
+            document.put("name", yamlMapper.readValue(yaml, SpecificationGroupDto.class).getName());
+        }
+    }
+
+    private String migrateToCurrentFileVersion(String systemYaml) throws IOException, MigrationException {
+        ObjectNode service = (ObjectNode) yamlMapper.readTree(systemYaml);
+        String migrations = migrationsOf(service);
+        return yamlMapper.writeValueAsString(migrate(service, migrations));
     }
 
     /**
@@ -773,7 +638,7 @@ public class IntegrationSystemReader {
      */
     private String migrationsOf(JsonNode systemNode) {
         return versionsGetterService.getVersions(systemNode)
-                .map(versions -> versions.stream().sorted().toList().toString())
+                .map(versions -> versions.stream().filter(version -> version != V103ServiceFileMigration.VERSION).sorted().toList().toString())
                 .orElse(null);
     }
 }

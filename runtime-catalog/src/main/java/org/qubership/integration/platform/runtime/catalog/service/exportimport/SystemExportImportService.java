@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServicesNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportSystemsAndInstructionsResult;
@@ -106,6 +107,7 @@ public class SystemExportImportService {
     private final ServiceSerializer serviceSerializer;
     private final ServiceDeserializer serviceDeserializer;
     private final ArchiveWriter archiveWriter;
+    private final FileMigrationService fileMigrationService;
     private final ImportSessionService importProgressService;
     private final ImportInstructionsService importInstructionsService;
     private final ElementHelperService elementHelperService;
@@ -128,6 +130,7 @@ public class SystemExportImportService {
             ServiceSerializer serviceSerializer,
             ServiceDeserializer serviceDeserializer,
             ArchiveWriter archiveWriter,
+            FileMigrationService fileMigrationService,
             ImportSessionService importProgressService,
             ImportInstructionsService importInstructionsService,
             ElementHelperService elementHelperService,
@@ -145,6 +148,7 @@ public class SystemExportImportService {
         this.serviceSerializer = serviceSerializer;
         this.serviceDeserializer = serviceDeserializer;
         this.archiveWriter = archiveWriter;
+        this.fileMigrationService = fileMigrationService;
         this.importProgressService = importProgressService;
         this.importInstructionsService = importInstructionsService;
         this.elementHelperService = elementHelperService;
@@ -153,51 +157,14 @@ public class SystemExportImportService {
         this.importedOperationIds = importedOperationIds;
     }
 
-    private void removeUnusedSpecifications(IntegrationSystem integrationSystem, List<String> usedSystemModelIds) {
-        List<SpecificationGroup> specificationGroupToRemove = new ArrayList<>();
-
-        for (SpecificationGroup specificationGroup : integrationSystem.getSpecificationGroups()) {
-            List<SystemModel> systemModelsToRemove = new ArrayList<>();
-
-            for (SystemModel systemModel : specificationGroup.getSystemModels()) {
-                if (!usedSystemModelIds.contains(systemModel.getId())) {
-                    systemModelsToRemove.add(systemModel);
-                }
-            }
-
-            specificationGroup.getSystemModels().removeAll(systemModelsToRemove);
-
-            if (specificationGroup.getSystemModels().isEmpty()) {
-                specificationGroupToRemove.add(specificationGroup);
-            }
-        }
-
-        integrationSystem.getSpecificationGroups().removeAll(specificationGroupToRemove);
-    }
-
-    private ExportedSystemObject exportOneSystem(IntegrationSystem system, List<String> usedSystemModelIds) {
+    private ExportedSystemObject exportOneSystem(IntegrationSystem system, Set<String> selectedVersionIds, boolean legacy) {
         try {
-            ExportedSystemObject exportedSystem;
-            if (system != null) {
-                if (removeUnusedSpecs && !CollectionUtils.isEmpty(usedSystemModelIds)) {
-                    removeUnusedSpecifications(system, usedSystemModelIds);
-                }
-                exportedSystem = serviceSerializer.serialize(system);
-            } else {
-                throw new IllegalArgumentException("Unsupported system type");
-            }
-
-            return exportedSystem;
+            return serviceSerializer.serialize(system, selectedVersionIds, legacy);
         } catch (IllegalArgumentException e) {
-            String systemId = system != null && system.getId() != null ? "with system id: " + system.getId() + " " : "";
-            String errMessage = "Error while serializing system " + systemId + e.getMessage();
-            log.error(errMessage);
-            throw new RuntimeException(errMessage, e);
+            String message = "Cannot serialize service " + system.getId() + ". " + e.getMessage();
+            log.error(message, e);
+            throw new IllegalStateException(message, e);
         }
-    }
-
-    private List<ExportedSystemObject> exportSystems(List<IntegrationSystem> systems, List<String> usedSystemModelIds) {
-        return systems.stream().map(system -> exportOneSystem(system, usedSystemModelIds)).collect(Collectors.toList());
     }
 
     public byte[] exportSystemsRequest(List<String> systemIds, List<String> usedSystemModelIds) {
@@ -212,7 +179,11 @@ public class SystemExportImportService {
             return null;
         }
 
-        List<ExportedSystemObject> exportedSystems = exportSystems(systems, usedSystemModelIds);
+        Set<String> selectedVersionIds = removeUnusedSpecs && !CollectionUtils.isEmpty(usedSystemModelIds)
+                ? Set.copyOf(usedSystemModelIds) : null;
+        boolean legacy = fileMigrationService.isLegacyExport();
+        List<ExportedSystemObject> exportedSystems = systems.stream()
+                .map(system -> exportOneSystem(system, selectedVersionIds, legacy)).toList();
         byte[] archive = archiveWriter.writeArchive(exportedSystems);
         for (IntegrationSystem system : systems) {
             logSystemExportImport(system, null, LogOperation.EXPORT);

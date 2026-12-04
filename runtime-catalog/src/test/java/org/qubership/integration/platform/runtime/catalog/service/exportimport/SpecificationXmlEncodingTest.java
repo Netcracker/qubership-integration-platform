@@ -10,6 +10,7 @@ import org.mockito.ArgumentCaptor;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
 import org.qubership.integration.platform.parsers.configuration.SaxParserFactoryConfiguration;
 import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
@@ -107,7 +108,8 @@ class SpecificationXmlEncodingTest {
         ByteArrayOutputStream archive = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(archive)) {
             for (var source : model.getSpecificationSources()) {
-                writer.visit(new ExportedSpecificationSource(source.getId(), source.getSource(), source.getFileName()), zip, "services/soap/");
+                String entryName = ServiceFileUtil.sourceEntryName(source.getFileName(), legacy);
+                writer.visit(new ExportedSpecificationSource(source.getId(), source.getSource(), entryName), zip, "services/soap/");
             }
         }
 
