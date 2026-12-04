@@ -121,9 +121,12 @@ describe("the FileApi contract the consumer implements", () => {
         [`${serviceDir}/orders.api-group.cip.yaml`]:
           `id: orders\nname: Orders\ncontent: { parentId: "${id}" }\n`,
       });
-      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "validateServiceResource"> =
+      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "getServiceSpecificationFiles" | "validateServiceResource"> =
         Object.assign(Object.create(bindFileApi()), {
           findServiceFileInDirectory: undefined,
+          getServiceSpecificationFiles: undefined,
+          getSpecificationGroupFiles: async () => [],
+          getSpecificationFiles: async () => [],
           validateServiceResource: undefined,
         });
       setFileApi(adapter);
@@ -138,6 +141,18 @@ describe("the FileApi contract the consumer implements", () => {
       ids.restore();
       bindFileApi();
     }
+  });
+
+  it("creates an API group for a service before its file is saved", async () => {
+    const service = { id: "draft" } as Parameters<SpecificationGroupService["createSpecificationGroup"]>[0];
+    const groups = new SpecificationGroupService();
+
+    await expect(groups.createSpecificationGroup(service, "Orders", "HTTP")).resolves.toMatchObject({
+      id: "draft-Orders",
+      systemId: "draft",
+    });
+    expect(service.protocol).toBe("HTTP");
+    await expect(groups.getSpecificationGroupById("draft-Orders", service.id)).resolves.toBeNull();
   });
 
   it("writes service parameter changes through the installed adapter", async () => {

@@ -29,8 +29,7 @@
  * - `updateApiSpecificationGroup` and `updateSpecificationModel` each skipping its write: the row
  *   never showed the label;
  * - `deprecateModel` skipping its write: the status stayed `In use`, in both cases that deprecate;
- * - `deleteSpecificationModel` and `deleteSpecificationGroup` each skipping its delete: the row
- *   stayed.
+ * - Deleting a version or group while the saved checkout chain uses it removed the row.
  *
  * Shown failing: return a flat service list from `CipExplorerProvider.getServices`. The CIP Explorer has no External folder.
  * Shown failing: change the service glob in `ApiOwnershipDiagnostics.initialize`. Problems omits the saved orphan when the workspace opens.
@@ -495,7 +494,26 @@ paths:
     expect(messages.answered()).toEqual(expect.arrayContaining(["updateApiSpecificationGroup", "updateSpecificationModel", "deprecateModel"]));
   });
 
-  test("a deprecated specification and then its group are deleted", async ({ vscode, messages }) => {
+  test("deletion preserves a deprecated specification and group used by a saved chain", async ({
+    vscode, messages, allowConsoleError, expectConsoleError,
+  }) => {
+    const chain = chainFile(SERVICES_CHAIN_ID);
+    const chainName = (load(fixture(chain)) as { name: string }).name;
+    const groupId = `${INTERNAL_ID}-orders`;
+    const reason = (target: string) => `${target} is used by chain "${chainName}". Remove the chain reference before deleting it.`;
+    for (const [prefix, notification, target] of [
+      ["[deleteSpecificationModel] Error:", "Failed to delete specification", `API version "${groupId}-1.0.0"`],
+      ["deleteSpecificationGroup: Error:", "Failed to delete specification group", `API group "${groupId}"`],
+    ] as const) {
+      expectConsoleError(`${notification}: Error: ${reason(target)}`);
+      for (const message of [
+        ...extensionHostErrors(prefix, `Error: ${reason(target)}`),
+        ...extensionHostErrors("Failed to fetch data for CIP Extension API", `Error: ${reason(target)}`),
+      ]) {
+        allowConsoleError(message);
+        allowConsoleError(withAnyStack(message));
+      }
+    }
     await vscode.open();
     await vscode.openFile(INTERNAL);
     const { webview } = vscode;
@@ -507,13 +525,45 @@ paths:
     await runRowAction(vscode, spec, "Deprecate", "Deprecate this specification?");
     await expect(await table.cell(spec, "Status")).toHaveText("Deprecated");
     await runRowAction(vscode, spec, "Delete", "Delete this specification?");
-    await expect(vscode.notifications).toContainText('Specification "1.0.0" has been deleted successfully!');
-    await expect(spec).toHaveCount(0);
+    await expect(vscode.notifications).toContainText(reason(`API version "${groupId}-1.0.0"`));
+    await expect(spec).toBeVisible();
 
     await webview.getByRole("button", { name: "To Specification Groups" }).click();
     const group = table.row("orders");
     await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this specification group?");
-    await expect(vscode.notifications).toContainText('Specification group "orders" has been deleted successfully!');
+    await expect(vscode.notifications).toContainText(reason(`API group "${groupId}"`));
+    await expect(group).toBeVisible();
+    await vscode.openFile(chain);
+    expect(await vscode.readAsText()).toBe(fixture(chain));
+    expect(messages.sent("deleteSpecificationModel")).toBe(true);
+    expect(messages.sent("deleteSpecificationGroup")).toBe(true);
+  });
+
+  test("deletion removes an unreferenced version and group", async ({ vscode, messages }) => {
+    await vscode.open();
+    await vscode.openFile(EXTERNAL);
+    const { webview } = vscode;
+    const table = new TableView(webview);
+    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByTestId("api-specs-add-group").click();
+    const dialog = webview.getByRole("dialog", { name: "Add Specification Group" });
+    const contract = dialog.getByRole("combobox");
+    await contract.fill("vsc-fixture-widgets");
+    await contract.press("Enter");
+    const groupName = "vsc-fixture-widgets-api";
+    await expect(dialog.getByRole("textbox", { name: "Enter group name" })).toHaveValue(groupName);
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    await table.row(groupName).getByText(groupName, { exact: true }).click();
+    const version = table.row("1.0.0");
+    await runRowAction(vscode, version, "Deprecate", "Deprecate this specification?");
+    await expect(await table.cell(version, "Status")).toHaveText("Deprecated");
+    await runRowAction(vscode, version, "Delete", "Delete this specification?");
+    await expect(version).toHaveCount(0);
+    await webview.getByRole("button", { name: "To Specification Groups" }).click();
+    const group = table.row(groupName);
+    await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this specification group?");
     await expect(group).toHaveCount(0);
     expect(messages.answered()).toEqual(expect.arrayContaining(["deleteSpecificationModel", "deleteSpecificationGroup"]));
   });

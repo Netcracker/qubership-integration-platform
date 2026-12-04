@@ -33,6 +33,7 @@ jest.mock("../../../src/web/api-services/parsers/ContentParser", () => ({
 }));
 
 jest.mock("../../../src/web/response/serviceApiRead", () => ({
+  findChainsReferencingApi: jest.fn().mockResolvedValue([]),
   getMainService: jest.fn(),
   getService: jest.fn(),
   getContextService: jest.fn(),

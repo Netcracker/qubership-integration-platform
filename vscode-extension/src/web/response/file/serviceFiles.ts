@@ -89,15 +89,19 @@ export function apiSources(
 ): Array<{ path: string; root?: boolean }> {
   return isApiFile(file)
     ? (file.document.content?.specifications ?? []).map((source) => ({
-        path: source.filePath,
+        path: resourceRelativePath(source.filePath),
         root: source.isRoot,
       }))
     : (file.document.content?.specificationSources ?? []).map(
         (source: any) => ({
-          path: source.fileName,
+          path: resourceRelativePath(source.fileName),
           root: source.mainSource,
         }),
       );
+}
+
+function resourceRelativePath(path: string): string {
+  return path?.startsWith("resources/") ? path.slice("resources/".length) : path;
 }
 
 export function apiRootSource(sources: ReturnType<typeof apiSources>) {

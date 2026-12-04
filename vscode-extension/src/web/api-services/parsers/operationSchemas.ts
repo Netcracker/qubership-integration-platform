@@ -1,3 +1,4 @@
+import { decodeXmlSource } from "./soap/xmlSource";
 import type { OperationInfo } from "@netcracker/qip-ui";
 import type { APIOperation } from "@netcracker/qip-schemas";
 import { SpecificationProcessorService } from "../SpecificationProcessorService";
@@ -54,7 +55,8 @@ export async function extractOperationSchemas(
   async function readSource(source: typeof root, allowMissing = false) {
     try {
       const uri = resourceUri(api.uri, source.path);
-      const raw = await fileApi.readFileContent(uri);
+      const xml = content.specificationType === "wsdl" || /\.(wsdl|xsd|xml)$/i.test(source.path);
+      const raw = xml ? decodeXmlSource(await fileApi.readFileBytes(uri)) : await fileApi.readFileContent(uri);
       return new File([raw], source.path.slice(prefix.length));
     } catch (error) {
       if (allowMissing && error instanceof Error && "code" in error && error.code === "FileNotFound") {

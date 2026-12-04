@@ -11,6 +11,7 @@ import type {
 } from "@netcracker/qip-ui";
 import { IntegrationSystemType } from "../api-services/servicesTypes";
 import {
+  findChainsReferencingApi,
   getContextService,
   getMainService,
   getMcpService,
@@ -328,45 +329,40 @@ export async function updateSpecificationModel(
   modelRequest: Partial<Specification>,
 ): Promise<Specification> {
   try {
-    const { specificationFile, specificationInfo, version } =
-      await findSpecificationFileById(serviceFileUri, modelId);
-
-    if (modelRequest.name !== undefined) {
-      specificationInfo.name = modelRequest.name;
-    }
-    const content = specificationInfo.content;
-    if (modelRequest.description !== undefined &&
-        modelRequest.description !== (content.description ?? specificationInfo.description ?? "")) {
-      if (content.description === undefined && specificationInfo.description !== undefined) {
-        specificationInfo.description = modelRequest.description;
-      } else {
-        content.description = modelRequest.description;
+    const { specificationFile, version } = await findSpecificationFileById(serviceFileUri, modelId);
+    const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+    let specificationInfo: ServiceDocument | undefined;
+    await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+      if (modelRequest.name !== undefined) {
+        document.name = modelRequest.name;
       }
-    }
-    if (modelRequest.labels !== undefined &&
-        (modelRequest.labels.length || content.labels?.length)) {
-      content.labels = LabelUtils.fromEntityLabels(modelRequest.labels);
-    }
-    if (modelRequest.version !== undefined && modelRequest.version !== (version ?? "")) {
-      content.version = modelRequest.version;
-    }
-    if (modelRequest.deprecated !== undefined && modelRequest.deprecated !== (content.deprecated ?? false)) {
-      content.deprecated = modelRequest.deprecated;
-    }
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const specificationFileUri = vscode.Uri.joinPath(
-      serviceFolderUri,
-      specificationFile,
-    );
-    await writeYamlChanges(specificationFileUri, specificationInfo);
+      const content = document.content ??= {};
+      if (modelRequest.description !== undefined &&
+          modelRequest.description !== (content.description ?? document.description ?? "")) {
+        if (content.description === undefined && document.description !== undefined) {
+          document.description = modelRequest.description;
+        } else {
+          content.description = modelRequest.description;
+        }
+      }
+      if (modelRequest.labels !== undefined && (modelRequest.labels.length || content.labels?.length)) {
+        content.labels = LabelUtils.fromEntityLabels(modelRequest.labels);
+      }
+      if (modelRequest.version !== undefined && modelRequest.version !== (version ?? "")) {
+        content.version = modelRequest.version;
+      }
+      if (modelRequest.deprecated !== undefined && modelRequest.deprecated !== (content.deprecated ?? false)) {
+        content.deprecated = modelRequest.deprecated;
+      }
+      specificationInfo = document;
+    });
 
     return {
       ...specificationInfo,
       labels: LabelUtils.toEntityLabels(
-        specificationInfo.content?.labels || [],
+        specificationInfo?.content?.labels || [],
       ),
-    } as Specification;
+    } as unknown as Specification;
   } catch (error) {
     console.error("updateSpecificationModel: Error:", error);
     vscode.window.showErrorMessage(`Failed to update specification: ${error}`);
@@ -379,26 +375,20 @@ export async function deprecateModel(
   modelId: string,
 ): Promise<Specification> {
   try {
-    const { specificationFile, specificationInfo } =
-      await findSpecificationFileById(serviceFileUri, modelId);
-
-    if (!specificationInfo.content) {
-      specificationInfo.content = {};
-    }
-    specificationInfo.content.deprecated = true;
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const specificationFileUri = vscode.Uri.joinPath(
-      serviceFolderUri,
-      specificationFile,
-    );
-    await writeYamlChanges(specificationFileUri, specificationInfo);
+    const { specificationFile } = await findSpecificationFileById(serviceFileUri, modelId);
+    const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+    let specificationInfo: ServiceDocument | undefined;
+    await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+      document.content ??= {};
+      document.content.deprecated = true;
+      specificationInfo = document;
+    });
 
     vscode.window.showInformationMessage(
-      `Specification "${specificationInfo.name}" has been deprecated successfully!`,
+      `Specification "${specificationInfo?.name}" has been deprecated successfully!`,
     );
 
-    return specificationInfo as Specification;
+    return specificationInfo as unknown as Specification;
   } catch (error) {
     console.error("[deprecateModel] Error:", error);
     vscode.window.showErrorMessage(
@@ -583,6 +573,7 @@ export async function deleteSpecificationByUri(
     }
 
     if (specificationInfo) {
+      await requireUnusedApi(undefined, undefined, [specificationInfo]);
       const files = await readServiceFiles(specificationFileUri);
       await deleteSourceFilesFromSpecificationSources(specificationFileUri, specificationInfo,
         retainedSourcePaths(files, [extractFilename(specificationFileUri)]));
@@ -610,6 +601,7 @@ export async function deleteSpecificationGroup(
     const names = new Set(specificationFiles);
     const members = files.apis.filter(({ uri }) => names.has(extractFilename(uri)));
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
+    await requireUnusedApi(groupInfo.content?.parentId ?? groupInfo.parentId, groupId, members.map(({ document }) => document));
     await deleteWithRollback(groupInfo.id, async (remove) => {
       for (const { uri } of members) {
         await remove(uri);
@@ -688,6 +680,10 @@ export async function deleteSpecificationModel(
     const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
     const files = await readServiceFiles(serviceFileUri);
     const retained = retainedSourcePaths(files, [specificationFile]);
+    const api = { uri: specificationFileUri, document: specificationInfo };
+    const owners = files.owners(api);
+    const owner = owners[0]?.document;
+    await requireUnusedApi(owner?.content.parentId ?? owner?.parentId, undefined, [specificationInfo]);
     if (!isApiFile({ uri: specificationFileUri, document: specificationInfo })) {
       await fileApi.deleteFile(specificationFileUri);
       await deleteSourceFilesFromSpecificationSources(specificationFileUri, specificationInfo, retained);
@@ -708,6 +704,20 @@ export async function deleteSpecificationModel(
       );
     }
     throw error;
+  }
+}
+
+async function requireUnusedApi(
+  serviceId: string | undefined,
+  groupId: string | undefined,
+  versions: ServiceDocument[],
+): Promise<void> {
+  const operations = versions.flatMap(({ content }) =>
+    (content?.operations ?? []).map(({ id }: { id: string }) => id));
+  const chains = await findChainsReferencingApi(serviceId, groupId, versions.map(({ id }) => id), operations);
+  if (chains.length) {
+    const target = groupId ? `API group "${groupId}"` : `API version "${versions[0].id}"`;
+    throw new Error(`${target} is used by chain "${chains[0].name}". Remove the chain reference before deleting it.`);
   }
 }
 

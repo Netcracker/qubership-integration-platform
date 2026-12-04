@@ -620,6 +620,7 @@ content:
       }),
     });
 
+    await workspace.fs.delete(workspaceUri(CHAIN));
     await getApiResponse(
       { type, payload: deleteGroup ? group.id : oldApi.id, requestId: "delete-old-api" },
       workspaceUri(SERVICE_FILE),
@@ -653,6 +654,11 @@ content:
     const imported = await importVersion("1.1");
     expect(imported.warningMessage).toBeUndefined();
     const [group] = await getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
+    const groupService = new SpecificationGroupService(workspaceUri(SERVICE_FILE));
+    await expect(groupService.getSpecificationGroupById(group.id, SERVICE_ID)).resolves.toMatchObject({
+      id: group.id,
+      systemId: SERVICE_ID,
+    });
     expect(group.specifications.map(({ version }) => version)).toEqual(["1.10", "1.1"]);
     const [operation] = await getOperations(workspaceUri(SERVICE_FILE), API_V2_ID);
     await expect(getOperationInfo(workspaceUri(SERVICE_FILE), operation.id)).resolves.toMatchObject({
@@ -770,6 +776,7 @@ content: *defaults
     { kind: "group document", file: GROUP_FILE },
   ])("keeps the group and its APIs when the $kind cannot be deleted", async ({ file }) => {
     expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+    await workspace.fs.delete(workspaceUri(CHAIN));
     const before = workspaceTree();
     const remove = fileApi.deleteFile.bind(fileApi);
     const denied = jest.spyOn(fileApi, "deleteFile").mockImplementation(async (uri) => {

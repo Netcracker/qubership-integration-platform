@@ -537,66 +537,42 @@ async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | u
   }
 }
 
-async function getChainsUsingSpecificationGroup(
-  serviceId: string,
-  groupId: string,
-): Promise<BaseEntity[]> {
-  const result: BaseEntity[] = [];
-
-  await fileApi.findAndBuildChainsRecursively(
-    fileApi.getRootDirectory(),
-    (chainYaml: any): BaseEntity | undefined => {
-      if (chainYaml.content.elements) {
-        for (const element of chainYaml.content.elements) {
-          if (
-            element?.properties?.integrationSystemId === serviceId &&
-            element?.properties?.integrationSpecificationGroupId === groupId
-          ) {
-            return {
-              id: chainYaml.id,
-              name: chainYaml.name,
-              description: chainYaml.content.description,
-            };
-          }
-        }
-      }
-      return undefined;
-    },
-    result,
-  );
-
-  return result;
+async function getChainsUsingSpecificationGroup(serviceId: string, groupId: string): Promise<BaseEntity[]> {
+  return await findChainsReferencingApi(serviceId, groupId, []);
 }
 
-async function getChainsUsingSpecification(
-  serviceId: string,
-  specificationId: string,
-): Promise<BaseEntity[]> {
-  const result: BaseEntity[] = [];
+async function getChainsUsingSpecification(serviceId: string, specificationId: string): Promise<BaseEntity[]> {
+  return await findChainsReferencingApi(serviceId, undefined, [specificationId]);
+}
 
-  await fileApi.findAndBuildChainsRecursively(
-    fileApi.getRootDirectory(),
-    (chainYaml: any): BaseEntity | undefined => {
-      if (chainYaml.content.elements) {
-        for (const element of chainYaml.content.elements) {
-          if (
-            element?.properties?.integrationSystemId === serviceId &&
-            element?.properties?.integrationSpecificationId === specificationId
-          ) {
-            return {
-              id: chainYaml.id,
-              name: chainYaml.name,
-              description: chainYaml.content.description,
-            };
-          }
-        }
+export async function findChainsReferencingApi(
+  serviceId: string | undefined,
+  groupId: string | undefined,
+  versionIds: Iterable<string>,
+  operationIds: Iterable<string> = [],
+): Promise<BaseEntity[]> {
+  const versions = new Set(versionIds);
+  const operations = new Set(operationIds);
+  const result: BaseEntity[] = [];
+  const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
+  for (const root of roots) {
+    await fileApi.findAndBuildChainsRecursively(root, (chain: any) => {
+      if (chain.content?.elements?.some(matches)) {
+        return { id: chain.id, name: chain.name, description: chain.content.description };
       }
       return undefined;
-    },
-    result,
-  );
-
+    }, result);
+  }
   return result;
+
+  function matches(element: any): boolean {
+    const props = element?.properties;
+    return Boolean(
+      props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
+      (groupId !== undefined && props.integrationSpecificationGroupId === groupId ||
+        versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
+    ) || Boolean(element?.children?.some(matches));
+  }
 }
 
 export async function getServices(

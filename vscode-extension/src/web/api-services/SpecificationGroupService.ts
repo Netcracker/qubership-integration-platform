@@ -37,9 +37,11 @@ export class SpecificationGroupService {
     groupId: string,
     systemId: string,
   ): Promise<SpecificationGroup | null> {
-    const { groups } = await readServiceFiles(
-      await this.serviceFileFor(systemId),
-    );
+    const serviceFile = await this.serviceFileFor(systemId).catch(() => undefined);
+    if (!serviceFile) {
+      return null;
+    }
+    const { groups } = await readServiceFiles(serviceFile);
     const group = groups.find(
       ({ document }) =>
         document.id === groupId &&
@@ -59,21 +61,37 @@ export class SpecificationGroupService {
   async createSpecificationGroup(
     system: IntegrationSystem,
     name: string,
-    _protocol?: string,
+    protocol?: string,
+  ): Promise<SpecificationGroup> {
+    if (protocol) {
+      system.protocol = protocol;
+    }
+    return {
+      id: `${system.id}-${name}`,
+      name,
+      systemId: system.id,
+      specifications: [],
+      synchronization: false,
+    };
+  }
+
+  async resolveSpecificationGroupForImport(
+    systemId: string,
+    name: string,
   ): Promise<SpecificationGroup> {
     const { groups } = await readServiceFiles(
-      await this.serviceFileFor(system.id),
+      await this.serviceFileFor(systemId),
     );
     const existing = groups.find(({ document }) => document.name === name);
     const ids = new Set(groups.map(({ document }) => document.id));
     const names = new Set(groups.map(({ uri }) => extractFilename(uri)));
     return {
       id: existing?.document.id ?? availableId(
-        `${system.id}-${name}`,
+        `${systemId}-${name}`,
         (id) => ids.has(id) || names.has(`${id}${FILE_EXTENSIONS.apiGroup}`),
       ),
       name,
-      systemId: system.id,
+      systemId,
       specifications: [],
       synchronization: existing?.document.content.synchronization ?? false,
     };

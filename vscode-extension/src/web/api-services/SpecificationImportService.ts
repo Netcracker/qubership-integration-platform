@@ -77,11 +77,10 @@ export class SpecificationImportService {
         system,
         systemId: request.systemId,
         serializedFiles: request.files || [],
-        specificationGroupResolver: async (protocolName?: string) =>
-          this.specificationGroupService.createSpecificationGroup(
-            system,
+        specificationGroupResolver: async () =>
+          this.specificationGroupService.resolveSpecificationGroupForImport(
+            request.systemId,
             request.name,
-            protocolName,
           ),
         afterImport: async (specificationGroup, sources) => {
           try {
