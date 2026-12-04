@@ -34,6 +34,7 @@ import org.qubership.integration.platform.runtime.catalog.exception.exceptions.A
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationDiscoveryException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeService;
+import org.qubership.integration.platform.runtime.catalog.model.system.EnvironmentDefaultParameters;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractEntity;
@@ -543,6 +544,7 @@ public class DiscoveryService {
                     .sourceType(OperationProtocol.isAsyncProtocol(protocolType)
                             ? MAAS_BY_CLASSIFIER
                             : MANUAL)
+                    .properties(discoveredEnvironmentProperties(protocolType))
                     .build();
             environment = environmentService.create(environment, system);
 
@@ -567,6 +569,15 @@ public class DiscoveryService {
         addProgress();
 
         return integrationSystems;
+    }
+
+    JsonNode discoveredEnvironmentProperties(OperationProtocol protocolType) {
+        Map<String, String> defaults = switch (protocolType) {
+            case KAFKA -> EnvironmentDefaultParameters.MAAS_BY_CLASSIFIER_KAFKA_ENVIRONMENT_PARAMETERS;
+            case AMQP -> EnvironmentDefaultParameters.MAAS_BY_CLASSIFIER_RABBIT_ENVIRONMENT_PARAMETERS;
+            default -> Map.of();
+        };
+        return objectMapper.convertValue(defaults, JsonNode.class);
     }
 
     @NotNull

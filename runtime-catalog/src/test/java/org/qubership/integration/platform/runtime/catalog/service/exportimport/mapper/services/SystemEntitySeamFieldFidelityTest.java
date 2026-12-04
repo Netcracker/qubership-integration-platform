@@ -105,6 +105,16 @@ class SystemEntitySeamFieldFidelityTest {
     }
 
     @Test
+    void toPersistenceEnvironmentDefaultsMissingPropertiesToEmptyObject() {
+        ImportEnvironmentImpl importEnvironment = new ImportEnvironmentImpl();
+        importEnvironment.setId("env-id");
+
+        Environment environment = SystemEntitySeam.toPersistenceEnvironment(importEnvironment);
+
+        assertEquals(json("{}"), environment.getProperties());
+    }
+
+    @Test
     void toModelOperationCopiesEveryField() {
         JsonNode specification = json("{\"openapi\":\"3.0.0\"}");
         Map<String, JsonNode> requestSchema = Map.of("application/json", json("{\"type\":\"object\"}"));

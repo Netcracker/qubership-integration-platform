@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.qubership.integration.platform.chain.model.ImportEnvironment;
 import org.qubership.integration.platform.chain.model.ImportOperation;
 import org.qubership.integration.platform.chain.model.ImportSpecificationSource;
@@ -32,6 +33,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Converts the library import model and export value types to and from their persistence
@@ -113,7 +115,7 @@ public final class SystemEntitySeam {
                 .sourceType(environment.getSourceType())
                 .labels(labels)
                 .maasInstanceId(environment.getMaasInstanceId())
-                .properties(environment.getProperties())
+                .properties(Objects.requireNonNullElseGet(environment.getProperties(), JsonNodeFactory.instance::objectNode))
                 .build();
     }
 

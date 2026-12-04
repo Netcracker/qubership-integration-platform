@@ -24,24 +24,23 @@ import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.ServiceEnvironment;
 import org.qubership.integration.platform.library.constants.CamelNames;
 import org.qubership.integration.platform.library.constants.CamelOptions;
-import org.qubership.integration.platform.runtime.catalog.exception.exceptions.DeploymentProcessingException;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * Covers {@link OperationElementPropertiesBuilder}: which element types it handles, the empty result
- * without an environment, the gRPC path, delegation to the Kafka connection builder, and the missing
- * environment-properties failure.
+ * without an environment, the gRPC path, delegation to the Kafka connection builder, and environments
+ * whose properties are missing.
  */
 @ExtendWith(MockitoExtension.class)
 class OperationElementPropertiesBuilderTest {
@@ -108,18 +107,51 @@ class OperationElementPropertiesBuilderTest {
     }
 
     @Test
-    void buildForKafkaFailsWhenTheEnvironmentHasNoProperties() {
+    void buildForKafkaTreatsMissingEnvironmentPropertiesAsEmpty() {
         Element element = mock(Element.class);
         Map<String, Object> properties = new HashMap<>();
         properties.put(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
         when(element.getProperties()).thenReturn(properties);
         ServiceEnvironment environment = mock(ServiceEnvironment.class);
         when(environment.getProperties()).thenReturn(null);
+        when(environment.getAddress()).thenReturn("broker:9092");
         when(element.getEnvironment()).thenReturn(Optional.of(environment));
+        Map<String, String> kafkaProperties = new HashMap<>();
+        kafkaProperties.put(CamelOptions.TOPICS, "orders");
+        when(kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(
+                any(), eq("broker:9092"), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(kafkaProperties);
 
-        OperationElementPropertiesBuilder builder = builder();
-        assertThatThrownBy(() -> builder.build(element))
-                .isInstanceOf(DeploymentProcessingException.class);
+        Map<String, String> result = builder().build(element);
+
+        assertThat(result)
+                .containsEntry(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA)
+                .containsEntry(CamelOptions.TOPICS, "orders");
+        verify(kafkaElementPropertiesBuilder).enrichWithMaasProperties(eq(element), any());
+    }
+
+    @Test
+    void buildForAmqpTreatsMissingEnvironmentPropertiesAsEmpty() {
+        Element element = mock(Element.class);
+        Map<String, Object> properties = new HashMap<>();
+        properties.put(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_AMQP);
+        when(element.getProperties()).thenReturn(properties);
+        ServiceEnvironment environment = mock(ServiceEnvironment.class);
+        when(environment.getProperties()).thenReturn(null);
+        when(environment.getAddress()).thenReturn("amqp://broker:5672");
+        when(element.getEnvironment()).thenReturn(Optional.of(environment));
+        Map<String, String> amqpProperties = new HashMap<>();
+        amqpProperties.put(CamelOptions.QUEUES, "orders");
+        when(rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(
+                isNull(), eq("amqp://broker:5672"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(amqpProperties);
+
+        Map<String, String> result = builder().build(element);
+
+        assertThat(result)
+                .containsEntry(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_AMQP)
+                .containsEntry(CamelOptions.QUEUES, "orders");
+        verify(rabbitMqElementPropertiesBuilder).enrichWithAdditionalProperties(eq(element), any());
     }
 
     private Element elementOfType(String type) {

@@ -1,6 +1,8 @@
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,6 +14,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.AutodiscoveryException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.ConfigParameter;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.discovery.DiscoveryResultDTO;
@@ -51,6 +54,20 @@ class DiscoveryServiceTest {
     void setUp() {
         service = new DiscoveryService(operator, systemService, null, null, null, null, null,
                 new ObjectMapper(), null, null, configParameterService, actionLogger, transactionHandler);
+    }
+
+    @Test
+    void discoveredKafkaEnvironmentPropertiesAreEmptyObject() {
+        assertThat(service.discoveredEnvironmentProperties(OperationProtocol.KAFKA))
+                .isEqualTo(JsonNodeFactory.instance.objectNode());
+    }
+
+    @Test
+    void discoveredAmqpEnvironmentPropertiesCarryRabbitDefaults() {
+        JsonNode properties = service.discoveredEnvironmentProperties(OperationProtocol.AMQP);
+
+        assertThat(properties.get("routingKey").asText()).isEmpty();
+        assertThat(properties.get("acknowledgeMode").asText()).isEqualTo("AUTO");
     }
 
     @Test

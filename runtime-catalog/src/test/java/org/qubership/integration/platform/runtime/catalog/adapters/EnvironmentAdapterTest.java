@@ -77,6 +77,18 @@ class EnvironmentAdapterTest {
         assertFalse(adapter.isActivated());
     }
 
+    @DisplayName("Should expose an empty mutable Map when the environment has no properties")
+    @Test
+    void shouldReturnEmptyMutablePropertiesWhenPropertiesAreNull() {
+        Environment environment = Environment.builder().id("env-1").properties(null).build();
+
+        Map<String, Object> properties = new EnvironmentAdapter(environment).getProperties();
+
+        assertTrue(properties.isEmpty());
+        properties.put("key", "value");
+        assertEquals("value", properties.get("key"));
+    }
+
     @DisplayName("Should report not activated when the system has no active environment id")
     @Test
     void shouldReportNotActivatedWhenActiveEnvironmentIdIsNull() {

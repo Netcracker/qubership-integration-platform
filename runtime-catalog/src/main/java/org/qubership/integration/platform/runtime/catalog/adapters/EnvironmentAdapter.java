@@ -6,8 +6,10 @@ import org.qubership.integration.platform.chain.model.EnvironmentSourceType;
 import org.qubership.integration.platform.chain.model.ServiceEnvironment;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public class EnvironmentAdapter implements ServiceEnvironment {
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -35,10 +37,10 @@ public class EnvironmentAdapter implements ServiceEnvironment {
 
     @Override
     public Map<String, Object> getProperties() {
-        return MAPPER.convertValue(
+        return Optional.ofNullable(MAPPER.convertValue(
             environment.getProperties(),
             new TypeReference<Map<String, Object>>() {}
-        );
+        )).orElseGet(HashMap::new);
     }
 
     @Override
