@@ -2,6 +2,7 @@ package org.qubership.integration.platform.runtime.catalog.adapters;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.NullNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.chain.model.EnvironmentSourceType;
@@ -75,6 +76,30 @@ class EnvironmentAdapterTest {
         EnvironmentAdapter adapter = new EnvironmentAdapter(environment);
 
         assertFalse(adapter.isActivated());
+    }
+
+    @DisplayName("Should expose an empty mutable Map when the environment has no properties")
+    @Test
+    void shouldReturnEmptyMutablePropertiesWhenPropertiesAreNull() {
+        Environment environment = Environment.builder().id("env-1").properties(null).build();
+
+        Map<String, Object> properties = new EnvironmentAdapter(environment).getProperties();
+
+        assertTrue(properties.isEmpty());
+        properties.put("key", "value");
+        assertEquals("value", properties.get("key"));
+    }
+
+    @DisplayName("Should expose an empty mutable Map when the environment properties are JSON null")
+    @Test
+    void shouldReturnEmptyMutablePropertiesWhenPropertiesAreJsonNull() {
+        Environment environment = Environment.builder().id("env-1").properties(NullNode.getInstance()).build();
+
+        Map<String, Object> properties = new EnvironmentAdapter(environment).getProperties();
+
+        assertTrue(properties.isEmpty());
+        properties.put("key", "value");
+        assertEquals("value", properties.get("key"));
     }
 
     @DisplayName("Should report not activated when the system has no active environment id")

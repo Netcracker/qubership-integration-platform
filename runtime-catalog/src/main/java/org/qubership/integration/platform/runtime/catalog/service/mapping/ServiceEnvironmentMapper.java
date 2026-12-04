@@ -27,6 +27,7 @@ import org.qubership.integration.platform.runtime.catalog.util.MapperUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 
+import java.util.HashMap;
 import java.util.Map;
 
 @Mapper(componentModel = "spring", uses = { MapperUtils.class })
@@ -40,6 +41,9 @@ public abstract class ServiceEnvironmentMapper {
     public abstract ServiceEnvironment toServiceEnvironment(Environment environment);
 
     protected Map<String, Object> jsonNodeToMap(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return new HashMap<>();
+        }
         return objectMapper.convertValue(node, new TypeReference<>() {});
     }
 }

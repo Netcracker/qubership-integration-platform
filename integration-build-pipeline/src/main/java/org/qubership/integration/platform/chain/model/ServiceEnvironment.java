@@ -25,6 +25,9 @@ public interface ServiceEnvironment extends Entity {
 
     EnvironmentSourceType getSourceType();
 
+    /**
+     * Never {@code null}: an environment without properties returns an empty map.
+     */
     Map<String, Object> getProperties();
 
     boolean isActivated();

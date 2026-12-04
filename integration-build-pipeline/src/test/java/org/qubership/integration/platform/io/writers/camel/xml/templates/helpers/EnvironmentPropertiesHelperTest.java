@@ -18,7 +18,6 @@ package org.qubership.integration.platform.io.writers.camel.xml.templates.helper
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.commons.lang3.StringUtils;
 import org.json.JSONException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,7 +86,7 @@ public class EnvironmentPropertiesHelperTest {
 
         String actual = String.valueOf(helper.environmentPropertiesJson(testData));
 
-        assertThat(actual, equalTo(StringUtils.EMPTY));
+        assertThat(actual, equalTo("{}"));
     }
 
     @DisplayName("Extracting properties from null environment")
@@ -150,7 +149,7 @@ public class EnvironmentPropertiesHelperTest {
 
         String actual = String.valueOf(helper.asyncPropertiesJson(testData));
 
-        assertThat(actual, equalTo(StringUtils.EMPTY));
+        assertThat(actual, equalTo("{}"));
     }
 
     @DisplayName("Extracting async properties from null environment")

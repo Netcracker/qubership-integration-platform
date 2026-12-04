@@ -30,7 +30,6 @@ import org.springframework.stereotype.Component;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.qubership.integration.platform.library.constants.CamelNames.OPERATION_PATH_TOPIC;
 import static org.qubership.integration.platform.library.constants.CamelOptions.SASL_MECHANISM;
@@ -76,32 +75,34 @@ public class OperationElementPropertiesBuilder implements ElementPropertiesBuild
 
     private Map<String, String> buildProtocolSpecificProperties(Element element, ServiceEnvironment environment) {
         Object protocolType = element.getProperties().get(CamelNames.OPERATION_PROTOCOL_TYPE_PROP);
+        boolean brokerProtocol = CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA.equals(protocolType)
+                                 || CamelNames.OPERATION_PROTOCOL_TYPE_AMQP.equals(protocolType);
+        if (brokerProtocol && !environment.isActivated()) {
+            throw getEnvironmentNotFoundException(element);
+        }
+        Map<String, Object> environmentProperties = environment.getProperties();
         if (CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA.equals(protocolType)) {
-            Map<String, String> elementProperties = Optional.ofNullable(environment.getProperties())
-                    .map(environmentProperties -> kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(
-                            ElementUtils.getPropertyAsString(element, OPERATION_PATH_TOPIC),
-                            environment.getAddress(),
-                            (String) environmentProperties.get(CamelOptions.SECURITY_PROTOCOL),
-                            (String) environmentProperties.get(SASL_MECHANISM),
-                            (String) environmentProperties.get(CamelOptions.SASL_JAAS_CONFIG),
-                            environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null
-                    ))
-                    .orElseThrow(() -> getEnvironmentNotFoundException(element));
+            Map<String, String> elementProperties = kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(
+                    ElementUtils.getPropertyAsString(element, OPERATION_PATH_TOPIC),
+                    environment.getAddress(),
+                    (String) environmentProperties.get(CamelOptions.SECURITY_PROTOCOL),
+                    (String) environmentProperties.get(SASL_MECHANISM),
+                    (String) environmentProperties.get(CamelOptions.SASL_JAAS_CONFIG),
+                    environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null
+            );
             kafkaElementPropertiesBuilder.enrichWithMaasProperties(element, elementProperties);
             return elementProperties;
         } else if (CamelNames.OPERATION_PROTOCOL_TYPE_AMQP.equals(protocolType)) {
-            Map<String, String> elementProperties = Optional.ofNullable(environment.getProperties())
-                    .map(environmentProperties -> rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(
-                            (String) environmentProperties.get(CamelOptions.SSL),
-                            environment.getAddress(),
-                            getQueueName(element, ((String) environmentProperties.get(CamelOptions.QUEUES))),
-                            ElementUtils.getPropertyAsString(element, CamelNames.OPERATION_PATH_EXCHANGE),
-                            (String) environmentProperties.get(CamelOptions.USERNAME),
-                            (String) environmentProperties.get(CamelOptions.PASSWORD),
-                            environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null,
-                            (String) environmentProperties.get(CamelOptions.VHOST)
-                    ))
-                    .orElseThrow(() -> getEnvironmentNotFoundException(element));
+            Map<String, String> elementProperties = rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(
+                    (String) environmentProperties.get(CamelOptions.SSL),
+                    environment.getAddress(),
+                    getQueueName(element, ((String) environmentProperties.get(CamelOptions.QUEUES))),
+                    ElementUtils.getPropertyAsString(element, CamelNames.OPERATION_PATH_EXCHANGE),
+                    (String) environmentProperties.get(CamelOptions.USERNAME),
+                    (String) environmentProperties.get(CamelOptions.PASSWORD),
+                    environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null,
+                    (String) environmentProperties.get(CamelOptions.VHOST)
+            );
             rabbitMqElementPropertiesBuilder.enrichWithAdditionalProperties(element, elementProperties);
             return elementProperties;
         } else if (CamelNames.OPERATION_PROTOCOL_TYPE_GRPC.equals(protocolType)) {
