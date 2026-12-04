@@ -20,18 +20,23 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.configuration.datasource.FlywayInitializer;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.client.RestTestClient;
+import org.yaml.snakeyaml.Yaml;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import javax.sql.DataSource;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 /**
@@ -63,8 +68,8 @@ class OpenApiSpecGeneratorTest {
     @MockitoBean
     private FlywayInitializer flywayInitializer;
 
-    @Autowired
-    private TestRestTemplate restTemplate;
+    @LocalServerPort
+    private int port;
 
     private static HttpServer startConsulStub() {
         try {
@@ -84,7 +89,94 @@ class OpenApiSpecGeneratorTest {
     @DisplayName("generate OpenAPI specification")
     void generateOpenApiSpecFile() throws IOException {
         Files.createDirectories(OUTPUT_DIR);
-        String rawYaml = restTemplate.getForObject("/v3/api-docs.yaml", String.class);
-        Files.writeString(OUTPUT_DIR.resolve("openapi.yaml"), rawYaml);
+        Files.writeString(OUTPUT_DIR.resolve("openapi.yaml"), fetchApiDocsYaml());
+    }
+
+    @Test
+    @DisplayName("serve the document as a JSON object")
+    void servesApiDocsAsJsonObject() throws IOException {
+        String rawJson = RestTestClient.bindToServer()
+                .baseUrl("http://localhost:" + port)
+                .build()
+                .get()
+                .uri("/v3/api-docs")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+        JsonNode document = new ObjectMapper().readTree(rawJson);
+        assertThat(document.isObject()).as("/v3/api-docs returns a JSON object").isTrue();
+        assertThat(document.path("paths").size()).as("/v3/api-docs documents the paths").isPositive();
+    }
+
+    @Test
+    @DisplayName("describe Jackson 3 JsonNode without Jackson accessors")
+    void describesJackson3JsonNodeAsUnrestrictedJson() {
+        Map<String, Object> document = new Yaml().load(fetchApiDocsYaml());
+        Map<String, Object> paths = (Map<String, Object>) document.get("paths");
+        Map<String, Object> operationPath = (Map<String, Object>) paths.get("/v1/operations/{operationId}/specification");
+        Map<String, Object> get = (Map<String, Object>) operationPath.get("get");
+        Map<String, Object> responses = (Map<String, Object>) get.get("responses");
+        Map<String, Object> response = (Map<String, Object>) responses.get("200");
+        Map<String, Object> content = (Map<String, Object>) response.get("content");
+        Map<String, Object> mediaType = (Map<String, Object>) content.get("application/json");
+        Map<String, Object> schema = (Map<String, Object>) mediaType.get("schema");
+
+        assertThat(schema.get("type")).as("JsonNode permits every JSON value type")
+                .asList()
+                .containsExactlyInAnyOrder("object", "array", "string", "number", "boolean", "null");
+        assertThat(schema.get("items")).isEqualTo(Map.of());
+        assertThat(schema).doesNotContainKeys("properties", "additionalProperties");
+
+        Map<String, Object> components = (Map<String, Object>) document.get("components");
+        Map<String, Object> schemas = (Map<String, Object>) components.get("schemas");
+        assertThat(schemas).doesNotContainKey("JsonNode");
+
+        Map<String, Object> operationDto = (Map<String, Object>) schemas.get("OperationDTO");
+        Map<String, Object> properties = (Map<String, Object>) operationDto.get("properties");
+        Map<String, Object> specification = (Map<String, Object>) properties.get("specification");
+        assertThat(specification.get("type")).as("OperationDTO.specification permits every JSON value type")
+                .asList()
+                .containsExactlyInAnyOrder("object", "array", "string", "number", "boolean", "null");
+        assertThat(specification.get("items")).isEqualTo(Map.of());
+        assertThat(specification).doesNotContainKeys("properties", "additionalProperties");
+    }
+
+    @Test
+    @DisplayName("document the canonical GET /v1/chains operation")
+    void documentsCanonicalOperation() {
+        Map<String, Object> chains = documentedPaths().get("/v1/chains");
+        assertThat(chains).as("the /v1/chains path").isNotNull();
+        assertThat(chains.get("get")).as("GET /v1/chains in the generated document").isNotNull();
+    }
+
+    @Test
+    @DisplayName("hide the proxy aliases")
+    void hidesProxyAliases() {
+        assertThat(documentedPaths().keySet().stream()
+                .filter(path -> path.startsWith("/api") || path.startsWith("/cip"))
+                .toList())
+                .as("proxy alias paths in the generated document")
+                .isEmpty();
+    }
+
+    private String fetchApiDocsYaml() {
+        return RestTestClient.bindToServer()
+                .baseUrl("http://localhost:" + port)
+                .build()
+                .get()
+                .uri("/v3/api-docs.yaml")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Map<String, Object>> documentedPaths() {
+        Map<String, Object> document = new Yaml().load(fetchApiDocsYaml());
+        return (Map<String, Map<String, Object>>) document.get("paths");
     }
 }

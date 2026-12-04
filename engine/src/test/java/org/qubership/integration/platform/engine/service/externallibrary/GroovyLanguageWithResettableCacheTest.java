@@ -58,4 +58,5 @@ class GroovyLanguageWithResettableCacheTest {
 
         assertEquals("not compiled", language.evaluate("'not compiled'", new HashMap<>(), String.class));
     }
+
 }

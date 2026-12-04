@@ -16,7 +16,7 @@
 
 package org.qubership.integration.platform.io.readers.migrations.versions;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Optional;
