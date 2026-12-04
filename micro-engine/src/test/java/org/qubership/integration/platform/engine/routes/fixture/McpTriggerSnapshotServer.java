@@ -6,6 +6,7 @@ import io.quarkiverse.mcp.server.McpServer;
 import io.quarkiverse.mcp.server.ToolManager;
 import io.quarkiverse.mcp.server.http.runtime.HttpMcpServerRecorder;
 import io.quarkiverse.mcp.server.http.runtime.StreamableHttpMcpMessageHandler;
+import io.quarkiverse.mcp.server.http.runtime.config.McpHttpServersRuntimeConfig;
 import io.quarkiverse.mcp.server.runtime.config.McpServersRuntimeConfig;
 import io.quarkus.runtime.RuntimeValue;
 import io.vertx.core.Vertx;
@@ -60,6 +61,7 @@ final class McpTriggerSnapshotServer implements AutoCloseable {
         Vertx vertx = CDI.current().select(Vertx.class).get();
         HttpMcpServerRecorder recorder = new HttpMcpServerRecorder(
                 new RuntimeValue<>(CDI.current().select(McpServersRuntimeConfig.class).get()),
+                new RuntimeValue<>(CDI.current().select(McpHttpServersRuntimeConfig.class).get()),
                 CDI.current().select(McpTriggerSnapshotDependencies.class).get().httpBuildTimeConfig());
         Router router = Router.router(vertx);
         router.route().handler(BodyHandler.create());

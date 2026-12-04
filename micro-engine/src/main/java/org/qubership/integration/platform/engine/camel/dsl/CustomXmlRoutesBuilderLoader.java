@@ -13,6 +13,7 @@ import org.apache.camel.model.app.BeansDefinition;
 import org.apache.camel.spi.Resource;
 import org.apache.camel.spi.annotations.RoutesLoader;
 import org.apache.camel.xml.io.util.XmlStreamDetector;
+import org.qubership.integration.platform.engine.camel.components.rabbitmq.RabbitMqSnapshotRetryCompatibility;
 import org.qubership.integration.platform.engine.camel.dsl.errorhandling.ErrorHandler;
 import org.qubership.integration.platform.engine.camel.dsl.errorhandling.ErrorHandlerFactory;
 import org.qubership.integration.platform.engine.camel.dsl.notification.SourceProcessingNotifier;
@@ -174,6 +175,7 @@ public class CustomXmlRoutesBuilderLoader extends XmlRoutesBuilderLoader {
             @Override
             public void addRoutesToCamelContext(CamelContext context) throws Exception {
                 try {
+                    applyRabbitMqSnapshotRetryCompatibility(builder, context);
                     builder.addRoutesToCamelContext(context);
                     getSourceProcessingNotifier().notifySourceLoaded(resource);
                 } catch (Exception e) {
@@ -194,6 +196,7 @@ public class CustomXmlRoutesBuilderLoader extends XmlRoutesBuilderLoader {
             @Override
             public Set<String> updateRoutesToCamelContext(CamelContext context) throws Exception {
                 try {
+                    applyRabbitMqSnapshotRetryCompatibility(builder, context);
                     Set<String> identifiers = builder.updateRoutesToCamelContext(context);
                     getSourceProcessingNotifier().notifySourceLoaded(resource);
                     return identifiers;
@@ -215,6 +218,13 @@ public class CustomXmlRoutesBuilderLoader extends XmlRoutesBuilderLoader {
                 builder.setResource(resource);
             }
         };
+    }
+
+    private void applyRabbitMqSnapshotRetryCompatibility(RouteBuilder builder, CamelContext context) throws Exception {
+        if (builder.getRouteCollection() == null) {
+            return;
+        }
+        RabbitMqSnapshotRetryCompatibility.apply(builder.configureRoutes(context).getRoutes());
     }
 
     private ErrorHandler getErrorHandler(Resource resource) {

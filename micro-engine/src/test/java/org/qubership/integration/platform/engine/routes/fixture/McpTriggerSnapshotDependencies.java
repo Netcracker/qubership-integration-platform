@@ -11,6 +11,7 @@ import io.quarkiverse.mcp.server.ResourceResponse;
 import io.quarkiverse.mcp.server.ToolFilter;
 import io.quarkiverse.mcp.server.ToolResponse;
 import io.quarkiverse.mcp.server.http.runtime.config.McpHttpServersBuildTimeConfig;
+import io.quarkiverse.mcp.server.runtime.FeatureKey;
 import io.quarkiverse.mcp.server.runtime.FeatureMetadata;
 import io.quarkiverse.mcp.server.runtime.McpMetadata;
 import io.quarkiverse.mcp.server.runtime.McpObjectMapperCustomizer;
@@ -65,7 +66,7 @@ public class McpTriggerSnapshotDependencies {
     @Produces
     @ApplicationScoped
     public ToolFilter toolVisibility() {
-        return (tool, connection) -> true;
+        return new ToolFilter() {};
     }
 
     @PreDestroy
@@ -147,7 +148,7 @@ public class McpTriggerSnapshotDependencies {
             }
 
             @Override
-            public Map<String, Class<?>> toolArgumentHolders() {
+            public Map<FeatureKey, Class<?>> toolArgumentHolders() {
                 return Map.of();
             }
         };

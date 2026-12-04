@@ -66,6 +66,7 @@ camel:
       ssl-truststore-location: ${cip.local-truststore.store.path}
       ssl-truststore-password: ${cip.local-truststore.store.password}
       ssl-truststore-type: JKS
+      legacy-header-names: ${CAMEL_KAFKA_LEGACY_HEADERS:kafka.KEY,kafka.TOPIC,kafka.HEADERS}
     servlet:
       http-registry: '#gatewayHttpRegistry'
   servlet:
