@@ -10,7 +10,7 @@ import io.quarkiverse.mcp.server.runtime.PromptManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceTemplateCompletionManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceTemplateManagerImpl;
-import io.quarkiverse.mcp.server.runtime.ResponseHandlers;
+import io.quarkiverse.mcp.server.runtime.ServerRequests;
 import io.quarkiverse.mcp.server.runtime.ToolManagerImpl;
 import io.quarkus.test.component.QuarkusComponentTestExtension;
 import io.quarkus.test.component.QuarkusComponentTestExtensionBuilder;
@@ -108,7 +108,7 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
                     CommitSchedulerJobsAction.class,
                     ResetSchedulersProxyOnStopAction.class,
                     ToolManagerImpl.class,
-                    ResponseHandlers.class,
+                    ServerRequests.class,
                     ConnectionManager.class,
                     DefaultSchemaGenerator.class,
                     PromptManagerImpl.class,

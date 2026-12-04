@@ -7,6 +7,7 @@ import org.apache.camel.component.kafka.producer.support.KeyValueHolderIterator;
 import org.apache.camel.util.KeyValueHolder;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
+import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
 
 import java.util.Iterator;
@@ -22,6 +23,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
     private final Iterator<Object> msgList;
     private final Exchange exchange;
     private final KafkaCustomConfiguration kafkaConfiguration;
+    private final KafkaLegacyHeaderCompatibility legacyHeaderCompatibility;
     private final String msgTopic;
     private final List<Header> propagatedHeaders;
 
@@ -30,6 +32,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
         this.msgList = msgList;
         this.exchange = exchange;
         this.kafkaConfiguration = kafkaConfiguration;
+        this.legacyHeaderCompatibility = new KafkaLegacyHeaderCompatibility(kafkaConfiguration.getLegacyHeaderNames());
         this.msgTopic = msgTopic;
         this.propagatedHeaders = propagatedHeaders;
     }
@@ -48,6 +51,8 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
         if (body instanceof Exchange || body instanceof Message) {
             final Message innerMessage = getInnerMessage(body);
             final Exchange innerExchange = getInnerExchange(body);
+
+            legacyHeaderCompatibility.applyLegacyOverrides(innerMessage);
 
             final String innerTopic = getInnerTopic(innerMessage);
             final Integer innerPartitionKey = getInnerPartitionKey(innerMessage);
