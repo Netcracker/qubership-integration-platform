@@ -39,7 +39,7 @@ public class KafkaCustomComponentCustomizerProducer {
     @ConfigProperty(name = "camel.component.kafka.ssl-truststore-type")
     String sslTruststoreType;
 
-    @ConfigProperty(name = "camel.component.kafka.legacy-header-names", defaultValue = "kafka.KEY,kafka.TOPIC,kafka.HEADERS")
+    @ConfigProperty(name = "cip.camel.component.kafka.legacy-header-names")
     List<String> legacyHeaderNames;
 
     @Produces
