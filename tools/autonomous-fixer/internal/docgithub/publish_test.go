@@ -306,7 +306,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Draft            bool
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if !body.Draft || hasClosingKeyword(body.Body) {
+		if body.Draft || hasClosingKeyword(body.Body) {
 			w.WriteHeader(400)
 			write(map[string]string{})
 			return
@@ -885,8 +885,8 @@ func TestSaveStateVerifiesPRURL(t *testing.T) {
 			if p.state.PRURL != state.PRURL {
 				t.Fatalf("publication state has PR URL %q, want %q", p.state.PRURL, state.PRURL)
 			}
-			if !strings.Contains(api.comments[0].Body, "[Draft documentation PR]("+state.PRURL+")") {
-				t.Fatal("publication comment has no draft PR link")
+			if !strings.Contains(api.comments[0].Body, "[Documentation PR]("+state.PRURL+")") {
+				t.Fatal("publication comment has no documentation PR link")
 			}
 		})
 	}

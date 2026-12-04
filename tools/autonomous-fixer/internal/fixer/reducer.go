@@ -157,7 +157,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		return Result{previous, "status", "State read without changes."}, nil
 	}
 	if previous != nil && previous.HostedPublication != nil && contains([]string{"fix", "label-added", "resume", "retry", "answer", "requirements"}, event.Type) {
-		return reject("The hosted draft pull request is published. Continue in the pull request.")
+		return reject("The hosted pull request is published. Continue in the pull request.")
 	}
 	if context.IssueUnavailable && contains([]string{"fix", "label-added", "resume", "retry", "answer"}, event.Type) {
 		return reject("The issue must be open and have the ready-for-agent label.")

@@ -5,7 +5,7 @@
 Select **Run workflow**, enter the issue number, and choose an operation.
 
 - Choose `prepare` to freeze the issue, source revision, and change packet for local model work. This operation reads GitHub only.
-- Choose `run` to prepare the packet, run the documentation work, and validate a completed result. The publisher restores the exact candidate from the work artifact and checks it against the original preparation. With `apply` selected, it opens a draft documentation PR or records a no-change decision and completes the issue. If the work needs a decision, read the question in the run summary. Blocked verification fails the work job.
+- Choose `run` to prepare the packet, run the documentation work, and validate a completed result. The publisher restores the exact candidate from the work artifact and checks it against the original preparation. With `apply` selected, it opens a documentation PR ready for review or records a no-change decision and completes the issue. If the work needs a decision, read the question in the run summary. Blocked verification fails the work job.
 - Choose `reconcile` to inspect or recover a documentation publication. Reconciliation recovers the original plan from the publisher's GitHub state and validates the PR against it. Select `apply` to complete an eligible issue and move the project item to **Done**.
 
 `apply` defaults to `false`. A new `run` dispatch starts a new plan and model run. To apply the exact result of a dry run, use the downloaded artifacts with the local publication command below.
@@ -18,7 +18,7 @@ Configure these settings in the repository's Actions variables and secrets.
 
 | Repository variable | Value |
 | --- | --- |
-| `AGENT_DOCS_REVIEWER` | Optional GitHub login to request a review from when the agent opens a draft documentation PR. The reviewer must have access to the repository. |
+| `AGENT_DOCS_REVIEWER` | Optional GitHub login to request a review from when the agent opens a documentation PR. The reviewer must have access to the repository. |
 | `AGENT_DOCS_ENABLED` | Set to `true` to enable the workflow. |
 | `AGENT_DOCS_PROJECT_NUMBER` | The number of the project linked to the issue. Defaults to `12`. |
 | `AGENT_DOCS_PUBLISHER_LOGIN` | Publisher login for the single-PAT and GitHub App configurations. |

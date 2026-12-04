@@ -158,6 +158,9 @@ func (g *githubFixture) Request(ctx context.Context, method, path string, body, 
 		b := body.(map[string]any)
 		g.body = b["body"].(string)
 		g.title = b["title"].(string)
+		if b["draft"] == true {
+			return fmt.Errorf("new pull request must be ready for review")
+		}
 		r := map[string]string{"full_name": g.o.Repository}
 		raw, _ := json.Marshal(map[string]any{"number": 27, "state": "open", "draft": b["draft"], "head": map[string]any{"ref": g.branch, "sha": g.tip, "repo": r}, "base": map[string]any{"ref": "main", "repo": r}, "body": g.body, "html_url": "https://github.com/org/qip/pull/27"})
 		g.pulls = []json.RawMessage{raw}

@@ -84,7 +84,7 @@ func snapshotLine(label string, snapshot Snapshot) string {
 func outcomeBody(report Report) string {
 	lines := []string{
 		fmt.Sprintf("<!-- qip-agent-outcome:v1 %d %d %d %d -->", report.PullRequest, report.ClosureID, report.ClosedAt.Unix(), report.Workflow.RunID),
-		"", "## Engineering draft outcome", "",
+		"", "## Engineering PR outcome", "",
 		fmt.Sprintf("- %s on %s", map[string]string{"merged": "Merged", "closed-unmerged": "Closed without merging"}[report.Disposition], report.ClosedAt.Format(time.DateTime)+" UTC"),
 		fmt.Sprintf("- Issue #%d, worker run %d, attempt %d", report.Issue, report.Worker.RunID, report.Worker.RunAttempt),
 		snapshotLine("Published", report.Published),
