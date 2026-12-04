@@ -103,9 +103,9 @@ public final class ServiceDocument {
                 String javaPackage = separator < 0 ? "" : path.substring(0, separator);
                 String service = path.substring(separator + 1);
                 String rpcMethod = operation.path(METHOD).asText();
-                String protobufPackage = protobufPackages.protobufPackage(path);
+                String protobufPackage = protobufPackage(specification, service, rpcMethod);
                 if (protobufPackage == null) {
-                    protobufPackage = protobufPackage(specification, service, rpcMethod);
+                    protobufPackage = protobufPackages.protobufPackage(path);
                 }
                 operation.put("package", protobufPackage == null ? javaPackage : protobufPackage);
                 operation.put("service", service);
@@ -161,9 +161,12 @@ public final class ServiceDocument {
                     String servicePath = protobufPackages.javaServiceName(
                             packageName, service, operation.path("javaPackage").asText(packageName));
                     operation.put(PATH, servicePath);
-                    if (operation.path(SPECIFICATION).path("x-grpc") instanceof ObjectNode grpc) {
-                        grpc.put("servicePath", servicePath);
-                    }
+                    ObjectNode metadata = operation.get(SPECIFICATION) instanceof ObjectNode existing
+                            ? existing : operation.putObject(SPECIFICATION);
+                    String serviceName = packageName.isEmpty() ? service : packageName + "." + service;
+                    metadata.withObjectProperty("x-grpc")
+                            .put("servicePath", servicePath)
+                            .put("wireOperation", serviceName + "." + operation.path(METHOD).asText());
                 }
             }
             case "wsdl" -> {
@@ -192,9 +195,21 @@ public final class ServiceDocument {
         }
     }
 
+    public static String protobufOperationName(JsonNode specification) {
+        if (specification == null) {
+            return null;
+        }
+        String wireOperation = specification.path("x-grpc").path("wireOperation").textValue();
+        if (wireOperation != null) {
+            return wireOperation;
+        }
+        String id = specification.at("/requestBody/content/application~1json/schema/$id").textValue();
+        return id == null ? null : id.substring(id.lastIndexOf('/') + 1);
+    }
+
     private static String protobufPackage(JsonNode node, String service, String rpcMethod) {
-        String id = text(node, "$id");
         String operationName = service + "." + rpcMethod;
+        String id = protobufOperationName(node);
         if (id != null) {
             String qualifiedName = id.substring(id.lastIndexOf('/') + 1);
             if (qualifiedName.equals(operationName)) {
@@ -203,12 +218,6 @@ public final class ServiceDocument {
             String suffix = "." + operationName;
             if (qualifiedName.endsWith(suffix)) {
                 return qualifiedName.substring(0, qualifiedName.length() - suffix.length());
-            }
-        }
-        for (JsonNode child : node) {
-            String found = protobufPackage(child, service, rpcMethod);
-            if (found != null) {
-                return found;
             }
         }
         return null;

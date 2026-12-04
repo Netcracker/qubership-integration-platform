@@ -85,7 +85,8 @@ older group in VS Code updates its list of API IDs and leaves its existing speci
 GraphQL imports queries, mutations, and subscriptions from the schema's root types. This includes fields added
 with `extend type`.
 
-In the catalog, you can delete a group once chains stop referencing the group, its versions, and its operations.
+In the catalog and VS Code, remove chain references to an API group, its versions, and its operations before deleting the group.
+Remove references to a version and its operations before deleting that version.
 
 ### Exporting service archives
 
@@ -97,7 +98,9 @@ If the catalog reports HTTP `409 Conflict`, open the error details to find the s
 A version without its original specification, for example, prevents the catalog from creating the archive.
 If the chain can use a newer version, select it and export the chain with only the service versions it uses.
 To export the complete service, ask the catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true`, restart
-the catalog, and retry. This mode writes service archives that Runtime Catalog 1.8.0 can read.
+the catalog, and retry. Runtime Catalog 1.8.0 requires UTF-8 XML source files and service IDs that
+fit in legacy filenames. If either condition prevents export, use the default format to keep the original
+source files and IDs. Open that archive in a current catalog or in VS Code.
 
 Imports accept legacy, current, and mixed service archives in both modes.
 

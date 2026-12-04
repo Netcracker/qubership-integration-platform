@@ -276,6 +276,33 @@ class OperationSchemaExtractorTest {
                 .hasMessageContaining("The source has no matching operation");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"rpc", "package"})
+    void savedProtobufOperationRequiresTheSameWireIdentity(String changed) {
+        String proto = """
+                syntax = "proto3";
+                package payments;
+                option java_package = "com.example";
+                message Payment { string account = 1; }
+                service Payments { rpc Pay(Payment) returns (Payment); }
+                """;
+        var model = model(true, OperationProtocol.GRPC);
+        var source = SpecificationSource.builder().name("payments.proto").isMainSource(true).source(proto).build();
+        model.addProvidedSpecificationSource(source);
+        var metadata = new ObjectMapper().createObjectNode();
+        metadata.putObject("x-grpc").put("wireOperation", "payments.Payments.Pay");
+        var operation = Operation.builder().id("payment").name("Payments.Pay").method("Pay").path("com.example.Payments")
+                .specification(metadata).build();
+        model.addProvidedOperation(operation);
+        assertThat(extractor.resolve(operation).requestSchema().get("application/json").toString()).contains("account");
+
+        source.setSource("rpc".equals(changed) ? proto.replace("rpc Pay", "rpc pay")
+                : proto.replace("package payments", "package replacement"));
+
+        assertThatThrownBy(() -> extractor.resolve(operation)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContaining("The source has no matching operation");
+    }
+
     static Operation operation(boolean api, String source) {
         SystemModel model = model(api, OperationProtocol.HTTP);
         if (source != null) {

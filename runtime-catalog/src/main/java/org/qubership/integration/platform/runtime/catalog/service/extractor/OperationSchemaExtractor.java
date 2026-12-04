@@ -3,6 +3,7 @@ package org.qubership.integration.platform.runtime.catalog.service.extractor;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
@@ -190,7 +191,9 @@ public class OperationSchemaExtractor {
             throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
         }
         if (api && (specification == null || specification.isNull()
-                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP)) {
+                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP
+                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.GRPC
+                        && !specification.has("requestBody"))) {
             specification = match.getSpecification();
         }
         return new Schemas(specification, request != null || match == null ? request : match.getRequestSchema(),
@@ -238,8 +241,12 @@ public class OperationSchemaExtractor {
         }
         List<ParsedOperation> candidates = parsed.candidates(operation.getPath(), operation.getMethod());
         JsonNode specification = operation.getSpecification();
+        OperationProtocol protocol = operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol();
+        if (protocol == OperationProtocol.GRPC) {
+            return matchProtobuf(operation, parsed, candidates);
+        }
         if (specification != null && specification.hasNonNull("binding")
-                && operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP) {
+                && protocol == OperationProtocol.SOAP) {
             return candidates.stream()
                     .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
                     .filter(candidate -> candidate.getSpecification() != null
@@ -253,12 +260,6 @@ public class OperationSchemaExtractor {
         if (candidates.size() == 1) {
             return candidates.getFirst();
         }
-        OperationProtocol protocol = operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol();
-        if (candidates.isEmpty() && protocol == OperationProtocol.GRPC && StringUtils.startsWith(operation.getPath(), "null.")) {
-            return parsed.candidates(operation.getPath().substring("null.".length()), operation.getMethod()).stream()
-                    .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
-                    .findFirst().orElse(null);
-        }
         if (candidates.isEmpty() && protocol == OperationProtocol.GRAPHQL) {
             String path = operation.getPath();
             String sdl = StringUtils.defaultIfEmpty(savedGraphqlField(operation),
@@ -271,6 +272,22 @@ public class OperationSchemaExtractor {
                     .findFirst().orElse(null);
         }
         return candidates.stream().filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                .findFirst().orElse(null);
+    }
+
+    private static ParsedOperation matchProtobuf(Operation operation, OperationLookup parsed, List<ParsedOperation> candidates) {
+        String wireOperation = operation.getSystemModel().isApi() ? ServiceDocument.protobufOperationName(operation.getSpecification()) : null;
+        if (wireOperation != null) {
+            return parsed.operations().stream()
+                    .filter(candidate -> wireOperation.equals(ServiceDocument.protobufOperationName(candidate.getSpecification())))
+                    .findFirst().orElse(null);
+        }
+        boolean historicalPath = candidates.isEmpty() && StringUtils.startsWith(operation.getPath(), "null.");
+        List<ParsedOperation> matches = historicalPath
+                ? parsed.candidates(operation.getPath().substring("null.".length()), operation.getMethod()) : candidates;
+        return matches.stream()
+                .filter(candidate -> Objects.equals(candidate.getMethod(), operation.getMethod()))
+                .filter(candidate -> !historicalPath || Objects.equals(candidate.getName(), operation.getName()))
                 .findFirst().orElse(null);
     }
 

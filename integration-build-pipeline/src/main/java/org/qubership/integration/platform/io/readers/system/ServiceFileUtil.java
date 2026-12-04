@@ -13,10 +13,9 @@ public final class ServiceFileUtil {
     }
 
     public static String generateMainSystemFileExportName(String id, boolean isLegacyExport) {
-        String name = archiveNameForId(id);
         return isLegacyExport
-                ? SERVICE_YAML_NAME_PREFIX + name + "." + YAML_EXTENSION
-                : cipFileName(name, SERVICE_YAML_NAME_POSTFIX);
+                ? SERVICE_YAML_NAME_PREFIX + id + "." + YAML_EXTENSION
+                : cipFileName(archiveNameForId(id), SERVICE_YAML_NAME_POSTFIX);
     }
 
     public static String generateApiFileExportName(String id) {

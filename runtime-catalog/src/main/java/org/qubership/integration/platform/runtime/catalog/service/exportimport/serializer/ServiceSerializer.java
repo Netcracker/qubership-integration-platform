@@ -38,6 +38,7 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.m
 import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.parsers.OperationIds;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +52,7 @@ import java.util.Set;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration.RETRY_IN_LEGACY_FORMAT;
@@ -59,6 +61,7 @@ import static org.qubership.integration.platform.io.readers.migrations.system.V1
 @Slf4j
 public class ServiceSerializer {
 
+    private static final String RETRY_IN_CURRENT_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=false and retry.";
     private static final String OPERATIONS = "operations";
     private static final String SPECIFICATION_SOURCES = "specificationSources";
     private static final String SPECIFICATION = "specification";
@@ -94,6 +97,9 @@ public class ServiceSerializer {
     }
 
     public ExportedSystemObject serialize(IntegrationSystem system, Set<String> selectedVersionIds, boolean legacy) {
+        if (legacy && !ServiceFileUtil.archiveNameForId(system.getId()).equals(system.getId().replace("%", "%25"))) {
+            throw new ServiceFormatException(system.getId(), "The service ID cannot be used as a legacy filename", RETRY_IN_CURRENT_FORMAT);
+        }
         Map<String, String> resources = new HashMap<>();
         List<ObjectNode> groups = new ArrayList<>();
         List<ObjectNode> versions = new ArrayList<>();
@@ -128,9 +134,7 @@ public class ServiceSerializer {
 
     private ObjectNode prepareVersion(SystemModel model, boolean legacy, Map<String, String> resources) {
         ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
-        if (legacy && model.isApi()) {
-            restoreLegacySchemas(node, model);
-        } else if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
+        if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
                 && hasSources(model)) {
             restoreWsdlBindings(node, model);
         }
@@ -143,7 +147,10 @@ public class ServiceSerializer {
                 }
                 continue;
             }
-            String path = ExportImportUtils.getFullSpecificationFileName(source).replace('\\', '/');
+            if (legacy) {
+                validateLegacySource(model, source);
+            }
+            String path = sourcePath(ExportImportUtils.getFullSpecificationFileName(source), legacy);
             String previous = resources.putIfAbsent(path, source.getSource());
             if (previous != null && !previous.equals(source.getSource())) {
                 throw new IllegalArgumentException("Different API sources use the same archive path '" + path + "'");
@@ -151,9 +158,26 @@ public class ServiceSerializer {
         }
         for (JsonNode resource : node.path(CONTENT).path(SPECIFICATION_SOURCES)) {
             ObjectNode source = (ObjectNode) resource;
-            source.put("fileName", source.path("fileName").asText().replace('\\', '/'));
+            source.put("fileName", sourcePath(source.path("fileName").asText(), legacy));
+        }
+        if (legacy && model.isApi()) {
+            restoreLegacySchemas(node, model);
         }
         return node;
+    }
+
+    private static String sourcePath(String path, boolean legacy) {
+        String normalized = path.replace('\\', '/');
+        return !legacy && normalized.startsWith(RESOURCES_FOLDER_PREFIX)
+                ? normalized.substring(RESOURCES_FOLDER_PREFIX.length()) : normalized;
+    }
+
+    private static void validateLegacySource(SystemModel model, SpecificationSource source) {
+        if (XmlSourceEncoding.requiresOriginalEncoding(source.getSource())) {
+            SpecificationGroup group = model.getSpecificationGroup();
+            throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                    "Runtime Catalog 1.8.0 requires UTF-8 for source file " + source.getName(), RETRY_IN_CURRENT_FORMAT);
+        }
     }
 
     private ExportedIntegrationSystem toExportedSystem(ServiceDocuments documents, boolean legacy) {

@@ -34,7 +34,6 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.s
 import org.qubership.integration.platform.runtime.catalog.service.parsers.OperationParserService;
 import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -92,7 +91,6 @@ class SpecificationXmlEncodingTest {
         var versions = new VersionsGetterService(List.of());
         var reader = new IntegrationSystemReader(mapper, new FileMigrationService(mapper, versions, List.of()), versions, List.of());
         var writer = new ExportableObjectWriterVisitor(mapper);
-        ReflectionTestUtils.setField(writer, "isLegacyExport", legacy);
 
         var model = reader.read(service.toFile()).getSpecificationGroups().getFirst().getSystemModels().getFirst();
         var saxParser = new SaxParserFactoryConfiguration().wsdlVersionSaxParserFactory();

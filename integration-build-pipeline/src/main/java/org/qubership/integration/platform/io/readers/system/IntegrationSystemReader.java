@@ -408,7 +408,9 @@ public class IntegrationSystemReader {
                 groups.add(migrate(document, migrations));
             }
         }
-        return new ServiceDocuments(service, groups, versions, new HashMap<>());
+        ServiceDocuments documents = new ServiceDocuments(service, groups, versions, new HashMap<>());
+        V103ServiceFileMigration.validateApiTypes(documents);
+        return documents;
     }
 
     private ImportSystemModel buildVersion(ObjectNode document, File archiveDirectory, Map<String, String> resources)

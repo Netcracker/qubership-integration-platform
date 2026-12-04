@@ -377,7 +377,7 @@ public class ExportImportUtils {
             return true;
         }
         String declaredId = readDeclaredServiceId(file);
-        return declaredId != null && archiveNameForId(declaredId).equals(legacyId);
+        return legacyId.equals(declaredId) || declaredId != null && archiveNameForId(declaredId).equals(legacyId);
     }
 
     public static String extractSystemIdFromFileName(File systemFile) {

@@ -108,6 +108,40 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void readsRequiredAndOptionalFieldsFromNamedGroups() {
+        String schema = """
+                <types>
+                  <xsd:schema targetNamespace="http://example.com/hello">
+                    <xsd:group name="CustomerFields">
+                      <xsd:sequence><xsd:element name="firstName" type="xsd:string"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:group name="OptionalFields">
+                      <xsd:sequence><xsd:element name="age" type="xsd:int"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:element name="Customer">
+                      <xsd:complexType><xsd:sequence>
+                        <xsd:group ref="tns:CustomerFields"/>
+                        <xsd:group ref="tns:OptionalFields" minOccurs="0"/>
+                      </xsd:sequence></xsd:complexType>
+                    </xsd:element>
+                  </xsd:schema>
+                </types>
+                """;
+        var source = new SpecificationSource("hello.wsdl", HELLO_WSDL
+                .replace("<message name=\"sayHelloRequest\">", schema + "<message name=\"sayHelloRequest\">")
+                .replace("<part name=\"firstName\" type=\"xsd:string\"/>", "<part name=\"customer\" element=\"tns:Customer\"/>"), true);
+
+        var request = parser.parseStoredSpecification(List.of(source)).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Customer/$ref").asText();
+        var customer = request.at(ref.substring(1));
+        assertEquals("string", customer.at("/properties/firstName/type").asText());
+        assertEquals("integer", customer.at("/properties/age/type").asText());
+        assertEquals("firstName", customer.at("/required/0").asText());
+        assertEquals(1, customer.path("required").size());
+    }
+
+    @Test
     void importsWsdlWithAnUnrelatedReadme() {
         var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
         var readme = new SpecificationSource("README.md", "Hello service");

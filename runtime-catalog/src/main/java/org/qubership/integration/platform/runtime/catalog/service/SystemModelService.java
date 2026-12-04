@@ -82,9 +82,31 @@ public class SystemModelService extends SystemModelBaseService {
     public void checkApiOwnership(Collection<String> apiIds, String groupId) {
         SystemModel existing = systemModelRepository.findFirstByIdInAndSpecificationGroupIdNot(apiIds, groupId);
         if (existing != null) {
-            throw new ApiOwnershipException("API " + existing.getId() + " belongs to group "
-                    + existing.getSpecificationGroup().getId() + " and cannot be imported into group " + groupId);
+            throw ownershipConflict(existing, groupId);
         }
+    }
+
+    public void checkApiOwnershipAfterDeletes(
+            Collection<String> apiIds, String groupId, Set<String> deletedVersions, Set<String> deletedGroups
+    ) {
+        for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
+            SpecificationGroup owner = model.getSpecificationGroup();
+            if (owner.getId().equals(groupId)) {
+                continue;
+            }
+            boolean versionCanBeDeleted = deletedVersions.contains(model.getId())
+                    && !elementHelperService.isSpecificationUsedByElement(null, List.of(model));
+            boolean groupCanBeDeleted = deletedGroups.contains(owner.getId())
+                    && !elementHelperService.isSpecificationUsedByElement(owner.getId(), owner.getSystemModels());
+            if (!versionCanBeDeleted && !groupCanBeDeleted) {
+                throw ownershipConflict(model, groupId);
+            }
+        }
+    }
+
+    private static ApiOwnershipException ownershipConflict(SystemModel model, String groupId) {
+        return new ApiOwnershipException("API " + model.getId() + " belongs to group "
+                + model.getSpecificationGroup().getId() + " and cannot be imported into group " + groupId);
     }
 
     public SystemModel getSystemModelOrElseNull(String modelId) {

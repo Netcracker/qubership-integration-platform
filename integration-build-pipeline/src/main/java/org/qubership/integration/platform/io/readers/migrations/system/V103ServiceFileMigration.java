@@ -53,7 +53,7 @@ public final class V103ServiceFileMigration {
         ObjectNode service = documents.service();
         ObjectNode serviceContent = content(service);
         String protocol = serviceContent.path("protocol").textValue();
-        String type = specificationType(protocol == null ? null : OperationProtocol.valueOf(protocol));
+        String type = serviceSpecificationType(service);
         Map<String, ObjectNode> groups = new LinkedHashMap<>();
         for (ObjectNode group : documents.groups()) {
             group.put(SCHEMA, schema(API_GROUP));
@@ -127,7 +127,31 @@ public final class V103ServiceFileMigration {
             content(version).put(PARENT_ID, owner);
         }
         owners.entrySet().removeIf(entry -> !Objects.equals(serviceId, groupServices.get(entry.getValue())));
+        owners.forEach((id, groupId) -> {
+            if (!versionIds.contains(id)) {
+                throw new ApiOwnershipException("API group " + groupId + " references missing API " + id);
+            }
+        });
         return owners;
+    }
+
+    public static void validateApiTypes(ServiceDocuments documents) {
+        for (ObjectNode version : documents.versions()) {
+            if (hasSchema(version, API)) {
+                String expected = serviceSpecificationType(documents.service());
+                String actual = content(version).path(SPECIFICATION_TYPE).textValue();
+                if (expected == null || !expected.equals(actual)) {
+                    String serviceId = documents.service().path(ID).asText();
+                    throw new ApiOwnershipException("API " + version.path(ID).asText() + " uses " + actual
+                            + " in service " + serviceId + " with protocol " + content(documents.service()).path("protocol").asText());
+                }
+            }
+        }
+    }
+
+    private static String serviceSpecificationType(ObjectNode service) {
+        String protocol = service.path(CONTENT).path("protocol").asText(service.path("protocol").textValue());
+        return specificationType(protocol == null ? null : OperationProtocol.valueOf(protocol));
     }
 
     public static List<ImportSpecificationSource> readApi(ObjectNode version, Function<String, String> readSource) {
@@ -190,14 +214,17 @@ public final class V103ServiceFileMigration {
         String id = version.path(ID).asText();
         List<SpecificationSource> sources = new ArrayList<>();
         ArrayNode specifications = content.putArray(SPECIFICATIONS);
+        JsonNode sourceDocuments = content.path(SOURCES);
+        boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
+        boolean useFirstSource = rootMayDefault && sourceDocuments.valueStream().noneMatch(source -> source.path("mainSource").asBoolean());
         boolean hasRoot = false;
-        for (JsonNode source : content.path(SOURCES)) {
+        for (JsonNode source : sourceDocuments) {
             String path = source.path("fileName").textValue();
             String text = documents.resources().get(path);
             if (text == null) {
                 throw formatException(documents, group, id, "Missing source file " + path);
             }
-            boolean root = source.path("mainSource").asBoolean();
+            boolean root = source.path("mainSource").asBoolean() || useFirstSource && specifications.isEmpty();
             sources.add(new SpecificationSource(source.path("name").asText(), text, root));
             ObjectNode resource = specifications.addObject();
             resource.set(ID, source.get(ID));

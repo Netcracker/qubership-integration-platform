@@ -29,6 +29,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.revert.V101RevertMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.ServiceFormatException;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.V100ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.V101ServiceImportFileMigration;
@@ -64,6 +65,7 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.s
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ServiceSerializer;
 import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.ByteArrayInputStream;
@@ -495,6 +497,55 @@ class ServiceDeserializerTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"partner%eu", "partner%25eu"})
+    void legacyArchiveUsesTheServiceIdForImportInstructions(String id, @TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setId(id);
+        Path file = unpackSystem(system, archiveDir, true);
+
+        assertEquals("service-" + id + ".yaml", file.getFileName().toString());
+        assertEquals(id, ExportImportUtils.extractSystemIdFromFileName(file.toFile()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ISO-8859-1", "UTF-16"})
+    void rejectsLegacyXmlThatTheOldReaderCannotDecode(String encoding, @TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        var model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        byte[] source = ("<?xml version=\"1.0\" encoding=\"" + encoding + "\"?><schema>Québec</schema>")
+                .getBytes(java.nio.charset.Charset.forName(encoding));
+        model.getSpecificationSources().getLast().setSource(XmlSourceEncoding.fromBytes(source));
+
+        assertThatThrownBy(() -> unpackSystem(system, archiveDir, true))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, MODEL_ID, "UTF-8", DIRECT_SOURCE_NAME);
+        Path service = unpackSystem(system, archiveDir, false);
+        assertArrayEquals(source, Files.readAllBytes(service.resolveSibling("resources/source-model-1/types.xsd")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"openapi", "graphql"})
+    void exportsASingleSourceWithoutARootFlag(String format, @TempDir Path archiveDir) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol("openapi".equals(format) ? OperationProtocol.HTTP : OperationProtocol.GRAPHQL);
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.getSpecificationSources().removeLast();
+        SpecificationSource source = model.getSpecificationSources().getFirst();
+        source.setMainSource(false);
+        source.setArchiveFilePath("resources/source-model-1/main.yaml");
+        source.setSource("openapi".equals(format) ? "openapi: 3.0.3" : "type Query { payments: String }");
+
+        Path service = unpackSystem(system, archiveDir, false);
+        JsonNode api = yamlMapper.readTree(service.resolveSibling(MODEL_ID + ".api.cip.yaml").toFile());
+
+        assertEquals(format, api.at("/content/specificationType").asText());
+        assertEquals("source-model-1/main.yaml", api.at("/content/specifications/0/filePath").asText());
+        assertTrue(api.at("/content/specifications/0/isRoot").asBoolean());
+        assertArrayEquals(source.getSource().getBytes(StandardCharsets.UTF_8),
+                Files.readAllBytes(service.resolveSibling("resources/source-model-1/main.yaml")));
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void serviceArchiveKeepsWhitespaceOnlySourceBytes(boolean legacy, @TempDir Path archiveDir) throws Exception {
         initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
@@ -699,6 +750,29 @@ class ServiceDeserializerTest {
         assertEquals("GET", api.getOperations().getFirst().getMethod());
         assertEquals("openapi: 3.0.3", api.getSpecificationSources().getFirst().getSource());
         assertEquals("source-payments-v2/openapi.yaml", api.getSpecificationSources().getFirst().getArchiveFilePath());
+    }
+
+    @Test
+    void refusesAnApiGroupThatReferencesAMissingVersion(@TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Payments\ncontent: { protocol: HTTP }\n");
+        writeGroup(directory.resolve("checkout-group.api-group.cip.yaml"), "checkout-group");
+
+        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+                .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll("checkout-group", "payments-v2");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GRAPHQL", "SOAP"})
+    void refusesAnApiWhoseFormatDiffersFromItsService(String protocol, @TempDir Path directory) throws Exception {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        ModelFiles files = prepareOperationMetadataProject(system, directory);
+        String service = Files.readString(files.serviceFile()).replace("protocol: HTTP", "protocol: " + protocol);
+        Files.writeString(files.serviceFile(), service);
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(files.serviceFile().toFile()))
+                .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "openapi", protocol);
     }
 
     private static void writeGroup(Path path, String id) throws Exception {

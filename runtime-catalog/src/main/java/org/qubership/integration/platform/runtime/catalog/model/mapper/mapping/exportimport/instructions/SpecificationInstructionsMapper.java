@@ -41,7 +41,7 @@ public class SpecificationInstructionsMapper implements ImportInstructionsMapper
         }
 
         return configToEntity(
-                generalImportInstructionsConfig.getSpecifications().getIgnore(),
+                generalImportInstructionsConfig.getSpecifications().getDelete(),
                 ImportEntityType.SPECIFICATION,
                 ImportInstructionAction.DELETE,
                 generalImportInstructionsConfig.getLabels()

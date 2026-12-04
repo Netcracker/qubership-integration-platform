@@ -261,28 +261,6 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
         return { chain, caller, selection, info };
       });
 
-      await test.step("Reject duplicate source versions", async () => {
-        const beforeDuplicates = await catalog.listModels(groupId);
-        for (const version of ["1.0", "1.1"]) {
-          for (const content of [sourceText(version), sourceText(version).replace("/orders:", "/other-orders:")]) {
-            const started = await catalog.importSpecification(groupId, {
-              name: "openapi.yaml",
-              mimeType: "application/yaml",
-              buffer: Buffer.from(content),
-            });
-            await expect.poll(async () => {
-              const response = await catalog.raw("get", `/v1/import/${started.id}`);
-              return { status: response.status(), body: await response.json() };
-            }).toMatchObject({
-              status: 400,
-              body: { errorMessage: `Specification with the version '${version}' already exists` },
-            });
-          }
-        }
-        expect(await catalog.listModels(groupId)).toEqual(beforeDuplicates);
-        expect(await catalog.operationInfo(operationId("1.1"))).toEqual(info);
-      });
-
       await test.step("Merge a new version and check the existing links", async () => {
         const additionalVersion = await zipOf([service, group(groupId, ["1.2"], "api-group"), ...api("1.2")]);
         const merged = await catalog.importArchive("/v1/import/system", additionalVersion, "api-update.zip");
@@ -430,6 +408,74 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
       if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
     }
   });
+
+  for (const version of ["1.0", "1.1"]) {
+    for (const contentCase of ["same source", "changed route"]) {
+      test(`rejects duplicate version ${version} with the ${contentCase}`, async ({ catalog, run }) => {
+        const id = randomUUID();
+        const { service, group, groupId, legacy, api, operationId, sourceText } =
+          project(id, tokenized(run, "duplicate-api"), run);
+        try {
+          await importProject(catalog, [service, group(groupId, ["1.1"], "api-group"), legacy, ...api("1.1")], id);
+          const before = await catalog.listModels(groupId);
+          const operation = await catalog.operationInfo(operationId("1.1"));
+          const original = sourceText(version);
+          const buffer = Buffer.from(contentCase === "same source" ? original : original.replace("/orders:", "/other-orders:"));
+          const started = await catalog.importSpecification(groupId, {
+            name: "openapi.yaml", mimeType: "application/yaml", buffer,
+          });
+          await expect.poll(async () => {
+            const response = await catalog.raw("get", `/v1/import/${started.id}`);
+            return { status: response.status(), body: await response.json() };
+          }).toMatchObject({
+            status: 400,
+            body: { errorMessage: `Specification with the version '${version}' already exists` },
+          });
+
+          expect(await catalog.listModels(groupId)).toEqual(before);
+          expect(await catalog.operationInfo(operationId("1.1"))).toEqual(operation);
+        } finally {
+          if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+        }
+      });
+    }
+  }
+
+  for (const section of ["specifications", "specificationGroups"]) {
+    test(`project import replaces an API owner deleted by ${section}`, async ({ catalog, run }) => {
+      const id = randomUUID();
+      const { service, group, groupId, otherGroupId, api, apiId, operationId } =
+        project(id, tokenized(run, "replace-api-owner"), run);
+      try {
+        await importProject(catalog, [service, group(groupId, ["1.1"], "api-group"), ...api("1.1")], id);
+        const modelId = apiId("1.1");
+        const original = await catalog.operationInfo(operationId("1.1"));
+        const deleteId = section === "specifications" ? modelId : groupId;
+        const instructions = yaml.dump({ [section]: { delete: [deleteId] } });
+        const archive = await zipOf([
+          service, group(otherGroupId, ["1.1"], "api-group"), ...api("1.1"),
+          ["import-instructions.yaml", instructions],
+        ]);
+
+        const started = await catalog.importV3(archive);
+        expect(started.status(), await started.text()).toBe(202);
+        const { importId } = await started.json();
+        await expect.poll(async () => {
+          const result: ImportSessionV3 = await (await catalog.importSessionV3(importId)).json();
+          if (result.error) {
+            return result.error;
+          }
+          return (await catalog.listSpecificationGroups(id)).map(({ id: groupId }) => groupId)
+            .includes(otherGroupId);
+        }).toBe(true);
+
+        expect((await catalog.listModels(otherGroupId)).map(({ id: modelId }) => modelId)).toEqual([modelId]);
+        expect(await catalog.operationInfo(operationId("1.1"))).toEqual(original);
+      } finally {
+        if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+      }
+    });
+  }
 
   const ownershipCases = [
     { title: "service import rejects an API with no owner", original: [], other: false, version: "v1" },

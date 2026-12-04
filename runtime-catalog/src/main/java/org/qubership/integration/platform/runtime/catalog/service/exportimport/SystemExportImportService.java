@@ -72,6 +72,7 @@ import java.io.InputStream;
 import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.util.*;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -316,7 +317,7 @@ public class SystemExportImportService {
                                 false)
                         .idsToImport();
                 ImportSystemResult ownershipError = transactionTemplate.execute(status ->
-                        validateApiOwnership(extractedSystemFiles, servicesToImport, systemIds));
+                        validateApiOwnership(extractedSystemFiles, servicesToImport, systemIds, systemModelService::checkApiOwnership));
                 if (ownershipError != null) {
                     return List.of(ownershipError);
                 }
@@ -372,13 +373,26 @@ public class SystemExportImportService {
         Set<String> included = files.stream().map(ExportImportUtils::extractSystemIdFromFileName)
                 .filter(id -> !ignored.contains(id)).collect(Collectors.toSet());
         List<String> selected = request.getImportMode() == ImportMode.FULL ? List.of() : request.getSystemIds();
-        ImportSystemResult error = validateApiOwnership(files, included, selected);
+        Set<String> deletedVersions = requestedDeletes(instructions, ImportEntityType.SPECIFICATION);
+        Set<String> deletedGroups = requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP);
+        BiConsumer<Collection<String>, String> checkOwnership = deletedVersions.isEmpty() && deletedGroups.isEmpty()
+                ? systemModelService::checkApiOwnership
+                : (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletedVersions, deletedGroups);
+        ImportSystemResult error = validateApiOwnership(files, included, selected, checkOwnership);
         if (error != null) {
             throw new ApiOwnershipException(error.getMessage());
         }
     }
 
-    private ImportSystemResult validateApiOwnership(List<File> files, Set<String> included, List<String> selected) {
+    private static Set<String> requestedDeletes(List<ImportInstruction> instructions, ImportEntityType entityType) {
+        return instructions.stream()
+                .filter(instruction -> instruction.getEntityType() == entityType && instruction.getAction() == ImportInstructionAction.DELETE)
+                .map(ImportInstruction::getId).collect(Collectors.toSet());
+    }
+
+    private ImportSystemResult validateApiOwnership(
+            List<File> files, Set<String> included, List<String> selected, BiConsumer<Collection<String>, String> checkOwnership
+    ) {
         Map<String, String> archiveOwners = new HashMap<>();
         for (File file : files) {
             String serviceId = extractSystemIdFromFileName(file);
@@ -396,7 +410,7 @@ public class SystemExportImportService {
                     }
                     apiIdsByGroup.computeIfAbsent(groupId, key -> new ArrayList<>()).add(apiId);
                 });
-                apiIdsByGroup.forEach((groupId, apiIds) -> systemModelService.checkApiOwnership(apiIds, groupId));
+                apiIdsByGroup.forEach((groupId, apiIds) -> checkOwnership.accept(apiIds, groupId));
             } catch (ApiOwnershipException e) {
                 return ImportSystemResult.builder()
                         .id(serviceId)

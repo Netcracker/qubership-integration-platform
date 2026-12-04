@@ -76,6 +76,24 @@ describe("Test schemas over samples", () => {
     expect(ajv.validate(schema, { ...environment, sourceType: "MAAS_BY_CLASSIFIER" })).toBe(true);
   });
 
+  test.each([
+    { type: "openapi", id: "get-order", path: "/orders", method: "get" },
+    { type: "graphql", id: "get-order", name: "order", operationType: "query" },
+  ])("reports only the missing format for a $type operation", (operation) => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const document = {
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: { specifications: [{ filePath: "orders.yaml" }], operations: [operation] },
+    };
+
+    expect(ajv.validate(schema, document)).toBe(false);
+    expect(ajv.errors?.map(({ keyword, instancePath, params }) => ({ keyword, instancePath, params }))).toEqual([
+      { keyword: "required", instancePath: "/content", params: { missingProperty: "specificationType" } },
+    ]);
+  });
+
   test.each(
     getSamples().map((document) => {
       const content = parseYaml(document.content);

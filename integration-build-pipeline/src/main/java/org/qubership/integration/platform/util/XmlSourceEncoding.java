@@ -39,15 +39,19 @@ public final class XmlSourceEncoding {
         }
     }
 
+    public static boolean requiresOriginalEncoding(String source) {
+        return source.startsWith(BYTES_PREFIX);
+    }
+
     public static byte[] toBytes(String source) {
-        return source.startsWith(BYTES_PREFIX)
+        return requiresOriginalEncoding(source)
                 ? Base64.getDecoder().decode(source.substring(BYTES_PREFIX.length()))
                 : source.getBytes(StandardCharsets.UTF_8);
     }
 
     /** Keeps the XML declaration consistent with parsers that receive UTF-8 bytes. */
     public static String parserText(String source) {
-        String text = source.startsWith(BYTES_PREFIX) ? decode(source) : source;
+        String text = requiresOriginalEncoding(source) ? decode(source) : source;
         if (text.startsWith(BOM)) {
             text = text.substring(BOM.length());
         }

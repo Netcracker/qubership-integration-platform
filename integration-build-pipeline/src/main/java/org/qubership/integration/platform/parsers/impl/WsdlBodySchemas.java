@@ -40,6 +40,7 @@ final class WsdlBodySchemas {
 
     private final Map<QName, Element> elements = new HashMap<>();
     private final Map<QName, Element> types = new HashMap<>();
+    private final Map<QName, Element> groups = new HashMap<>();
 
     WsdlBodySchemas(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultNSInstance();
@@ -123,6 +124,7 @@ final class WsdlBodySchemas {
                 switch (element.getLocalName()) {
                     case "element" -> elements.putIfAbsent(qualified, element);
                     case "simpleType", "complexType" -> types.putIfAbsent(qualified, element);
+                    case "group" -> groups.putIfAbsent(qualified, element);
                     default -> { }
                 }
             } else if ("include".equals(element.getLocalName())) {
@@ -148,7 +150,7 @@ final class WsdlBodySchemas {
         if (parts.isEmpty()) {
             return null;
         }
-        Context context = new Context(JSON.objectNode(), new HashMap<>(), "");
+        Context context = new Context(JSON.objectNode(), new HashMap<>(), "", new HashSet<>());
         ObjectNode schema = object();
         for (Part part : parts) {
             QName element = part.element();
@@ -184,7 +186,7 @@ final class WsdlBodySchemas {
             }
             context.names().put(key, id);
             context.definitions().putNull(id);
-            Context scope = new Context(context.definitions(), context.names(), name.getNamespaceURI());
+            Context scope = context.inNamespace(name.getNamespaceURI());
             context.definitions().set(id, element ? elementSchema(definition, scope) : typeSchema(definition, scope));
         }
         return JSON.objectNode().put("$ref", "#/definitions/" + id);
@@ -203,7 +205,7 @@ final class WsdlBodySchemas {
         if ("simpleType".equals(type.getLocalName())) {
             return simpleType(type, context);
         }
-        Element group = child(type, "sequence", "all", "choice");
+        Element group = child(type, "sequence", "all", "choice", "group");
         if (group != null) {
             return modelGroup(group, context);
         }
@@ -214,7 +216,7 @@ final class WsdlBodySchemas {
         }
         QName baseType = resolveName(extension, "base", context.namespace());
         ObjectNode base = baseType == null ? JSON.objectNode().put("type", "object") : reference(baseType, false, context);
-        Element extensionGroup = child(extension, "sequence", "all", "choice");
+        Element extensionGroup = child(extension, "sequence", "all", "choice", "group");
         if (extensionGroup == null) {
             return base;
         }
@@ -257,6 +259,13 @@ final class WsdlBodySchemas {
     }
 
     private ObjectNode modelGroup(Element group, Context context) {
+        if ("group".equals(group.getLocalName())) {
+            return referencedGroup(group, context);
+        }
+        return modelGroup(group, group, context);
+    }
+
+    private ObjectNode modelGroup(Element group, Element occurrenceSource, Context context) {
         boolean choice = "choice".equals(group.getLocalName());
         ObjectNode schema = choice ? JSON.objectNode() : object();
         List<Element> entries = children(group).toList();
@@ -265,7 +274,7 @@ final class WsdlBodySchemas {
             Element entry = entries.get(index);
             String kind = entry.getLocalName();
             if (!"element".equals(kind)) {
-                if ("sequence".equals(kind) || "choice".equals(kind) || "all".equals(kind)) {
+                if ("sequence".equals(kind) || "choice".equals(kind) || "all".equals(kind) || "group".equals(kind)) {
                     ObjectNode groupSchema = modelGroup(entry, context);
                     if (choice) {
                         schema.withArrayProperty("anyOf").add(groupSchema);
@@ -301,15 +310,29 @@ final class WsdlBodySchemas {
         for (ObjectNode groupSchema : nested) {
             schema = extend(schema, groupSchema, context);
         }
-        boolean optional = BigInteger.ZERO.equals(occurrence(group, "minOccurs"));
+        boolean optional = BigInteger.ZERO.equals(occurrence(occurrenceSource, "minOccurs"));
         if (choice) {
             if (schema.has("anyOf")) {
-                constrainChoice(schema, occurrence(group, "maxOccurs"), optional);
+                constrainChoice(schema, occurrence(occurrenceSource, "maxOccurs"), optional);
             }
         } else if (optional) {
             allowAbsentGroup(schema);
         }
         return schema;
+    }
+
+    private ObjectNode referencedGroup(Element reference, Context context) {
+        QName name = resolveName(reference, "ref", context.namespace());
+        Element definition = groups.get(name);
+        Element particle = definition == null ? null : child(definition, "sequence", "all", "choice");
+        if (particle == null || !context.activeGroups().add(name)) {
+            return object();
+        }
+        try {
+            return modelGroup(particle, reference, context.inNamespace(name.getNamespaceURI()));
+        } finally {
+            context.activeGroups().remove(name);
+        }
     }
 
     private static BigInteger occurrence(Element particle, String attribute) {
@@ -511,7 +534,10 @@ final class WsdlBodySchemas {
                 .map(Element.class::cast);
     }
 
-    private record Context(ObjectNode definitions, Map<Definition, String> names, String namespace) {
+    private record Context(ObjectNode definitions, Map<Definition, String> names, String namespace, Set<QName> activeGroups) {
+        Context inNamespace(String value) {
+            return new Context(definitions, names, value, activeGroups);
+        }
     }
 
     private record Definition(QName name, boolean element) {

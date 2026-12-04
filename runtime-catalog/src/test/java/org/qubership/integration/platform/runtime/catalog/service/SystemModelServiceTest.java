@@ -3,9 +3,12 @@ package org.qubership.integration.platform.runtime.catalog.service;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
@@ -13,8 +16,10 @@ import org.qubership.integration.platform.runtime.catalog.service.helpers.Elemen
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -34,6 +39,25 @@ class SystemModelServiceTest {
 
     @InjectMocks
     private SystemModelService systemModelService;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void allowsReplacingAnOwnerOnlyWhenThePackageCanDeleteIt(boolean deleteGroup) {
+        var group = SpecificationGroup.builder().id("previous").build();
+        var model = SystemModel.builder().id(MODEL_ID).build();
+        group.addSystemModel(model);
+        when(systemModelRepository.findAllById(List.of(MODEL_ID))).thenReturn(List.of(model));
+        Set<String> versions = deleteGroup ? Set.of() : Set.of(MODEL_ID);
+        Set<String> groups = deleteGroup ? Set.of(group.getId()) : Set.of();
+        String groupReference = deleteGroup ? group.getId() : null;
+        when(elementHelperService.isSpecificationUsedByElement(groupReference, List.of(model)))
+                .thenReturn(false, true);
+
+        systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", versions, groups);
+        assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", versions, groups))
+                .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "previous", "replacement");
+        verify(systemModelRepository, never()).delete(any(SystemModel.class));
+    }
 
     @Test
     @DisplayName("deleteSystemModelByIdIfExists unlinks the specification from its group")
