@@ -494,7 +494,7 @@ paths:
     expect(messages.answered()).toEqual(expect.arrayContaining(["updateApiSpecificationGroup", "updateSpecificationModel", "deprecateModel"]));
   });
 
-  test("deletion preserves a deprecated specification and group used by a saved chain", async ({
+  test("deletion preserves an API that a saved chain uses", async ({
     vscode, messages, allowConsoleError, expectConsoleError,
   }) => {
     const chain = chainFile(SERVICES_CHAIN_ID);
