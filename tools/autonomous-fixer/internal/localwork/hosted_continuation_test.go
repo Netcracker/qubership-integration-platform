@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +23,13 @@ import (
 const hostedFixtureSession = "ses_0123456789abAUTHOR12345678"
 
 type hostedAuthorTurn struct {
-	Session     string
-	Text        string
-	Exit        int
-	Generations []string
-	SessionLost bool
+	Session         string
+	Text            string
+	Exit            int
+	Generations     []string
+	SessionLost     bool
+	ChangeCandidate bool
+	Submission      string
 }
 
 func hostedContinuationFixture(t *testing.T, first, second hostedAuthorTurn) Config {
@@ -104,6 +109,30 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		}
 	}
 	turn := turns[stage]
+	if turn.ChangeCandidate {
+		if err := os.WriteFile("engine/code.txt", []byte("unverified change"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if turn.Submission != "" {
+		i := slices.Index(args, "--file")
+		prompt, err := os.ReadFile(args[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stage == 1 && !strings.Contains(string(prompt), "Do not edit files, rerun checks, or request another review") {
+			t.Fatal("missing reporting-only continuation instructions")
+		}
+		match := regexp.MustCompile(`--unix-socket '([^']+)' --data-binary @- http://localhost/ <<'RESULT'`).FindSubmatch(prompt)
+		if len(match) != 2 {
+			t.Fatal("missing submission command in author prompt")
+		}
+		command := exec.Command("curl", "--fail-with-body", "--silent", "--noproxy", "*", "--unix-socket", string(match[1]), "--data-binary", "@-", "http://localhost/")
+		command.Stdin = strings.NewReader(turn.Submission)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("submit result: %v: %s", err, output)
+		}
+	}
 	if len(turn.Generations) > 0 {
 		emitHostedFixtureRequests(t, turn)
 	}
@@ -123,10 +152,10 @@ func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	stubHostedFixtureProvider(t)
-	const final = "The verification and review passed.\nOutcome: fixed"
+	const final = "The verification and review passed."
 	cfg := hostedContinuationFixture(t,
 		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(preliminary), Generations: []string{"first-generation"}},
-		hostedAuthorTurn{Session: hostedFixtureSession, Text: final, Generations: []string{"first-generation", "second-generation"}},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: final, Submission: `{"outcome":"fixed"}`, Generations: []string{"first-generation", "second-generation"}},
 	)
 	report, err := Execute(t.Context(), cfg)
 	if err != nil || report.Status != "author-reported-fixed" || report.Summary != final {
@@ -160,13 +189,25 @@ func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
 	}
 }
 
-func TestHostedBoldOutcomeKeepsTheOperatorQuestion(t *testing.T) {
+func TestHostedSubmissionKeepsTheOperatorQuestion(t *testing.T) {
 	stubHostedFixtureProvider(t)
-	const question = "Question: May the secured URL path appear in the generated HTTPRoute?"
-	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: question + "\n\n**Outcome: needs-human**"}, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Unexpected continuation."})
+	const question = "May the secured URL path appear in the generated HTTPRoute?"
+	const narrative = "**Outcome:** needs-human\n\nSee the route comparison below."
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: narrative, Submission: `{"outcome":"needs-human","question":"` + question + `"}`}, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Unexpected continuation."})
 	report, err := Execute(t.Context(), cfg)
-	if err != nil || report.Status != "needs-human" || report.Summary != question+"\n\nOutcome: needs-human" || len(report.Observations) != 1 {
+	if err != nil || report.Status != "needs-human" || report.Summary != "Question: "+question+"\n\n"+narrative || len(report.Observations) != 1 {
 		t.Fatalf("status=%s turns=%d summary=%q err=%v", report.Status, len(report.Observations), report.Summary, err)
+	}
+}
+
+func TestHostedReportingTurnCannotPublishNewEdits(t *testing.T) {
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Verification passed."},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Done.", Submission: `{"outcome":"fixed"}`, ChangeCandidate: true},
+	)
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "blocked" || !strings.Contains(report.Summary, "verified candidate") {
+		t.Fatalf("changed reporting candidate: status=%q summary=%q err=%v", report.Status, report.Summary, err)
 	}
 }
 
@@ -183,7 +224,7 @@ func TestHostedIncompleteAuthorReportPreservesRecovery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := hostedContinuationFixture(t,
 				hostedAuthorTurn{Session: tc.firstSession, Text: "The baseline check is complete. Verification is in progress.", SessionLost: tc.sessionLost},
-				hostedAuthorTurn{Session: hostedFixtureSession, Text: "The review is still in progress."},
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: "Outcome: fixed"},
 			)
 			report, err := Execute(t.Context(), cfg)
 			if err != nil || report.Status != "blocked" || !strings.Contains(report.Summary, tc.reason) || strings.Contains(report.Summary, "Outcome:") {
@@ -227,10 +268,14 @@ func TestHostedContinuationRequiresTheOriginalSessionInTheResponse(t *testing.T)
 	}
 }
 
-func TestHostedExplicitOutcomeDoesNotContinue(t *testing.T) {
+func TestHostedSubmissionOverridesReportFormatting(t *testing.T) {
 	for _, status := range []string{"needs-human", "blocked"} {
+		payload := `{"outcome":"blocked","reason":"Preview is offline."}`
+		if status == "needs-human" {
+			payload = `{"outcome":"needs-human","question":"Which target is supported?"}`
+		}
 		cfg := hostedContinuationFixture(t,
-			hostedAuthorTurn{Session: hostedFixtureSession, Text: "The verification needs a maintainer decision.\nOutcome: " + status},
+			hostedAuthorTurn{Session: hostedFixtureSession, Text: "Example only.\nOutcome: fixed", Submission: payload},
 			hostedAuthorTurn{Session: hostedFixtureSession, Text: "Outcome: fixed"},
 		)
 		report, err := Execute(t.Context(), cfg)

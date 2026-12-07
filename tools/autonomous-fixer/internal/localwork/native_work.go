@@ -19,22 +19,24 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 	reviewAssignment := fmt.Sprintf("Use Codex's native subagents for the review with model %s and %s reasoning effort.", reviewer.Model, reviewer.Effort)
 	hostedVerification := ""
 	draft := ""
+	completion := "End with one line: Outcome: fixed, Outcome: needs-human, or Outcome: blocked."
 	if d.Config.Hosted {
+		completion = "Submit the final result using the local socket instructions below."
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
-This runner has no interactive operator. Monitor running checks until they finish. If you need a decision or missing input, start your final report with "Question: " and the specific question on one line. Follow it with a short explanation of what you checked and why the answer matters. Keep detailed diagnostics in the evidence. The controller supplies the reply command. End with Outcome: needs-human. Do not open an interactive input form.
+This runner has no interactive operator. Monitor running checks until they finish. If you need a decision, submit the question and explain what you checked in your report. The controller supplies the reply command. Do not open an interactive input form.
 
 For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Frame the control and the nearby label or state a reviewer needs to recognize it. Capture the element or its container with the same framing before and after. Use the whole viewport when the change affects the page layout. Check that the difference is legible with both images side by side at PR width. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
 
 When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
 
 These hosted rules take precedence over the skill's stop rules for the cases below.
-- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Use Outcome: blocked if the environment still prevents verification of a required criterion.
+- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Submit blocked if the environment still prevents verification of a required criterion.
 - After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
 `
 		draft = `
-If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer, immediately before the outcome line. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.
+If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.
 
 PR title: fix(<module>): <symptom in the reporter's words>
 ## Why
@@ -82,19 +84,11 @@ For this comparison, run the same inputs on the base revision and the candidate 
 %s
 Keep the patch in this worktree and save useful evidence under %q. This local run ends with a report. Do not commit, push, publish, write to GitHub, or remove the worktree.
 
-Report what you changed, what you observed, and any unresolved blockers in ordinary prose. End with one line: Outcome: fixed, Outcome: needs-human, or Outcome: blocked. Use fixed when the applicable verification and review are complete.
-%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, draft)
+Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed when the applicable verification and review are complete.
+%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
 }
 
-func nativeAuthorContinuationPrompt(evidence string) string {
-	return fmt.Sprintf(`Your previous reply described work in progress without a final outcome. Continue the assignment from the current checkout and the existing verification and review evidence. Finish the outstanding work and rerun checks whose evidence the patch invalidated. Save new evidence under %q.
-
-If the fix is verified, include the requested maintainer draft from the original assignment. If you need a maintainer decision or a required check remains blocked, state what is needed and what you could verify. End the report with exactly one of these lines:
-
-Outcome: fixed
-Outcome: needs-human
-Outcome: blocked`, evidence)
-}
+const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."
 
 func configureNativeReviewers(command *experimentruntime.Command, reviewer experimentruntime.Profile) {
 	for i := 0; i+1 < len(command.Args); i++ {
@@ -173,10 +167,19 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		return snapshot
 	}
 	authorTurn := func(before workcycle.Snapshot) (workcycle.Snapshot, error) {
-		result, err := d.Author(ctx, workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before})
+		input := workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before}
+		var submission *hostedSubmission
+		if d.Config.Hosted {
+			submission = &hostedSubmission{}
+		}
+		result, err := d.author(ctx, input, submission)
 		after := recordSource()
-		report.Summary = normalizeAuthorOutcome(result.Text)
-		report.Status = authorReportedStatus(report.Summary)
+		if d.Config.Hosted {
+			report.Status, report.Summary = submission.report(result.Text)
+		} else {
+			report.Summary = normalizeAuthorOutcome(result.Text)
+			report.Status = authorReportedStatus(report.Summary)
+		}
 		report.Observations = append(report.Observations, workcycle.Observation{
 			Stage: workcycle.AuthorStage, Before: before, After: after,
 			Declaration: workcycle.Response{CandidateID: before.ID, Narrative: result.Text, Evidence: result.Evidence},
@@ -204,7 +207,11 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		report.Summary = "The worker could not confirm the original OpenCode session in the session list. Inspect the author evidence and any recovery patch before retrying."
 		return report, nil
 	}
-	_, err = authorTurn(after)
+	final, err := authorTurn(after)
+	if err == nil && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {
+		report.Status = "blocked"
+		report.Summary = "The reporting turn could not confirm the verified candidate was unchanged. Inspect the author evidence and recovery patch before retrying."
+	}
 	if err == nil && report.Status == "author-reported" {
 		report.Status = "blocked"
 		report.Summary = "The worker stopped after the resumed author response also lacked a valid final outcome. Inspect both author responses and any recovery patch before retrying."

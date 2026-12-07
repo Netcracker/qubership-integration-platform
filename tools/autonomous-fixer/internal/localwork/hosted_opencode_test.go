@@ -18,6 +18,11 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 )
 
+const submitFixedFixture = `while [ "$1" != '--file' ]; do shift; done
+socket=$(sed -n "s/.*--unix-socket '\([^']*\)' --data-binary @- .*<<'RESULT'.*/\1/p" "$2")
+curl --silent --fail --noproxy '*' --unix-socket "$socket" --data '{"outcome":"fixed"}' http://localhost/ >/dev/null
+`
+
 func hostedOpenCodeFixture(t *testing.T) Config {
 	t.Helper()
 	cfg := agentFixture(t)
@@ -50,7 +55,7 @@ case "$OPENCODE_CONFIG_CONTENT" in
 esac
 mkdir -p "$XDG_DATA_HOME"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
-printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token.\n\nPR title: fix(schemas): Preserve boolean defaults\n## Why\nImporting a chain dropped its false default.\n## What\nThe import preserves explicit false defaults.\n## How to verify\nCommand: npm test\nThe schema regression test passed.\nEnd-to-end decision: The module test exercises the importer.\n## For the reviewer\n\nOutcome: fixed"}}'
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token.\n\nPR title: fix(schemas): Preserve boolean defaults\n## Why\nImporting a chain dropped its false default.\n## What\nThe import preserves explicit false defaults.\n## How to verify\nCommand: npm test\nThe schema regression test passed.\nEnd-to-end decision: The module test exercises the importer.\n## For the reviewer\n\nOutcome: fixed"}}'
 `
 	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -94,7 +99,7 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 		"Retry the live check only when there is evidence that the prerequisite has recovered",
 		"another check that exercises the affected behavior",
 		"report what the live run could not verify",
-		"Outcome: blocked if the environment still prevents verification of a required criterion",
+		"Submit blocked if the environment still prevents verification of a required criterion",
 		"After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion",
 		"Complete the required final verification",
 		"Finish when the evidence covers the current candidate",
@@ -149,7 +154,7 @@ printf 'empty value regression\n' > 'engine/regression test.txt'
 sh -c "$refresh" >/dev/null
 cp "$task" "$XDG_DATA_HOME/reviewer-task.md"
 cp "$diff" "$XDG_DATA_HOME/second.diff"
-printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
 `
 	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -254,7 +259,7 @@ func TestHostedFixIssueRejectsNonzeroExitAfterFixedOutcome(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
 	script := `#!/bin/sh
 if [ "$1" = '--version' ]; then echo 'fixture runtime'; exit; fi
-printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
 printf '%s\n' '{"type":"error","sessionID":"fixture","error":{"type":"provider.rate-limit","status":429,"message":"private response"}}'
 exit 1
 `

@@ -23,6 +23,10 @@ import (
 )
 
 func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest) (workcycle.AgentAuthorResult, error) {
+	return d.author(ctx, input, nil)
+}
+
+func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest, submission *hostedSubmission) (workcycle.AgentAuthorResult, error) {
 	var result workcycle.AgentAuthorResult
 	if err := d.validateAgentContext(input.Request); err != nil {
 		return result, err
@@ -55,7 +59,7 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	var prompt string
 	switch {
 	case d.Config.Hosted && d.Config.Workflow == "fix-issue" && d.authorSessionID != "":
-		prompt = nativeAuthorContinuationPrompt(evidence)
+		prompt = nativeAuthorContinuationPrompt
 	case d.Config.Workflow == "fix-issue":
 		prompt = d.nativeAuthorPrompt(evidence)
 	case d.authorSessionID != "":
@@ -63,14 +67,30 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	default:
 		prompt = agentAuthorPrompt(input, evidence, d.base, d.Config.TaskDirectory, d.Config.ProductCheckBinary, delegation)
 	}
-	if d.Config.Hosted {
-		prompt += hostedReviewInstructions(d.reviewRefreshSocket)
-	}
 	if err = writeJSON(filepath.Join(dir, "invocation.json"), input); err != nil {
 		return result, err
 	}
+	var stop func()
+	if submission != nil {
+		socket, closeSocket, err := startAuthorHelper(ctx, submission.accept)
+		if err != nil {
+			return result, err
+		}
+		stop = closeSocket
+		if d.authorSessionID == "" {
+			prompt += hostedReviewInstructions(d.reviewRefreshSocket)
+		}
+		prompt += hostedSubmissionInstructions(socket)
+	}
 	priorSession := d.authorSessionID
 	text, err := d.runAgent(ctx, "author", dir, home, prompt, d.Config.Profile, priorSession, false, nil)
+	if stop != nil {
+		stop()
+		if submission.Outcome != "" {
+			saveErr := writeJSON(filepath.Join(dir, "submitted-result.json"), map[string]string{"outcome": submission.Outcome})
+			err = errors.Join(err, saveErr)
+		}
+	}
 	result.Text = text
 	if err != nil {
 		return result, err

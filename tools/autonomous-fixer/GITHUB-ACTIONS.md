@@ -65,7 +65,7 @@ Before each review the author refreshes the diff against the admitted commit, in
 
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
-If OpenCode exits successfully after an author response without a valid final outcome, the worker continues once in the same session and checkout.
+The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
 The worker reports a blocked run if OpenCode cannot confirm the original session or the resumed response still has no valid outcome.
 The report preserves the author responses and describes why the worker stopped.
 
@@ -82,7 +82,7 @@ If a failed worker left changes within the admitted scope, download `agent-hoste
 The recovery step logs the count of changed paths excluded by the scope policy.
 The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
-The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
+The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the author submitted `fixed`.
 
 The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 

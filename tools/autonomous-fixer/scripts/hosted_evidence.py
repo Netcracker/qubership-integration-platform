@@ -20,6 +20,7 @@ STAGE = (
     "profile.json",
     "process.json",
     "response-raw.txt",
+    "submitted-result.json",
     "observed-agent.json",
     "provider-requests.json",
 )
@@ -183,7 +184,7 @@ class Evidence:
         self.bytes = 0
         self.entries = 0
         self.status = None
-        self.final_author_step = None
+        self.steps = {"final_author_step": None, "visual_author_step": None}
 
     def omit(self, path, reason):
         record = self.omissions.setdefault(reason, {"count": 0, "examples": []})
@@ -288,6 +289,10 @@ class Evidence:
                 self.status = parsed["status"][:100]
         self.record(path, data)
 
+    def submitted_outcome(self, step, path):
+        captured = self.read(step, (*path, "submitted-result.json"), 256)
+        return json_object(captured[0]).get("outcome") if captured else None
+
     def runtime_failure(self, root, path):
         captured = self.read(root, (*path, "process.json"), 4096)
         if captured is None:
@@ -344,13 +349,9 @@ class Evidence:
             report[stream] = details
         if not reason_identified:
             report["reason"] = "unknown"
-        captured = self.read(root, (*path, "response-raw.txt"), 1024, tail=True)
-        if captured is not None:
-            outcome = captured[0].strip().rpartition(b"\n")[2].strip().lower()
-            for value in ("fixed", "needs-human", "blocked"):
-                if outcome == f"outcome: {value}".encode():
-                    report["author_reported_outcome"] = value
-                    break
+        outcome = self.submitted_outcome(root, path)
+        if outcome in ("fixed", "needs-human", "blocked"):
+            report["author_reported_outcome"] = outcome
         self.record(
             (*path, "runtime-failure.json"),
             (json.dumps(report, indent=2) + "\n").encode(),
@@ -417,6 +418,7 @@ class Evidence:
             for name in RESULT:
                 self.file(result, ("result", name))
             author_steps = []
+            reporting_step = None
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -430,9 +432,24 @@ class Evidence:
                                 for name in STAGE:
                                     self.file(step, (*path, name))
                                 author_steps.append(path)
+                                if (
+                                    entry.name == "step-0002-author"
+                                    and self.submitted_outcome(step, path) == "fixed"
+                                ):
+                                    reporting_step = entry.name
                 else:
                     if author_steps:
-                        self.final_author_step = max(author_steps)[-1]
+                        author_steps.sort()
+                        final = author_steps[-1][-1]
+                        visual = (
+                            author_steps[0][-1]
+                            if len(author_steps) == 2 and final == reporting_step
+                            else final
+                        )
+                        self.steps = {
+                            "final_author_step": final,
+                            "visual_author_step": visual,
+                        }
             with self.source_dir(result, ("result", "evidence")) as evidence:
                 if evidence is not None:
                     self.walk(evidence, ("result", "evidence"), 1)
@@ -472,7 +489,7 @@ def stage(source, destination):
                         json.dumps(
                             {
                                 "reported_status": evidence.status,
-                                "final_author_step": evidence.final_author_step,
+                                **evidence.steps,
                                 "files": sorted(
                                     evidence.files, key=lambda file: file["path"]
                                 ),

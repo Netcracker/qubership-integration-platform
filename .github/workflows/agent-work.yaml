@@ -411,7 +411,7 @@ jobs:
             "$RUNNER_TEMP/agent-candidate" pack --workspace "$GITHUB_WORKSPACE/candidate" \
               --base "$BASE_SHA" --output "$AGENT_HOSTED_ARTIFACT_DIR/candidate.json"
             evidence="$RUNNER_TEMP/qip-hosted-evidence"
-            step=$(jq -r '.final_author_step // empty' "$evidence/manifest.json")
+            step=$(jq -r '.visual_author_step // .final_author_step // empty' "$evidence/manifest.json")
             if [[ "$step" =~ ^step-[0-9]{4}-author$ ]]; then
               for name in {before,after}-{light,dark}.png; do
                 image="$evidence/result/evidence/$step/$name"
