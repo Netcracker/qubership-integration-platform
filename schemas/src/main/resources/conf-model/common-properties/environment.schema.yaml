@@ -2,7 +2,7 @@
 $id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment
 $schema: http://json-schema.org/draft-07/schema
 type: object
-# The typed service schemas share this environment definition.
+# Both typed services and legacy service.schema.yaml share this environment definition.
 allOf:
   - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/description-property"
   - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/labels-property"

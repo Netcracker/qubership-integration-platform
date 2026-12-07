@@ -16,6 +16,20 @@ export function extractFilename(fileUri: { path: string } | string): string {
   return fileUri.path.split("/").pop() || "";
 }
 
+export function legacyQipExtension(extension: string): string {
+  return extension.replace(".cip.yaml", ".qip.yaml");
+}
+
+export function isChainFile(uri: { path: string } | string): boolean {
+  const filename = extractFilename(uri);
+  const legacyYaml = legacyQipExtension(FILE_EXTENSIONS.chain);
+  return (
+    filename.endsWith(FILE_EXTENSIONS.chain) ||
+    filename.endsWith(legacyYaml) ||
+    filename.endsWith(legacyYaml.replace(/\.yaml$/, ".yml"))
+  );
+}
+
 export function hasFileExtension(
   uri: { path: string } | string,
   extension: string,
@@ -26,6 +40,6 @@ export function hasFileExtension(
     ([FILE_EXTENSIONS.api, FILE_EXTENSIONS.apiGroup].some(
       (type) => type === extension,
     ) &&
-      filename.endsWith(extension.replace(".cip.yaml", ".qip.yaml")))
+      filename.endsWith(legacyQipExtension(extension)))
   );
 }

@@ -352,7 +352,9 @@ public class ServiceSerializer {
             ObjectNode operationObject = (ObjectNode) operation;
             setDerivedSchema(operationObject, REQUEST_SCHEMA, extracted.requestSchema());
             setDerivedSchema(operationObject, RESPONSE_SCHEMAS, extracted.responseSchemas());
-            if (!operation.hasNonNull(SPECIFICATION) && extracted.specification() != null) {
+            if (extracted.specification() != null
+                    && (!operation.hasNonNull(SPECIFICATION)
+                    || schemaExtractor.isMetadataStub(model, operation.get(SPECIFICATION)))) {
                 operationObject.set(SPECIFICATION, extracted.specification());
             } else if (openApi && extracted.specification() != null) {
                 SwaggerSpecificationParser.alignComponentReferences(operationObject.path(SPECIFICATION), extracted.specification());

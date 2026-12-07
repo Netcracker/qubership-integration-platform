@@ -57,6 +57,17 @@ public class ApplicationJsonSchemaProperties {
         return apiGroup.equals(schema) || API_GROUP.equals(schema);
     }
 
+    public String canonicalSchema(String schema) {
+        if (isApi(schema)) {
+            return API;
+        }
+        if (isApiGroup(schema)) {
+            return API_GROUP;
+        }
+        String typedService = canonicalTypedServiceSchema(schema);
+        return typedService != null ? typedService : schema;
+    }
+
     public String canonicalTypedServiceSchema(String schema) {
         if (externalService.equals(schema) || EXTERNAL_SERVICE.equals(schema)) {
             return EXTERNAL_SERVICE;

@@ -3,6 +3,7 @@ import { isAlias, isMap, isNode, isPair, isScalar, isSeq, parseDocument, type CS
 import type { FileApi } from "./fileApi";
 import { fileApi } from "./fileApiProvider";
 import { FileCacheService } from "../../services/FileCacheService";
+import { isObject } from "./serviceFiles";
 
 export type YamlUpdate = object | ((document: any) => void);
 type YamlFiles = Pick<FileApi, "readFileContent" | "readFileBytes" | "writeFile">;
@@ -490,8 +491,4 @@ function changedPaths(
     ].flatMap((key) => changedPaths(before[key], after[key], [...path, key]));
   }
   return [{ path, value: after }];
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

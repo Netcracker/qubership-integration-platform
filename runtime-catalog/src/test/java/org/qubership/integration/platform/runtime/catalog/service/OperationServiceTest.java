@@ -8,7 +8,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
 import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
@@ -20,6 +24,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -87,5 +92,22 @@ class OperationServiceTest {
     void specificationEndpointReturnsTheSavedOperationDocument() {
         operation.setSpecification(objectMapper.createObjectNode().put("summary", "Create payment"));
         assertEquals(operation.getSpecification().toString(), operationService.getSpecification(OPERATION_ID));
+    }
+
+    @Test
+    void derivesSpecificationForApiOperationWithMetadataStub() {
+        IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.HTTP).build();
+        SpecificationGroup group = SpecificationGroup.builder().system(system).build();
+        SystemModel model = SystemModel.builder().api(true).specificationGroup(group).build();
+        operation.setSystemModel(model);
+        operation.setSpecification(objectMapper.createObjectNode().put("summary", "Create payment").put("deprecated", false));
+
+        JsonNode derived = objectMapper.createObjectNode().put("summary", "Create payment").set("responses", objectMapper.createObjectNode());
+        OperationSchemaExtractor extractor = mock(OperationSchemaExtractor.class);
+        when(extractor.needsDerivedSpecification(model, operation.getSpecification())).thenCallRealMethod();
+        when(extractor.resolve(operation)).thenReturn(new OperationSchemaExtractor.Schemas(derived, Map.of(), Map.of()));
+
+        OperationService service = new OperationService(operationRepository, objectMapper, elementHelperService, extractor);
+        assertEquals(derived.toString(), service.getSpecification(OPERATION_ID));
     }
 }

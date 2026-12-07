@@ -255,4 +255,33 @@ describe("deleteSpecificationByUri", () => {
 
     expect(consoleErrorSpy).toHaveBeenCalledWith("[deleteSpecificationByUri] Error:", expect.any(Error));
   });
+
+  it("should propagate deleteSpecificationModel errors instead of falling through to direct delete", async () => {
+    setupHappyPath();
+    mockDeleteFile.mockRejectedValueOnce(new Error("blocked by chain"));
+
+    await expect(deleteSpecificationByUri(specFileUri)).rejects.toThrow("blocked by chain");
+
+    expect(mockDeleteFile).toHaveBeenCalledTimes(1);
+    expect(mockDeleteFile).not.toHaveBeenCalledWith(specFileUri);
+  });
+
+  it("should resolve parent group from apiGroup extension when specificationGroup lookup fails", async () => {
+    setupHappyPath();
+    mockFindFileById.mockImplementation(async (id: string, ext: string) => {
+      if (id === "group1" && ext === extensions.specificationGroup) {
+        throw new Error("not found as specificationGroup");
+      }
+      if (id === "group1" && ext === extensions.apiGroup) {
+        return groupFileUri;
+      }
+      if (id === "svc1") return serviceFileUri;
+      throw new Error(`not found ${id}`);
+    });
+
+    await deleteSpecificationByUri(specFileUri);
+
+    expect(mockFindFileById).toHaveBeenCalledWith("group1", extensions.apiGroup);
+    expect(mockDeleteFile).not.toHaveBeenCalledWith(specFileUri);
+  });
 });

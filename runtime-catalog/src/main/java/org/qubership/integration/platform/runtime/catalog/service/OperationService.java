@@ -135,7 +135,7 @@ public class OperationService {
     public String getSpecification(String operationId) {
         Operation operation = getOperation(operationId);
         JsonNode specification = operation.getSpecification();
-        if ((specification == null || specification.isNull()) && operation.getSystemModel().isApi()) {
+        if (schemaExtractor.needsDerivedSpecification(operation.getSystemModel(), specification)) {
             specification = schemaExtractor.resolve(operation).specification();
         }
         return specification == null ? null : specification.toString();

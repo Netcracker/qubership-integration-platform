@@ -60,7 +60,6 @@ import static org.qubership.integration.platform.io.model.exportimport.ExportImp
 public class ExportImportUtils {
 
     public static final String IMPORT_TMP_DIR_PATH = "/tmp/";
-    private static final String EXPORT_FILE_APP_NAME = "cip";
     // Import also accepts this segment, which file names carried before the move to the CIP namespace.
     private static final String LEGACY_EXPORT_FILE_APP_NAME = "qip";
 

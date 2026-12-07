@@ -72,13 +72,15 @@ public class ServiceDeserializer {
     }
 
     public Map<String, String> readApiOwners(File serviceFile, String serviceId) {
-        return integrationSystemReader.readApiOwners(serviceFile, serviceId);
+        return integrationSystemReader.readApiOwners(serviceFile, serviceId, schemas::canonicalSchema);
     }
 
     public IntegrationSystem deserializeSystem(File serviceFile) {
         try {
             ImportSystem importSystem = integrationSystemReader.read(
-                    serviceFile, schema -> ServiceDocument.serviceType(schemas.canonicalTypedServiceSchema(schema)));
+                    serviceFile,
+                    schema -> ServiceDocument.serviceType(schemas.canonicalTypedServiceSchema(schema)),
+                    schemas::canonicalSchema);
             return toPersistenceEntity(importSystem);
         } catch (ServiceImportException | ApiOwnershipException e) {
             throw e;

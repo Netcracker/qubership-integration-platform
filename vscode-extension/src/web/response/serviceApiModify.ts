@@ -544,6 +544,7 @@ export async function deleteSpecificationByUri(
         await deleteSpecificationModel(specificationFileUri, specificationInfo.id, true);
         return;
       }
+      let serviceFileUri: Uri | undefined;
       try {
         const extensions = FILE_EXTENSIONS;
         const groupId = specificationInfo.content?.parentId;
@@ -554,10 +555,18 @@ export async function deleteSpecificationByUri(
           );
         }
 
-        const groupFileUri = await fileApi.findFileById(
-          groupId,
-          extensions.specificationGroup,
-        );
+        let groupFileUri: Uri;
+        try {
+          groupFileUri = await fileApi.findFileById(
+            groupId,
+            extensions.specificationGroup,
+          );
+        } catch {
+          groupFileUri = await fileApi.findFileById(
+            groupId,
+            extensions.apiGroup,
+          );
+        }
         const groupInfo =
           await ContentParser.parseContentFromFile(groupFileUri);
         const serviceId = groupInfo?.content?.parentId;
@@ -568,32 +577,50 @@ export async function deleteSpecificationByUri(
           );
         }
 
-        const serviceFileUri = await fileApi.findFileById(
+        serviceFileUri = await fileApi.findFileById(
           serviceId,
           extensions.service,
         );
-        await deleteSpecificationModel(
-          serviceFileUri,
-          specificationInfo.id,
-          true,
-        );
-        return;
       } catch (error) {
         console.error(
           `Error deleting specification by id ${specificationInfo.id}:`,
           error,
         );
       }
+
+      if (serviceFileUri) {
+        await deleteSpecificationModel(
+          serviceFileUri,
+          specificationInfo.id,
+          true,
+        );
+        return;
+      }
     }
 
-    if (specificationInfo) {
-      await requireUnusedApi(undefined, undefined, [specificationInfo]);
-      const files = await readServiceFiles(specificationFileUri);
-      await deleteSourceFilesFromSpecificationSources(specificationFileUri, specificationInfo,
-        retainedSourcePaths(files, [extractFilename(specificationFileUri)]));
-    }
+    await withServiceChange(specificationFileUri, async () => {
+      if (specificationInfo) {
+        await requireUnusedApi(undefined, undefined, [specificationInfo]);
+        const files = await readServiceFiles(specificationFileUri);
+        const removedName = extractFilename(specificationFileUri);
+        requireReadableOwnership(
+          {
+            ...files,
+            unreadableApis: files.unreadableApis.filter(
+              (uri) => extractFilename(uri) !== removedName,
+            ),
+          },
+          `delete specification "${specificationInfo.id ?? removedName}"`,
+        );
+        await deleteSourceFilesFromSpecificationSources(
+          specificationFileUri,
+          specificationInfo,
+          retainedSourcePaths(files, [removedName]),
+        );
+      }
 
-    await fileApi.deleteFile(specificationFileUri);
+      await fileApi.deleteFile(specificationFileUri);
+    });
   } catch (error) {
     console.error("[deleteSpecificationByUri] Error:", error);
     throw error;

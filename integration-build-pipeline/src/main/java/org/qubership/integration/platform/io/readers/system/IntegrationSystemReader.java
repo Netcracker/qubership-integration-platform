@@ -66,6 +66,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.API_FILE_POSTFIX;
@@ -153,6 +154,14 @@ public class IntegrationSystemReader {
     }
 
     public ImportSystem read(File systemFile, Function<String, IntegrationSystemType> serviceTypeResolver) {
+        return read(systemFile, serviceTypeResolver, UnaryOperator.identity());
+    }
+
+    public ImportSystem read(
+            File systemFile,
+            Function<String, IntegrationSystemType> serviceTypeResolver,
+            UnaryOperator<String> schemaNormalizer
+    ) {
         try {
             File archiveDirectory = systemFile.getParentFile();
             JsonNode originalSystemNode = yamlMapper.readTree(systemFile);
@@ -167,8 +176,8 @@ public class IntegrationSystemReader {
                 model.setSpecificationGroups(readLegacyGroups(
                         model, dto, migratedSystemNode, migrationsOf(originalSystemNode), archiveDirectory));
             } else {
-                model.setSpecificationGroups(
-                        readSeparateGroupsAndModels(systemFile, (ObjectNode) originalSystemNode, migrationsOf(originalSystemNode)));
+                model.setSpecificationGroups(readSeparateGroupsAndModels(
+                        systemFile, (ObjectNode) originalSystemNode, migrationsOf(originalSystemNode), schemaNormalizer));
             }
             return model;
         } catch (RuntimeException e) {
@@ -362,9 +371,10 @@ public class IntegrationSystemReader {
         }
     }
 
-    private List<ImportSpecificationGroup> readSeparateGroupsAndModels(File systemFile, ObjectNode systemNode, String migrations)
+    private List<ImportSpecificationGroup> readSeparateGroupsAndModels(
+            File systemFile, ObjectNode systemNode, String migrations, UnaryOperator<String> schemaNormalizer)
             throws IOException, MigrationException {
-        ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations);
+        ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations, schemaNormalizer);
         V103ServiceFileMigration.readOwners(documents);
         Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
         String systemId = systemNode.path(ID).textValue();
@@ -386,9 +396,14 @@ public class IntegrationSystemReader {
     }
 
     public Map<String, String> readApiOwners(File systemFile, String systemId) {
+        return readApiOwners(systemFile, systemId, UnaryOperator.identity());
+    }
+
+    public Map<String, String> readApiOwners(File systemFile, String systemId, UnaryOperator<String> schemaNormalizer) {
         try {
             ObjectNode service = readObjectNode(systemFile);
-            return V103ServiceFileMigration.readOwners(readServiceDocuments(systemFile, service, migrationsOf(service)));
+            return V103ServiceFileMigration.readOwners(
+                    readServiceDocuments(systemFile, service, migrationsOf(service), schemaNormalizer));
         } catch (IOException | MigrationException e) {
             throw new UnreadableServiceDocumentException("Cannot read service " + systemId + " from "
                     + systemFile.getName() + ". Correct the file and retry.", e);
@@ -401,11 +416,12 @@ public class IntegrationSystemReader {
         }
     }
 
-    private ServiceDocuments readServiceDocuments(File systemFile, ObjectNode service, String migrations)
+    private ServiceDocuments readServiceDocuments(
+            File systemFile, ObjectNode service, String migrations, UnaryOperator<String> schemaNormalizer)
             throws IOException, MigrationException {
         List<ObjectNode> groups = new ArrayList<>();
         List<ObjectNode> versions = new ArrayList<>();
-        for (SiblingDocument file : readSiblingDocuments(systemFile)) {
+        for (SiblingDocument file : readSiblingDocuments(systemFile, schemaNormalizer)) {
             ObjectNode document = file.document();
             if (file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API) {
                 if (file.kind() == DocumentKind.API) {
@@ -584,7 +600,8 @@ public class IntegrationSystemReader {
 
     private record SiblingDocument(ObjectNode document, DocumentKind kind) { }
 
-    private List<SiblingDocument> readSiblingDocuments(File systemFile) throws IOException {
+    private List<SiblingDocument> readSiblingDocuments(File systemFile, UnaryOperator<String> schemaNormalizer)
+            throws IOException {
         List<SiblingDocument> documents = new ArrayList<>();
         for (File file : listFiles(systemFile.getParentFile())) {
             String name = file.getName();
@@ -614,6 +631,13 @@ public class IntegrationSystemReader {
                 throw new UnreadableServiceDocumentException("API document " + name + " contains invalid YAML" + line + ". Correct the file and retry.", e);
             } catch (IOException e) {
                 throw new UnreadableServiceDocumentException("Cannot read API document " + name + ". Restore the file and retry.", e);
+            }
+            String rawSchema = document.path(ServiceDocument.SCHEMA).textValue();
+            if (rawSchema != null) {
+                String canonical = schemaNormalizer.apply(rawSchema);
+                if (canonical != null && !canonical.equals(rawSchema)) {
+                    document.put(ServiceDocument.SCHEMA, canonical);
+                }
             }
             DocumentKind effective = Stream.of(DocumentKind.values())
                     .filter(kind -> ServiceDocument.hasSchema(document, kind.schema))

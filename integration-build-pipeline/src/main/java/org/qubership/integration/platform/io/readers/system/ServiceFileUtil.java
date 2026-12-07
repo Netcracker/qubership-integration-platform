@@ -62,6 +62,6 @@ public final class ServiceFileUtil {
     }
 
     private static String cipFileName(String id, String kind) {
-        return id + kind + "cip.yaml";
+        return id + kind + EXPORT_FILE_APP_NAME + "." + YAML_EXTENSION;
     }
 }

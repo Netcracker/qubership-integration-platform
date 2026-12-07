@@ -189,14 +189,53 @@ public class OperationSchemaExtractor {
             }
             throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
         }
-        if (api && (specification == null || specification.isNull()
-                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP
-                || model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.GRPC
-                        && !specification.has("requestBody"))) {
+        if (needsDerivedSpecification(model, specification)) {
             specification = match.getSpecification();
         }
         return new Schemas(specification, request != null || match == null ? request : match.getRequestSchema(),
                 responses != null || match == null ? responses : match.getResponseSchemas());
+    }
+
+    public boolean needsDerivedSpecification(SystemModel model, JsonNode specification) {
+        if (model == null || !model.isApi()) {
+            return false;
+        }
+        if (specification == null || specification.isNull()) {
+            return true;
+        }
+        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        return protocol == OperationProtocol.HTTP || isMetadataStub(model, specification);
+    }
+
+    public boolean isMetadataStub(SystemModel model, JsonNode specification) {
+        if (model == null || !model.isApi() || specification == null || specification.isNull()) {
+            return false;
+        }
+        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        if (protocol == null) {
+            return false;
+        }
+        return switch (protocol) {
+            case HTTP -> hasOnlyFields(specification, "summary", "deprecated");
+            case GRPC -> !specification.has("requestBody");
+            case KAFKA -> !specification.has("topic");
+            case AMQP -> hasOnlyFields(specification, "summary");
+            default -> false;
+        };
+    }
+
+    private static boolean hasOnlyFields(JsonNode node, String... allowedFields) {
+        if (!node.isObject() || node.isEmpty()) {
+            return false;
+        }
+        var allowed = java.util.Set.of(allowedFields);
+        var names = node.fieldNames();
+        while (names.hasNext()) {
+            if (!allowed.contains(names.next())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private boolean matchesHistoricalGraphqlOperation(

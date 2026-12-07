@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { FILE_EXTENSIONS, hasFileExtension } from "./response/file/fileExtensions";
-import { getServiceType } from "./response/file/serviceFiles";
+import { getServiceType, type ServiceType } from "./response/file/serviceFiles";
 import { readDirectory } from "./response/file/fileApiImpl";
 import { ContentParser } from "./api-services/parsers/ContentParser";
 
@@ -12,7 +12,7 @@ export interface CipExplorerItem {
   contextValue: string;
   collapsibleState: vscode.TreeItemCollapsibleState;
   children?: CipExplorerItem[];
-  serviceType?: string;
+  serviceType?: ServiceType;
   fileUri?: vscode.Uri;
   type: "category" | "service" | "chain" | "element";
 }
@@ -204,7 +204,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     }
 
     console.log(`CIP Explorer: Total services found: ${services.length}`);
-    const categories = [
+    const categories: ReadonlyArray<readonly [ServiceType, string]> = [
       ["EXTERNAL", "External"],
       ["INTERNAL", "Internal"],
       ["IMPLEMENTED", "Implemented"],
@@ -212,8 +212,13 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       ["MCP", "MCP"],
       ["", "Unspecified"],
     ];
+    const knownTypes = new Set<string>(categories.map(([type]) => type));
     return categories.flatMap(([type, label]) => {
-      const children = services.filter((service) => service.serviceType === type);
+      const children = services.filter((service) =>
+        type === ""
+          ? !service.serviceType || !knownTypes.has(service.serviceType)
+          : service.serviceType === type,
+      );
       return children.length ? [{
         id: `services-category-${type}`,
         label,

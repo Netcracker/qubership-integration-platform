@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.readers.migrations.common.MigrationUtil;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
@@ -23,7 +24,6 @@ import java.util.function.UnaryOperator;
 import java.util.stream.StreamSupport;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
-import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SCHEMA;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.ImportFileMigration.IMPORT_MIGRATIONS_FIELD;
@@ -193,13 +193,8 @@ public class ServiceConfigurationsToFilesConverter {
 
     private static Map<String, String> readApiOwners(Map<String, RolloutImportConfigurationItem> groups) {
         Map<String, String> owners = new HashMap<>();
-        groups.forEach((groupId, group) -> group.getContent().path(APIS).forEach(api -> {
-            String apiId = api.asText();
-            String owner = owners.putIfAbsent(apiId, groupId);
-            if (owner != null && !owner.equals(groupId)) {
-                throw new ApiOwnershipException("API " + apiId + " belongs to groups " + owner + " and " + groupId);
-            }
-        }));
+        groups.forEach((groupId, group) ->
+                V103ServiceFileMigration.collectGroupApiOwners(owners, groupId, group.getContent()));
         return owners;
     }
 

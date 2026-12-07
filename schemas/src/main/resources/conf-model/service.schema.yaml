@@ -31,7 +31,7 @@ properties:
         type: array
         title: Environments
         items:
-          $ref: "#/definitions/Environment"
+          $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment"
     required:
       - integrationSystemType
 required:
@@ -46,37 +46,3 @@ definitions:
       - GRAPHQL
       - METAMODEL
       - GRPC
-  SourceType:
-    enum:
-      - MANUAL
-      - MAAS_BY_CLASSIFIER
-  Environment:
-    type: object
-    allOf:
-      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/description-property"
-      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/labels-property"
-    properties:
-      id:
-        type: string
-        title: Identifier
-      name:
-        type: string
-        title: Name
-      address:
-        type: string
-      sourceType:
-        $ref: "#/definitions/SourceType"
-      properties:
-        type: object
-      additionalProperties: true
-    required:
-      - id
-      - name
-      - sourceType
-    if:
-      properties:
-        sourceType:
-          const: MANUAL
-    then:
-      required:
-        - address

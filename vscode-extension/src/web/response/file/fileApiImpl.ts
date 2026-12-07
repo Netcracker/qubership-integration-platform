@@ -6,7 +6,7 @@ import * as path from "path";
 import { LibraryData } from "@netcracker/qip-ui";
 import { CipFileType } from "../serviceApiUtils";
 import { FileFilter } from "../fileFilteringUtils";
-import { FILE_EXTENSIONS, extractFilename, hasFileExtension } from "./fileExtensions";
+import { FILE_EXTENSIONS, extractFilename, hasFileExtension, isChainFile } from "./fileExtensions";
 import {
   CONF_MODEL_BASE_URL,
   CIP_SCHEMA_URLS,
@@ -191,13 +191,9 @@ export class VSCodeFileApi implements FileApi {
     result: T[],
   ): Promise<void> {
     const entries = await readDirectory(folderUri);
-    const extensions = FILE_EXTENSIONS;
 
     for (const [name, type] of entries) {
-      if (
-        (type & vscode.FileType.File) !== 0 &&
-        (hasFileExtension(name, extensions.chain) || /\.chain\.qip\.ya?ml$/.test(name))
-      ) {
+      if ((type & vscode.FileType.File) !== 0 && isChainFile(name)) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
 
         const chainYaml = await this.parseFile(fileUri);
@@ -480,7 +476,7 @@ export class VSCodeFileApi implements FileApi {
     id: string,
   ): Promise<Uri | undefined> {
     const { type } = await vscode.workspace.fs.stat(directory);
-    if ((type & vscode.FileType.Directory) === 0) {
+    if (type !== vscode.FileType.Directory) {
       return undefined;
     }
     const names = await this.getFilesByExtensionInDirectory(directory, FILE_EXTENSIONS.service);

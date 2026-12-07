@@ -6,6 +6,7 @@ import {
   extractFilename,
   FILE_EXTENSIONS,
   hasFileExtension,
+  legacyQipExtension,
 } from "./fileExtensions";
 import { fileApi } from "./fileApiProvider";
 
@@ -44,6 +45,22 @@ export async function serviceDirectory(
   return Uri.joinPath(isProject ? services : workspace, serviceId);
 }
 
+export type ServiceType =
+  | "EXTERNAL"
+  | "INTERNAL"
+  | "IMPLEMENTED"
+  | "CONTEXT"
+  | "MCP"
+  | "";
+
+const KNOWN_SERVICE_TYPES = new Set<string>([
+  "EXTERNAL",
+  "INTERNAL",
+  "IMPLEMENTED",
+  "CONTEXT",
+  "MCP",
+]);
+
 export function serviceSchema(serviceType: string): string {
   switch (serviceType) {
     case "INTERNAL":
@@ -55,7 +72,7 @@ export function serviceSchema(serviceType: string): string {
   }
 }
 
-export function getServiceType(document: ServiceDocument, uri?: Uri): string {
+export function getServiceType(document: ServiceDocument, uri?: Uri): ServiceType {
   const type = getCipDocumentSchemaType(document.$schema ?? "");
   switch (type) {
     case "EXTERNAL_SERVICE":
@@ -65,8 +82,12 @@ export function getServiceType(document: ServiceDocument, uri?: Uri): string {
     case "IMPLEMENTED_SERVICE":
       return "IMPLEMENTED";
   }
-  if (document.content?.integrationSystemType) {
-    return document.content.integrationSystemType;
+  const rawType = document.content?.integrationSystemType;
+  if (typeof rawType === "string") {
+    const normalized = rawType.toUpperCase();
+    if (KNOWN_SERVICE_TYPES.has(normalized)) {
+      return normalized as ServiceType;
+    }
   }
   if (uri && hasFileExtension(uri, FILE_EXTENSIONS.contextService)) {
     return "CONTEXT";
@@ -173,7 +194,7 @@ async function legacyAdapterNames(service: Uri, kind: "group" | "api") {
   const [names, current, legacy] = await Promise.all([
     group ? fileApi.getSpecificationGroupFiles(service) : fileApi.getSpecificationFiles(service),
     fileApi.findFiles(extension),
-    fileApi.findFiles(extension.replace(".cip.yaml", ".qip.yaml")),
+    fileApi.findFiles(legacyQipExtension(extension)),
   ]);
   const siblings = [...current, ...legacy].filter((uri) => Uri.joinPath(uri, "..").toString() === folder);
   return [...new Set([...names, ...siblings.map(extractFilename)])];
@@ -285,6 +306,6 @@ export async function findApiFile(
   }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

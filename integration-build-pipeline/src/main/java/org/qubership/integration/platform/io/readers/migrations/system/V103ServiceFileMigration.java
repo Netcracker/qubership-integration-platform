@@ -94,13 +94,7 @@ public final class V103ServiceFileMigration {
                 throw new ApiOwnershipException("API group " + groupId + " has multiple files");
             }
             groupServices.put(groupId, parent);
-            for (JsonNode api : group.path(CONTENT).path(APIS)) {
-                String id = api.asText();
-                String previous = owners.putIfAbsent(id, groupId);
-                if (previous != null && !previous.equals(groupId)) {
-                    throw new ApiOwnershipException("API " + id + " belongs to multiple groups " + List.of(previous, groupId));
-                }
-            }
+            collectGroupApiOwners(owners, groupId, group.path(CONTENT));
         }
 
         Set<String> versionIds = new HashSet<>();
@@ -134,6 +128,16 @@ public final class V103ServiceFileMigration {
             }
         });
         return owners;
+    }
+
+    public static void collectGroupApiOwners(Map<String, String> owners, String groupId, JsonNode groupContent) {
+        for (JsonNode api : groupContent.path(APIS)) {
+            String id = api.asText();
+            String previous = owners.putIfAbsent(id, groupId);
+            if (previous != null && !previous.equals(groupId)) {
+                throw new ApiOwnershipException("API " + id + " belongs to multiple groups " + List.of(previous, groupId));
+            }
+        }
     }
 
     public static void validateApiTypes(ServiceDocuments documents) {
