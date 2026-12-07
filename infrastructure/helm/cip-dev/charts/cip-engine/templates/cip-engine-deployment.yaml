@@ -176,7 +176,7 @@ spec:
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/liveness
               port: 8080
             failureThreshold: 15
             initialDelaySeconds: 60
