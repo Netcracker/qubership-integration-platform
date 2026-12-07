@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.io.readers.system;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -592,8 +593,21 @@ public class IntegrationSystemReader {
                 continue;
             }
 
-            String yaml = Files.readString(file.toPath());
-            ObjectNode document = (ObjectNode) yamlMapper.readTree(yaml);
+            String yaml;
+            ObjectNode document;
+            try {
+                yaml = Files.readString(file.toPath());
+                if (!(yamlMapper.readTree(yaml) instanceof ObjectNode parsed)) {
+                    throw new ApiOwnershipException("API document " + name + " must contain a YAML object. Correct the file and retry.");
+                }
+                document = parsed;
+            } catch (JsonProcessingException e) {
+                var location = e.getLocation();
+                String line = location != null && location.getLineNr() > 0 ? " at line " + location.getLineNr() : "";
+                throw new ApiOwnershipException("API document " + name + " contains invalid YAML" + line + ". Correct the file and retry.", e);
+            } catch (IOException e) {
+                throw new ApiOwnershipException("Cannot read API document " + name + ". Restore the file and retry.", e);
+            }
             DocumentKind effective = Stream.of(DocumentKind.values())
                     .filter(kind -> ServiceDocument.hasSchema(document, kind.schema))
                     .findFirst().orElse(null);
@@ -603,7 +617,11 @@ public class IntegrationSystemReader {
                         || id != null && name.substring(0, name.lastIndexOf('.')).equals(legacy.legacyPrefix + id));
                 effective = legacyName ? legacy : typed;
             }
-            preserveVersionSpelling(yaml, document, effective);
+            try {
+                preserveVersionSpelling(yaml, document, effective);
+            } catch (IOException e) {
+                throw new ApiOwnershipException("Cannot read API fields in " + name + ": " + e.getMessage(), e);
+            }
             documents.add(new SiblingDocument(document, effective));
         }
         return documents;

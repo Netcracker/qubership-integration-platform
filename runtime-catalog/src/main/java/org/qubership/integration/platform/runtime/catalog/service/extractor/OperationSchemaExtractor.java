@@ -1,12 +1,12 @@
 package org.qubership.integration.platform.runtime.catalog.service.extractor;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.AsyncapiSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
@@ -29,7 +29,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-@Slf4j
 @Service
 public class OperationSchemaExtractor {
 
@@ -55,12 +54,12 @@ public class OperationSchemaExtractor {
 
     public ParsedSystemModel parse(
             String parserName, String groupId, Collection<SpecificationSource> sources, Consumer<String> onWarning) {
-        return parse(parserName, groupId, sources, onWarning, ParseMode.UPLOAD, null);
+        return parse(parserName, groupId, sources, onWarning, ParseMode.UPLOAD, null, null);
     }
 
     private ParsedSystemModel parse(
             String parserName, String groupId, Collection<SpecificationSource> sources,
-            Consumer<String> onWarning, ParseMode mode, Operation operation) {
+            Consumer<String> onWarning, ParseMode mode, Operation operation, OperationProtocol protocol) {
         SpecificationParser parser = parsers.get(parserName);
         if (parser == null) {
             throw new SpecificationImportException("No specification parser is registered for protocol '" + parserName + "'");
@@ -78,9 +77,10 @@ public class OperationSchemaExtractor {
                 if (mode == ParseMode.HISTORICAL_WSDL) {
                     return wsdl.parseHistoricalSpecification(parserSources);
                 }
-                if (mode == ParseMode.STORED) {
-                    return wsdl.parseStoredSpecification(parserSources);
-                }
+                return wsdl.parseStoredSpecification(parserSources);
+            }
+            if (parser instanceof AsyncapiSpecificationParser async && protocol != null) {
+                return async.parseSpecification(parserSources, protocol.getValue());
             }
             return parser.parseSpecification(groupId, parserSources, onWarning);
         } catch (SpecificationParserException e) {
@@ -89,11 +89,11 @@ public class OperationSchemaExtractor {
     }
 
     public ParsedSystemModel parse(OperationProtocol protocol, List<SpecificationSource> sources) {
-        return parse(protocol.getType(), null, sources, ignored -> { });
+        return parse(protocol.getType(), null, sources, ignored -> { }, ParseMode.UPLOAD, null, protocol);
     }
 
     public List<ParsedOperation> readHistoricalWsdlOperations(List<SpecificationSource> sources) {
-        return parse(OperationProtocol.SOAP.getType(), null, sources, ignored -> { }, ParseMode.HISTORICAL_WSDL, null).getOperations();
+        return parse(OperationProtocol.SOAP.getType(), null, sources, ignored -> { }, ParseMode.HISTORICAL_WSDL, null, null).getOperations();
     }
 
     public Schemas resolve(Operation operation) {
@@ -114,21 +114,16 @@ public class OperationSchemaExtractor {
             if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.HTTP) {
                 throw exception;
             }
-            return resolveAvailableOperations(model, this::resolve);
+            return resolveOperations(model, this::resolve);
         }
         OperationLookup lookup = new OperationLookup(parsed);
-        return resolveAvailableOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
+        return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
     }
 
-    private Map<String, Schemas> resolveAvailableOperations(
-            SystemModel model, Function<Operation, Schemas> resolveOperation) {
+    private static Map<String, Schemas> resolveOperations(SystemModel model, Function<Operation, Schemas> resolve) {
         Map<String, Schemas> schemas = new HashMap<>();
         for (Operation operation : model.getOperations()) {
-            try {
-                schemas.put(operation.getId(), resolveOperation.apply(operation));
-            } catch (SpecificationImportException exception) {
-                log.warn("Skipping schema extraction for operation {} during legacy export: {}", operation.getId(), exception.getMessage());
-            }
+            schemas.put(operation.getId(), resolve.apply(operation));
         }
         return schemas;
     }
@@ -165,7 +160,8 @@ public class OperationSchemaExtractor {
                     throw new SpecificationImportException("Missing source file '" + path + "'");
                 }
             }
-            return parse(protocol.getType(), null, sources, ignored -> { }, ParseMode.STORED, singleOperation ? operation : null).getOperations();
+            return parse(protocol.getType(), null, sources, ignored -> { }, ParseMode.STORED,
+                    singleOperation ? operation : null, protocol).getOperations();
         } catch (SpecificationImportException e) {
             if (model.isApi()) {
                 throw sourceFailure(model, operation.getId(), e);
@@ -224,10 +220,23 @@ public class OperationSchemaExtractor {
         }
     }
 
-    private record OperationLookup(List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey) {
+    private record OperationLookup(
+            List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey, Map<String, ParsedOperation> byWireName
+    ) {
         OperationLookup(List<ParsedOperation> operations) {
             this(operations, operations.stream().collect(Collectors.groupingBy(
-                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))));
+                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))), wireOperations(operations));
+        }
+
+        private static Map<String, ParsedOperation> wireOperations(List<ParsedOperation> operations) {
+            Map<String, ParsedOperation> result = new HashMap<>();
+            for (ParsedOperation operation : operations) {
+                String name = ServiceDocument.protobufOperationName(operation.getSpecification());
+                if (name != null) {
+                    result.putIfAbsent(name, operation);
+                }
+            }
+            return result;
         }
 
         List<ParsedOperation> candidates(String path, String method) {
@@ -278,9 +287,7 @@ public class OperationSchemaExtractor {
     private static ParsedOperation matchProtobuf(Operation operation, OperationLookup parsed, List<ParsedOperation> candidates) {
         String wireOperation = operation.getSystemModel().isApi() ? ServiceDocument.protobufOperationName(operation.getSpecification()) : null;
         if (wireOperation != null) {
-            return parsed.operations().stream()
-                    .filter(candidate -> wireOperation.equals(ServiceDocument.protobufOperationName(candidate.getSpecification())))
-                    .findFirst().orElse(null);
+            return parsed.byWireName().get(wireOperation);
         }
         boolean historicalPath = candidates.isEmpty() && StringUtils.startsWith(operation.getPath(), "null.");
         List<ParsedOperation> matches = historicalPath

@@ -455,6 +455,84 @@ class ServiceDeserializerTest {
         assertEquals("2.0", serializer.serialize(model).getObjectNode().at("/content/specificationVersion").asText());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP", "GRAPHQL"})
+    void anApiWithMissingSourceRecommendsRestoration(String protocol) {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.valueOf(protocol));
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.setApi(true);
+        model.getSpecificationSources().getFirst().setSource(null);
+
+        assertThatThrownBy(() -> serializer.serialize(system, null, false))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContaining("Restore the API sources")
+                .hasMessageNotContaining("CIP_EXPORT_LEGACY_FORMAT=true");
+    }
+
+    @Test
+    void refusesToExportCompetingHistoricalOpenApiRoots() {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.getSpecificationSources().forEach(source -> source.setMainSource(true));
+
+        assertThatThrownBy(() -> serializer.serialize(system, null, false))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContainingAll(MODEL_ID, "multiple main sources", "CIP_EXPORT_LEGACY_FORMAT=true");
+    }
+
+    @Test
+    void refusesTypedOpenApiWithTwoExplicitRootsBeforeImport(@TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Payments\ncontent: { protocol: HTTP }\n");
+        writeGroup(directory.resolve("checkout-group.api-group.cip.yaml"), "checkout-group");
+        writeFile(directory.resolve("payments-v2.api.cip.yaml"), """
+                id: payments-v2
+                name: Version 2
+                content:
+                  specificationType: openapi
+                  specifications:
+                    - {filePath: orders.yaml, isRoot: true}
+                    - {filePath: payments.yaml, isRoot: true}
+                """);
+
+        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+                .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll("payments-v2", "multiple OpenAPI roots");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void serviceArchivesPreserveColonInTheGraphqlSourceName(boolean legacy, @TempDir Path directory) throws Exception {
+        initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.GRAPHQL);
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.getSpecificationSources().removeLast();
+        SpecificationSource source = model.getSpecificationSources().getFirst();
+        source.setName("orders:v1.graphql");
+        source.setSource("type Query { payments: String }");
+
+        Path service = unpackSystem(system, directory, legacy);
+        IntegrationSystem restored = deserializer.deserializeSystem(service.toFile());
+
+        var imported = restored.getSpecificationGroups().getFirst().getSystemModels().getFirst().getSpecificationSources().getFirst();
+        assertEquals(source.getName(), imported.getName());
+        assertEquals(source.getSource(), imported.getSource());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"api", "api-group"})
+    void reportsTheFileAndLineForInvalidYamlInOwnershipPreflight(String kind, @TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Payments\ncontent: { protocol: HTTP }\n");
+        String invalidFile = "payments." + kind + ".cip.yaml";
+        writeFile(directory.resolve(invalidFile), "id: payments\ncontent: [\n");
+
+        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+                .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(invalidFile, "invalid YAML", "line");
+    }
+
     @Test
     void legacyExportRetainsHistoricalSchemasAndIdentifiers(@TempDir Path archiveDir) throws Exception {
         initializeComponents(List.of(new V100ServiceImportFileMigration(), new V101ServiceImportFileMigration()));

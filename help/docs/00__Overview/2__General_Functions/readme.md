@@ -60,7 +60,6 @@ Project root (git/SVN root, not included in zip-archive)
 │       ├── {service_id}.mcp-service.cip.yaml                                  yaml configuration of the MCP service [0..1]
 │       ├── {group_id}.api-group.cip.yaml                                      API group with references to its API versions [0..N]
 │       ├── {api_id}.api.cip.yaml                                              API version and its operations [0..N]
-│       ├── {specification_id}.specification.cip.yaml                          Historical specification with saved operation data [0..N]
 │       └── resources/source-{api_id}/                                         API source files [0..N]
 ├── variables/                                                                 common CIP variables [1..1]
 │   └── common-variables.yaml                                                  yaml file with list of common variables (will be exported every time if exist at least one variable) [0..1]
@@ -70,6 +69,11 @@ Project root (git/SVN root, not included in zip-archive)
 Each service directory holds one service file. External, Internal, and Implemented services all use
 `{service_id}.service.cip.yaml`. The `$schema` field ends in `external-service`, `internal-service`, or
 `implemented-service`, respectively.
+
+Import also accepts historical `*.specification.cip.yaml` files and archives that mix historical and current formats.
+Current export converts representable historical versions to `*.api.cip.yaml`. If a selected version cannot be
+represented, export returns HTTP 409. See [Exporting service archives](../../02__Services/readme.md#exporting-service-archives)
+for the supported formats and recovery steps.
 
 An API group lists the IDs of its API versions in `content.apis`. Each API belongs to one group. The
 `content.specifications[].filePath` value is relative to `resources/`, for example `source-payments/openapi.yaml`.

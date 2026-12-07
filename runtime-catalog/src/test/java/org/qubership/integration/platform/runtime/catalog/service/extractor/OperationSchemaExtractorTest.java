@@ -134,14 +134,14 @@ class OperationSchemaExtractorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"/removed", "/payments"})
-    void legacyExportRetainsMatchedOperationsWhenAnotherNoLongerMatches(String path) {
+    void legacyExportReportsTheFirstUnmatchedOperation(String path) {
         Operation good = operation(true, SOURCE);
         good.setMethod("post");
         SystemModel model = good.getSystemModel();
         model.addProvidedOperation(Operation.builder().id("unmatched").name("unmatched").path(path).method("GET").build());
 
-        assertThat(extractor.resolveAll(model)).containsOnlyKeys(good.getId())
-                .containsEntry(good.getId(), extractor.resolve(good));
+        assertThatThrownBy(() -> extractor.resolveAll(model)).isInstanceOf(SpecificationImportException.class)
+                .hasMessageContainingAll("unmatched", "The source has no matching operation");
     }
 
     @Test
@@ -233,8 +233,9 @@ class OperationSchemaExtractorTest {
                 .hasMessageContaining("payment").hasMessageContaining("Missing source file 'shared/types.proto'");
     }
 
-    @Test
-    void legacyExportCanReadAnOperationWithABrokenNeighbor() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void legacyExportIgnoresUnstoredOperationsButReportsARequiredBrokenOperation(boolean requireNeighbor) {
         Operation good = operation(true, SOURCE + """
                   /other:
                     get:
@@ -246,11 +247,57 @@ class OperationSchemaExtractorTest {
                               schema: {$ref: './details.yaml'}
                 """);
         SystemModel model = good.getSystemModel();
-        model.addProvidedOperation(Operation.builder().id("other").name("other").path("/other").method("GET").build());
+        if (requireNeighbor) {
+            model.addProvidedOperation(Operation.builder().id("other").name("other").path("/other").method("GET").build());
+            assertThatThrownBy(() -> extractor.resolveAll(model)).isInstanceOf(SpecificationImportException.class)
+                    .hasMessageContainingAll("other", "details.yaml");
+        } else {
+            assertThat(extractor.resolveAll(model).get(good.getId()).responseSchemas()).containsKey("204");
+        }
+    }
 
-        Map<String, OperationSchemaExtractor.Schemas> schemas = extractor.resolveAll(model);
-        assertThat(schemas).containsOnlyKeys(good.getId());
-        assertThat(schemas.get(good.getId()).responseSchemas()).containsKey("204");
+    @Test
+    void storedAsyncApiUsesTheOwningServiceProtocolForTheDirection() {
+        SystemModel model = model(true, OperationProtocol.AMQP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("orders.yaml").isMainSource(true).source("""
+                asyncapi: '2.6.0'
+                info: { title: Orders, version: '1.0.0' }
+                servers:
+                  kafka: { url: 'localhost:9092', protocol: kafka }
+                  main: { url: 'localhost:5672', protocol: amqp }
+                channels:
+                  orders:
+                    servers: [main]
+                    publish:
+                      operationId: input
+                      message: { payload: { type: integer } }
+                    subscribe:
+                      operationId: output
+                      message: { payload: { type: string } }
+                """).build());
+        var receive = Operation.builder().id("receive").name("orders").method("subscribe").path("orders").build();
+        var send = Operation.builder().id("send").name("orders").method("publish").path("orders").build();
+        model.addProvidedOperation(receive);
+        model.addProvidedOperation(send);
+
+        assertThat(extractor.resolve(receive).responseSchemas().get("payload").path("type").asText()).isEqualTo("integer");
+        assertThat(extractor.resolve(send).responseSchemas().get("payload").path("type").asText()).isEqualTo("string");
+    }
+
+    @Test
+    void storedOpenApiReadsAnExternalSchemaAnchor() {
+        String source = SOURCE.replace("3.0.3", "3.1.0").replace("{type: string}", "{$ref: './types.yaml#payment'}");
+        Operation operation = operation(true, source);
+        operation.getSystemModel().addProvidedSpecificationSource(SpecificationSource.builder()
+                .name("types.yaml").source("""
+                        $defs:
+                          Payment:
+                            $anchor: payment
+                            type: string
+                        """).build());
+
+        assertThat(extractor.resolve(operation).requestSchema().get("application/json").path("type").asText())
+                .isEqualTo("string");
     }
 
     @ParameterizedTest

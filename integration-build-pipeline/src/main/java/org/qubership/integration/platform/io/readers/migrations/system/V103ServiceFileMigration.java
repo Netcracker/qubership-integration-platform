@@ -145,7 +145,16 @@ public final class V103ServiceFileMigration {
                     throw new ApiOwnershipException("API " + version.path(ID).asText() + " uses " + actual
                             + " in service " + serviceId + " with protocol " + content(documents.service()).path("protocol").asText());
                 }
+                validateOpenApiRoot(version, actual);
             }
+        }
+    }
+
+    private static void validateOpenApiRoot(ObjectNode version, String type) {
+        JsonNode resources = content(version).path(SPECIFICATIONS);
+        if ("openapi".equals(type) && resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count() > 1) {
+            throw new ApiOwnershipException("API " + version.path(ID).asText()
+                    + " has multiple OpenAPI roots. Mark only one source as the root.");
         }
     }
 
@@ -216,7 +225,11 @@ public final class V103ServiceFileMigration {
         ArrayNode specifications = content.putArray(SPECIFICATIONS);
         JsonNode sourceDocuments = content.path(SOURCES);
         boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
-        boolean useFirstSource = rootMayDefault && sourceDocuments.valueStream().noneMatch(source -> source.path("mainSource").asBoolean());
+        long explicitRoots = sourceDocuments.valueStream().filter(source -> source.path("mainSource").asBoolean()).count();
+        if ("openapi".equals(type) && explicitRoots > 1) {
+            throw formatException(documents, group, id, "Cannot identify one OpenAPI root among multiple main sources");
+        }
+        boolean useFirstSource = rootMayDefault && explicitRoots == 0;
         boolean hasRoot = false;
         for (JsonNode source : sourceDocuments) {
             String path = source.path("fileName").textValue();

@@ -373,11 +373,14 @@ public class SystemExportImportService {
         Set<String> included = files.stream().map(ExportImportUtils::extractSystemIdFromFileName)
                 .filter(id -> !ignored.contains(id)).collect(Collectors.toSet());
         List<String> selected = request.getImportMode() == ImportMode.FULL ? List.of() : request.getSystemIds();
-        Set<String> deletedVersions = requestedDeletes(instructions, ImportEntityType.SPECIFICATION);
-        Set<String> deletedGroups = requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP);
-        BiConsumer<Collection<String>, String> checkOwnership = deletedVersions.isEmpty() && deletedGroups.isEmpty()
-                ? systemModelService::checkApiOwnership
-                : (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletedVersions, deletedGroups);
+        var deletions = new SystemModelService.ImportDeletions(
+                requestedDeletes(instructions, ImportEntityType.CHAIN),
+                requestedDeletes(instructions, ImportEntityType.SPECIFICATION),
+                requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP),
+                requestedDeletes(instructions, ImportEntityType.SERVICE));
+        BiConsumer<Collection<String>, String> checkOwnership = deletions.affectsOwners()
+                ? (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletions)
+                : systemModelService::checkApiOwnership;
         ImportSystemResult error = validateApiOwnership(files, included, selected, checkOwnership);
         if (error != null) {
             throw new ApiOwnershipException(error.getMessage());

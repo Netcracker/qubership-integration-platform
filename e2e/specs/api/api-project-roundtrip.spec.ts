@@ -441,17 +441,42 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
     }
   }
 
-  for (const section of ["specifications", "specificationGroups"]) {
-    test(`project import replaces an API owner deleted by ${section}`, async ({ catalog, run }) => {
+  const replacementCases = [
+    { title: "replaces an API after deleting the version", section: "specifications", link: false },
+    { title: "replaces an API after deleting the group", section: "specificationGroups", link: false },
+    { title: "replaces an API after deleting its calling chain", section: "specifications", link: true },
+    { title: "replaces an API after deleting its owner service", section: "services", link: false },
+  ] as const;
+
+  for (const { title, section, link } of replacementCases) {
+    test(title, async ({ catalog, folder, run }) => {
       const id = randomUUID();
       const { service, group, groupId, otherGroupId, api, apiId, operationId } =
         project(id, tokenized(run, "replace-api-owner"), run);
+      let chainId: string | undefined;
       try {
         await importProject(catalog, [service, group(groupId, ["1.1"], "api-group"), ...api("1.1")], id);
         const modelId = apiId("1.1");
         const original = await catalog.operationInfo(operationId("1.1"));
-        const deleteId = section === "specifications" ? modelId : groupId;
-        const instructions = yaml.dump({ [section]: { delete: [deleteId] } });
+        if (link) {
+          const chain = await catalog.createChain(tokenized(run, "replace-api-owner-caller"), folder.id);
+          chainId = chain.id;
+          const caller = await catalog.createElement(chainId, "service-call");
+          await catalog.patchElementProperties(chainId, caller.id, {
+            systemType: "EXTERNAL",
+            integrationSystemId: id,
+            integrationSpecificationGroupId: groupId,
+            integrationSpecificationId: modelId,
+            integrationOperationId: operationId("1.1"),
+            integrationOperationMethod: "POST",
+            integrationOperationPath: "/orders",
+          });
+        }
+        const deleteId = section === "specifications" ? modelId : section === "services" ? id : groupId;
+        const instructions = yaml.dump({
+          [section]: { delete: [deleteId] },
+          ...(chainId ? { chains: { delete: [chainId] } } : {}),
+        });
         const archive = await zipOf([
           service, group(otherGroupId, ["1.1"], "api-group"), ...api("1.1"),
           ["import-instructions.yaml", instructions],
@@ -465,13 +490,15 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
           if (result.error) {
             return result.error;
           }
-          return (await catalog.listSpecificationGroups(id)).map(({ id: groupId }) => groupId)
+          return (await catalog.listSpecificationGroups(id)).map(({ id: importedGroupId }) => importedGroupId)
             .includes(otherGroupId);
         }).toBe(true);
 
-        expect((await catalog.listModels(otherGroupId)).map(({ id: modelId }) => modelId)).toEqual([modelId]);
+        expect((await catalog.listModels(otherGroupId)).map(({ id: importedModelId }) => importedModelId)).toEqual([modelId]);
         expect(await catalog.operationInfo(operationId("1.1"))).toEqual(original);
+        if (chainId) expect(await catalog.holds(`/v1/chains/${chainId}`)).toBe(false);
       } finally {
+        if (chainId && await catalog.holds(`/v1/chains/${chainId}`)) await catalog.deleteChain(chainId);
         if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
       }
     });

@@ -61,6 +61,7 @@ import static org.qubership.integration.platform.io.readers.migrations.system.V1
 @Slf4j
 public class ServiceSerializer {
 
+    private static final String RESTORE_SOURCE = "Restore the API sources and retry, or export only unaffected API versions.";
     private static final String RETRY_IN_CURRENT_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=false and retry.";
     private static final String OPERATIONS = "operations";
     private static final String SPECIFICATION_SOURCES = "specificationSources";
@@ -134,6 +135,11 @@ public class ServiceSerializer {
 
     private ObjectNode prepareVersion(SystemModel model, boolean legacy, Map<String, String> resources) {
         ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
+        if (!legacy && model.isApi() && model.getSpecificationSources().isEmpty()) {
+            SpecificationGroup group = model.getSpecificationGroup();
+            throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                    "Missing API source files", RESTORE_SOURCE);
+        }
         if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
                 && hasSources(model)) {
             restoreWsdlBindings(node, model);
@@ -143,7 +149,7 @@ public class ServiceSerializer {
                 if (!legacy) {
                     SpecificationGroup group = model.getSpecificationGroup();
                     throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
-                            "Missing source file " + source.getName(), RETRY_IN_LEGACY_FORMAT);
+                            "Missing source file " + source.getName(), model.isApi() ? RESTORE_SOURCE : RETRY_IN_LEGACY_FORMAT);
                 }
                 continue;
             }
@@ -321,7 +327,7 @@ public class ServiceSerializer {
         try {
             schemas = schemaExtractor.resolveAll(model);
         } catch (SpecificationImportException e) {
-            throw legacySchemaFailure(model, "Cannot derive operation schemas from the API sources", e);
+            throw legacySchemaFailure(model, e.getMessage(), e);
         }
         boolean openApi = model.isApi() && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP;
         for (JsonNode operation : operations) {

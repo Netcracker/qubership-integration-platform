@@ -86,22 +86,40 @@ public class SystemModelService extends SystemModelBaseService {
         }
     }
 
-    public void checkApiOwnershipAfterDeletes(
-            Collection<String> apiIds, String groupId, Set<String> deletedVersions, Set<String> deletedGroups
-    ) {
+    public record ImportDeletions(Set<String> chains, Set<String> versions, Set<String> groups, Set<String> services) {
+        public boolean affectsOwners() {
+            return !versions.isEmpty() || !groups.isEmpty() || !services.isEmpty();
+        }
+    }
+
+    public void checkApiOwnershipAfterDeletes(Collection<String> apiIds, String groupId, ImportDeletions deletions) {
         for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
             SpecificationGroup owner = model.getSpecificationGroup();
             if (owner.getId().equals(groupId)) {
                 continue;
             }
-            boolean versionCanBeDeleted = deletedVersions.contains(model.getId())
-                    && !elementHelperService.isSpecificationUsedByElement(null, List.of(model));
-            boolean groupCanBeDeleted = deletedGroups.contains(owner.getId())
-                    && !elementHelperService.isSpecificationUsedByElement(owner.getId(), owner.getSystemModels());
-            if (!versionCanBeDeleted && !groupCanBeDeleted) {
-                throw ownershipConflict(model, groupId);
+            String serviceId = owner.getSystem().getId();
+            if (deletions.services().contains(serviceId)
+                    && !elementHelperService.isSystemUsedByElement(serviceId, deletions.chains())) {
+                continue;
             }
+            if (canDeleteVersion(model, deletions)) {
+                continue;
+            }
+            if (deletions.groups().contains(owner.getId())) {
+                List<SystemModel> surviving = owner.getSystemModels().stream()
+                        .filter(version -> !canDeleteVersion(version, deletions)).toList();
+                if (!elementHelperService.isSpecificationUsedByElement(owner.getId(), surviving, deletions.chains())) {
+                    continue;
+                }
+            }
+            throw ownershipConflict(model, groupId);
         }
+    }
+
+    private boolean canDeleteVersion(SystemModel version, ImportDeletions deletions) {
+        return deletions.versions().contains(version.getId())
+                && !elementHelperService.isSpecificationUsedByElement(null, List.of(version), deletions.chains());
     }
 
     private static ApiOwnershipException ownershipConflict(SystemModel model, String groupId) {

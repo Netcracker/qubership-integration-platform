@@ -95,12 +95,12 @@ default. Each exported API version appears in one group's `content.apis` list. T
 included in a chain or project export.
 
 If the catalog reports HTTP `409 Conflict`, open the error details to find the service, group, and version IDs.
-A version without its original specification, for example, prevents the catalog from creating the archive.
-If the chain can use a newer version, select it and export the chain with only the service versions it uses.
-To export the complete service, ask the catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true`, restart
-the catalog, and retry. Runtime Catalog 1.8.0 requires UTF-8 XML source files and service IDs that
-fit in legacy filenames. If either condition prevents export, use the default format to keep the original
-source files and IDs. Open that archive in a current catalog or in VS Code.
+For an API with missing source files, restore the files and retry, or export only unaffected versions.
+For a historical version with saved operation schemas, use legacy export when the error recommends it. Ask the
+catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true` and restart the catalog. Runtime Catalog 1.8.0
+requires UTF-8 XML source files and service IDs that fit in legacy filenames. If either condition prevents
+export, use the default format to keep the original source files and IDs. Open that archive in a current
+catalog or in VS Code.
 
 Imports accept legacy, current, and mixed service archives in both modes.
 
@@ -120,6 +120,9 @@ versioned filename, set `info.version` to the version you want to import. For ex
 WSDL, GraphQL, and Protobuf can carry a three-part version
 in the source filename, such as `payments-v2.3.4.proto`. For an unversioned filename, the catalog
 assigns the next automatic version in the group. VS Code uses `1.0.0`.
+
+When uploading a WSDL to the catalog, include the WSDL and XSD files it references. The catalog
+needs those files to read operation schemas after the upload.
 
 The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a
 `.proto` file that declares RPC methods supplies a version unless another such file imports it

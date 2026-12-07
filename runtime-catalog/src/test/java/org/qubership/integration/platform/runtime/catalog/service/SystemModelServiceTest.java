@@ -9,6 +9,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
@@ -41,20 +42,28 @@ class SystemModelServiceTest {
     private SystemModelService systemModelService;
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void allowsReplacingAnOwnerOnlyWhenThePackageCanDeleteIt(boolean deleteGroup) {
-        var group = SpecificationGroup.builder().id("previous").build();
+    @ValueSource(strings = {"version", "group", "service"})
+    void allowsReplacingAnOwnerOnlyWhenThePackageCanDeleteIt(String deletedEntity) {
+        var service = IntegrationSystem.builder().id("prior-service").build();
+        var group = SpecificationGroup.builder().id("previous").system(service).build();
         var model = SystemModel.builder().id(MODEL_ID).build();
         group.addSystemModel(model);
         when(systemModelRepository.findAllById(List.of(MODEL_ID))).thenReturn(List.of(model));
-        Set<String> versions = deleteGroup ? Set.of() : Set.of(MODEL_ID);
-        Set<String> groups = deleteGroup ? Set.of(group.getId()) : Set.of();
-        String groupReference = deleteGroup ? group.getId() : null;
-        when(elementHelperService.isSpecificationUsedByElement(groupReference, List.of(model)))
-                .thenReturn(false, true);
+        Set<String> chains = Set.of("removed-chain");
+        var deletions = new SystemModelService.ImportDeletions(chains,
+                deletedEntity.equals("version") ? Set.of(MODEL_ID) : Set.of(),
+                deletedEntity.equals("group") ? Set.of(group.getId()) : Set.of(),
+                deletedEntity.equals("service") ? Set.of(service.getId()) : Set.of());
+        if (deletedEntity.equals("service")) {
+            when(elementHelperService.isSystemUsedByElement(service.getId(), chains)).thenReturn(false, true);
+        } else {
+            String groupReference = deletedEntity.equals("group") ? group.getId() : null;
+            when(elementHelperService.isSpecificationUsedByElement(groupReference, List.of(model), chains))
+                    .thenReturn(false, true);
+        }
 
-        systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", versions, groups);
-        assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", versions, groups))
+        systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", deletions);
+        assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", deletions))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "previous", "replacement");
         verify(systemModelRepository, never()).delete(any(SystemModel.class));
     }

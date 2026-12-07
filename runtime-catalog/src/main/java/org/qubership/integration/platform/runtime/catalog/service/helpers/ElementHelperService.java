@@ -1,7 +1,9 @@
 package org.qubership.integration.platform.runtime.catalog.service.helpers;
 
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
@@ -43,16 +45,14 @@ public class ElementHelperService {
     }
 
     public boolean isSystemUsedByElement(String systemId) {
+        return isSystemUsedByElement(systemId, Set.of());
+    }
+
+    public boolean isSystemUsedByElement(String systemId, Set<String> removedChains) {
         return elementRepository.exists((root, query, builder) -> builder.and(
-                builder.isNotNull(root.get(CHAIN_ATTRIBUTE)),
-                builder.equal(builder
-                                .function(
-                                        JSON_EXTRACT_FUNCTION,
-                                        String.class,
-                                        root.<String>get(PROPERTIES_ATTRIBUTE),
-                                        builder.literal(CamelOptions.SYSTEM_ID)
-                                ),
-                        systemId)
+                survivingChain(root, builder, removedChains),
+                builder.equal(builder.function(JSON_EXTRACT_FUNCTION, String.class, root.get(PROPERTIES_ATTRIBUTE),
+                        builder.literal(CamelOptions.SYSTEM_ID)), systemId)
         ));
     }
 
@@ -85,6 +85,10 @@ public class ElementHelperService {
     }
 
     public boolean isSpecificationUsedByElement(String groupId, List<SystemModel> models) {
+        return isSpecificationUsedByElement(groupId, models, Set.of());
+    }
+
+    public boolean isSpecificationUsedByElement(String groupId, List<SystemModel> models, Set<String> removedChains) {
         List<String> modelIds = models.stream().map(SystemModel::getId).toList();
         List<String> operationIds = models.stream()
                 .flatMap(model -> model.getOperations().stream())
@@ -104,8 +108,14 @@ public class ElementHelperService {
                 references.add(builder.function(JSON_EXTRACT_FUNCTION, String.class,
                         root.get(PROPERTIES_ATTRIBUTE), builder.literal(CamelOptions.OPERATION_ID)).in(operationIds));
             }
-            return builder.and(builder.isNotNull(root.get(CHAIN_ATTRIBUTE)), builder.or(references.toArray(Predicate[]::new)));
+            return builder.and(survivingChain(root, builder, removedChains), builder.or(references.toArray(Predicate[]::new)));
         });
+    }
+
+    private static Predicate survivingChain(Root<ChainElement> root, CriteriaBuilder builder, Set<String> removedChains) {
+        var chain = root.get(CHAIN_ATTRIBUTE);
+        return removedChains.isEmpty() ? builder.isNotNull(chain)
+                : builder.and(builder.isNotNull(chain), chain.get("id").in(removedChains).not());
     }
 
     public List<ChainElement> findBySystemIdAndOperationId(String systemId, String operationId) {

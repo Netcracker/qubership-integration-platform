@@ -307,12 +307,12 @@ public class ExportImportUtils {
     }
 
     public static Path resolveServiceArchivePath(Path serviceDirectory, String relativeName) {
-        if (StringUtils.isBlank(relativeName) || relativeName.indexOf('\\') >= 0 || relativeName.indexOf(':') >= 0) {
+        if (StringUtils.isBlank(relativeName) || relativeName.indexOf('\\') >= 0) {
             throw new IllegalArgumentException("Invalid relative service file path '" + relativeName + "'");
         }
         Path relative = Path.of(relativeName);
         Path path = serviceDirectory.resolve(relative).normalize();
-        if (relative.isAbsolute() || path.equals(serviceDirectory) || !path.startsWith(serviceDirectory)) {
+        if (relative.getRoot() != null || path.equals(serviceDirectory) || !path.startsWith(serviceDirectory)) {
             throw new IllegalArgumentException("File '" + relativeName + "' is outside the service directory");
         }
         return path;

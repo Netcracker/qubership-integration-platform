@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.extractor;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import graphql.parser.Parser;
@@ -59,7 +60,7 @@ final class ExtractorTestParsers {
 
     private static AsyncapiSpecificationParser asyncapiParser() {
         ObjectMapper jsonMapper = new ObjectMapper();
-        YAMLMapper yamlMapper = new YAMLMapper();
+        YAMLMapper yamlMapper = YAMLMapper.builder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
         List<AsyncApiSpecificationResolver> resolvers = List.of(
                 new AMQPSpecificationResolver(new AsyncApiSchemaResolver()),
                 new KafkaSpecificationResolver(new AsyncApiSchemaResolver()));
