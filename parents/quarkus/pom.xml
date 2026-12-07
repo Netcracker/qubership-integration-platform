@@ -21,7 +21,7 @@
     <quarkus.platform.version>3.40.2</quarkus.platform.version>
 
     <!-- Cloud Core dependencies -->
-    <cloud-core.version>10.1.4</cloud-core.version>
+    <cloud-core.version>10.4.2</cloud-core.version>
   </properties>
 
   <dependencyManagement>
