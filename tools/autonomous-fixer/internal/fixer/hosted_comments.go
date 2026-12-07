@@ -40,6 +40,18 @@ func formatHostedReport(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+func operatorQuestion(report string) (question, details string) {
+	lines := strings.Split(report, "\n")
+	for i, line := range lines {
+		for _, label := range []string{"Question: ", "**Question:** "} {
+			if text, ok := strings.CutPrefix(line, label); ok && strings.TrimSpace(text) != "" {
+				return text, strings.TrimSpace(strings.Join(append(lines[:i], lines[i+1:]...), "\n"))
+			}
+		}
+	}
+	return "", report
+}
+
 func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, err error) {
 	for _, decision := range a.state.Decisions {
 		if decision.ID != effect.Payload.DecisionID || decision.HostedResult == nil {
@@ -49,10 +61,10 @@ func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, er
 		marker = fmt.Sprintf("<!-- qip-agent-result:v1 %d %d %d -->", a.Task.IssueNumber, report.Run.RunID, report.Run.RunAttempt)
 		answer := fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`.", decision.ID, decision.Version, decision.ContractVersion)
 		lines := []string{"## Agent needs input", ""}
-		first, details, _ := strings.Cut(decision.Question, "\n")
-		if question, ok := strings.CutPrefix(first, "Question: "); ok && strings.TrimSpace(question) != "" {
+		question, details := operatorQuestion(decision.Question)
+		if question != "" {
 			lines = append(lines, formatHostedReport(question), "", answer)
-			if details = strings.TrimSpace(details); details != "" {
+			if details != "" {
 				lines = append(lines, "", formatHostedReport(details))
 			}
 		} else {
@@ -162,7 +174,7 @@ func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *S
 	if state != nil {
 		status = fmt.Sprintf("The current phase is **%s**.", state.Phase)
 		if n := len(state.Executions); n > 0 {
-			if run := state.Executions[n-1].Run; run != nil {
+			if run := state.executionRun(state.Executions[n-1]); run != nil {
 				status += fmt.Sprintf(" [View worker run](https://github.com/%s/actions/runs/%d/attempts/%d).", state.Repository, run.RunID, run.RunAttempt)
 			}
 		}

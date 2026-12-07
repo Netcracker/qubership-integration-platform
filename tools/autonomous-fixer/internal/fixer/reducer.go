@@ -104,6 +104,18 @@ func validSource(e Event) bool {
 	}
 	return contains(callbackEvents, e.Type) && e.Source.Kind == "workflow"
 }
+func (s *State) executionRun(execution Execution) *RunIdentity {
+	if execution.Run != nil {
+		return execution.Run
+	}
+	for _, effect := range s.Effects {
+		if effect.ExecutionID == execution.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil {
+			return &RunIdentity{RunID: effect.Result.RunID, RunAttempt: effect.Result.RunAttempt}
+		}
+	}
+	return nil
+}
+
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
 	reject := func(reason string) (Result, error) { return Result{previous, "ignored", reason}, nil }
 	if previous != nil {
@@ -310,13 +322,9 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	e := &s.Executions[idx]
 	if event.Type == "run-finished" {
-		unadmitted := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				unadmitted = e.Run == nil
-			}
-		}
-		if !sameRun(*e, event.Source) && !unadmitted {
+		run := s.executionRun(*e)
+		unadmitted := e.Run == nil
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run identity does not match.")
 		}
 		if !contains([]string{"completed", "cancelled"}, event.Result) {
@@ -396,13 +404,8 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if e.Status != "planned" || e.Run != nil {
 			return reject("Execution was already admitted.")
 		}
-		matched := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				matched = true
-			}
-		}
-		if !matched {
+		run := s.executionRun(*e)
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run does not match the observed dispatch.")
 		}
 		e.Run = &RunIdentity{RunID: event.Source.RunID, RunAttempt: event.Source.RunAttempt}

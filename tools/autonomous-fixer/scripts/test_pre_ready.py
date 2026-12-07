@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pre_ready
 
 
-class IntakeTest(unittest.TestCase):
+class TriageFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -89,6 +89,8 @@ class IntakeTest(unittest.TestCase):
         self.run_script("summary")
         return (self.root / "summary.md").read_text()
 
+
+class IntakeTest(TriageFixture):
     def test_intake_uses_published_command_titles_and_configuration_names(self):
         self.issue["body"] = (
             "Open VS Code and invoke Missing Command. Enable CIP_EXPORT_LEGACY_RESOURCE_NAMES. Inspect afterValidation."
@@ -136,6 +138,8 @@ class IntakeTest(unittest.TestCase):
             self.assertIsNone(packet)
             self.assertTrue(reason)
 
+
+class RecommendationTest(TriageFixture):
     def test_manual_agreement_archives_only_the_reviewed_snapshot(self):
         assessed = self.assess_snapshot("ready")
         self.write_report()

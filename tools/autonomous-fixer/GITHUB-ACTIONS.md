@@ -112,7 +112,7 @@ and its evidence before resolving review threads. If someone pushes a change whi
 the new head before requesting another attempt. The branch update requires the expected head and rechecks
 that the PR is open immediately before pushing. GitHub handles the branch update and PR closure separately.
 If the publication job fails temporarily, the operator who posted the command can rerun the failed publisher
-job to reuse the first worker artifact. The maintainer decides when to mark the PR ready and merge it.
+job to reuse the first worker artifact. The maintainer reviews the PR and decides when to merge it.
 
 ## Read CI and the final outcome
 

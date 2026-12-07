@@ -183,6 +183,7 @@ class Evidence:
         self.bytes = 0
         self.entries = 0
         self.status = None
+        self.final_author_step = None
 
     def omit(self, path, reason):
         record = self.omissions.setdefault(reason, {"count": 0, "examples": []})
@@ -429,6 +430,9 @@ class Evidence:
                                 for name in STAGE:
                                     self.file(step, (*path, name))
                                 author_steps.append(path)
+                else:
+                    if author_steps:
+                        self.final_author_step = max(author_steps)[-1]
             with self.source_dir(result, ("result", "evidence")) as evidence:
                 if evidence is not None:
                     self.walk(evidence, ("result", "evidence"), 1)
@@ -468,6 +472,7 @@ def stage(source, destination):
                         json.dumps(
                             {
                                 "reported_status": evidence.status,
+                                "final_author_step": evidence.final_author_step,
                                 "files": sorted(
                                     evidence.files, key=lambda file: file["path"]
                                 ),

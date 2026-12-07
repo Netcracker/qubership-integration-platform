@@ -434,3 +434,14 @@ func TestStatusRepliesToEachCommandOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestQueuedStatusLinksToConfirmedDispatch(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg := actionConfig(t, api)
+	actionCall(t, "control", actionComment(api, cfg, 41, "alice", "/agent fix"))
+	actionCall(t, "control", actionComment(api, cfg, 42, "alice", "/agent status"))
+	body := api.Comments[len(api.Comments)-1].Body
+	if !strings.Contains(body, "**queued**") || !strings.Contains(body, fmt.Sprintf("/actions/runs/%d/attempts/1", api.Runs[0].ID)) {
+		t.Fatalf("queued status has no dispatch link: %s", body)
+	}
+}

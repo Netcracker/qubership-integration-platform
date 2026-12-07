@@ -19,7 +19,7 @@ The documentation pipeline has a separate lifecycle because an issue in `In doc 
 | Operation | Model usage | GitHub changes |
 | --- | --- | --- |
 | `prepare` | None | Reads the issue and merged PRs and saves the evidence packet in Actions. |
-| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a help PR or records a no-change decision, closes the issue if open, and moves its project item to **Done**. |
+| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a help PR and waits for merge. A no-change decision closes the issue if open and moves its project item to **Done** immediately. |
 | `reconcile` | None | Inspects a previous publication. With **Apply** enabled, finishes an eligible publication using its recorded GitHub state. |
 
 Manual runs default to a dry run. The documentation queue can also start work daily or in response to `/agent docs`. Merging a verified documentation PR triggers reconciliation. The workflows use a GitHub App or a dedicated PAT.

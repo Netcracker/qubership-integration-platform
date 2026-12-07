@@ -62,6 +62,15 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertNotIn("preparation/extra.log", files)
         self.assertNotIn("result/step-0001-author/stdout.jsonl", files)
 
+    def test_final_author_step_owns_screenshots_even_when_some_are_missing(self):
+        self.file("result/step-0001-author/evidence/before-light.png", b"old")
+        self.file("result/step-0002-author/evidence/after-light.png", b"new")
+        hosted_evidence.stage(self.hosted, self.archive)
+        manifest = json.loads((self.archive / "manifest.json").read_text())
+        final = self.archive / "result/evidence" / manifest["final_author_step"]
+        self.assertEqual((final / "after-light.png").read_bytes(), b"new")
+        self.assertFalse((final / "before-light.png").exists())
+
     def test_collects_visual_evidence_from_either_author_directory(self):
         step = "step-0001-author"
         alternate = f"result/{step}/evidence"

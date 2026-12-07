@@ -20,20 +20,34 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: qip-pre-ready-${{ github.event.issue.number || inputs.issue }}
-  cancel-in-progress: false
-  queue: max
-
 jobs:
-  triage:
+  wait-for-pr:
     if: >-
+      github.event_name == 'issues' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'issues' && github.event.sender.type == 'User' &&
-         github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN && vars.AGENT_PRE_READY_ON_OPEN == 'true'))
+      github.event.sender.type == 'User' && github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN &&
+      vars.AGENT_PRE_READY_ON_OPEN == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 7
+    steps:
+      - name: Allow time for a closing pull request
+        env:
+          OPENED_AT: ${{ github.event.issue.created_at }}
+        run: |
+          remaining=$(( $(date -d "$OPENED_AT" +%s) + 300 - $(date +%s) ))
+          if (( remaining > 0 )); then sleep "$remaining"; fi
+
+  triage:
+    needs: wait-for-pr
+    if: >-
+      ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (needs.wait-for-pr.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    concurrency:
+      group: qip-pre-ready-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
@@ -62,13 +76,6 @@ jobs:
           GOTOOLCHAIN: local
         shell: bash
         run: go run ./cmd/agent authorize
-      - name: Allow time for a closing pull request
-        if: github.event_name == 'issues'
-        env:
-          OPENED_AT: ${{ github.event.issue.created_at }}
-        run: |
-          remaining=$(( $(date -d "$OPENED_AT" +%s) + 300 - $(date +%s) ))
-          if (( remaining > 0 )); then sleep "$remaining"; fi
       - name: Read the issue
         id: snapshot
         env:
