@@ -20,6 +20,7 @@ import (
 )
 
 type publicationAPI struct {
+	expectedProjectOption                            string
 	reviewRequests, reviewFailure                    int
 	reviewed                                         bool
 	disableDocs                                      bool
@@ -107,7 +108,11 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		case strings.Contains(request.Query, "viewer"):
 			write(map[string]any{"data": map[string]any{"viewer": map[string]any{"databaseId": 99, "login": a.viewerLogin}}})
 		case strings.Contains(request.Query, "updateProjectV2ItemFieldValue"):
-			if request.Variables["option"] != "DONE" || request.Variables["item"] != "ITEM" {
+			option := a.expectedProjectOption
+			if option == "" {
+				option = "DONE"
+			}
+			if request.Variables["option"] != option || request.Variables["item"] != "ITEM" {
 				w.WriteHeader(400)
 				write(map[string]string{})
 				return
@@ -117,7 +122,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, a.projectFailure)
 				return
 			}
-			a.project = "DONE"
+			a.project = option
 			write(map[string]any{"data": map[string]any{"updateProjectV2ItemFieldValue": map[string]any{"projectV2Item": map[string]string{"id": "ITEM"}}}})
 		case strings.Contains(request.Query, "projectV2(number"):
 			if a.failFirstProjectReadAfterUpdate && a.doneCalls > 0 {
@@ -126,7 +131,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 				write(map[string]string{})
 				return
 			}
-			write(map[string]any{"data": map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": map[string]any{"id": "PROJECT", "fields": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "FIELD", "name": "Status", "options": []any{map[string]string{"id": "REVIEW", "name": "In doc review"}, map[string]string{"id": "DONE", "name": "Done"}}}}}}}}, "node": map[string]any{"projectItems": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "ITEM", "project": map[string]string{"id": "PROJECT"}, "fieldValueByName": map[string]any{"optionId": a.project, "field": map[string]string{"id": "FIELD"}}}}}}}})
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": map[string]any{"id": "PROJECT", "fields": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "FIELD", "name": "Status", "options": []any{map[string]string{"id": "BACKLOG", "name": "Backlog"}, map[string]string{"id": "WORK", "name": "In progress"}, map[string]string{"id": "PR", "name": "In review"}, map[string]string{"id": "REVIEW", "name": "In doc review"}, map[string]string{"id": "DONE", "name": "Done"}}}}}}}}, "node": map[string]any{"projectItems": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "ITEM", "project": map[string]string{"id": "PROJECT"}, "fieldValueByName": map[string]any{"optionId": a.project, "field": map[string]string{"id": "FIELD"}}}}}}}})
 		case strings.Contains(request.Query, "pullRequest(number:"):
 			if a.pr == nil || request.Variables["number"] != float64(a.pr.Number) || request.Variables["owner"] != "org" || request.Variables["repo"] != "repo" {
 				fail()

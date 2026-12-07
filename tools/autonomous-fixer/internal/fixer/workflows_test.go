@@ -25,8 +25,17 @@ func TestWorkflowsBuildGoBeforeTokenUse(t *testing.T) {
 					t.Errorf("unexpected %q", forbidden)
 				}
 			}
-			if strings.Index(source, "name: Build agent") > strings.Index(source, "GITHUB_TOKEN:") {
+			if strings.Index(source, "name: Build agent") > strings.Index(source, "GITHUB_TOKEN: ${{ github.token }}") {
 				t.Fatal("token use precedes agent build")
+			}
+			if name == "work" || name == "publish" {
+				command := map[string]string{"work": "admit", "publish": "confirm-publish"}[name]
+				_, step, ok := strings.Cut(source, `run: '"$RUNNER_TEMP/qip-agent" `+command+`'`)
+				step, _, _ = strings.Cut(step, "\n      - ")
+				const credential = "AGENT_PROJECT_TOKEN: ${{ secrets.AGENT_DOCS_GITHUB_TOKEN }}"
+				if !ok || !strings.Contains(step, credential) || strings.Count(source, credential) != 1 {
+					t.Fatalf("project credential must be scoped to %s", command)
+				}
 			}
 			if strings.Contains(source, "AGENT_VARIABLES_READ_TOKEN") {
 				t.Fatal("workflow still requires a separate variables credential")

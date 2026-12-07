@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docgithub"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
@@ -61,6 +62,35 @@ func writeOutput(path string, outputs map[string]string) error {
 		}
 	}
 	return nil
+}
+func syncProjectStatus(ctx context.Context, operation string, result fixer.ActionResult) error {
+	token := os.Getenv("AGENT_PROJECT_TOKEN")
+	if token == "" || result.Result == nil || result.Result.State == nil || result.Result.State.Mode != "hosted" {
+		return nil
+	}
+	var from, to string
+	switch {
+	case operation == "admit" && result.Outputs["admitted"] == "true":
+		from, to = "Backlog", "In progress"
+	case operation == "confirm-publish" && result.Result.Disposition == "published":
+		from, to = "In progress", "In review"
+	default:
+		return nil
+	}
+	number, err := fixer.PositiveID(os.Getenv("AGENT_PROJECT_NUMBER"))
+	if err != nil {
+		return fmt.Errorf("invalid project number: %w", err)
+	}
+	state := result.Result.State
+	client, err := docgithub.NewClient(state.Repository, os.Getenv("GITHUB_TOKEN"), docgithub.ClientOptions{UseOrgBot: true, ProjectToken: token, BaseURL: githubAPIURL})
+	if err != nil {
+		return err
+	}
+	moved, err := client.AdvanceProjectStatus(ctx, int(state.IssueNumber), int(number), from, to)
+	if err == nil && moved {
+		fmt.Fprintf(os.Stderr, "Moved issue #%d to %s in project %d.\n", state.IssueNumber, to, number)
+	}
+	return err
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) != 1 {
@@ -197,6 +227,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if err := writeOutput(os.Getenv("GITHUB_OUTPUT"), result.Outputs); err != nil {
 		return err
+	}
+	if err := syncProjectStatus(ctx, args[0], result); err != nil {
+		fmt.Fprintf(os.Stderr, "::warning::Could not update the engineering project status for issue %s. Check the card and project credentials: %v\n", result.Outputs["issue"], err)
 	}
 	summary := map[string]string{"mode": args[0]}
 	if result.Result != nil {

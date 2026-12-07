@@ -50,6 +50,8 @@ If the fork token cannot read the required Maven packages for the first issue, c
 
 The inference process uses a loopback relay for its configured models. The real key is kept out of OpenCode's config and ordinary tool environment. Tools still have shell, Docker and Kubernetes access on that runner. The relay does not isolate secrets from a process controlling the host. The credential for publishing the PR belongs to a different job.
 
+When `AGENT_DOCS_GITHUB_TOKEN` is configured, hosted worker admission moves an existing issue card from **Backlog** to **In progress**. Confirmed PR publication moves it from **In progress** to **In review**. Both use the project selected by `AGENT_DOCS_PROJECT_NUMBER` (default `12`). Other card statuses are preserved. A worker waiting for operator input records the question in the issue. If a board update fails, the Actions log reports a warning and the engineering task continues.
+
 ## First issue
 
 Start with one issue and check disk use, the preparation log, billed OpenRouter usage, and the PR before assigning more. During rollout, verify repository permissions, concurrency, callback delivery, artifact provenance, cancellation, and recovery after an interrupted job.
