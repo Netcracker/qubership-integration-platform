@@ -12,6 +12,7 @@ export const useChain = (chainId?: string, options?: { filePath?: string }) => {
   const activeKey = `${chainId ?? ""}:${options?.filePath ?? ""}`;
   const readGeneration = useRef(0);
   const activeKeyRef = useRef(activeKey);
+  const initialReadKeyRef = useRef<string | undefined>(undefined);
   activeKeyRef.current = activeKey;
 
   const updateChain = useCallback(
@@ -74,8 +75,10 @@ export const useChain = (chainId?: string, options?: { filePath?: string }) => {
   );
 
   useEffect(() => {
+    if (initialReadKeyRef.current === activeKey) return;
+    initialReadKeyRef.current = activeKey;
     void getChain();
-  }, [getChain]);
+  }, [activeKey, getChain]);
 
   return { isLoading, chain, setChain, updateChain, getChain, error };
 };
