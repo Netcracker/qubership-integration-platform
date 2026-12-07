@@ -43,7 +43,7 @@
     <camel.version>4.22.2</camel.version>
     <commons-lang3.version>3.18.0</commons-lang3.version>
     <commons-text.version>1.11.0</commons-text.version>
-    <groovy-apache-bom.version>4.0.30</groovy-apache-bom.version>
+    <groovy-apache-bom.version>5.0.8</groovy-apache-bom.version>
     <hypersistence-utils-hibernate.version>3.14.1</hypersistence-utils-hibernate.version>
     <jetbrains.annotations.version>26.0.2-1</jetbrains.annotations.version>
     <json-filter.version>4.0.1</json-filter.version>
