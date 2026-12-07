@@ -279,7 +279,7 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
     }
   });
 
-  test("export reports a conflict when imported versions share a source path", async ({ catalog, run }) => {
+  test("export reports a conflict for a shared source path", async ({ catalog, run }) => {
     const id = randomUUID();
     const fixture = project(id, tokenized(run, "shared-source-path"), run);
     const path = "contracts/openapi.yaml";
