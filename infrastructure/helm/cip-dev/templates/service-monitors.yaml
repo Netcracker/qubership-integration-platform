@@ -1,0 +1,56 @@
+{{- with .Values.global.qip.monitoring }}
+{{- if .enabled }}
+{{- $roles := list "runtime-catalog" "sessions-management" }}
+{{- if $.Values.global.qip.deploy.classic.enabled }}
+{{- $roles = append $roles "engine" }}
+{{- end }}
+{{- range $role := $roles }}
+{{- $name := printf "%s-%s" $.Release.Name $role }}
+{{- $service := printf "%s-%s" $name $.Values.global.blueGreenVersion }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  {{- with $.Values.global.qip.monitoring.serviceMonitorLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app: {{ $service }}
+  endpoints:
+    - port: "8080"
+      path: /actuator/prometheus
+      {{- /* Service aliases and LoadBalancer Services share the app label. */}}
+      relabelings:
+        - action: keep
+          sourceLabels: [__meta_kubernetes_service_name]
+          regex: {{ $service | replace "." "[.]" | quote }}
+{{- end }}
+{{- if $.Values.global.qip.deploy.micro.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $.Release.Name }}-micro-domains
+  {{- with .serviceMonitorLabels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchExpressions:
+      - key: camel.apache.org/integration
+        operator: Exists
+      - key: cip-domain
+        operator: Exists
+  targetLabels:
+    - cip-domain
+  endpoints:
+    - port: http
+      path: /metrics
+{{- end }}
+{{- end }}
+{{- end }}
