@@ -4,7 +4,7 @@ This file describes the MCP server that exists today: `cip-tools`, published as 
 `git.netcracker.com/PROD.CCSM.CloudBSS/cip/ai-tools/cip-catalog-mcp`. It lists every tool and resource the server
 registers, with its purpose, its inputs and its result. The facts come from the server source and from a
 `tools/list`, `resources/list` and `resources/templates/list` call against it (Node 22, branch `feature/CIP-2955`,
-commit `7e53072` with its working tree).
+commit `85e4e7c` with its working tree).
 
 An earlier version of this file was a proposal for ai-service (43 tools, 30 resources). Section 8 maps each proposed
 item to what the server has. [cip-catalog-mcp-alignment.md](cip-catalog-mcp-alignment.md) lists the server changes
@@ -14,7 +14,7 @@ that ai-service needs. [mcp-migration-task.md](mcp-migration-task.md) still desc
 The server is built for an IDE agent that works in a project folder. Most tools read and write files under
 `workspaceRoot`. The tools that reach a live platform read their connection from an environment file in that folder.
 
-Totals: 53 tools, 229 resources and 4 resource templates.
+Totals: 53 tools, 3 resources and 4 resource templates.
 
 | Group | Tools | Resources |
 |---|---|---|
@@ -22,19 +22,19 @@ Totals: 53 tools, 229 resources and 4 resource templates.
 | Element library (section 4) | none | 1 template |
 | Knowledge base (section 5) | 2 | 2 |
 | Project files (section 6) | 38 | none |
-| Reference material (section 7) | none | 227 and 2 templates |
-| Total | 53 | 229 and 4 templates |
+| Reference material (section 7) | none | 1 and 2 templates |
+| Total | 53 | 3 and 4 templates |
 
 ## 1. Rules for every tool and resource
 
 | Topic | Implementation |
 |---|---|
 | Server | Name `cip-tools`. Transport stdio only (`src/index.mjs`, `StdioServerTransport`). There is no network transport |
-| Names | Tools are `snake_case`. Resource schemes: `knowledge://`, `catalog://`, `examples://`, `reference://`, `template://` |
+| Names | Tools are `snake_case`. Resource schemes: `knowledge://`, `catalog://`, `examples://`, `template://` |
 | Input | A JSON object with `camelCase` fields. The input schema marks almost every field optional. The tool checks the fields it needs and fails with `INVALID_INPUT` or `WORKSPACE_REQUIRED`. "Required" in the tables below means the call fails without the field |
 | `workspaceRoot` | The absolute path of the project folder, on the machine that runs the server. Every tool that reads or writes a project file or reaches a deploy target needs it |
 | Result | A JSON object, returned as `structuredContent` and as the same JSON in one text block. Only `get_server_info` declares an `outputSchema` |
-| Many results carry | `ok` (boolean), `findings` (list of `{ severity, code?, message }`, severity `error`, `warning` or `info`), `written` (files the call wrote) and `next` (the call to make next) |
+| Many results carry | `ok` (boolean), `findings` (list of `{ severity, code?, message }`, severity `error`, `warning` or `info`), `written` (files the call wrote) and `next` (the call to make next). A `validate_chain` finding also carries `path`, `scope`, `rule` and `fix` when it has them, and `elementId` when it is about one element |
 | Annotations | Every tool carries `readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`. The values are listed per tool where they matter |
 | Retries | The server does not retry a call. A tool that waits (`import_chains`, the chain tests) polls until its own time limit |
 | Tool errors | `isError: true` with one text block holding `{ code, message, retryable, httpStatus?, body? }`. There is no `structuredContent` on an error |
@@ -111,12 +111,12 @@ the catalog deploys what it imports.
 
 | Tool | Description | Input | Result |
 |---|---|---|---|
-| `import_chains` | Upload `chains.zip` to the catalog. Every chain needs fresh `PASS` evidence from `validate_chain` and a recent `knowledge_query` in the log, else nothing is sent. With `waitSeconds` it waits until every chain is `DEPLOYED`, or one is `FAILED` or `ERROR`, or the time is up; a chain that does not get there comes back with catalog pod log lines (`podLogs`). `destructiveHint` true | `zipFile` or `contentBase64` (neither: the latest build under `.tmp/dev-builds`), `ticket`, `domain`, `chainsRoot` (default `chains`), `languageVersion`, `evidenceDir` (default `.tmp/cip/evidence`), `waitSeconds` (integer 0–300, default 0), `pollMs` (default 5000) | `{ ok, accepted, importId, chainIds, gate, tenant, requestedAtMs, deployments, podLogs?, written, findings }`. `gate` is `[{ chainId, ok, reason }]`. `deployments` is a list of deployment summaries (section 3.3), empty when `waitSeconds` is 0. A blocked or refused import gives `ok: false, accepted: false` and the reason in `findings` (`EVIDENCE_MISSING`, `PREFLIGHT_FAILED`, `IMPORT_NOT_ACCEPTED`). An HTTP status other than 202 is a `BACKEND_ERROR` |
-| `import_services` | Upload `services.zip` (2024 family only) to the catalog. 202 means accepted, not deployed. `destructiveHint` true | `zipFile` or `contentBase64`, `ticket`, `domain` | `{ ok, accepted, importId, serviceIds, written, findings }` |
+| `import_chains` | Upload `chains.zip` to the catalog. Every chain needs fresh `PASS` evidence from `validate_chain` and a recent `knowledge_query` in the log, else nothing is sent. With `waitSeconds` it waits until every chain is `DEPLOYED`, or one is `FAILED` or `ERROR`, or the time is up; a chain that does not get there comes back with catalog pod log lines (`podLogs`). `destructiveHint` true | `zipFile` or `contentBase64` (neither: the newest build under `.tmp/cip/*/builds`), `chainId` (import that chain's newest build, from `.tmp/cip/<chainId>/builds/`), `domain`, `chainsRoot` (default `chains`), `languageVersion`, `evidenceDir` (default `.tmp/cip/evidence`), `waitSeconds` (integer 0–300, default 0), `pollMs` (default 5000) | `{ ok, accepted, importId, chainIds, gate, tenant, requestedAtMs, deployments, podLogs?, written, findings }`. `gate` is `[{ chainId, ok, reason }]`. `deployments` is a list of deployment summaries (section 3.3), empty when `waitSeconds` is 0. A blocked or refused import gives `ok: false, accepted: false` and the reason in `findings` (`EVIDENCE_MISSING`, `PREFLIGHT_FAILED`, `IMPORT_NOT_ACCEPTED`). An HTTP status other than 202 is a `BACKEND_ERROR` |
+| `import_services` | Upload `services.zip` (2024 family only) to the catalog. A zip of another family is refused. 202 means accepted, not deployed. `destructiveHint` true | `zipFile` or `contentBase64` (neither: the newest build), `chainId` (that chain's newest build), `domain` | `{ ok, accepted, importId, serviceIds, written, findings }` |
 | `create_snapshot` | Save a chain's pending catalog changes as a snapshot (`POST …/chains/{chainId}/snapshots`). A chain that fails catalog verification is a `BACKEND_ERROR` with the catalog's status and body | `chainId` (required) | The catalog's answer, or `{}` |
 | `get_deployment_status` | Report the deployment of a chain's snapshot. It does not wait. `readOnlyHint` false: it records the probe under the project | `chainId` (required), `snapshotAfter` (integer, epoch milliseconds: the first snapshot at or after it; default the newest snapshot) | `{ chainId, snapshotName, snapshotCreated, deploymentName, status, deployed, suspended, unsavedChanges, deployments, next? }`. `deployments` is the list of deployment names. `next` is present when `deployed` is false |
 | `diagnose_deployment` | Collect why a chain is not deployed or cannot be called: its http triggers from the chain file and the catalog, each route, snapshot and deployments, the access verdict for the token, drift between the catalog and the chain file, unsaved changes, and catalog pod logs (through `kubectl`) matched to known patterns. It POSTs a snapshot unless `skipSnapshot`, and writes a report under `.tmp/` | `chainId` (required), `importId`, `skipSnapshot` (boolean), `cluster` (kubectl context), `logTail` (default 1000), `logSince` (default `30m`) | `{ ok, chainId, catalogBefore, catalogAfter, snapshotPost, chain, runtime, classifier, k8s, logExcerpts, suggestedFixes, findings, trace, written }` |
-| `update_logging_properties` | Set a chain's logging properties in the catalog. Fields not sent get the defaults below, not the chain's current values: read `catalog://chains/{chainId}/logging` first to restore them. `destructiveHint` true | `chainId` (required), `sessionsLoggingLevel` (required: `OFF`, `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`), `logLoggingLevel` (same values, default `ERROR`), `logPayloadEnabled` (boolean, default false), `dptEventsEnabled` (default false), `maskingEnabled` (default false), `tenant` | `{ chainId, sent, tenant }`. `sent` is the body that was posted |
+| `update_logging_properties` | Set a chain's logging properties in the catalog, or, with `inherit`, remove the chain's custom logging (the catalog's `DELETE`) so that the environment default applies again. Fields not sent get the defaults below, not the chain's current values: read `catalog://chains/{chainId}/logging` first to restore them. `destructiveHint` true | `chainId` (required), `sessionsLoggingLevel` (required unless `inherit`: `OFF`, `ERROR`, `WARN`, `INFO`, `DEBUG` or `TRACE`), `inherit` (boolean; refused together with any logging field), `logLoggingLevel` (same values, default `ERROR`), `logPayloadEnabled` (boolean, default false), `dptEventsEnabled` (default false), `maskingEnabled` (default false), `tenant` | `{ chainId, sent, tenant }`. `sent` is the body that was posted. With `inherit`: `{ chainId, inherit: true, tenant }` |
 
 ### 3.3 Deployment status
 
@@ -171,8 +171,8 @@ Raised from catalog pod log lines:
 |---|---|---|---|
 | `invoke_http_chain` | Call one http-trigger chain and return the response. A status of 400 or more gives `ok: false`. `destructiveHint` true | `chainId` or `chainFile`, `chainsRoot`, `body` (object or text) or `bodyFile`, `triggerContextPath` (when the chain has several triggers), `pathParameters`, `query`, `correlationId` (default `CIP-TEST-<local time>`), `businessComponent` (default `SalesForce`), `routePrefix` (default `cip-routes` for an external trigger, `routes` for an internal one), `allowErrorStatus`, `tenant` | `{ ok, status, body, correlationId, url }` |
 | `replay_gateway_request` | Send one read call from a session again through the gateway with the environment's token and `Tenant`. GET, or POST with `search: true`; a write is refused. Read-only | `path` (required), `method` (default GET), `search`, `query`, `body`, `headers`, `route` (`public` default, or `private`), `tenant` | `{ ok, status, headers, body, url, tenant }` |
-| `run_http_chain_test` | Set DEBUG logging, invoke the chain, save its latest session, then restore the logging level, also on failure. `destructiveHint` true | `chainId` (required), the invoke fields above, `ticket` (default `runtime-test`), `snapshotName`, `sessionFile`, `backupDir`, `skipInvoke`, `skipSessionFetch`, `pollTimeoutSeconds` (default 300), `tenant` | `{ ok, reason?, invoke, session, restored, written }`. `ok` means a session of the run was found |
-| `test_scheduler_chain` | Deploy a copy of a quartz-scheduler chain with a short cron, read its session, restore cron and logging, write a report. Takes two minutes or more | `chainId` (required), `chainsRoot`, `ticket` (default `scheduler-test`), `testCron` (default `0 * * * * ?`), `sessionId` or `sessionFile` (only read that session), `skipDeploy`, `initialWaitSeconds` (default 60), `pollSeconds` (default 10), `pollTimeoutSeconds` (default 300), `tenant` | `{ ok, verdict, sessionStatus, originalCron, schedulerRestored, loggingRestored, written }`. `verdict` is `RESOLVED` or `FAILED` |
+| `run_http_chain_test` | Set DEBUG logging, invoke the chain, save its session, then restore the logging, also on failure. Only a session started after the test began counts: an older one is another run's. A chain that had no custom logging gets its custom layer removed again, not the old level written. `destructiveHint` true | `chainId` (required), `chainsRoot`, `body` or `bodyFile`, `triggerContextPath`, `pathParameters`, `query`, `businessComponent` (default `SalesForce`), `ticket` (default `runtime-test`), `snapshotName`, `sessionFile`, `backupDir`, `skipInvoke` (wait for a session started after this call), `skipSessionFetch`, `pollTimeoutSeconds` (default 300), `tenant` | `{ ok, reason?, invoke, correlationId, sessionId, startedAfter, session, restored, written }`. `ok` means a session of the run was found. `correlationId` is the one the call sent; `startedAfter` is when the test began |
+| `test_scheduler_chain` | Deploy a copy of a quartz-scheduler chain with a short cron, read its session, restore cron and logging, write a report. Only a session started after the test cron was live counts. Logging is restored as `run_http_chain_test` restores it; the report's `logging-restored` line gives the level written back, `inherited (<level>)` or `not restored (was <level>)`. Takes two minutes or more | `chainId` (required), `chainsRoot`, `ticket` (default `scheduler-test`), `testCron` (default `0 * * * * ?`), `sessionId` or `sessionFile` (only read that session), `skipDeploy`, `initialWaitSeconds` (default 60), `pollSeconds` (default 10), `pollTimeoutSeconds` (default 300), `tenant` | `{ ok, verdict, sessionStatus, sessionId, startedAfter, originalCron, schedulerRestored, loggingRestored, written }`. `verdict` is `RESOLVED` or `FAILED`. `startedAfter` is null when `sessionId` or `sessionFile` named the session |
 | `verify_on_stand` | Send each chain to the stand under a sandbox id, build a snapshot, read it back and compare, then delete the probes. `dryRun` lists the requests and sends nothing. `destructiveHint` true | `chainFiles`, `chains` (text) or `chainsRoot`, `languageVersion` (`2024` or `2026` only), `dryRun`, `domain`, `tenant` | A verdict per chain: `PROVEN`, `DIFFERS` or `SNAPSHOT FAILED` |
 
 ## 4. Catalog resources
@@ -232,7 +232,7 @@ knowledge groups that the caller may not read. The results report this in `acces
 | Tool | Description | Input | Result |
 |---|---|---|---|
 | `knowledge_query` | Find the objects that apply to a request. It resolves the words of the request to capabilities and ranks the objects under them. Returns ids, titles and types, not bodies | `request` (string, required, the user's words unchanged), `expectedPackageChecksum`, `limit` (integer ≥ 1, default 5; the result holds up to `limit` × 4 objects), `types` (keep only these object types), `excludeTypes` (drop these), `areas` (only objects from these knowledge areas, such as `om`, `patterns`, `corporate`), `forSkill`, `why` (boolean), `rerank` (boolean, default true), `workspaceRoot` (logs the call in the project) | `{ packageRef, capabilities, objects, objectCount, objectsMatched, unmatchedTokens, access, withheld?, ranking, why? }` |
-| `knowledge_get` | Get full objects by business id, or every object of an id family by prefix. An unknown id, or a prefix that matches no object, is listed in `missing` and does not fail the call | `ids` ([string], business ids such as `BP-02`), `prefixes` ([string], whole id segments ending in a hyphen such as `GRA-CP-` or `ADR-`; returns every object whose business id starts with one), `expectedPackageChecksum`, `forSkill`. At least one of `ids` and `prefixes`; no limit on how many | `{ packageRef, objects, missing, access, withheld? }` |
+| `knowledge_get` | Get full objects by business id, or every object of an id family by prefix. An unknown id, or a prefix that matches no object, is listed in `missing` and does not fail the call | `ids` ([string], business ids such as `BP-02`), `prefixes` ([string], whole id segments ending in a hyphen such as `GRA-CP-` or `ADR-`; returns every object whose business id starts with one), `titles` ([string], prefixes like `prefixes`, whose objects come back as id, title and summary only), `expectedPackageChecksum`, `forSkill`. At least one of `ids`, `prefixes` and `titles`; no limit on how many | `{ packageRef, objects, titles?, missing, access, withheld? }` |
 
 Result fields of `knowledge_query`:
 
@@ -269,7 +269,7 @@ A knowledge error body is `{ code, message, retryable }`. It carries no `httpSta
 
 | `code` | Meaning |
 |---|---|
-| `KNOWLEDGE_INVALID_REQUEST` | The input is not valid, for example an empty `request`, a `knowledge_get` with neither `ids` nor `prefixes`, or a prefix that does not end in a hyphen |
+| `KNOWLEDGE_INVALID_REQUEST` | The input is not valid, for example an empty `request`, a `knowledge_get` with none of `ids`, `prefixes` and `titles`, or a prefix that does not end in a hyphen |
 | `KNOWLEDGE_TEMPORARILY_UNAVAILABLE` | The package cannot be read now. `retryable` is true |
 | `KNOWLEDGE_RUNTIME_CONTRACT_FAILURE` | The checksum is not the active one, the vector file is unusable, or the access table or profile is invalid |
 
@@ -299,11 +299,11 @@ through `create_chains_archive` and `import_chains`.
 | Tool | Description | Main input |
 |---|---|---|
 | `create_chain` | Start a new chain: a working copy built from the approved plan (it answers the owed element handles), else from the metadata passed. A chain already in `chains/` is refused | `name`, `description`, `businessDescription`, `assumptions`, `outOfScope`, `labels` (names or `{ name, technical }`), `languageVersion` |
-| `create_element` | Create one element with the generator that owns its type. Without `chainId` it only validates. With `chainId`: `handle` for a plan-built chain, else one of `after`, `before`, `inside`; connections are computed | `type`, `element`, `chainId`, `handle`, `after`, `before`, `inside`, `parentElementId`, `swimlaneId`, `dependsOn` |
-| `update_element` | Change the name, description or properties of one element, or remove it (`remove: true`; neighbours are reconnected, a trigger is refused). The generator runs again | `chainId` (required), `elementId` (required), `body`, `remove` |
-| `update_chain` | Finish a new chain: assemble, check the shape, validate and copy it into `chains/<id>/` once | `chainId` (required) |
-| `create_system` | Create a system with its specification group and specification under the services folder, from an OpenAPI or AsyncAPI document. `type` `CONTEXT` creates a context service from name and description | `serviceSpec` or `serviceSpecFile` (one required), `source` or `sourceFile`, `name`, `type` (`INTERNAL`, `EXTERNAL`, `IMPLEMENTED`, `CONTEXT`), `description`, `labels`, `replace` |
-| `validate_element` | Check one element against the schemas of a language version | `element` or `elementFile`, `atRoot` |
+| `create_element` | Create one element with the generator that owns its type. Without `chainId` it only validates. With `chainId`: `handle` for a plan-built chain, else one of `after`, `before`, `inside`; connections are computed. A chain already in `chains/` is changed in place. `next` is `validate_element` on the new element. `toConfirm` lists the retry, timeout, auth, access and masking values that come from defaults; on a placed chain `valuesToConfirm` lists every such value of the chain | `type`, `element`, `chainId`, `handle`, `after`, `before`, `inside`, `parentElementId`, `swimlaneId`, `dependsOn` |
+| `update_element` | Change the name, description or properties of one element, or remove it (`remove: true`; neighbours are reconnected, a trigger is refused). The generator runs again; a placed chain is edited in place. `next` is `validate_element`; `toConfirm` and `valuesToConfirm` as in `create_element` | `chainId` (required), `elementId` (required), `body`, `remove` |
+| `update_chain` | Finish a new chain: assemble, check the shape and copy it into `chains/<id>/` once. It does not validate the chain: `validate_chain` follows | `chainId` (required) |
+| `create_system` | Create a system with its specification group and specification under the services folder, from an OpenAPI or AsyncAPI document. `type` `CONTEXT` creates a context service from name and description; `type` `MCP` an MCP service from name and identifier | `serviceSpec` or `serviceSpecFile` (one required), `source` or `sourceFile`, `name`, `type` (`INTERNAL`, `EXTERNAL`, `IMPLEMENTED`, `CONTEXT`, `MCP`), `identifier` and `instructions` (`MCP`), `description`, `labels`, `replace` |
+| `validate_element` | Check one element against the schemas of a language version: inline, from a file, or as the build left it in a chain | `element`, `elementFile`, or `chainId` with `elementId`; `atRoot` |
 
 ### 6.3 Project lookups
 
@@ -324,16 +324,16 @@ through `create_chains_archive` and `import_chains`.
 
 | Tool | Description |
 |---|---|
-| `validate_chain` | Validate chains, services, specification groups and specifications against the schemas of their language version. `evidenceOut` writes the evidence `import_chains` requires |
-| `check_gate_evidence` | Gate before a build or deploy: `PASS` evidence per document and a recent `knowledge_query` |
+| `validate_chain` | Validate chains, services, specification groups and specifications against the schemas of their language version. `evidenceOut` writes the evidence `import_chains` requires; the evidence names the language version it was written for |
+| `check_gate_evidence` | Gate before a build or deploy: `PASS` evidence per document, matching its bytes and written for the project's language version, and a recent `knowledge_query`. Evidence of another version, or of none, is refused |
 | `check_fix_preservation` | Compare a chain before and after a bugfix with the planned changes |
-| `check_preflight` | Check a 2026-family configuration repository before a push deploys it |
+| `check_preflight` | Check a 2026-family configuration repository before a push deploys it: CI files, the chains git reports as changed, not the default branch. Refreshes `ExposedEndpoints.md` for the changed and deleted chains (a failed refresh is a warning) and pushes nothing |
 
 ### 6.5 Packaging
 
 | Tool | Description |
 |---|---|
-| `create_chains_archive` | Pack chains into `chains.zip`. Each chain needs fresh `PASS` evidence |
+| `create_chains_archive` | Pack chains into `chains.zip`. Each chain needs fresh `PASS` evidence. Refreshes `ExposedEndpoints.md` for the chains it packs |
 | `create_services_archive` | Pack services, and those the chains use, into `services.zip` |
 | `create_deployment_manifest` | Write the deployment manifest of the chains being shipped, with their Kafka topics |
 
@@ -341,7 +341,7 @@ through `create_chains_archive` and `import_chains`.
 
 | Tool | Description |
 |---|---|
-| `get_server_info` | Server version, install path, data-file checksums and whether the installed skills match the server |
+| `get_server_info` | Server version, install path, data-file checksums and whether the installed skills match the server: by version, and by content digests when the package carries them (a skill edited in place is listed with a `reason`) |
 | `list_skills` | List the skills installed for the project |
 | `resolve_language_version` | Explain a language version: family, key names, file name patterns, schema set |
 | `read_session_state`, `update_session_state` | Read or set one field of `.tmp/cip/session-state.md` |
@@ -353,11 +353,8 @@ All are read-only.
 
 | URI | Description | MIME type |
 |---|---|---|
-| `examples://index` | The example corpus: categories and how to read them | `application/json` |
-| `examples://chains`, `examples://services`, `examples://migration-ees`, `examples://variables` | The files of one category, grouped by language version | `application/json` |
-| `examples://readme` | The corpus README | `text/markdown` |
-| `examples://<category>/<version>/<path>` | One corpus file, unchanged (221 files) | By file type |
-| `reference://{name}` | A prose reference document: `systemic-dialect-contract`, `artifact-naming`, `auth-handoff-contract`, `retry-handoff-contract`, `apihub-call-order`, `platform-behaviour`. An unknown name lists the known names | `text/markdown` |
+| `examples://index` | The example corpus: its categories (`chains`, `services`, `snippets`, `variables`), each with its URI and file count, and every file | `application/json` |
+| `examples://{+path}` | `examples://<category>`: the files of one category, grouped by language version. `examples://<category>/<version>/<path>`: one corpus file, unchanged (340 files) | `application/json` for a category, else by file type |
 | `template://{name}` | A Markdown template to fill (IDS, defect, fix plan, reports). `template://index` lists them | `text/markdown` |
 
 ## 8. The earlier proposal against the implementation
@@ -370,7 +367,7 @@ do not exist. Of the 30 proposed resources, 8 exist.
 | Proposed | Implemented as | Difference |
 |---|---|---|
 | `create_snapshot` | `create_snapshot` | Needs `workspaceRoot` and an environment file. Returns the catalog's answer |
-| `update_logging_properties` | `update_logging_properties` | `logPayloadEnabled` (boolean) instead of `logPayload` (list). Only `sessionsLoggingLevel` is required; the others default, they are not kept. Adds `tenant`. Result `{ chainId, sent, tenant }` instead of `{}` |
+| `update_logging_properties` | `update_logging_properties` | `logPayloadEnabled` (boolean) instead of `logPayload` (list). Only `sessionsLoggingLevel` is required; the others default, they are not kept. Adds `inherit`, which removes the custom logging, and `tenant`. Result `{ chainId, sent, tenant }` instead of `{}` |
 | `get_deployment_status` | `get_deployment_status` | Selects by snapshot (`snapshotAfter`), not by `deploymentId` or `domain`. No `waitSeconds`. Status values and rules differ (section 3.3). No per-pod list |
 | `diagnose_deployment` | `diagnose_deployment` | Not read-only: it POSTs a snapshot unless `skipSnapshot` and writes a report. Reads pod logs through `kubectl`. Finding codes differ (section 3.4) |
 | `knowledge_query` | `knowledge_query` | Adds `areas`, `forSkill`, `workspaceRoot`; the checksum is optional. Adds `access` and `withheld` to the result |

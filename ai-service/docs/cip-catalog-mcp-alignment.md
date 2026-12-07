@@ -7,13 +7,13 @@ agent. It proposes changes; nothing here has been done, built or run.
 Two sources fix the facts:
 
 - The server as it is: [`mcp-tools-interface.md`](mcp-tools-interface.md), measured on the server source
-  (branch `feature/CIP-2955`, commit `7e53072`). In this file it is "the server".
+  (branch `feature/CIP-2955`, commit `85e4e7c` with its working tree). In this file it is "the server".
 - ai-service as it is: the classes named below, in `ai-service/src/main/java/org/qubership/integration/platform/ai/`.
   The REST call behind each operation is also in [`catalog-write-operations.md`](catalog-write-operations.md),
   section 8 (endpoint index), 9 and 10 (catalog and knowledge proposals) and 12 (deployment).
 
 An earlier version of this file targeted `product/old/cip-catalog-mcp`, a TypeScript server. That checkout is the same
-repository at commit `c3578f1`, 125 commits behind the measured branch. The TypeScript server no longer exists there.
+repository at commit `c3578f1`, 145 commits behind the measured branch. The TypeScript server no longer exists there.
 
 ## 1. What the server is
 
@@ -24,7 +24,7 @@ repository at commit `c3578f1`, 125 commits behind the measured branch. The Type
 | Transport | stdio only (`src/index.mjs`). `createServer({ log, kbDir })` builds the server without a transport |
 | Purpose | Tools for an IDE agent that builds CIP chains as files in a project folder |
 | Tools | 53: 13 reach a deploy target, 2 read the knowledge package, 38 work on project files only |
-| Resources | `catalog://chains/{+path}` and `catalog://library/{name}` templates, `knowledge://package`, `knowledge://health/ready`, and reference material (`examples://`, `reference://`, `template://`) |
+| Resources | `catalog://chains/{+path}` and `catalog://library/{name}` templates, `knowledge://package`, `knowledge://health/ready`, and reference material (`examples://`, `template://`) |
 | Connection | No server-wide catalog address or token. Each call names a project folder (`workspaceRoot`). The server reads `<workspaceRoot>/.tmp/environments/<name>.yaml` and the `CIP_*` environment variables |
 | Authentication | A Keycloak password grant (client `frontend`) with the login and password of the environment file. The `Tenant` header comes from `catalog-tenant` or the token's `tenant-id` claim |
 | Catalog routes | Through the public gateway: `/api/v1/cip/catalog/chains/...`, `/api/v1/cip/catalog/chains/{id}/properties/logging`, `/cip/catalog/api/v2/import`, `/api/v1/cip/sessions-management/sessions`. No direct `/v1/...` route |
@@ -69,7 +69,7 @@ counterpart, and each counterpart differs from what ai-service sends or expects.
 | `listSnapshots` `GET /v1/catalog/chains/{id}/snapshots` | `catalog://chains/{id}/snapshots` | Needs `?workspaceRoot=` |
 | `listDeployments` `GET /v1/catalog/chains/{id}/deployments` | `catalog://chains/{id}/deployments` | Needs `?workspaceRoot=` |
 | `getLoggingProperties` `GET /v1/chains/{id}/properties/logging` | `catalog://chains/{id}/logging` | Needs `?workspaceRoot=` |
-| `updateLoggingProperties` `POST /v1/chains/{id}/properties/logging` | `update_logging_properties` | The server sends `logPayloadEnabled` (boolean), which the catalog marks deprecated since 24.4 (`DeploymentRuntimeProperties`). ai-service sends `logPayload` (list, for example `HEADERS`, `PROPERTIES`). The server resets fields it is not given to defaults; ai-service sends all five |
+| `updateLoggingProperties` `POST /v1/chains/{id}/properties/logging` | `update_logging_properties` | The server sends `logPayloadEnabled` (boolean), which the catalog marks deprecated since 24.4 (`DeploymentRuntimeProperties`). ai-service sends `logPayload` (list, for example `HEADERS`, `PROPERTIES`). The server resets fields it is not given to defaults; ai-service sends all five. With `inherit` the server removes the chain's custom logging (`DELETE`), a call ai-service does not make |
 | `listElements` `GET /v1/chains/{id}/elements` | `catalog://chains/{id}/elements` | The server reads one snapshot's elements and returns `{ id, elementType, name }` only. ai-service reads the chain's current elements in full |
 | `getLibraryElement` `GET /v1/library/{name}` | `catalog://library/{name}` | The server builds the descriptor from its own schemas, not from the catalog. The fields differ from `CatalogElementDescriptorDto` |
 | `ready` `GET /v1/health/ready` | `knowledge://health/ready` | Reports the server's local package, not the sidecar |
@@ -117,7 +117,7 @@ Do the changes in this order. Each change says what to do and how to tell it is 
 
 | # | Change | Done when |
 |---|---|---|
-| 1.1 | Add a factory beside `createServer` that builds a server with only the ai-service set of sections 5.2 to 5.5. It registers no project file tool and no `examples://`, `reference://` or `template://` resource | Listing its tools shows no `workspaceRoot` input |
+| 1.1 | Add a factory beside `createServer` that builds a server with only the ai-service set of sections 5.2 to 5.5. It registers no project file tool and no `examples://` or `template://` resource | Listing its tools shows no `workspaceRoot` input |
 | 1.2 | Add an HTTP entry point with `StreamableHTTPServerTransport` in stateless mode on `/mcp/`. Create one server per request through the factory of 1.1 | An MCP client connects over HTTP, lists the tools and calls one |
 | 1.3 | Read the configuration of the HTTP entry point once: `CATALOG_URL`, `CATALOG_TOKEN`, `KNOWLEDGE_SIDECAR_URL`, the port, and a key checked on every request. A missing `CATALOG_URL` stops the process at start with a clear message | The process refuses to start without `CATALOG_URL` |
 | 1.4 | Give the import calls a longer timeout than the other calls, and document the value | A large specification import does not time out |
