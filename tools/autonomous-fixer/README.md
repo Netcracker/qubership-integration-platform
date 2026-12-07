@@ -91,7 +91,7 @@ Follow the [GitHub Actions setup](GITHUB-ACTIONS.md#repository-setup) before ena
 
 For feedback on an existing engineering PR, see [Request changes in the same PR](GITHUB-ACTIONS.md#request-changes-in-the-same-pr).
 
-An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <question-id> <question-version> <contract-version> <answer>`. The canonical state comment lists open questions and their answer syntax.
+An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <question-id> <question-version> <contract-version> <answer>`. The agent replies to each `/agent status` comment with the task phase and a worker run link when available. The canonical state comment lists open questions and their answer syntax.
 
 Only newly created comments execute commands. Editing a comment does not issue another command. The event decoder checks the actor and source identity; workflow trust comes from GitHub reads rather than a callback's own claim. The contract records a SHA-256 digest of the issue title and body. The worker reads both from GitHub and checks the digest before using the text. Requirements edits update the contract version. Their receipt identity includes the requirements body hash so distinct edits within one timestamp remain distinct.
 

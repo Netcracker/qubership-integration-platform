@@ -147,14 +147,14 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	if contains(callbackEvents, event.Type) && !context.TrustedWorkflow {
 		return reject("Workflow provenance is not trusted.")
 	}
+	if event.Type == "status" {
+		return Result{previous, "status", "State read without changes."}, nil
+	}
 	if previous == nil && event.Type != "fix" && event.Type != "label-added" {
 		return reject("Task has not started.")
 	}
 	if previous != nil && (previous.Phase == "recovery-required" || previous.Phase == "completed") {
 		return reject("Task cannot continue in this phase.")
-	}
-	if event.Type == "status" {
-		return Result{previous, "status", "State read without changes."}, nil
 	}
 	if previous != nil && previous.HostedPublication != nil && contains([]string{"fix", "label-added", "resume", "retry", "answer", "requirements"}, event.Type) {
 		return reject("The hosted pull request is published. Continue in the pull request.")
