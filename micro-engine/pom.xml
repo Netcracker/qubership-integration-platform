@@ -55,9 +55,9 @@
     <wiremock.version>3.13.2</wiremock.version>
 
     <!-- Cloud Core dependencies -->
-    <maas-client.version>12.2.6</maas-client.version>
-    <maas-client-quarkus.version>11.0.6</maas-client-quarkus.version>
-    <blue-green-state-monitor.version>4.0.1</blue-green-state-monitor.version>
+    <maas-client.version>12.5.2</maas-client.version>
+    <maas-client-quarkus.version>11.2.2</maas-client-quarkus.version>
+    <blue-green-state-monitor.version>4.2.2</blue-green-state-monitor.version>
 
     <!-- Common plugin versions -->
     <maven-antrun-plugin.version>3.2.0</maven-antrun-plugin.version>
