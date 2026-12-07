@@ -19,14 +19,32 @@ func VerifyDocumentationPR(ctx context.Context, c *Client, number int, publisher
 
 var documentationBranch = regexp.MustCompile(`^agent/docs/([1-9][0-9]*)/([a-f0-9]{12})$`)
 
-func hasRelatedIssueLine(body string, issue int) bool {
+func relatedIssueLines(body string, issue int) ([]string, int) {
 	reference := fmt.Sprintf("Related #%d", issue)
-	for line := range strings.SplitSeq(body, "\n") {
-		if strings.TrimRight(line, " \t\r") == reference {
-			return true
+	lines := strings.Split(body, "\n")
+	kept := lines[:0]
+	count := 0
+	var fence string
+	for _, line := range lines {
+		left := strings.TrimLeft(line, " ")
+		if len(line)-len(left) <= 3 && len(left) >= 3 && (left[0] == '`' || left[0] == '~') {
+			char := left[:1]
+			rest := strings.TrimLeft(left, char)
+			run := left[:len(left)-len(rest)]
+			switch {
+			case fence == "" && len(run) >= 3:
+				fence = run
+			case fence != "" && strings.HasPrefix(run, fence) && strings.TrimSpace(rest) == "":
+				fence = ""
+			}
 		}
+		if fence == "" && strings.TrimRight(line, " \t\r") == reference {
+			count++
+			continue
+		}
+		kept = append(kept, line)
 	}
-	return false
+	return kept, count
 }
 
 func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLogin string) (pullRequest, Publication, error) {
@@ -66,7 +84,8 @@ func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLo
 		if p.ID[:12] != m[2] {
 			continue
 		}
-		if !strings.Contains(pr.Body, marker(*p)) || !hasRelatedIssueLine(pr.Body, issue) {
+		_, references := relatedIssueLines(pr.Body, issue)
+		if !strings.Contains(pr.Body, marker(*p)) || references == 0 {
 			continue
 		}
 		if state.Branch != pr.Head.Ref || state.CandidateDigest == "" || p.DefaultBranch != pr.Base.Ref || (state.PRNumber != number && !(state.PRNumber == 0 && state.Status == "publishing")) {

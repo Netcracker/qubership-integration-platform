@@ -289,9 +289,9 @@ class Evidence:
                 self.status = parsed["status"][:100]
         self.record(path, data)
 
-    def submitted_outcome(self, step, path):
+    def submitted_result(self, step, path):
         captured = self.read(step, (*path, "submitted-result.json"), 256)
-        return json_object(captured[0]).get("outcome") if captured else None
+        return json_object(captured[0]) if captured else {}
 
     def runtime_failure(self, root, path):
         captured = self.read(root, (*path, "process.json"), 4096)
@@ -349,7 +349,7 @@ class Evidence:
             report[stream] = details
         if not reason_identified:
             report["reason"] = "unknown"
-        outcome = self.submitted_outcome(root, path)
+        outcome = self.submitted_result(root, path).get("outcome")
         if outcome in ("fixed", "needs-human", "blocked"):
             report["author_reported_outcome"] = outcome
         self.record(
@@ -418,7 +418,7 @@ class Evidence:
             for name in RESULT:
                 self.file(result, ("result", name))
             author_steps = []
-            reporting_step = None
+            visual_sources = {}
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -432,20 +432,17 @@ class Evidence:
                                 for name in STAGE:
                                     self.file(step, (*path, name))
                                 author_steps.append(path)
-                                if (
-                                    entry.name == "step-0002-author"
-                                    and self.submitted_outcome(step, path) == "fixed"
-                                ):
-                                    reporting_step = entry.name
+                                receipt = self.submitted_result(step, path)
+                                if receipt.get("outcome") == "fixed":
+                                    visual_sources[entry.name] = receipt.get(
+                                        "evidence_step"
+                                    )
                 else:
                     if author_steps:
-                        author_steps.sort()
-                        final = author_steps[-1][-1]
-                        visual = (
-                            author_steps[0][-1]
-                            if len(author_steps) == 2 and final == reporting_step
-                            else final
-                        )
+                        final = max(author_steps)[-1]
+                        visual = visual_sources.get(final)
+                        if ("result", visual) not in author_steps:
+                            visual = final
                         self.steps = {
                             "final_author_step": final,
                             "visual_author_step": visual,

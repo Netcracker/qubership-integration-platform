@@ -791,6 +791,15 @@ func TestPublicationStopsForStaleMovedOrUnauthorizedTask(t *testing.T) {
 		})
 	}
 }
+func TestRelatedIssueFooterKeepsExamplesAndProse(t *testing.T) {
+	const prose = "See #1 for the affected screen."
+	const example = "~~~text\nRelated #1\n~~~"
+	lines, count := relatedIssueLines(prose+"\n"+example+"\nRelated #1\r\nRelated #1", 1)
+	if got := strings.Join(lines, "\n"); got != prose+"\n"+example || count != 2 {
+		t.Errorf("kept %q and found %d footer lines", got, count)
+	}
+}
+
 func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	plan, run, _ := publicationFixture(t, true)
 	c, a := apiFixture(t, plan)

@@ -74,11 +74,12 @@ class HostedEvidenceTest(unittest.TestCase):
     def test_reporting_turn_reuses_engineering_screenshots(self):
         self.file("result/step-0001-author/evidence/after-light.png", b"verified")
         self.file(
-            "result/step-0002-author/submitted-result.json", b'{"outcome":"fixed"}'
+            "result/step-0007-author/submitted-result.json",
+            b'{"outcome":"fixed","evidence_step":"step-0001-author"}',
         )
         hosted_evidence.stage(self.hosted, self.archive)
         manifest = json.loads((self.archive / "manifest.json").read_text())
-        self.assertEqual(manifest["final_author_step"], "step-0002-author")
+        self.assertEqual(manifest["final_author_step"], "step-0007-author")
         self.assertEqual(manifest["visual_author_step"], "step-0001-author")
 
     def test_collects_visual_evidence_from_either_author_directory(self):

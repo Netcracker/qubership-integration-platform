@@ -83,11 +83,19 @@ func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest,
 		prompt += hostedSubmissionInstructions(socket)
 	}
 	priorSession := d.authorSessionID
+	priorArchive := d.authorArchive
 	text, err := d.runAgent(ctx, "author", dir, home, prompt, d.Config.Profile, priorSession, false, nil)
 	if stop != nil {
 		stop()
 		if submission.Outcome != "" {
-			saveErr := writeJSON(filepath.Join(dir, "submitted-result.json"), map[string]string{"outcome": submission.Outcome})
+			if err == experimentruntime.ErrNoAssistantText && (submission.Outcome == "needs-human" || submission.Outcome == "blocked") {
+				err = nil
+			}
+			receipt := map[string]string{"outcome": submission.Outcome}
+			if priorSession != "" && priorArchive != "" {
+				receipt["evidence_step"] = filepath.Base(priorArchive)
+			}
+			saveErr := writeJSON(filepath.Join(dir, "submitted-result.json"), receipt)
 			err = errors.Join(err, saveErr)
 		}
 	}
@@ -441,8 +449,14 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		text = sanitizeDiagnostic(text)
 	}
 	archiveErr = errors.Join(archiveErr, os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(text), 0600))
-	if runErr != nil || archiveErr != nil || parseErr != nil || finalErr != nil || sessionErr != nil {
-		return text, errors.Join(runErr, archiveErr, parseErr, finalErr, sessionErr)
+	if err := errors.Join(runErr, archiveErr, parseErr, sessionErr); err != nil {
+		return text, errors.Join(err, finalErr)
+	}
+	if finalErr != nil {
+		if events.HasError || events.MalformedLines != 0 || len(events.UnknownTypes) != 0 {
+			return text, fmt.Errorf("invalid runtime event stream: %w", finalErr)
+		}
+		return text, finalErr
 	}
 	if !events.CompletionValid {
 		return text, fmt.Errorf("runtime did not produce a complete response")

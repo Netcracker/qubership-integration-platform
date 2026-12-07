@@ -27,6 +27,7 @@ type hostedAuthorTurn struct {
 	Text            string
 	Exit            int
 	Generations     []string
+	ExtraEvent      string
 	SessionLost     bool
 	ChangeCandidate bool
 	Submission      string
@@ -143,6 +144,9 @@ func TestHostedContinuationRuntime(t *testing.T) {
 	if err := json.NewEncoder(os.Stdout).Encode(event); err != nil {
 		t.Fatal(err)
 	}
+	if turn.ExtraEvent != "" {
+		fmt.Println(turn.ExtraEvent)
+	}
 	os.Exit(turn.Exit)
 }
 
@@ -208,6 +212,34 @@ func TestHostedReportingTurnCannotPublishNewEdits(t *testing.T) {
 	report, err := Execute(t.Context(), cfg)
 	if err != nil || report.Status != "blocked" || !strings.Contains(report.Summary, "verified candidate") {
 		t.Fatalf("changed reporting candidate: status=%q summary=%q err=%v", report.Status, report.Summary, err)
+	}
+}
+
+func TestHostedAcceptedDecisionWithoutNarrative(t *testing.T) {
+	for _, tc := range []struct {
+		payload, status, summary string
+		exit                     int
+	}{
+		{`{"outcome":"needs-human","question":"Which target?"}`, "needs-human", "Question: Which target?", 0},
+		{`{"outcome":"blocked","reason":"Preview is offline."}`, "blocked", "Preview is offline.", 0},
+		{`{"outcome":"fixed"}`, "execution-failed", "", 0},
+		{`{"outcome":"blocked","reason":"Preview is offline."}`, "execution-failed", "Preview is offline.", 1},
+	} {
+		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Submission: tc.payload, Exit: tc.exit}, hostedAuthorTurn{})
+		r, err := Execute(t.Context(), cfg)
+		if r.Status != tc.status || r.Summary != tc.summary || (err != nil) != (tc.status == "execution-failed") || len(r.Observations) != 1 {
+			t.Errorf("submission %s exit %d: status=%q summary=%q err=%v", tc.payload, tc.exit, r.Status, r.Summary, err)
+		}
+	}
+}
+
+func TestHostedQuestionDoesNotMaskRuntimeErrors(t *testing.T) {
+	for _, event := range []string{`{"type":"error"}`, `{"type":"unrecognized"}`, "invalid-json"} {
+		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"needs-human","question":"Which target?"}`, ExtraEvent: event}, hostedAuthorTurn{})
+		r, err := Execute(t.Context(), cfg)
+		if r.Status != "execution-failed" || err == nil {
+			t.Fatalf("event %q produced status %q and error %v", event, r.Status, err)
+		}
 	}
 }
 

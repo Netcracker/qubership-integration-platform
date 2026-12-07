@@ -98,6 +98,13 @@ func TestNativeWorkflowPreservesFailedRuntimeResponse(t *testing.T) {
 	}
 }
 
+func TestLocalBoldOutcome(t *testing.T) {
+	text := "Waiting for a decision.\n**Outcome: needs-human**"
+	if got := authorReportedStatus(normalizeAuthorOutcome(text)); got != "needs-human" {
+		t.Errorf("bold outcome produced %q", got)
+	}
+}
+
 func TestNativeDispositionRequiresExplicitFinalLine(t *testing.T) {
 	for text, want := range map[string]string{
 		"Completed review.\nOutcome: fixed\n":           "author-reported-fixed",
