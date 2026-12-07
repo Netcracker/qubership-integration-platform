@@ -360,15 +360,19 @@ class OperationParserServiceTest {
         stubHappyPersistence();
         system.setProtocol(null);
         var library = new byte[] {1, 2, 3};
-        when(systemModelBaseService.compileGrpcLibrary(List.of())).thenReturn(library);
-        OperationParserService service = serviceWith(new SchemaParser(
-                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+        var sources = List.of(protoSource("orders-v2.3.4.proto", """
+                syntax = "proto3";
+                message Order { string id = 1; }
+                service Orders { rpc Read (Order) returns (Order); }
+                """));
+        when(systemModelBaseService.compileGrpcLibrary(sources)).thenReturn(library);
+        OperationParserService service = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
 
-        SystemModel result = service.parse("protobuf", GROUP_ID, List.of(), OperationProtocol.GRPC,
+        SystemModel result = service.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC,
                 Set.of(), messages::add).get();
 
         var order = inOrder(systemModelBaseService, specificationGroupRepository, entityManager);
-        order.verify(systemModelBaseService).compileGrpcLibrary(List.of());
+        order.verify(systemModelBaseService).compileGrpcLibrary(sources);
         order.verify(specificationGroupRepository).findByIdForUpdate(GROUP_ID);
         order.verify(systemModelBaseService).attachCompiledLibrary(result, library);
         order.verify(entityManager).persist(result);

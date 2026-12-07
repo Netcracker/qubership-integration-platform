@@ -500,7 +500,8 @@ paths:
     const chain = chainFile(SERVICES_CHAIN_ID);
     const chainName = (load(fixture(chain)) as { name: string }).name;
     const groupId = `${INTERNAL_ID}-orders`;
-    const reason = (target: string) => `${target} is used by chain "${chainName}". Remove the chain reference before deleting it.`;
+    const reason = (target: string) =>
+      `${target} is used by chain "${chainName}" (ID ${SERVICES_CHAIN_ID}). Remove that reference from the chain before deleting the API.`;
     for (const [prefix, notification, target] of [
       ["[deleteSpecificationModel] Error:", "Failed to delete specification", `API version "${groupId}-1.0.0"`],
       ["deleteSpecificationGroup: Error:", "Failed to delete specification group", `API group "${groupId}"`],
