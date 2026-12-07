@@ -165,6 +165,10 @@ spec:
                 configMapKeyRef:
                   key: BLUE_GREEN_VERSION
                   name: {{ .Release.Name }}-env
+            {{- if .Values.global.qip.monitoring.enabled }}
+            - name: MONITORING_ENABLED
+              value: "true"
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
