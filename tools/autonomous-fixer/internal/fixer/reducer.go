@@ -104,6 +104,18 @@ func validSource(e Event) bool {
 	}
 	return contains(callbackEvents, e.Type) && e.Source.Kind == "workflow"
 }
+func (s *State) executionRun(execution Execution) *RunIdentity {
+	if execution.Run != nil {
+		return execution.Run
+	}
+	for _, effect := range s.Effects {
+		if effect.ExecutionID == execution.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil {
+			return &RunIdentity{RunID: effect.Result.RunID, RunAttempt: effect.Result.RunAttempt}
+		}
+	}
+	return nil
+}
+
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
 	reject := func(reason string) (Result, error) { return Result{previous, "ignored", reason}, nil }
 	if previous != nil {
@@ -147,17 +159,17 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	if contains(callbackEvents, event.Type) && !context.TrustedWorkflow {
 		return reject("Workflow provenance is not trusted.")
 	}
+	if event.Type == "status" {
+		return Result{previous, "status", "State read without changes."}, nil
+	}
 	if previous == nil && event.Type != "fix" && event.Type != "label-added" {
 		return reject("Task has not started.")
 	}
 	if previous != nil && (previous.Phase == "recovery-required" || previous.Phase == "completed") {
 		return reject("Task cannot continue in this phase.")
 	}
-	if event.Type == "status" {
-		return Result{previous, "status", "State read without changes."}, nil
-	}
 	if previous != nil && previous.HostedPublication != nil && contains([]string{"fix", "label-added", "resume", "retry", "answer", "requirements"}, event.Type) {
-		return reject("The hosted draft pull request is published. Continue in the pull request.")
+		return reject("The hosted pull request is published. Continue in the pull request.")
 	}
 	if context.IssueUnavailable && contains([]string{"fix", "label-added", "resume", "retry", "answer"}, event.Type) {
 		return reject("The issue must be open and have the ready-for-agent label.")
@@ -253,8 +265,11 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if d.Version != event.QuestionVersion || d.ContractVersion != s.Contract.Version || d.ContractVersion != event.ContractVersion || !nonempty(event.Answer) {
 			return reject("Answer does not match the current question.")
 		}
-		if d.Kind == "no-change" && !contains([]string{"confirm", "continue"}, event.Answer) {
-			return reject("Answer confirm or continue.")
+		if d.Kind == "no-change" {
+			event.Answer = strings.TrimSpace(event.Answer)
+			if !contains([]string{"confirm", "continue"}, event.Answer) {
+				return reject("Answer confirm or continue.")
+			}
 		}
 		d.Status = "answered"
 		d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: event.Answer, Source: key}
@@ -310,13 +325,9 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	e := &s.Executions[idx]
 	if event.Type == "run-finished" {
-		unadmitted := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				unadmitted = e.Run == nil
-			}
-		}
-		if !sameRun(*e, event.Source) && !unadmitted {
+		run := s.executionRun(*e)
+		unadmitted := e.Run == nil
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run identity does not match.")
 		}
 		if !contains([]string{"completed", "cancelled"}, event.Result) {
@@ -396,13 +407,8 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if e.Status != "planned" || e.Run != nil {
 			return reject("Execution was already admitted.")
 		}
-		matched := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				matched = true
-			}
-		}
-		if !matched {
+		run := s.executionRun(*e)
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run does not match the observed dispatch.")
 		}
 		e.Run = &RunIdentity{RunID: event.Source.RunID, RunAttempt: event.Source.RunAttempt}

@@ -34,7 +34,7 @@ func TestEventJobsSkipTheConfiguredServiceAccount(t *testing.T) {
 		{"control", "control", "comment.user"},
 		{"control", "revise-command", "comment.user"},
 		{"control", "docs-command", "comment.user"},
-		{"pre-ready", "triage", "sender"},
+		{"pre-ready", "wait-for-pr", "sender"},
 		{"review-submitted", "notify", "review.user"},
 		{"ci", "observe", "workflow_run.actor"},
 	} {
@@ -59,5 +59,19 @@ func TestEventJobsSkipTheConfiguredServiceAccount(t *testing.T) {
 		if !strings.Contains(condition, guard) {
 			t.Errorf("%s/%s: missing service account guard for %s", tc.workflow, tc.job, tc.actor)
 		}
+	}
+}
+
+func TestManualTriageBypassesOnlyTheGracePeriod(t *testing.T) {
+	source, err := os.ReadFile("../../../../.github/workflows/agent-pre-ready.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, triage, ok := strings.Cut(string(source), "\n  triage:\n")
+	if !ok || strings.Contains(before, "concurrency:") || !strings.Contains(triage, "    concurrency:\n") {
+		t.Fatal("the grace period must run outside the issue lock")
+	}
+	if !strings.Contains(triage, "needs: wait-for-pr") || !strings.Contains(triage, "(needs.wait-for-pr.result == 'success' || github.event_name == 'workflow_dispatch')") {
+		t.Fatal("automatic triage must pass admission before classification")
 	}
 }

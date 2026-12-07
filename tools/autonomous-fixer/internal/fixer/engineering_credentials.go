@@ -85,7 +85,7 @@ func (c *GitHubClient) EngineeringAuthors(ctx context.Context) (EngineeringAutho
 	return authors, nil
 }
 
-// PublicationToken returns the credential for creating a draft PR or pushing a revision.
+// PublicationToken returns the credential for creating a PR or pushing a revision.
 func PublicationToken(ctx context.Context, repository string) (string, error) {
 	login, enabled := organizationPublisher()
 	if !enabled {

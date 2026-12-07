@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -410,5 +411,37 @@ func TestActionRESTUnadmittedCompletionRequiresAnswer(t *testing.T) {
 				t.Fatal("old completion changed the resumed task")
 			}
 		})
+	}
+}
+
+func TestStatusRepliesToEachCommandOnce(t *testing.T) {
+	api := testGitHubServer(t)
+	_, checkpoint := actionStart(t, api)
+	for _, id := range []int64{51, 52} {
+		cfg := actionComment(api, actionConfig(t, api), id, "alice", "/agent status")
+		count := len(api.Comments)
+		for i := 0; i < 2; i++ {
+			actionCall(t, "control", cfg)
+		}
+		if len(api.Comments) != count+1 {
+			t.Fatalf("status command %d added %d replies", id, len(api.Comments)-count)
+		}
+		body := api.Comments[count].Body
+		for _, want := range []string{"@alice", fmt.Sprintf("#issuecomment-%d", id), "working", fmt.Sprintf("/actions/runs/%d/attempts/1", checkpoint.Run.RunID)} {
+			if !strings.Contains(body, want) {
+				t.Fatalf("missing %q in %s", want, body)
+			}
+		}
+	}
+}
+
+func TestQueuedStatusLinksToConfirmedDispatch(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg := actionConfig(t, api)
+	actionCall(t, "control", actionComment(api, cfg, 41, "alice", "/agent fix"))
+	actionCall(t, "control", actionComment(api, cfg, 42, "alice", "/agent status"))
+	body := api.Comments[len(api.Comments)-1].Body
+	if !strings.Contains(body, "**queued**") || !strings.Contains(body, fmt.Sprintf("/actions/runs/%d/attempts/1", api.Runs[0].ID)) {
+		t.Fatalf("queued status has no dispatch link: %s", body)
 	}
 }

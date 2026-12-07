@@ -96,7 +96,7 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	if name == "issue_comment" {
 		c := payload.Comment
 		body := strings.TrimRight(c.Body, " \t\r\n")
-		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 || strings.ContainsAny(body, "\r\n") {
+		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 {
 			return nil
 		}
 		event := &Event{Actor: c.User.Login, Source: Source{Kind: "comment", ID: c.ID, Action: "created"}}
@@ -108,7 +108,7 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 			}
 			return event
 		}
-		answer := regexp.MustCompile(`^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*) ([^\r\n]+)$`).FindStringSubmatch(body)
+		answer := regexp.MustCompile(`(?s)^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*)(?:[ \t]*\r?\n| )(.+)$`).FindStringSubmatch(body)
 		if answer == nil || strings.TrimSpace(answer[4]) == "" {
 			return nil
 		}

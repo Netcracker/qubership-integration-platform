@@ -2,7 +2,7 @@
 
 ## Pre-ready issue advice
 
-Set the repository variable `AGENT_PRE_READY_ON_OPEN` to `true` to run **QIP issue triage** when an issue opens. Any issue author can trigger an automatic run. The workflow reads the issue from GitHub and uses code from the default branch.
+Set the repository variable `AGENT_PRE_READY_ON_OPEN` to `true` to run **QIP issue triage** when an issue opens. Automatic triage waits until the issue is five minutes old, then skips issues with an open pull request that closes them. A plain mention in a PR does not count. The workflow checks again before posting the recommendation. Manual runs bypass the delay and the closing PR check. The workflow reads the issue from GitHub and uses code from the default branch.
 
 Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable manual triage. The workflow checks both the original operator and the user requesting a rerun against that list.
 
