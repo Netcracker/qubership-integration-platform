@@ -203,7 +203,7 @@ func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	}
 	sha, branch := strings.Repeat("b", 40), hostedBranch(1, checkpoint.Run)
 	cfg.HostedPublication = &HostedPublication{Number: 10, SHA: sha, Branch: branch}
-	api.DraftPullRequest = map[string]any{"number": 10, "state": "open", "draft": true, "html_url": "https://github.com/org/repo/pull/10",
+	api.DraftPullRequest = map[string]any{"number": 10, "state": "open", "draft": false, "html_url": "https://github.com/org/repo/pull/10",
 		"head": map[string]any{"ref": branch, "sha": sha, "repo": map[string]any{"full_name": api.Repository}},
 		"base": map[string]any{"ref": "main", "sha": checkpoint.Contract.BaseSHA, "repo": map[string]any{"full_name": api.Repository}}}
 	if result := actionCall(t, "confirm-publish", cfg); result.Result.State.Phase != "waiting-ci" ||
@@ -285,8 +285,8 @@ func TestHostedReportsQuestionAndCarriesAuthorizedAnswer(t *testing.T) {
 		t.Fatal("the author question was lost or treated as a candidate", result)
 	}
 	decision := state.Decisions[0]
-	answer := "Reject saving the invalid entry."
-	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d %s", decision.ID, decision.Version, decision.ContractVersion, answer))
+	answer := "Reject saving the invalid entry.\nKeep the existing value."
+	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d\n%s", decision.ID, decision.Version, decision.ContractVersion, answer))
 	actionCall(t, "control", cfg)
 	_, next := actionHostedWorker(t, api, cfg)
 	if next.Generation <= checkpoint.Generation || len(next.Answers) != 1 {

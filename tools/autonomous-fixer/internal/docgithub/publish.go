@@ -288,7 +288,7 @@ func (p *publisher) publicationBody(state Publication, current ScheduledAttempt)
 		body += "\n\nDocumentation status: **" + state.Status + "**."
 	}
 	if state.PRURL != "" {
-		body += " [Draft documentation PR](" + state.PRURL + ")."
+		body += " [Documentation PR](" + state.PRURL + ")."
 	}
 	if attempt, ok := p.plan.workflowAttempt(); ok {
 		attempt.Attempt = max(attempt.Attempt, state.WorkflowAttempt)
@@ -566,7 +566,60 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 	if pr.State != "open" {
 		return fmt.Errorf("documentation PR is not open; reconcile its outcome")
 	}
-	return p.saveState(ctx, awaitingMerge(state, pr))
+	return p.recordDocumentationPR(ctx, pr)
+}
+
+func (p *publisher) recordDocumentationPR(ctx context.Context, pr pullRequest) error {
+	if pr.State == "open" && p.state.PRNumber == 0 {
+		state := p.state
+		state.PRNumber, state.PRURL = pr.Number, pr.HTMLURL
+		if err := p.saveState(ctx, state); err != nil {
+			return err
+		}
+	}
+	if pr.State == "open" && p.state.Status == "publishing" {
+		if err := p.requestDocsReview(ctx, pr); err != nil {
+			return fmt.Errorf("request documentation review on PR #%d: %w", pr.Number, err)
+		}
+	}
+	return p.saveState(ctx, awaitingMerge(p.state, pr))
+}
+
+func (p *publisher) requestDocsReview(ctx context.Context, pr pullRequest) error {
+	login, err := p.client.API.RepositoryVariable(ctx, "AGENT_DOCS_REVIEWER")
+	if notFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	login = strings.TrimSpace(login)
+	if login == "" {
+		return nil
+	}
+	for _, user := range pr.RequestedReviewers {
+		if strings.EqualFold(user.Login, login) {
+			return nil
+		}
+	}
+	path := fmt.Sprintf("/pulls/%d", pr.Number)
+	reviews, err := p.client.API.List(ctx, path+"/reviews", "")
+	if err != nil {
+		return err
+	}
+	for _, raw := range reviews {
+		var review struct {
+			User        fixer.GitHubUser
+			SubmittedAt string `json:"submitted_at"`
+		}
+		if err := json.Unmarshal(raw, &review); err != nil {
+			return err
+		}
+		if review.SubmittedAt != "" && strings.EqualFold(review.User.Login, login) {
+			return nil
+		}
+	}
+	return p.client.Request(ctx, "POST", path+"/requested_reviewers", map[string][]string{"reviewers": {login}}, nil)
 }
 
 func awaitingMerge(state Publication, pr pullRequest) Publication {
@@ -637,7 +690,7 @@ func (p *publisher) createDocumentationPR(ctx context.Context, title, body strin
 		state.PRAttempted = false
 		return 0, errors.Join(err, p.saveState(ctx, state), p.journal(action, "skipped"))
 	}
-	requestErr := p.client.Request(ctx, "POST", "/pulls", map[string]any{"title": title, "body": body, "head": state.Branch, "base": p.plan.DefaultBranch, "draft": true}, nil)
+	requestErr := p.client.Request(ctx, "POST", "/pulls", map[string]any{"title": title, "body": body, "head": state.Branch, "base": p.plan.DefaultBranch, "draft": false}, nil)
 	number, err := p.findDocumentationPR(ctx)
 	if err != nil {
 		return 0, err

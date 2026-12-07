@@ -11,8 +11,9 @@ import (
 )
 
 type pullRequest struct {
-	ChangedFiles int `json:"changed_files"`
-	User         struct {
+	RequestedReviewers []fixer.GitHubUser `json:"requested_reviewers"`
+	ChangedFiles       int                `json:"changed_files"`
+	User               struct {
 		Login string `json:"login"`
 	} `json:"user"`
 	Number  int    `json:"number"`
@@ -257,6 +258,11 @@ func (p *publisher) reconcilePR(ctx context.Context, apply bool, merge *document
 			}
 			return p.state, e
 		}
+		if apply && p.state.Status == "publishing" {
+			if err := p.recordDocumentationPR(ctx, pr); err != nil {
+				return p.state, err
+			}
+		}
 		if p.state.UpdatedAfterPublication != adjusted {
 			state := p.state
 			state.UpdatedAfterPublication = adjusted
@@ -325,13 +331,12 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 	if err = verifyDocumentationHead(ctx, p.client, pr, p.state.CommitSHA); err != nil {
 		return p.state, err
 	}
-	state := awaitingMerge(p.state, pr)
 	if apply {
-		if err = p.saveState(ctx, state); err != nil {
+		if err = p.recordDocumentationPR(ctx, pr); err != nil {
 			return p.state, err
 		}
 	} else {
-		p.state = state
+		p.state = awaitingMerge(p.state, pr)
 	}
 	return p.reconcilePR(ctx, apply, nil)
 }

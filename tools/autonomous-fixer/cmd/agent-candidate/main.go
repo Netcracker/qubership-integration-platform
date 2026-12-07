@@ -90,7 +90,7 @@ func run(ctx context.Context, args []string) error {
 			signature = &parsed
 		}
 		result, err := hc.Publish(ctx, api, c, hc.Options{Workspace: *workspace, Base: *base, Issue: *issue, Run: *id, Attempt: *attempt, Scope: fixer.ParseScopes(*scope), DefaultBranch: *branch, Repository: *repo, Signature: signature, AuthorSummary: authorSummary, Screenshots: func(ctx context.Context) string {
-			return screenshotSection(ctx, filepath.Dir(*bundle), os.Getenv("GITHUB_REPOSITORY_ID"), token)
+			return screenshotSection(ctx, filepath.Dir(*bundle), os.Getenv("GITHUB_REPOSITORY_ID"), token, authorSummary)
 		}})
 		if err != nil {
 			return err

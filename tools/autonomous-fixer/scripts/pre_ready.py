@@ -31,6 +31,8 @@ def prepare(issue, number, repo):
         return None, "The issue is closed."
     if any(label["name"] == "ready-for-agent" for label in issue["labels"]):
         return None, "The issue already has the ready-for-agent label."
+    if pr := issue.get("open_closing_pr"):
+        return None, f"Open pull request #{pr} already closes this issue."
     return {
         "task_id": f"{repo}#{number}",
         "phase": "pre-ready",
@@ -216,8 +218,11 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
         lines.append(
             f"Discussion changed during triage. The issue now has {current_issue['comments']} comments."
         )
-    latest, _ = prepare(current_issue, number, repo)
-    if latest is None or source_digest(current_issue, repo) != source_sha256:
+    _, skip = prepare(current_issue, number, repo)
+    if skip:
+        lines.append(skip)
+        return "issue_changed", None
+    if source_digest(current_issue, repo) != source_sha256:
         lines.append(
             "The issue changed during triage. Capture and assess a new snapshot before using the result."
         )

@@ -501,7 +501,7 @@ func (d *Driver) saveDocumentationDraft(ctx context.Context, report workcycle.Re
 	} else {
 		draft["pr_title"] = doc.PRTitle
 		draft["pr_body"] = doc.PRBody
-		draft["proposed_actions"] = []string{"publish a documentation-only draft pull request", "wait for human merge", "revalidate source issue and documentation basis before completion"}
+		draft["proposed_actions"] = []string{"publish a documentation-only pull request", "wait for human merge", "revalidate source issue and documentation basis before completion"}
 		patch, err := git(ctx, d.Config.Workspace, "diff", "--binary", "--no-ext-diff", "--no-textconv", d.base, "--")
 		if err != nil {
 			return err

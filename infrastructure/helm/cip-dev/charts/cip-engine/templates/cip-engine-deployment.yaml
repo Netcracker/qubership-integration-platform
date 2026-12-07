@@ -165,6 +165,10 @@ spec:
                 configMapKeyRef:
                   key: BLUE_GREEN_VERSION
                   name: {{ .Release.Name }}-env
+            {{- if .Values.global.qip.monitoring.enabled }}
+            - name: MONITORING_ENABLED
+              value: "true"
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -172,7 +176,7 @@ spec:
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
-              path: /actuator/health
+              path: /actuator/health/liveness
               port: 8080
             failureThreshold: 15
             initialDelaySeconds: 60
