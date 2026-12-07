@@ -115,8 +115,9 @@ List of technical headers is available in the [article](https://github.com/Netcr
 
 The engine records the incoming `X-Channel-Request-Id` in chain logs as
 `x_channel_request_id`. Outbound context propagation for this header is off by default.
-To enable it, set the property for your engine to `X-Channel-Request-Id` and enable
-**Propagate context** in the sender.
+While outbound propagation is off, chain elements can still read the incoming header.
+To enable outbound propagation, set the property for your engine to
+`X-Channel-Request-Id` and enable **Propagate context** in the sender.
 
 - Classic engine uses `context.propagation.headers.enable.optional`.
 - Micro engine uses `quarkus.context.propagation.headers.enable.optional`.

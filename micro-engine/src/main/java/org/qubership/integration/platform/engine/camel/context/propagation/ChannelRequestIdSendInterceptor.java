@@ -1,0 +1,52 @@
+package org.qubership.integration.platform.engine.camel.context.propagation;
+
+import com.netcracker.cloud.framework.contexts.xchannelrequestid.HeaderPropagationConfiguration;
+import org.apache.camel.AsyncCallback;
+import org.apache.camel.CamelContext;
+import org.apache.camel.Exchange;
+import org.apache.camel.NamedNode;
+import org.apache.camel.Processor;
+import org.apache.camel.model.ToDefinition;
+import org.apache.camel.model.ToDynamicDefinition;
+import org.apache.camel.spi.InterceptStrategy;
+import org.apache.camel.support.processor.DelegateAsyncProcessor;
+
+import java.util.regex.Pattern;
+
+import static com.netcracker.cloud.framework.contexts.xchannelrequestid.XChannelRequestIdContextObject.X_CHANNEL_REQUEST_ID;
+
+public class ChannelRequestIdSendInterceptor implements InterceptStrategy {
+    private static final Pattern SENDER_URI = Pattern.compile(
+            "^(https?|graphql-custom|kafka(-custom)?|rabbitmq-custom|jms(-[^:]+)?|google-pubsub|grpc|smtps?):");
+
+    @Override
+    public Processor wrapProcessorInInterceptors(
+            CamelContext context, NamedNode definition, Processor target, Processor nextTarget) {
+        String uri = switch (definition) {
+            case ToDefinition to -> to.getEndpointUri();
+            case ToDynamicDefinition to -> to.getUri();
+            default -> null;
+        };
+        if (uri == null || !SENDER_URI.matcher(uri).find()) {
+            return target;
+        }
+
+        return new DelegateAsyncProcessor(target) {
+            @Override
+            public boolean process(Exchange exchange, AsyncCallback callback) {
+                if (!HeaderPropagationConfiguration.isRestricted(X_CHANNEL_REQUEST_ID)) {
+                    return super.process(exchange, callback);
+                }
+
+                Object channelId = exchange.getMessage().removeHeader(X_CHANNEL_REQUEST_ID);
+                if (channelId == null) {
+                    return super.process(exchange, callback);
+                }
+                return super.process(exchange, doneSync -> {
+                    exchange.getMessage().setHeader(X_CHANNEL_REQUEST_ID, channelId);
+                    callback.done(doneSync);
+                });
+            }
+        };
+    }
+}

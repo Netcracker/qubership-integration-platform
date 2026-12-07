@@ -329,7 +329,7 @@ class CamelExchangeContextPropagationTest {
 
             contextPropagation.removeContextHeaders(exchangeHeaders);
 
-            assertEquals(Map.of("Other-Header", "other-value"), exchangeHeaders);
+            assertEquals(Map.of("Other-Header", "other-value", "x-Channel-Request-ID", "channel-123"), exchangeHeaders);
         }
     }
 
