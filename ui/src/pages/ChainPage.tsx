@@ -31,6 +31,7 @@ import { useNotificationService } from "../hooks/useNotificationService.tsx";
 import { useCatalogRefresh } from "../hooks/useCatalogRefresh.ts";
 import { RestApiError } from "../api/apiTypes.ts";
 import { useTestingServiceAvailability } from "../hooks/useTestingServiceAvailability.ts";
+import { BROWSER_TAB_DEFAULT_TITLE } from "../misc/browserTabTitle.ts";
 
 export type ChainContextData = {
   chain: Chain | undefined;
@@ -77,10 +78,11 @@ const ChainPage = () => {
     useChain(chainId);
 
   useEffect(() => {
-    if (!isVsCode && chain?.name) {
-      document.title = chain.name;
+    if (!isVsCode) {
+      document.title =
+        error || !chain?.name ? BROWSER_TAB_DEFAULT_TITLE : chain.name;
     }
-  }, [chain?.name]);
+  }, [chainId, chain?.name, error]);
 
   const { refresh: refreshChain } = useCatalogRefresh(
     chainId ?? "",
