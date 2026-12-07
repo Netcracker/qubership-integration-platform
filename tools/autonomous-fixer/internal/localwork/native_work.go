@@ -109,6 +109,17 @@ func configureNativeReviewers(command *experimentruntime.Command, reviewer exper
 		"-c", "agents.default_subagent_reasoning_effort="+strconv.Quote(reviewer.Effort), "-")
 }
 
+func normalizeAuthorOutcome(text string) string {
+	trimmed := strings.TrimRight(text, " \t\r\n")
+	start := strings.LastIndexByte(trimmed, '\n') + 1
+	inner, bold := strings.CutPrefix(strings.TrimSpace(trimmed[start:]), "**")
+	inner, closed := strings.CutSuffix(inner, "**")
+	if bold && closed && authorReportedStatus(inner) != "author-reported" {
+		return trimmed[:start] + inner
+	}
+	return text
+}
+
 func authorReportedStatus(text string) string {
 	text = strings.TrimSpace(text)
 	outcome := strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
@@ -164,8 +175,8 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 	authorTurn := func(before workcycle.Snapshot) (workcycle.Snapshot, error) {
 		result, err := d.Author(ctx, workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before})
 		after := recordSource()
-		report.Summary = result.Text
-		report.Status = authorReportedStatus(result.Text)
+		report.Summary = normalizeAuthorOutcome(result.Text)
+		report.Status = authorReportedStatus(report.Summary)
 		report.Observations = append(report.Observations, workcycle.Observation{
 			Stage: workcycle.AuthorStage, Before: before, After: after,
 			Declaration: workcycle.Response{CandidateID: before.ID, Narrative: result.Text, Evidence: result.Evidence},

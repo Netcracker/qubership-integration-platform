@@ -160,6 +160,16 @@ func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
 	}
 }
 
+func TestHostedBoldOutcomeKeepsTheOperatorQuestion(t *testing.T) {
+	stubHostedFixtureProvider(t)
+	const question = "Question: May the secured URL path appear in the generated HTTPRoute?"
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: question + "\n\n**Outcome: needs-human**"}, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Unexpected continuation."})
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "needs-human" || report.Summary != question+"\n\nOutcome: needs-human" || len(report.Observations) != 1 {
+		t.Fatalf("status=%s turns=%d summary=%q err=%v", report.Status, len(report.Observations), report.Summary, err)
+	}
+}
+
 func TestHostedIncompleteAuthorReportPreservesRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name, firstSession, reason string
