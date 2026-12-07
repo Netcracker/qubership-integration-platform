@@ -104,6 +104,30 @@ allOf:
                 properties:
                   type:
                     const: wsdl
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType, specificationVersion]
+          properties:
+            specificationType:
+              const: asyncapi
+            specificationVersion:
+              type: string
+              pattern: '^3\.'
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  method:
+                    enum: [send, receive]
+
 title: API
 metaInfo:
   application: Cloud Integration Platform

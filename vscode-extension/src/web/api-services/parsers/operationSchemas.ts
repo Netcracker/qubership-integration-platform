@@ -1,4 +1,3 @@
-import { decodeXmlSource } from "./soap/xmlSource";
 import type { OperationInfo } from "@netcracker/qip-ui";
 import type { APIOperation } from "@netcracker/qip-schemas";
 import { SpecificationProcessorService } from "../SpecificationProcessorService";
@@ -43,8 +42,10 @@ export async function extractOperationSchemas(
   const content = api.document.content;
   const processor = new SpecificationProcessorService();
   const sources = apiSources(api);
-  if (isApiFile(api) && content.specificationType === "openapi" && sources.filter(({ root }) => root).length > 1) {
-    throw new Error(`API "${api.document.id}" has multiple OpenAPI roots. Mark only one source as the root.`);
+  if (isApiFile(api) && ["openapi", "wsdl"].includes(content.specificationType) &&
+      sources.filter(({ root }) => root).length > 1) {
+    const format = content.specificationType === "openapi" ? "OpenAPI" : "WSDL";
+    throw new Error(`API "${api.document.id}" has multiple ${format} roots. Mark only one source as the root.`);
   }
   const root = apiRootSource(sources);
   if (!root) {
@@ -59,8 +60,12 @@ export async function extractOperationSchemas(
     try {
       const uri = resourceUri(api.uri, source.path);
       const xml = content.specificationType === "wsdl" || /\.(wsdl|xsd|xml)$/i.test(source.path);
-      const raw = xml ? decodeXmlSource(await fileApi.readFileBytes(uri)) : await fileApi.readFileContent(uri);
-      return new File([raw], source.path.slice(prefix.length));
+      const name = source.path.slice(prefix.length);
+      if (xml) {
+        const bytes = await fileApi.readFileBytes(uri);
+        return new File([Uint8Array.from(bytes)], name);
+      }
+      return new File([await fileApi.readFileContent(uri)], name);
     } catch (error) {
       if (allowMissing && error instanceof Error && "code" in error && error.code === "FileNotFound") {
         return undefined;
@@ -74,7 +79,7 @@ export async function extractOperationSchemas(
 
   const main = (await readSource(root))!;
   try {
-    const raw = await main.text();
+    const raw = await SpecificationTypeDetector.readSource(main);
     const format = isApiFile(api)
       ? content.specificationType
       : processor.getSpecificationFormat(

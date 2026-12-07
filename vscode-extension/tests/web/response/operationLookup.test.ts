@@ -119,6 +119,19 @@ content:
     )).resolves.toMatchObject({ specification: { operation: "queryStatus" } });
   });
 
+  test.each(["pay", "payment-service-pay"])("opens a sibling legacy operation using %s", async (id) => {
+    seedWorkspace({
+      "chains/caller/payments.specification.cip.yaml": `id: payment-api
+content:
+  operations:
+    - { id: pay, method: GET, specification: { operationId: pay } }
+`,
+    });
+    await expect(getApiResponse(
+      { type: "getOperationInfo", requestId: "read", payload: id }, workspaceUri(CHAIN),
+    )).resolves.toMatchObject({ id: "pay", specification: { operationId: "pay" } });
+  });
+
   test("stops a model lookup after the first matching version and skips groups", async () => {
     const version = "services/svc/1-current.api.cip.yaml";
     seedWorkspace({

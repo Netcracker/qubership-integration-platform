@@ -43,7 +43,7 @@ public class ImportConfigFactory {
         Map<String, RolloutImportConfigurationItem> specifications = new HashMap<>();
         Map<String, RolloutImportConfigurationItem> commonVariables = new HashMap<>();
         Map<String, RolloutImportConfigurationItem> contextServices = new HashMap<>();
-        Map<String, String> resources = new HashMap<>();
+        Map<String, byte[]> resources = new HashMap<>();
 
         if (configurations != null) {
             for (RolloutImportConfigurationItem configuration : configurations) {
@@ -92,12 +92,11 @@ public class ImportConfigFactory {
         );
     }
 
-    private String decodeResourceContent(RolloutImportResourceItem resource) {
+    private byte[] decodeResourceContent(RolloutImportResourceItem resource) {
         String content = resource.getResourceContent();
         if (Boolean.TRUE.equals(resource.getEncoded())) {
-            byte[] decodedBytes = Base64.getDecoder().decode(content);
-            return new String(decodedBytes, StandardCharsets.UTF_8);
+            return Base64.getDecoder().decode(content);
         }
-        return content;
+        return content == null ? null : content.getBytes(StandardCharsets.UTF_8);
     }
 }

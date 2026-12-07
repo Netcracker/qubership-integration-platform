@@ -11,7 +11,7 @@ content:
       type: "asyncapi"
       name: Unique string used to identify the operation (operationId)
       channel: "some.channel.name"
-      method: subscribe
+      method: receive
 
       description: A verbose explanation of the operation.
       summary: A short summary of what the operation is about.

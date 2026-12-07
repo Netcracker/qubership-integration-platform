@@ -81,7 +81,7 @@ class ChainConfigurationsToFilesConverterTest {
 
         RolloutImportConfigurationItem item = chainItem(CHAIN_ID, content);
         String resourceContent = "println 'hello'";
-        Map<String, String> resources = Map.of(resourceFileName, resourceContent);
+        Map<String, byte[]> resources = Map.of(resourceFileName, resourceContent.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         Map<Path, byte[]> result = converter.convert(Map.of(CHAIN_ID, item), resources);
 

@@ -40,7 +40,7 @@ public class ChainConfigurationsToFilesConverter {
         this.chainImportFileMigrations = chainImportFileMigrations;
     }
 
-    public Map<Path, byte[]> convert(Map<String, RolloutImportConfigurationItem> chainConfigs, Map<String, String> resources)
+    public Map<Path, byte[]> convert(Map<String, RolloutImportConfigurationItem> chainConfigs, Map<String, byte[]> resources)
             throws JsonProcessingException {
         if (chainConfigs.isEmpty()) {
             return Collections.emptyMap();
@@ -68,7 +68,7 @@ public class ChainConfigurationsToFilesConverter {
                         : propertyFileName;
 
                 if (resources.containsKey(resourceName)) {
-                    files.put(chainDirectory.resolve(propertyFileName), resources.get(resourceName).getBytes());
+                    files.put(chainDirectory.resolve(propertyFileName), resources.get(resourceName));
                 } else {
                     log.warn("Chain {} refers to missing resource file {}", chainId, propertyFileName);
                 }

@@ -34,7 +34,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.Stream;
 
-import static org.qubership.integration.platform.parsers.SpecificationParser.SPECIFICATION_FILE_PROCESSING_ERROR;
 
 
 @Slf4j
@@ -76,7 +75,7 @@ public class ProtocolExtractionService {
             throw new SpecificationImportException(FILE_LIST_IS_EMPTY_ERROR_MESSAGE);
         }
 
-        IOException parseFailure = null;
+        SpecificationImportException failure = null;
         for (MultipartFile file : files) {
             try {
                 OperationProtocol protocol = detectFileProtocol(file);
@@ -84,14 +83,19 @@ public class ProtocolExtractionService {
                     return protocol;
                 }
             } catch (IOException e) {
-                parseFailure = e;
+                String filename = file.getOriginalFilename();
+                var current = new SpecificationImportException(e instanceof JsonParseException
+                        ? "Cannot read the API protocol from '" + filename + "'. Correct the document syntax and retry."
+                        : "Cannot read the uploaded file '" + filename + "'. Select the file again and retry.", e);
+                if (failure == null) {
+                    failure = current;
+                } else {
+                    failure.addSuppressed(current);
+                }
             }
         }
-        if (parseFailure instanceof JsonParseException) {
-            throw new SpecificationImportException(SPECIFICATION_FILE_PROCESSING_ERROR, parseFailure);
-        }
-        if (parseFailure != null) {
-            throw new SpecificationImportException(UNABLE_TO_DEFINE_FILE_EXTENSION, parseFailure);
+        if (failure != null) {
+            throw failure;
         }
         return null;
     }

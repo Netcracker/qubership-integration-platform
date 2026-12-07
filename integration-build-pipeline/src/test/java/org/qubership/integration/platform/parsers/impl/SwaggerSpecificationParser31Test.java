@@ -19,8 +19,11 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,6 +32,30 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
+
+    @Test
+    void resolvesABooleanSchemaInAnUploadedSource() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: getOrders
+                      responses:
+                        '200':
+                          description: Orders
+                          content:
+                            application/json:
+                              schema: { $ref: 'disabled.yaml' }
+                """, true);
+        var companion = new SpecificationSource("disabled.yaml", "false", false);
+
+        var operation = parser.parseUploadedSpecification(List.of(root, companion), ignored -> { })
+                .getOperations().getFirst();
+
+        assertTrue(operation.getResponseSchemas().get("200").at("/application~1json/not").isObject());
+    }
 
     @Test
     void resolvesComponentReferencesInPrefixItems() {

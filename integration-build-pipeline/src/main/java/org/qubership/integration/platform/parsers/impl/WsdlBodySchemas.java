@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.xml.XMLConstants;
@@ -43,6 +45,11 @@ final class WsdlBodySchemas {
     private final Map<QName, Element> groups = new HashMap<>();
 
     WsdlBodySchemas(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
+        this(sources, mainSource, ignored -> null);
+    }
+
+    WsdlBodySchemas(Collection<SpecificationSource> sources, SpecificationSource mainSource,
+                    Function<String, SpecificationSource> fallback) {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultNSInstance();
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
@@ -57,10 +64,18 @@ final class WsdlBodySchemas {
             });
             Map<Path, SpecificationSource> available = new LinkedHashMap<>();
             sources.forEach(source -> available.put(sourcePath(source), source));
+            BiFunction<Path, String, Path> resolve = (file, location) -> {
+                Path target = file.resolveSibling(location).normalize();
+                if (available.containsKey(target)) {
+                    return target;
+                }
+                SpecificationSource found = fallback.apply(location);
+                return found == null ? target : sourcePath(found);
+            };
             Map<Path, List<Element>> documents = new LinkedHashMap<>();
-            readDocument(sourcePath(mainSource), available, documents, builder);
+            readDocument(sourcePath(mainSource), available, documents, builder, resolve);
             Set<SchemaScope> visited = new HashSet<>();
-            documents.forEach((file, schemas) -> schemas.forEach(schema -> index(file, schema, "", documents, visited)));
+            documents.forEach((file, schemas) -> schemas.forEach(schema -> index(file, schema, "", documents, visited, resolve)));
         } catch (ParserConfigurationException error) {
             throw new SpecificationParserException("Cannot read WSDL message schemas", error);
         }
@@ -71,7 +86,8 @@ final class WsdlBodySchemas {
     }
 
     private static void readDocument(
-            Path file, Map<Path, SpecificationSource> available, Map<Path, List<Element>> documents, DocumentBuilder builder) {
+            Path file, Map<Path, SpecificationSource> available, Map<Path, List<Element>> documents, DocumentBuilder builder,
+            BiFunction<Path, String, Path> resolve) {
         SpecificationSource source = available.get(file);
         if (documents.containsKey(file) || source == null || source.getSource() == null) {
             return;
@@ -89,8 +105,7 @@ final class WsdlBodySchemas {
                 var element = (Element) elements.item(index);
                 String location = dependencyLocation(element);
                 if (!location.isBlank()) {
-                    Path target = file.resolveSibling(location).normalize();
-                    readDocument(target, available, documents, builder);
+                    readDocument(resolve.apply(file, location), available, documents, builder, resolve);
                 }
             }
         } catch (SAXException | IOException error) {
@@ -112,7 +127,7 @@ final class WsdlBodySchemas {
     }
 
     private void index(
-            Path file, Element schema, String includedNamespace, Map<Path, List<Element>> documents, Set<SchemaScope> visited) {
+            Path file, Element schema, String includedNamespace, Map<Path, List<Element>> documents, Set<SchemaScope> visited, BiFunction<Path, String, Path> resolve) {
         String namespace = schema.hasAttribute("targetNamespace") ? schema.getAttribute("targetNamespace") : includedNamespace;
         if (!visited.add(new SchemaScope(schema, namespace))) {
             return;
@@ -130,11 +145,11 @@ final class WsdlBodySchemas {
             } else if ("include".equals(element.getLocalName())) {
                 String location = element.getAttribute("schemaLocation").trim();
                 if (!location.isEmpty()) {
-                    Path target = file.resolveSibling(location).normalize();
+                    Path target = resolve.apply(file, location);
                     documents.getOrDefault(target, List.of()).stream()
                             .filter(included -> !included.hasAttribute("targetNamespace")
                                     || namespace.equals(included.getAttribute("targetNamespace")))
-                            .forEach(included -> index(target, included, namespace, documents, visited));
+                            .forEach(included -> index(target, included, namespace, documents, visited, resolve));
                 }
             }
         });
@@ -397,10 +412,17 @@ final class WsdlBodySchemas {
         Element restriction = child(type, "restriction");
         if (restriction != null) {
             ObjectNode schema = restrictionBase(resolveName(restriction, "base", context.namespace()), context);
+            String enumerationType = schema.path("type").asText();
             children(restriction).filter(facet -> facet.hasAttribute("value")).forEach(facet -> {
                 String value = facet.getAttribute("value");
                 switch (facet.getLocalName()) {
-                    case "enumeration" -> schema.withArrayProperty("enum").add(enumerationValue(schema.path("type").asText(), value));
+                    case "enumeration" -> {
+                        JsonNode enumerated = enumerationValue(enumerationType, value);
+                        schema.withArrayProperty("enum").add(enumerated);
+                        if ("number".equals(enumerationType) && enumerated.isTextual()) {
+                            schema.remove("type");
+                        }
+                    }
                     case "pattern" -> schema.put("pattern", value);
                     case "minLength", "maxLength" -> numericFacet(schema, facet.getLocalName(), value);
                     case "minInclusive" -> numericFacet(schema, "minimum", value);
@@ -446,7 +468,10 @@ final class WsdlBodySchemas {
     private static JsonNode enumerationValue(String type, String value) {
         return switch (type) {
             case "integer" -> JSON.numberNode(new BigInteger(value.trim()));
-            case "number" -> JSON.numberNode(new BigDecimal(value.trim()));
+            case "number" -> switch (value.trim()) {
+                case "INF", "-INF", "NaN" -> JSON.textNode(value.trim());
+                default -> JSON.numberNode(new BigDecimal(value.trim()));
+            };
             case "boolean" -> JSON.booleanNode("true".equals(value.trim()) || "1".equals(value.trim()));
             default -> JSON.textNode(value);
         };

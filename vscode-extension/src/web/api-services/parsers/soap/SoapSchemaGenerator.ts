@@ -559,6 +559,7 @@ export class SoapSchemaGenerator {
         ? this.resolveQualifiedName(restriction, baseAttr, context.namespace)
         : undefined;
       const schema = this.restrictionBase(baseType, context);
+      const enumerationType = schema.type;
 
       this.forEachChildElement(restriction, (facet) => {
         if (facet.namespaceURI !== XML_SCHEMA_NS) {
@@ -569,15 +570,20 @@ export class SoapSchemaGenerator {
           return;
         }
         switch (facet.localName) {
-          case "enumeration":
-            if (value !== undefined) {
+          case "enumeration": {
+            const lexical = value.trim();
+            if (enumerationType === "number" && ["INF", "-INF", "NaN"].includes(lexical)) {
+              (schema.enum ??= []).push(lexical);
+              delete schema.type;
+            } else {
               (schema.enum ??= []).push(
-                schema.type === "integer" || schema.type === "number"
-                  ? Number(value.trim())
-                  : schema.type === "boolean" ? ["1", "true"].includes(value.trim()) : value,
+                enumerationType === "integer" || enumerationType === "number"
+                  ? Number(lexical)
+                  : enumerationType === "boolean" ? ["1", "true"].includes(lexical) : value,
               );
             }
             break;
+          }
           case "pattern":
             schema.pattern = value;
             break;

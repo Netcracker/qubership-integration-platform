@@ -67,8 +67,16 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
+        return parseSource(sources.stream().findFirst().orElse(null));
+    }
+
+    public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
+        return parseSource(selectRoot(sources));
+    }
+
+    private ParsedSystemModel parseSource(SpecificationSource source) {
         try {
-            List<ParsedOperation> operationList = getParsedOperations(parseDocument(sources));
+            List<ParsedOperation> operationList = getParsedOperations(parseDocument(source == null ? "" : source.getSource()));
             return ParsedSystemModelImpl.builder()
                     .operations(operationList)
                     .build();
@@ -77,14 +85,9 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         }
     }
 
-    private Document parseDocument(Collection<SpecificationSource> sources) {
-        String specificationText = sources.stream()
-                .filter(SpecificationSource::isMainSource)
-                .findFirst()
-                .or(() -> sources.stream().findFirst())
-                .map(SpecificationSource::getSource)
-                .orElse("");
-        return parseDocument(specificationText);
+    private static SpecificationSource selectRoot(Collection<SpecificationSource> sources) {
+        return sources.stream().filter(SpecificationSource::isMainSource).findFirst()
+                .or(() -> sources.stream().findFirst()).orElse(null);
     }
 
     private Document parseDocument(String specificationText) {
@@ -94,19 +97,27 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     }
 
     public boolean hasHistoricalOperation(Collection<SpecificationSource> sources, String method, String name, String sdl) {
-        if (!QUERY_NAME.equals(method) && !MUTATION_NAME.equals(method)) {
-            return false;
-        }
-        FieldDefinition saved = readField(sdl);
-        if (saved == null || !saved.getName().equals(name)) {
-            return false;
-        }
-        String signature = AstPrinter.printAst(saved);
-        return parseDocument(sources).getDefinitionsOfType(ObjectTypeDefinition.class).stream()
-                .filter(definition -> method.equalsIgnoreCase(definition.getName()))
-                .flatMap(definition -> definition.getFieldDefinitions().stream())
-                .anyMatch(field -> field.getName().equals(name)
-                        && AstPrinter.printAst(field).equals(signature));
+        return historicalFields(sources).test(method, name, sdl);
+    }
+
+    public HistoricalFields historicalFields(Collection<SpecificationSource> sources) {
+        var root = selectRoot(sources);
+        var fields = parseDocument(root == null ? "" : root.getSource()).getDefinitionsOfType(ObjectTypeDefinition.class).stream()
+                .filter(definition -> QUERY_NAME.equalsIgnoreCase(definition.getName())
+                        || MUTATION_NAME.equalsIgnoreCase(definition.getName()))
+                .collect(Collectors.groupingBy(definition -> definition.getName().toLowerCase(Locale.ROOT),
+                        Collectors.flatMapping(definition -> definition.getFieldDefinitions().stream()
+                                .map(AstPrinter::printAst), Collectors.toSet())));
+        return (method, name, sdl) -> {
+            FieldDefinition saved = readField(sdl);
+            return saved != null && saved.getName().equals(name)
+                    && fields.getOrDefault(method, Set.of()).contains(AstPrinter.printAst(saved));
+        };
+    }
+
+    @FunctionalInterface
+    public interface HistoricalFields {
+        boolean test(String method, String name, String sdl);
     }
 
     public boolean sameField(String first, String second) {

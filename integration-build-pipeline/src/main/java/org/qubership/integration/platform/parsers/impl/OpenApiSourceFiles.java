@@ -3,6 +3,7 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.core.JsonPointer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.swagger.parser.util.DeserializationUtils;
 import io.swagger.v3.oas.models.Components;
@@ -57,7 +58,7 @@ final class OpenApiSourceFiles {
     private static final Set<String> VALUE_FIELDS = Set.of("example", "value", "default", "const", "enum");
     private static final Set<String> NAMED_OBJECTS = Set.of(
             "callbacks", "content", "definitions", "$defs", "dependentSchemas", "encoding", EXAMPLES,
-            "headers", "links", "parameters", "patternProperties", "properties",
+            "headers", "parameters", "patternProperties", "properties",
             "requestBodies", "responses", "schemas", "securityDefinitions", "securitySchemes", "variables");
     private static final Set<String> SCHEMA_MAPS = Set.of(
             "schemas", "definitions", "$defs", "dependentSchemas", "patternProperties", "properties");
@@ -139,7 +140,10 @@ final class OpenApiSourceFiles {
                 : isolateInheritedParameters(specification, mainPath, scan, externalPathItems.keySet());
         Path directory = Files.createTempDirectory("openapi-");
         try {
-            boolean scopedSchemaResolution = hasConflictingSchemaReferences(scan.schemaReferenceLocations(), directory);
+            Map<URI, JsonNode> resolutionSources = new LinkedHashMap<>();
+            scan.scopedSourcePaths().forEach((node, source) ->
+                    node.put("$ref", directory.resolve(source.document()).toUri().toASCIIString()
+                            + source.fragment()));
             for (Map.Entry<Path, JsonNode> entry : scan.documents().entrySet()) {
                 Path path = entry.getKey();
                 Path file = directory.resolve(path);
@@ -157,15 +161,31 @@ final class OpenApiSourceFiles {
                 boolean changed = projected != document || !inactiveReferences.isEmpty() || composed
                         || scan.rewrittenDocuments().contains(path)
                         || path.equals(mainPath) && (pathsMerged || booleanSchemasNormalized);
-                String original = path.equals(mainPath) ? parseableText : available.get(path);
-                Files.writeString(file, changed ? projected.toString() : original);
+                if (supportsReferenceSiblings) {
+                    resolutionSources.put(file.toUri(), projected);
+                    Map<URI, JsonPointer> locations = new HashMap<>(schemaResourceLocations(projected));
+                    locations.putAll(scan.schemaResources().getOrDefault(path, Map.of()));
+                    locations.forEach((base, pointer) -> {
+                        JsonNode resource = projected.at(pointer);
+                        if (!resource.isMissingNode()) {
+                            resolutionSources.putIfAbsent(file.toUri().resolve(base).normalize(), resource);
+                        }
+                    });
+                } else {
+                    String original = path.equals(mainPath) ? parseableText : available.get(path);
+                    Files.writeString(file, changed ? projected.toString() : original);
+                }
             }
             ParseOptions options = new ParseOptions();
-            options.setResolve(!scopedSchemaResolution);
-            String location = directory.resolve(mainPath).toString().replace('\\', '/');
-            SwaggerParseResult parsed = parser.readLocation(location, null, options);
-            if (scopedSchemaResolution) {
-                OpenApi31SourceDereferencer.resolve(parsed, location, options);
+            Path location = directory.resolve(mainPath);
+            SwaggerParseResult parsed;
+            if (supportsReferenceSiblings) {
+                URI rootLocation = location.toUri();
+                parsed = parser.readContents(resolutionSources.get(rootLocation).toString(), null, options);
+                OpenApi31SourceDereferencer.resolve(parsed, rootLocation, options, resolutionSources);
+            } else {
+                options.setResolve(true);
+                parsed = parser.readLocation(location.toString().replace('\\', '/'), null, options);
             }
             OpenAPI api = parsed.getOpenAPI();
             mergeExternalPathItems(api, externalPathItems);
@@ -527,12 +547,14 @@ final class OpenApiSourceFiles {
 
     private static boolean isLiteralField(NodeKind kind, String name, JsonNode value, boolean swagger) {
         return !kind.isMap() && (name.startsWith("x-") || VALUE_FIELDS.contains(name)
+                || kind == NodeKind.LINK && ("parameters".equals(name) || "requestBody".equals(name))
                 || EXAMPLES.equals(name) && (swagger || value.isArray()));
     }
 
     private static Map<URI, JsonPointer> schemaResourceLocations(JsonNode document) {
         Map<URI, JsonPointer> locations = new HashMap<>();
-        findReferences(document, false, NodeKind.OBJECT, null, null, null, locations, JsonPointer.empty());
+        NodeKind rootKind = document.has("openapi") || document.has("swagger") ? NodeKind.OBJECT : NodeKind.SCHEMA;
+        findReferences(document, false, rootKind, null, null, null, locations, JsonPointer.empty());
         return locations;
     }
 
@@ -596,10 +618,10 @@ final class OpenApiSourceFiles {
     }
 
     private enum NodeKind {
-        OBJECT, NAMED_MAP, SCHEMA, SCHEMA_MAP, EXAMPLE, EXAMPLE_MAP, PATH_ITEM, PATH_MAP;
+        OBJECT, NAMED_MAP, SCHEMA, SCHEMA_MAP, EXAMPLE, EXAMPLE_MAP, PATH_ITEM, PATH_MAP, LINK, LINK_MAP;
 
         boolean isMap() {
-            return this == NAMED_MAP || this == SCHEMA_MAP || this == EXAMPLE_MAP || this == PATH_MAP;
+            return this == NAMED_MAP || this == SCHEMA_MAP || this == EXAMPLE_MAP || this == PATH_MAP || this == LINK_MAP;
         }
 
         NodeKind child(String name) {
@@ -608,6 +630,7 @@ final class OpenApiSourceFiles {
                 case SCHEMA_MAP -> SCHEMA;
                 case EXAMPLE_MAP, EXAMPLE -> EXAMPLE;
                 case PATH_MAP -> PATH_ITEM;
+                case LINK_MAP -> LINK;
                 default -> {
                     if ("schema".equals(name) || this == SCHEMA && SUBSCHEMAS.contains(name)) {
                         yield SCHEMA;
@@ -620,6 +643,9 @@ final class OpenApiSourceFiles {
                     }
                     if (PATH_MAPS.contains(name)) {
                         yield PATH_MAP;
+                    }
+                    if ("links".equals(name)) {
+                        yield LINK_MAP;
                     }
                     yield NAMED_OBJECTS.contains(name) ? NAMED_MAP : OBJECT;
                 }
@@ -686,12 +712,12 @@ final class OpenApiSourceFiles {
         Map<Path, JsonNode> documents = new LinkedHashMap<>();
         documents.put(mainPath, root);
         Map<Path, Map<URI, JsonPointer>> schemaResources = new HashMap<>();
+        Map<ObjectNode, ScopedSource> scopedSourcePaths = new IdentityHashMap<>();
         Set<ReferenceTarget> fragments = new HashSet<>();
         Map<Path, Set<String>> webhooks = new HashMap<>();
         Map<Path, List<Reference>> schemaReferences = new HashMap<>();
         Map<ObjectNode, PathItemTarget> pathItems = new IdentityHashMap<>();
         Map<ObjectNode, String> aliases = new IdentityHashMap<>();
-        List<DocumentReference> schemaReferenceLocations = new ArrayList<>();
         Set<Path> rewrittenDocuments = new HashSet<>();
         Set<ObjectNode> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<ObjectNode> unresolvedExamples = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -705,9 +731,6 @@ final class OpenApiSourceFiles {
             DocumentReference next = pending.remove();
             Path path = next.document();
             Reference current = next.reference();
-            if (!discoveringRoot && openApi31 && current.kind() == NodeKind.SCHEMA) {
-                schemaReferenceLocations.add(next);
-            }
             // Fragment references inside a JSON Schema resource use that resource's root.
             if (current.isScopedFragment()) {
                 continue;
@@ -793,6 +816,25 @@ final class OpenApiSourceFiles {
             String pointer = uri.getFragment();
             JsonPointer fragment = pointer != null && pointer.startsWith("/") ? JsonPointer.compile(pointer) : null;
             JsonNode referencedNode = fragment == null ? document : document.at(fragment);
+            if (!discoveringRoot && openApi31 && current.kind() == NodeKind.SCHEMA && referencedNode.isBoolean()) {
+                ObjectNode normalized = JsonNodeFactory.instance.objectNode();
+                if (!referencedNode.booleanValue()) {
+                    normalized.putObject("not");
+                }
+                if (fragment == null || fragment.matches()) {
+                    documents.put(target, normalized);
+                    document = normalized;
+                } else {
+                    JsonNode parent = document.at(fragment.head());
+                    if (parent instanceof ObjectNode object) {
+                        object.set(fragment.last().getMatchingProperty(), normalized);
+                    } else if (parent instanceof ArrayNode array) {
+                        array.set(fragment.last().getMatchingIndex(), normalized);
+                    }
+                }
+                referencedNode = normalized;
+                rewrittenDocuments.add(target);
+            }
             if (referencedNode.isMissingNode() || referencedNode.isNull()) {
                 if (discoveringRoot) {
                     continue;
@@ -805,6 +847,11 @@ final class OpenApiSourceFiles {
             }
             reachable.add(current.node());
             external |= !local;
+            if (!discoveringRoot && openApi31 && !local && current.kind() == NodeKind.SCHEMA
+                    && current.resourceBase() != null) {
+                String suffix = uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
+                scopedSourcePaths.put(current.node(), new ScopedSource(target, suffix));
+            }
             if (!discoveringRoot && current.kind() == NodeKind.PATH_ITEM && referencedNode instanceof ObjectNode item) {
                 pathItems.put(current.node(), new PathItemTarget(target, pointer, item));
             }
@@ -833,30 +880,8 @@ final class OpenApiSourceFiles {
         }
         // The Swagger resolver can retain a local alias as an invalid reference after bundling.
         aliases.forEach((node, target) -> node.put("$ref", target));
-        return new ReferenceScan(external, documents, webhooks, schemaReferences, schemaReferenceLocations,
-                reachable, unresolvedExamples, rewrittenDocuments, pathItems);
-    }
-
-    private static boolean hasConflictingSchemaReferences(List<DocumentReference> references, Path directory) {
-        Map<String, URI> targets = new HashMap<>();
-        for (DocumentReference source : references) {
-            Reference ref = source.reference();
-            String value = ref.node().path("$ref").asText();
-            URI uri = URI.create(value);
-            if (uri.isAbsolute() || uri.getAuthority() != null || uri.getPath().startsWith("/")) {
-                continue;
-            }
-            URI base = directory.resolve(source.document()).toUri();
-            if (ref.resourceBase() != null) {
-                base = base.resolve(ref.resourceBase());
-            }
-            URI target = base.resolve(uri).normalize();
-            URI previous = targets.putIfAbsent(value, target);
-            if (previous != null && !previous.equals(target)) {
-                return true;
-            }
-        }
-        return false;
+        return new ReferenceScan(external, documents, webhooks, schemaReferences,
+                reachable, unresolvedExamples, rewrittenDocuments, pathItems, schemaResources, scopedSourcePaths);
     }
 
     private static URI enclosingSchemaBase(JsonNode document, JsonPointer fragment) {
@@ -889,9 +914,13 @@ final class OpenApiSourceFiles {
 
     private record ReferenceScan(
             boolean hasExternalReferences, Map<Path, JsonNode> documents, Map<Path, Set<String>> webhooks,
-            Map<Path, List<Reference>> schemaReferences, List<DocumentReference> schemaReferenceLocations,
+            Map<Path, List<Reference>> schemaReferences,
             Set<ObjectNode> reachable, Set<ObjectNode> unresolvedExamples,
-            Set<Path> rewrittenDocuments, Map<ObjectNode, PathItemTarget> pathItems) {
+            Set<Path> rewrittenDocuments, Map<ObjectNode, PathItemTarget> pathItems,
+            Map<Path, Map<URI, JsonPointer>> schemaResources, Map<ObjectNode, ScopedSource> scopedSourcePaths) {
+    }
+
+    private record ScopedSource(Path document, String fragment) {
     }
 
     private record PathItemTarget(Path document, String pointer, ObjectNode item) {

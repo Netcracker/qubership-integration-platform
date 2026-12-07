@@ -180,13 +180,20 @@ const AddSpecificationModal: React.FC<Props> = ({
     input.type = "file";
     input.setAttribute("webkitdirectory", "");
     input.addEventListener("change", () => {
-      const selectedFiles = Array.from(input.files ?? [])
+      const filesInFolder = Array.from(input.files ?? []);
+      const selectedFiles = filesInFolder
         .filter((file) =>
           supportedExtensions.some((extension) =>
             file.name.toLowerCase().endsWith(extension),
           ),
         )
         .map((file) => Object.assign(file, { uid: crypto.randomUUID() }));
+      if (filesInFolder.length && !selectedFiles.length) {
+        message.warning(
+          "This folder contains no supported specification files. Select a folder with a supported file type.",
+        );
+        return;
+      }
       handleFilesChange(selectedFiles);
     });
     input.click();

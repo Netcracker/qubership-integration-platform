@@ -61,7 +61,8 @@ import static org.qubership.integration.platform.io.readers.migrations.system.V1
 @Slf4j
 public class ServiceSerializer {
 
-    private static final String RESTORE_SOURCE = "Restore the API sources and retry, or export only unaffected API versions.";
+    private static final String RESTORE_SOURCE = "Restore the API sources and retry. To export selected versions, pass their IDs in usedSystemModelIds to "
+            + "/api/v1/cip/systems-catalog/export/system when CIP_EXPORT_REMOVE_UNUSED_SPECS=true.";
     private static final String RETRY_IN_CURRENT_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=false and retry.";
     private static final String OPERATIONS = "operations";
     private static final String SPECIFICATION_SOURCES = "specificationSources";
@@ -102,6 +103,7 @@ public class ServiceSerializer {
             throw new ServiceFormatException(system.getId(), "The service ID cannot be used as a legacy filename", RETRY_IN_CURRENT_FORMAT);
         }
         Map<String, String> resources = new HashMap<>();
+        Map<String, String> sourceOwners = new HashMap<>();
         List<ObjectNode> groups = new ArrayList<>();
         List<ObjectNode> versions = new ArrayList<>();
         for (SpecificationGroup group : system.getSpecificationGroups()) {
@@ -112,7 +114,7 @@ public class ServiceSerializer {
             }
             groups.add(yamlMapper.valueToTree(specificationGroupDtoMapper.toExternalEntity(group)));
             for (SystemModel model : selected) {
-                versions.add(prepareVersion(model, legacy, resources));
+                versions.add(prepareVersion(model, legacy, resources, sourceOwners));
             }
         }
 
@@ -133,7 +135,8 @@ public class ServiceSerializer {
         return exported.getSpecificationGroups().getFirst().getSpecifications().getFirst();
     }
 
-    private ObjectNode prepareVersion(SystemModel model, boolean legacy, Map<String, String> resources) {
+    private ObjectNode prepareVersion(
+            SystemModel model, boolean legacy, Map<String, String> resources, Map<String, String> sourceOwners) {
         ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
         if (!legacy && model.isApi() && model.getSpecificationSources().isEmpty()) {
             SpecificationGroup group = model.getSpecificationGroup();
@@ -142,6 +145,11 @@ public class ServiceSerializer {
         }
         if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
                 && hasSources(model)) {
+            if (model.getSpecificationSources().stream().filter(SpecificationSource::isMainSource).count() > 1) {
+                SpecificationGroup group = model.getSpecificationGroup();
+                throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                        "Cannot identify one WSDL root among multiple main sources", RETRY_IN_LEGACY_FORMAT);
+            }
             restoreWsdlBindings(node, model);
         }
         for (SpecificationSource source : model.getSpecificationSources()) {
@@ -159,8 +167,13 @@ public class ServiceSerializer {
             String path = sourcePath(ExportImportUtils.getFullSpecificationFileName(source), legacy);
             String previous = resources.putIfAbsent(path, source.getSource());
             if (previous != null && !previous.equals(source.getSource())) {
-                throw new IllegalArgumentException("Different API sources use the same archive path '" + path + "'");
+                SpecificationGroup group = model.getSpecificationGroup();
+                throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                        "API versions " + sourceOwners.get(path) + " and " + model.getId()
+                                + " use different source files at '" + path + "'",
+                        "Give the source files distinct paths or export the versions separately.");
             }
+            sourceOwners.putIfAbsent(path, model.getId());
         }
         for (JsonNode resource : node.path(CONTENT).path(SPECIFICATION_SOURCES)) {
             ObjectNode source = (ObjectNode) resource;

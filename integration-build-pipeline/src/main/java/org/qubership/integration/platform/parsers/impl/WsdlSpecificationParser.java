@@ -86,7 +86,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.xml.namespace.QName;
 
-import static java.util.Objects.nonNull;
 
 /**
  * Parses a WSDL specification into a persistence-free system model.
@@ -154,7 +153,9 @@ public class WsdlSpecificationParser implements SpecificationParser {
         if (mainSource.getSource() == null) {
             throw missingWsdlSource(mainSource.getName());
         }
-        return parse(sources, mainSource, historical, storedSourcesOnly).systemModel();
+        ParsedSystemModel model = parse(sources, mainSource, historical, storedSourcesOnly).systemModel();
+        ((ParsedSystemModelImpl) model).setRootSourceName(mainSource.getName());
+        return model;
     }
 
     /**
@@ -192,7 +193,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
         try {
             WSDLParser parser = new WSDLParser();
-            parser.setResourceResolver(buildResourceResolver(sources, storedSourcesOnly));
+            List<SpecificationSource> dependencies = orderedSources(sources);
+            parser.setResourceResolver(buildResourceResolver(dependencies, storedSourcesOnly));
 
             WSDLParserContext wsdlParserContext = new WSDLParserContext();
             wsdlParserContext.setInput(new ByteArrayInputStream(mainSource.getSource().getBytes(StandardCharsets.UTF_8)));
@@ -200,7 +202,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
             Definitions definitions = parser.parse(wsdlParserContext);
             List<WsdlEndpoint> endpoints = collectSOAEndpoints(definitions);
             ParsedSystemModel systemModel = toSystemModel(
-                    generateSOAOperationsList(definitions, new WsdlBodySchemas(sources, mainSource), historical), endpoints);
+                    generateSOAOperationsList(definitions, new WsdlBodySchemas(sources, mainSource, location -> resolveSource(location, dependencies).orElse(null)), historical), endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WrongGrammarException e) {
             String location = Arrays.stream(e.getLocation().toString().split("\n")).filter(StringUtils::isNotBlank)
@@ -355,13 +357,18 @@ public class WsdlSpecificationParser implements SpecificationParser {
         };
     }
 
-    private Optional<SpecificationSource> resolveSource(String location, Collection<SpecificationSource> sources) {
-        return sources.stream()
-                .filter(source -> source.getSource() != null)
-                .sorted(Comparator.comparing((SpecificationSource source) ->
-                        Optional.ofNullable(source.getName()).map(String::length).orElse(0)).reversed())
-                .filter(source -> nonNull(source.getName()) && location.endsWith(source.getName()))
-                .findFirst();
+    private static List<SpecificationSource> orderedSources(Collection<SpecificationSource> sources) {
+        return sources.stream().filter(source -> source.getSource() != null && source.getName() != null)
+                .sorted(Comparator.comparingInt((SpecificationSource source) -> source.getName().length()).reversed())
+                .toList();
+    }
+
+    private static Optional<SpecificationSource> resolveSource(String location, Collection<SpecificationSource> sources) {
+        String path = location.replace('\\', '/');
+        return sources.stream().filter(source -> {
+            String name = source.getName().replace('\\', '/');
+            return path.equals(name) || path.endsWith("/" + name);
+        }).findFirst();
     }
 
     private static SpecificationParserException missingWsdlSource(String name) {

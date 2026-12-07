@@ -93,6 +93,11 @@ public class SystemModelService extends SystemModelBaseService {
     }
 
     public void checkApiOwnershipAfterDeletes(Collection<String> apiIds, String groupId, ImportDeletions deletions) {
+        checkApiOwnershipAfterDeletes(apiIds, groupId, deletions, new HashMap<>());
+    }
+
+    public void checkApiOwnershipAfterDeletes(
+            Collection<String> apiIds, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
         for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
             SpecificationGroup owner = model.getSpecificationGroup();
             if (owner.getId().equals(groupId)) {
@@ -100,7 +105,8 @@ public class SystemModelService extends SystemModelBaseService {
             }
             String serviceId = owner.getSystem().getId();
             if (deletions.services().contains(serviceId)
-                    && !elementHelperService.isSystemUsedByElement(serviceId, deletions.chains())) {
+                    && removableServices.computeIfAbsent(serviceId,
+                            id -> !elementHelperService.isSystemUsedByElement(id, deletions.chains()))) {
                 continue;
             }
             if (canDeleteVersion(model, deletions)) {

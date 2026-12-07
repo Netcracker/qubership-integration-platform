@@ -190,12 +190,7 @@ export class SpecificationGroupService {
     const existing = groups.find(({ document }) => document.id === group.id);
     if (!existing) {
       const uri = await this.writeNewGroup(serviceFile, systemId, group);
-      try {
-        await saveProtocol();
-      } catch (error) {
-        await fileApi.deleteFile(uri);
-        throw error;
-      }
+      await saveProtocolWithRollback(saveProtocol, uri, () => fileApi.deleteFile(uri));
       return;
     }
 
@@ -208,9 +203,7 @@ export class SpecificationGroupService {
       added = group.specifications.map(({ id }) => id).filter((id) => !current.includes(id));
       document.content.apis = [...current, ...added];
     });
-    try {
-      await saveProtocol();
-    } catch (error) {
+    await saveProtocolWithRollback(saveProtocol, existing.uri, async () => {
       await writeYamlChanges(existing.uri, (document) => {
         const keep = (document.content.apis ?? []).filter((id: string) => !added.includes(id));
         if (keep.length || hadMemberships) {
@@ -219,8 +212,7 @@ export class SpecificationGroupService {
           delete document.content.apis;
         }
       });
-      throw error;
-    }
+    });
   }
 
   private async writeNewGroup(serviceFile: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
@@ -244,6 +236,23 @@ export class SpecificationGroupService {
   }
 }
 
+
+export class ImportGroupRollbackError extends Error {}
+
+async function saveProtocolWithRollback(save: () => Promise<void>, path: Uri, rollback: () => Promise<void>) {
+  try {
+    await save();
+  } catch (error) {
+    try {
+      await rollback();
+    } catch (rollbackError) {
+      console.error(`Cannot restore API group "${path.path}" after import failed`, rollbackError);
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new ImportGroupRollbackError(`${reason}. Restore the API group file "${path.path}" before retrying.`);
+    }
+    throw error;
+  }
+}
 
 function availableId(candidate: string, isUsed: (id: string) => boolean): string {
   let id = candidate;

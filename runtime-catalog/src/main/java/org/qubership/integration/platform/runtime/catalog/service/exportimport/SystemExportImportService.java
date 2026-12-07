@@ -25,6 +25,7 @@ import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader.UnreadableServiceDocumentException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServicesNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportSystemsAndInstructionsResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.IgnoreResult;
@@ -378,8 +379,9 @@ public class SystemExportImportService {
                 requestedDeletes(instructions, ImportEntityType.SPECIFICATION),
                 requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP),
                 requestedDeletes(instructions, ImportEntityType.SERVICE));
+        Map<String, Boolean> removableServices = new HashMap<>();
         BiConsumer<Collection<String>, String> checkOwnership = deletions.affectsOwners()
-                ? (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletions)
+                ? (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletions, removableServices)
                 : systemModelService::checkApiOwnership;
         ImportSystemResult error = validateApiOwnership(files, included, selected, checkOwnership);
         if (error != null) {
@@ -414,6 +416,9 @@ public class SystemExportImportService {
                     apiIdsByGroup.computeIfAbsent(groupId, key -> new ArrayList<>()).add(apiId);
                 });
                 apiIdsByGroup.forEach((groupId, apiIds) -> checkOwnership.accept(apiIds, groupId));
+            } catch (UnreadableServiceDocumentException e) {
+                // The individual service import reports its read failure.
+                log.debug("Cannot check API ownership in " + file.getName(), e);
             } catch (ApiOwnershipException e) {
                 return ImportSystemResult.builder()
                         .id(serviceId)
@@ -514,7 +519,8 @@ public class SystemExportImportService {
             });
         } catch (Exception e) {
             result = ImportSystemResult.builder()
-                    .id(baseSystemOptional.map(IntegrationSystem::getId).orElse(null))
+                    .id(baseSystemOptional.map(IntegrationSystem::getId).orElseGet(() ->
+                            mainServiceFile.getName() == null ? null : extractSystemIdFromFileName(mainServiceFile)))
                     .name(baseSystemOptional.map(IntegrationSystem::getName).orElse(""))
                     .status(ImportSystemStatus.ERROR)
                     .message(e.getMessage())

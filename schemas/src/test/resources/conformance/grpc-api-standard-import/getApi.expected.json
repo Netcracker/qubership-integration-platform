@@ -13,10 +13,31 @@
     "mediaType": "application/json",
     "responseStatus": "200",
     "accepted": [
-      { "name": "registry", "options": [{ "name": "format", "value": { "value": "AQI=" } }] }
+      {
+        "name": "registry",
+        "options": [
+          {
+            "name": "format",
+            "value": {
+              "value": "AQI=",
+              "@type": "type.googleapis.com/google.protobuf.BytesValue"
+            }
+          }
+        ]
+      }
     ],
     "rejected": [
-      { "name": "registry", "options": [{ "name": "format", "value": { "value": 5 } }] }
+      {
+        "name": "registry",
+        "options": [
+          {
+            "name": "format",
+            "value": {
+              "value": 5
+            }
+          }
+        ]
+      }
     ]
   }
 }

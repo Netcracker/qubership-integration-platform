@@ -8,10 +8,9 @@ export class OpenApiSpecificationParser {
   private static readonly OPENAPI_31_FALLBACK_VERSION = "3.1.0";
 
   /**
-   * Parse OpenAPI/Swagger content and extract operations.
-   *
-   * Optional warnings sink collects non-fatal import notices (e.g. the
-   * OpenAPI 3.2 bridge) so the import flow can surface them to the user.
+   * Returns an OpenAPI or Swagger document with references bundled from the supplied sources.
+   * Paths in the document list and the root path share the API source directory. When supplied,
+   * the operation limits which operation references the bundler follows.
    */
   static async parseOpenApiContent(
     content: string,

@@ -1,7 +1,8 @@
-import { deleteService } from "../../../src/web/response/serviceApiModify";
+import { deleteService, deleteSpecificationGroup, deleteSpecificationModel } from "../../../src/web/response/serviceApiModify";
 import { FileCacheService } from "../../../src/web/services/FileCacheService";
-import { resetWorkspace, seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
+import { resetWorkspace, seedWorkspace, workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import { bindFileApi } from "../../fake-vscode/fileApi";
+import { postImportGroup, serializedFile } from "../../helpers/importHarness";
 
 beforeEach(() => {
   resetWorkspace();
@@ -22,4 +23,78 @@ it("leaves all files intact when Delete Service encounters a saved API reference
   const original = workspaceTree();
   await expect(deleteService(workspaceUri(servicePath))).rejects.toThrow('Service "Example" is used by chain "Read"');
   expect(workspaceTree()).toEqual(original);
+});
+
+
+it("preserves an API version called by a chain with a historical filename", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: {}",
+    "services/example/group.api-group.cip.yaml": "id: group\ncontent: { parentId: example, apis: [v1] }",
+    "services/example/v1.api.cip.yaml": "id: v1\ncontent: { operations: [{ id: read }] }",
+    "chains/read.chain.qip.yaml": "id: read-chain\nname: Read\ncontent: { elements: [{ properties: { integrationSpecificationId: v1 } }] }",
+  });
+  const original = workspaceTree();
+  await expect(deleteSpecificationModel(workspaceUri(service), "v1", true)).rejects.toThrow("read-chain");
+  expect(workspaceTree()).toEqual(original);
+});
+
+
+it("keeps a version with its group when group deletion overlaps a version import", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL }",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [] }",
+  });
+  const adapter = bindFileApi();
+  let unread: () => void = () => {};
+  let resume: () => void = () => {};
+  const reached = new Promise<void>((resolve) => { unread = resolve; });
+  const release = new Promise<void>((resolve) => { resume = resolve; });
+  const scan = jest.spyOn(adapter, "findAndBuildChainsRecursively").mockImplementationOnce(async () => {
+    unread();
+    await release;
+  });
+  try {
+    const deletion = deleteSpecificationGroup(workspaceUri(service), "group", true);
+    await reached;
+    const importing = postImportGroup(workspaceUri(service), {
+      systemId: "example", name: "Group", files: [serializedFile("orders.json", JSON.stringify({
+        openapi: "3.1.0", info: { title: "Orders", version: "2.0.0" },
+        paths: { "/orders": { get: { operationId: "read", responses: { "204": { description: "OK" } } } } },
+      }))],
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    resume();
+    await deletion;
+    expect((await importing).errorMessage).toBeUndefined();
+    const files = workspaceTree();
+    expect(files["services/example/example-Group.api-group.cip.yaml"]).toContain("example-Group-2.0.0");
+    expect(files["services/example/example-Group-2.0.0.api.cip.yaml"]).toBeDefined();
+  } finally {
+    resume();
+    scan.mockRestore();
+  }
+});
+
+it("preserves a version when the file that could own it cannot be read", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: {}",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [v1] }",
+    "services/example/v1.api.cip.yaml": "id: v1\ncontent: { operations: [] }",
+  });
+  const before = workspaceTree();
+  const readFile = workspace.fs.readFile.bind(workspace.fs);
+  const read = jest.spyOn(workspace.fs, "readFile").mockImplementation((uri) =>
+    uri.path === workspaceUri(group).path ? Promise.reject(new Error("Cannot open file")) : readFile(uri),
+  );
+  try {
+    await expect(deleteSpecificationModel(workspaceUri(service), "v1", true)).rejects.toThrow("Cannot open file");
+    expect(workspaceTree()).toEqual(before);
+  } finally {
+    read.mockRestore();
+  }
 });

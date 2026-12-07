@@ -36,6 +36,9 @@ Implemented services, including the services selected for a chain or project exp
 | `false` (default) | Writes typed service, API group, and API documents. Each exported API ID appears in exactly one group's `content.apis`. |
 | `true` | Writes the service, groups, versions, and resources in the layout Runtime Catalog 1.8.0 reads. Version documents carry `parentId` and the operation schemas available at export. |
 
+`CIP_EXPORT_LEGACY_RESOURCE_NAMES=true` selects legacy chain script and mapper filenames independently of the
+service archive format. The default uses current chain resource names in both service archive modes.
+
 For an API in the current format, legacy export needs readable source files to calculate its operation schemas.
 For a historical version, legacy export keeps its stored schemas, including an explicit empty schema.
 

@@ -427,7 +427,7 @@ class ServiceDeserializerTest {
         first.setArchiveFilePath("shared/types.xsd");
         second.setArchiveFilePath("shared/types.xsd");
 
-        assertThatThrownBy(() -> serializer.serialize(model)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> serializer.serialize(model)).isInstanceOf(ServiceFormatException.class)
                 .hasMessageContaining("shared/types.xsd");
         second.setSource(first.getSource());
         assertEquals(1, serializer.serialize(model).getSpecificationSources().size());

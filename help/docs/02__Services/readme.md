@@ -102,6 +102,9 @@ requires UTF-8 XML source files and service IDs that fit in legacy filenames. If
 export, use the default format to keep the original source files and IDs. Open that archive in a current
 catalog or in VS Code.
 
+The catalog can export one transport per service. When appending an AsyncAPI version in VS Code, choose a
+service with the same transport, such as Kafka or AMQP.
+
 Imports accept legacy, current, and mixed service archives in both modes.
 
 ### Fixing API ownership in VS Code

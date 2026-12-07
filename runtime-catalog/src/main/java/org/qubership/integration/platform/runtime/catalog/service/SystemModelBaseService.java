@@ -40,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -162,7 +163,16 @@ public class SystemModelBaseService {
         if (isNull(model)) {
             return;
         }
-        byte[] data = generateJar(model);
+        attachCompiledLibrary(model, generateJar(model));
+    }
+
+    public byte[] compileGrpcLibrary(Collection<SpecificationSource> sources) {
+        IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
+        var group = SpecificationGroup.builder().system(system).build();
+        return generateJar(SystemModel.builder().specificationGroup(group).specificationSources(List.copyOf(sources)).build());
+    }
+
+    public void attachCompiledLibrary(SystemModel model, byte[] data) {
         CompiledLibrary compiledLibrary = model.getCompiledLibrary();
         if (isNull(compiledLibrary)) {
             compiledLibrary = new CompiledLibrary();

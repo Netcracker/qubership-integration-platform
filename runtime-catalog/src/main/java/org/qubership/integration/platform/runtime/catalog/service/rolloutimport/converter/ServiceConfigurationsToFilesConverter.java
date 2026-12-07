@@ -15,7 +15,6 @@ import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimp
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
@@ -62,7 +61,7 @@ public class ServiceConfigurationsToFilesConverter {
             Map<String, RolloutImportConfigurationItem> specificationConfigs,
             Map<String, RolloutImportConfigurationItem> specGroupConfigs,
             Map<String, RolloutImportConfigurationItem> contextServiceConfigs,
-            Map<String, String> resources
+            Map<String, byte[]> resources
     ) throws JsonProcessingException {
         Map<Path, byte[]> files = new HashMap<>();
         convertServices(files, serviceConfigs, id -> generateMainSystemFileExportName(id, false));
@@ -133,7 +132,7 @@ public class ServiceConfigurationsToFilesConverter {
             Map<String, RolloutImportConfigurationItem> serviceConfigs,
             Map<String, RolloutImportConfigurationItem> specGroupConfigs,
             Map<String, RolloutImportConfigurationItem> specificationConfigs,
-            Map<String, String> resources
+            Map<String, byte[]> resources
     ) throws JsonProcessingException {
         Map<String, String> apiOwners = readApiOwners(specGroupConfigs);
         for (Map.Entry<String, RolloutImportConfigurationItem> specificationConfig : specificationConfigs.entrySet()) {
@@ -182,9 +181,9 @@ public class ServiceConfigurationsToFilesConverter {
                                 StringUtils.removeStart(specPath, RESOURCES_FOLDER_PREFIX))
                         : resolveServiceArchivePath(serviceDirectory, specPath);
                 String specFileName = target.getFileName().toString();
-                String resource = resources.getOrDefault(specPath, resources.get(specFileName));
+                byte[] resource = resources.getOrDefault(specPath, resources.get(specFileName));
                 if (resource != null) {
-                    files.put(target, resource.getBytes(StandardCharsets.UTF_8));
+                    files.put(target, resource);
                 } else {
                     log.error("Specification file name {} does not exist in package resources", specFileName);
                 }

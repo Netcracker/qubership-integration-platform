@@ -53,6 +53,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import yaml from "js-yaml";
+import JSZip from "jszip";
 import { SCHEMA_BASE_URL } from "../../registry/discriminators.js";
 import { readSpecificationFixture } from "../../fixtures/templating.js";
 import { validateDocument } from "../../fixtures/validate.js";
@@ -222,6 +223,83 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
       });
     } finally {
       if (chainId && await catalog.holds(`/v1/chains/${chainId}`)) await catalog.deleteChain(chainId);
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("rollout preserves the bytes of an encoded WSDL source", { tag: ["@v3"] }, async ({ catalog, run }) => {
+    const name = tokenized(run, "rollout-wsdl-bytes");
+    const { id } = await catalog.createSystem(name, "EXTERNAL");
+    const source = Buffer.from(conformanceFile("wsdl-hello-service", "source.input.wsdl")
+      .replace("UTF-8", "ISO-8859-1").replace("HelloService", "Hello\u00e9Service"), "latin1");
+    try {
+      const { operations: [operation] } = await catalog.awaitSpecificationImport(
+        await catalog.importSpecificationGroup(id, "Hello", { name: "hello.wsdl", buffer: source, mimeType: "text/xml" }),
+      );
+      const archive = await catalog.exportSystems([id]);
+      const paths = await entryNames(archive);
+      const prefix = `services/${id}/resources/`;
+      const resource = paths.find((path) => path.startsWith(prefix))!;
+      const configurationPaths = paths.filter((path) => path.endsWith(".cip.yaml"));
+      const configurations = await Promise.all(configurationPaths.map(async (path) =>
+        yaml.load(await entryText(archive, path)) as RolloutConfigurationItem,
+      ));
+      const request: RolloutImportRequest = { id: name, packageContent: {
+        name, configurations, resources: [{
+          name: resource.slice(prefix.length), encoded: true, resourceContent: source.toString("base64"),
+        }],
+      } };
+      const before = await catalog.operationInfo(operation.id);
+      await catalog.deleteSystem(id);
+      expect((await catalog.rolloutImport(name, request)).status()).toBe(202);
+      await expect.poll(() => catalog.holds(`/v1/systems/${id}`), { timeout: 30_000 }).toBe(true);
+      const reexported = await JSZip.loadAsync(await catalog.exportSystems([id]));
+      expect(await reexported.file(resource)?.async("nodebuffer")).toEqual(source);
+      expect(await catalog.operationInfo(operation.id)).toEqual(before);
+    } finally {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("imports a healthy service beside malformed service YAML", async ({ catalog, run }) => {
+    const healthy = randomUUID();
+    const broken = randomUUID();
+    const { service } = project(healthy, tokenized(run, "healthy-service"), run);
+    const archive = await zipOf([service, [`services/${broken}/${broken}.service.cip.yaml`, "content: ["]]);
+    try {
+      const response = await catalog.importArchive("/v1/import/system", archive);
+      expect(response.status(), await response.text()).toBe(207);
+      expect(await response.json()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: healthy, status: "CREATED" }),
+        expect.objectContaining({ id: broken, status: "ERROR" }),
+      ]));
+      expect(await catalog.holds(`/v1/systems/${healthy}`)).toBe(true);
+    } finally {
+      if (await catalog.holds(`/v1/systems/${healthy}`)) await catalog.deleteSystem(healthy);
+    }
+  });
+
+  test("export reports a conflict when imported versions share a source path", async ({ catalog, run }) => {
+    const id = randomUUID();
+    const fixture = project(id, tokenized(run, "shared-source-path"), run);
+    const path = "contracts/openapi.yaml";
+    try {
+      for (const [version, status] of [["1.0", "CREATED"], ["2.0", "UPDATED"]]) {
+        const entries: [string, string][] = fixture.api(version).map(([name, value]) => [
+          name.replace(fixture.sourcePath(version), path), value.replace(fixture.sourcePath(version), path),
+        ]);
+        const imported = await catalog.importArchive("/v1/import/system", await zipOf([
+          fixture.service, fixture.group(fixture.groupId, [version], "api-group"), ...entries,
+        ]));
+        expect(imported.status(), await imported.text()).toBe(200);
+        expect(await imported.json()).toEqual([expect.objectContaining({ id, status })]);
+      }
+      const response = await catalog.raw("get", `/v1/export/system?systemIds=${id}`);
+      expect(response.status(), await response.text()).toBe(409);
+      expect(await response.text()).toContain(path);
+      expect(await response.text()).toContain(fixture.apiId("1.0"));
+      expect(await response.text()).toContain(fixture.apiId("2.0"));
+    } finally {
       if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
     }
   });

@@ -390,7 +390,14 @@ public class IntegrationSystemReader {
             ObjectNode service = readObjectNode(systemFile);
             return V103ServiceFileMigration.readOwners(readServiceDocuments(systemFile, service, migrationsOf(service)));
         } catch (IOException | MigrationException e) {
-            throw new ApiOwnershipException("Cannot read API ownership in service " + systemId, e);
+            throw new UnreadableServiceDocumentException("Cannot read service " + systemId + " from "
+                    + systemFile.getName() + ". Correct the file and retry.", e);
+        }
+    }
+
+    public static final class UnreadableServiceDocumentException extends ApiOwnershipException {
+        public UnreadableServiceDocumentException(String message, Throwable cause) {
+            super(message, cause);
         }
     }
 
@@ -455,7 +462,7 @@ public class IntegrationSystemReader {
                 .toList();
         Map<GraphqlOperationKey, String> paths = new HashMap<>();
         try {
-            graphqlParser.parseSpecification(null, parserSources, ignored -> { }).getOperations().forEach(operation ->
+            graphqlParser.parseStoredSpecification(parserSources).getOperations().forEach(operation ->
                     paths.put(new GraphqlOperationKey(operation.getMethod(), operation.getName()), operation.getPath()));
         } catch (SpecificationParserException e) {
             // Report source failures when the operation is read.
@@ -598,15 +605,15 @@ public class IntegrationSystemReader {
             try {
                 yaml = Files.readString(file.toPath());
                 if (!(yamlMapper.readTree(yaml) instanceof ObjectNode parsed)) {
-                    throw new ApiOwnershipException("API document " + name + " must contain a YAML object. Correct the file and retry.");
+                    throw new UnreadableServiceDocumentException("API document " + name + " must contain a YAML object. Correct the file and retry.", null);
                 }
                 document = parsed;
             } catch (JsonProcessingException e) {
                 var location = e.getLocation();
                 String line = location != null && location.getLineNr() > 0 ? " at line " + location.getLineNr() : "";
-                throw new ApiOwnershipException("API document " + name + " contains invalid YAML" + line + ". Correct the file and retry.", e);
+                throw new UnreadableServiceDocumentException("API document " + name + " contains invalid YAML" + line + ". Correct the file and retry.", e);
             } catch (IOException e) {
-                throw new ApiOwnershipException("Cannot read API document " + name + ". Restore the file and retry.", e);
+                throw new UnreadableServiceDocumentException("Cannot read API document " + name + ". Restore the file and retry.", e);
             }
             DocumentKind effective = Stream.of(DocumentKind.values())
                     .filter(kind -> ServiceDocument.hasSchema(document, kind.schema))
@@ -620,7 +627,7 @@ public class IntegrationSystemReader {
             try {
                 preserveVersionSpelling(yaml, document, effective);
             } catch (IOException e) {
-                throw new ApiOwnershipException("Cannot read API fields in " + name + ": " + e.getMessage(), e);
+                throw new UnreadableServiceDocumentException("Cannot read API fields in " + name + ": " + e.getMessage(), e);
             }
             documents.add(new SiblingDocument(document, effective));
         }
@@ -629,8 +636,9 @@ public class IntegrationSystemReader {
 
     private ObjectNode readObjectNode(File file) throws IOException {
         JsonNode node = yamlMapper.readTree(file);
-        if (!node.isObject()) {
-            throw new RuntimeException("Expected object node but got " + node.getNodeType().name());
+        if (!(node instanceof ObjectNode)) {
+            throw new UnreadableServiceDocumentException("Service document " + file.getName()
+                    + " must contain a YAML object. Correct the file and retry.", null);
         }
         return (ObjectNode) node;
     }

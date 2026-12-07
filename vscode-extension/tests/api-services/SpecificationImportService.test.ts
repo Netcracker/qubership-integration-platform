@@ -30,7 +30,10 @@ jest.mock("../../src/web/response", () => ({
   validateAllowedSystemProtocol: mockValidateAllowedSystemProtocol,
 }));
 jest.mock("../../src/web/response/file/fileApiProvider", () =>
-  stubFileApi({ getFileType: jest.fn().mockResolvedValue("SERVICE") }),
+  stubFileApi({
+    getFileType: jest.fn().mockResolvedValue("SERVICE"),
+    findFileById: jest.fn().mockResolvedValue({ path: "/fake/service.yaml" }),
+  }),
 );
 jest.mock("../../src/web/api-services/LabelUtils", () => stubLabelUtils());
 jest.mock("../../src/web/api-services/SystemService", () => ({

@@ -133,18 +133,18 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private ParsedSystemModel parse(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
-            OperationLocation operation, boolean reportVersionBridge) {
+            OperationLocation operation, boolean reportWarnings) {
         try {
-            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, operation, reportVersionBridge);
-            return toSystemModel(importedOpenAPI, messageHandler, operation);
+            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, operation, reportWarnings);
+            return toSystemModel(importedOpenAPI, messageHandler, operation, reportWarnings);
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
     }
 
     /**
-     * Parses the root document and its referenced files into an {@link OpenAPI} model. Treats
-     * OpenAPI 3.2 documents as 3.1 during parsing.
+     * Parses the first source into an {@link OpenAPI} model. External references in a single
+     * source remain unresolved. Uses OpenAPI 3.1 to read OpenAPI 3.2 documents.
      */
     public OpenAPI parseOpenApi(Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
         return parseOpenApi(sources, messageHandler, false, null, true);
@@ -152,17 +152,16 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private OpenAPI parseOpenApi(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
-            OperationLocation operation, boolean reportVersionBridge) {
-        SpecificationSource main = sources.stream()
-                .filter(SpecificationSource::isMainSource).findFirst()
-                .or(() -> sources.stream().findFirst())
-                .orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
+            OperationLocation operation, boolean reportWarnings) {
+        SpecificationSource main = (requireReferencedFiles
+                ? sources.stream().filter(SpecificationSource::isMainSource).findFirst().or(() -> sources.stream().findFirst())
+                : sources.stream().findFirst()).orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
         String specificationText = main.getSource();
         if (specificationText == null) {
             throw new SpecificationParserException("Missing OpenAPI source file '" + main.getName() + "'");
         }
         JsonNode specificationNode = DeserializationUtils.deserializeIntoTree(specificationText, main.getName());
-        Consumer<String> versionWarning = reportVersionBridge ? messageHandler.andThen(log::warn) : ignored -> { };
+        Consumer<String> versionWarning = reportWarnings ? messageHandler.andThen(log::warn) : ignored -> { };
         String parseableText = downgradeUnsupportedOpenApiVersion(specificationNode, specificationText, versionWarning);
         OpenAPI importedOpenAPI;
         try {
@@ -183,12 +182,14 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * environments.
      */
     public ParsedSystemModel toSystemModel(OpenAPI importedOpenAPI, Consumer<String> messageHandler) {
-        return toSystemModel(importedOpenAPI, messageHandler, null);
+        return toSystemModel(importedOpenAPI, messageHandler, null, true);
     }
 
-    private ParsedSystemModel toSystemModel(OpenAPI importedOpenAPI, Consumer<String> messageHandler, OperationLocation operation) {
+    private ParsedSystemModel toSystemModel(
+            OpenAPI importedOpenAPI, Consumer<String> messageHandler, OperationLocation operation, boolean reportWarnings) {
         ObjectMapper specMapper = openApiMapperResolver.forVersion(importedOpenAPI.getSpecVersion());
-        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, messageHandler.andThen(log::warn), operation);
+        Consumer<String> warnings = reportWarnings ? messageHandler.andThen(log::warn) : messageHandler;
+        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, warnings, operation);
         return ParsedSystemModelImpl.builder()
                 .version(importedOpenAPI.getInfo().getVersion())
                 .operations(operationList)

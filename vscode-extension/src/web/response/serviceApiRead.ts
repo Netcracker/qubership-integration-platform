@@ -335,11 +335,20 @@ async function readGroupSpecifications(
   serviceId: string,
   groupId: string,
 ): Promise<Specification[]> {
-  return await Promise.all(files.apis.filter((api) => {
+  const specifications = await Promise.all(files.apis.filter((api) => {
     const owners = files.owners(api);
     return owners.length === 1 && owners[0].document.id === groupId;
   }).map(async (api) => {
     const { document, uri, version } = api;
+    let createdWhen: number;
+    try {
+      createdWhen = await fileApi.getFileCreatedWhen(uri);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "FileNotFound") {
+        return undefined;
+      }
+      throw error;
+    }
     return {
       id: document.id,
       name: document.name,
@@ -352,9 +361,10 @@ async function readGroupSpecifications(
       systemId: serviceId,
       operations: await parseOperations(api),
       chains: await getChainsUsingSpecification(serviceId, document.id),
-      createdWhen: await fileApi.getFileCreatedWhen(uri),
+      createdWhen,
     };
   }));
+  return specifications.filter((specification) => specification !== undefined);
 }
 
 export async function getSpecificationModelSource(modelId: string): Promise<string> {
@@ -384,40 +394,53 @@ export async function getOperationInfo(
   currentFile: Uri,
   operationId: string,
 ): Promise<OperationInfo> {
-  const local = hasFileExtension(currentFile, FILE_EXTENSIONS.service);
-  if (local) {
-    const match = await findOperation(currentFile, operationId);
-    if (match) {
-      return match;
+  let historical: { api: ServiceFile; operation: HistoricalOperation } | undefined;
+
+  async function findOperation(file: Uri, historicalOnly = false): Promise<OperationInfo | undefined> {
+    for await (const api of serviceOperationFiles(file)) {
+      const typed = isApiFile(api);
+      if (typed && historicalOnly) {
+        continue;
+      }
+      const operations = api.document.content.operations;
+      if (!Array.isArray(operations)) {
+        continue;
+      }
+      const operation = operations.find((entry) => entry?.id === operationId);
+      if (operation) {
+        requireUniqueOperationIds(api, operations);
+        return typed
+          ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
+          : await readHistoricalOperationInfo(api, operation);
+      }
+      if (!typed && !historical) {
+        const match = operations.find((entry) => typeof entry?.id === "string" &&
+          operationId.endsWith(`-${entry.id}`));
+        if (match) {
+          historical = { api, operation: match };
+        }
+      }
     }
   }
-  const services = await fileApi.findFiles(FILE_EXTENSIONS.service);
-  for (const service of services) {
+
+  const local = hasFileExtension(currentFile, FILE_EXTENSIONS.service);
+  const localMatch = await findOperation(currentFile, !local);
+  if (localMatch) {
+    return localMatch;
+  }
+  for (const service of await fileApi.findFiles(FILE_EXTENSIONS.service)) {
     if (local && service.toString() === currentFile.toString()) {
       continue;
     }
-    const match = await findOperation(service, operationId);
+    const match = await findOperation(service);
     if (match) {
       return match;
     }
   }
-  throw new Error(`Operation with id ${operationId} not found`);
-}
-
-async function findOperation(service: Uri, operationId: string): Promise<OperationInfo | undefined> {
-  for await (const api of serviceOperationFiles(service)) {
-    const operations = api.document.content.operations;
-    if (!Array.isArray(operations)) {
-      continue;
-    }
-    const operation = operations.find((entry) => entry?.id === operationId);
-    if (operation) {
-      requireUniqueOperationIds(api, operations);
-      return isApiFile(api)
-        ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
-        : await readHistoricalOperationInfo(api, operation);
-    }
+  if (historical) {
+    return await readHistoricalOperationInfo(historical.api, historical.operation);
   }
+  throw new Error(`Operation with id ${operationId} not found`);
 }
 
 function requireUniqueOperationIds(api: ServiceFile, operations: Array<{ id?: unknown } | null>): void {

@@ -79,8 +79,11 @@ public class OperationSchemaExtractor {
                 }
                 return wsdl.parseStoredSpecification(parserSources);
             }
-            if (parser instanceof AsyncapiSpecificationParser async && protocol != null) {
-                return async.parseSpecification(parserSources, protocol.getValue());
+            if (parser instanceof AsyncapiSpecificationParser async) {
+                return async.parseSpecification(parserSources, protocol == null ? null : protocol.getValue());
+            }
+            if (parser instanceof GraphqlSpecificationParser graphql) {
+                return graphql.parseStoredSpecification(parserSources);
             }
             return parser.parseSpecification(groupId, parserSources, onWarning);
         } catch (SpecificationParserException e) {
@@ -116,7 +119,7 @@ public class OperationSchemaExtractor {
             }
             return resolveOperations(model, this::resolve);
         }
-        OperationLookup lookup = new OperationLookup(parsed);
+        OperationLookup lookup = new OperationLookup(parsed, historicalGraphqlFields(model));
         return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
     }
 
@@ -181,7 +184,7 @@ public class OperationSchemaExtractor {
         }
         ParsedOperation match = match(operation, parsed);
         if (match == null && api) {
-            if (matchesHistoricalGraphqlOperation(operation, model)) {
+            if (matchesHistoricalGraphqlOperation(operation, model, parsed.historicalFields())) {
                 return new Schemas(specification, request, responses);
             }
             throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
@@ -196,15 +199,27 @@ public class OperationSchemaExtractor {
                 responses != null || match == null ? responses : match.getResponseSchemas());
     }
 
-    private boolean matchesHistoricalGraphqlOperation(Operation operation, SystemModel model) {
+    private boolean matchesHistoricalGraphqlOperation(
+            Operation operation, SystemModel model, GraphqlSpecificationParser.HistoricalFields fields) {
         // Older imports saved fields from conventionally named types even when the schema used other roots.
         if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.GRAPHQL) {
             return false;
         }
         String sdl = savedGraphqlField(operation);
-        return sdl != null && parsers.get(OperationProtocol.GRAPHQL.getType()) instanceof GraphqlSpecificationParser parser
-                && parser.hasHistoricalOperation(toParserSources(model.getSpecificationSources()),
-                        operation.getMethod(), operation.getName(), sdl);
+        if (sdl == null) {
+            return false;
+        }
+        var index = fields != null ? fields : historicalGraphqlFields(model);
+        return index != null && index.test(operation.getMethod(), operation.getName(), sdl);
+    }
+
+    private GraphqlSpecificationParser.HistoricalFields historicalGraphqlFields(SystemModel model) {
+        if (model.isApi() && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.GRAPHQL
+                && !model.getSpecificationSources().isEmpty()
+                && parsers.get(OperationProtocol.GRAPHQL.getType()) instanceof GraphqlSpecificationParser parser) {
+            return parser.historicalFields(toParserSources(model.getSpecificationSources()));
+        }
+        return null;
     }
 
     private static String savedGraphqlField(Operation operation) {
@@ -221,11 +236,16 @@ public class OperationSchemaExtractor {
     }
 
     private record OperationLookup(
-            List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey, Map<String, ParsedOperation> byWireName
+            List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey, Map<String, ParsedOperation> byWireName,
+            GraphqlSpecificationParser.HistoricalFields historicalFields
     ) {
         OperationLookup(List<ParsedOperation> operations) {
+            this(operations, null);
+        }
+
+        OperationLookup(List<ParsedOperation> operations, GraphqlSpecificationParser.HistoricalFields historicalFields) {
             this(operations, operations.stream().collect(Collectors.groupingBy(
-                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))), wireOperations(operations));
+                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))), wireOperations(operations), historicalFields);
         }
 
         private static Map<String, ParsedOperation> wireOperations(List<ParsedOperation> operations) {

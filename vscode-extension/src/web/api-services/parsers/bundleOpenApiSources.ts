@@ -58,7 +58,7 @@ export async function bundleOpenApiSources(
   const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
   const rootUrl = sourceUrl(rootPath);
   const swagger = Boolean(spec.swagger);
-  const { sources, targets, hasExternal, reachable, unresolvedExamples, schemaResourceRefs, scopedExternalRefs } = readReferencedSources(
+  const { sources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs } = readReferencedSources(
     spec, rootUrl, files, swagger, { supportsReferenceSiblings, operation },
   );
   if (!hasExternal) {
@@ -66,7 +66,7 @@ export async function bundleOpenApiSources(
   }
   const literalValues = new WeakMap<object, object>();
   const hiddenRefs = new WeakMap<object, string>();
-  const ignored = { reachable, unresolvedExamples, schemaResourceRefs, hiddenRefs };
+  const ignored = { reachable, unresolvedExamples, hiddenRefs };
   for (const [url, source] of sources) {
     if (unresolvedExamples.has(source)) {
       sources.set(url, {});
@@ -134,28 +134,33 @@ function schemaBase(node: Document, resource: string | undefined, url: string): 
   return typeof node.$id === "string" ? new URL(node.$id, resource ?? url).href.split("#", 1)[0] : resource;
 }
 
+type SchemaResource = { url: string; node: Document; path: string[] };
+
 function indexSchemaResources(
   node: unknown,
   context: ScanContext,
   url: string,
   swagger: boolean,
-  ids: Set<string>,
-  visited: WeakMap<object, Set<ScanContext>>,
+  resources: Map<string, SchemaResource>,
+  path: string[] = [],
   resource?: string,
+  ancestors = new WeakSet<object>(),
 ): void {
-  if (!node || typeof node !== "object" || alreadyVisited(node, context, visited)) {
+  if (!node || typeof node !== "object" || ancestors.has(node)) {
     return;
   }
+  ancestors.add(node);
   if (context === "schema" && typeof (node as Document).$id === "string") {
     resource = schemaBase(node as Document, resource, url)!;
-    ids.add(resource);
+    resources.set(resource, { url, node: node as Document, path });
   }
-  for (const { child, literal, context: next } of referenceChildren(node, context, swagger)) {
+  for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
     if (!literal) {
-      indexSchemaResources(child, next, url, swagger, ids, visited,
-        next === "schema" || next === "schemaMap" ? resource : undefined);
+      indexSchemaResources(child, next, url, swagger, resources, [...path, key],
+        next === "schema" || next === "schemaMap" ? resource : undefined, ancestors);
     }
   }
+  ancestors.delete(node);
 }
 
 function findSchemaAnchor(
@@ -163,11 +168,13 @@ function findSchemaAnchor(
   anchor: string,
   url: string,
   swagger: boolean,
+  resource?: string,
 ): string[] | undefined {
   const rootContext = document?.openapi || document?.swagger ? "object" : "schema";
-  const rootResource = rootContext === "schema" && document ? schemaBase(document, undefined, url) : undefined;
+  const rootResource = resource ?? (rootContext === "schema" && document ? schemaBase(document, undefined, url) : undefined);
+  const ancestors = new WeakSet<object>();
   function find(node: unknown, context: ScanContext, path: string[]): string[] | undefined {
-    if (!node || typeof node !== "object") {
+    if (!node || typeof node !== "object" || ancestors.has(node)) {
       return undefined;
     }
     if (context === "schema" && !Array.isArray(node)) {
@@ -179,13 +186,18 @@ function findSchemaAnchor(
         return path;
       }
     }
-    for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
-      if (!literal) {
-        const match = find(child, next, [...path, key]);
-        if (match) {
-          return match;
+    ancestors.add(node);
+    try {
+      for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
+        if (!literal) {
+          const match = find(child, next, [...path, key]);
+          if (match) {
+            return match;
+          }
         }
       }
+    } finally {
+      ancestors.delete(node);
     }
   }
   return find(document, rootContext, []);
@@ -207,25 +219,18 @@ function readReferencedSources(
   const targets = new WeakSet<object>();
   const reachable = new WeakSet<object>();
   const unresolvedExamples = new WeakSet<object>();
-  const schemaResourceRefs = new WeakSet<object>();
   const scopedExternalRefs = new WeakSet<object>();
   const visited = new WeakMap<object, Set<ScanContext>>();
-  const indexed = new WeakMap<object, Set<ScanContext>>();
-  const resourceIds = new Map<string, Set<string>>();
+  const resources = new Map<string, SchemaResource>();
+  if (supportsReferenceSiblings) {
+    indexSchemaResources(root, "object", rootUrl, swagger, resources);
+  }
   const pending: Array<{ node: unknown; url: string; context: ScanContext; resource?: string }> = [
     { node: discoverRoot ? root : operation ? root.paths?.[operation.path] : root.paths,
       url: rootUrl, context: discoverRoot ? "object" : operation ? "pathItem" : "pathMap" },
   ];
   let hasExternal = false;
   for (const { node, url, context, resource } of pending) {
-    const ids = resourceIds.get(url) ?? new Set<string>();
-    if (supportsReferenceSiblings) {
-      if (!resourceIds.has(url)) {
-        resourceIds.set(url, ids);
-        indexSchemaResources(sources.get(url), "object", url, swagger, ids, indexed);
-      }
-      indexSchemaResources(node, context, url, swagger, ids, indexed, resource);
-    }
     function scan(value: unknown, context: ScanContext, resource?: string): void {
       if (!value || typeof value !== "object" || alreadyVisited(value, context, visited)) {
         return;
@@ -234,15 +239,6 @@ function readReferencedSources(
         const object = value as Document;
         resource = schemaBase(object, resource, url);
         const reference = typeof object.$ref === "string" ? object.$ref : undefined;
-        const referenceId = reference === undefined ? undefined : new URL(reference, resource ?? url).href.split("#", 1)[0];
-        if (reference !== undefined && resource && referenceId === resource) {
-          if (!discoverRoot) {
-            object.$ref = "#" + (reference.split("#", 2)[1] ?? "");
-          }
-          schemaResourceRefs.add(value);
-        } else if (referenceId && ids.has(referenceId)) {
-          schemaResourceRefs.add(value);
-        }
         if (!discoverRoot && reference !== undefined && Object.keys(object).length > 1) {
           // Append the reference so JSON Pointers into allOf keep their targets.
           object.allOf = [...(object.allOf ?? []), { $ref: object.$ref }];
@@ -254,16 +250,14 @@ function readReferencedSources(
           continue;
         }
         if (!isNamedMap(context) && key === "$ref" && typeof child === "string") {
-          if (schemaResourceRefs.has(value)) {
-            continue;
-          }
-          const [path, fragment] = child.split("#", 2);
           const base = context === "schema" ? resource ?? url : url;
-          const sourceUrl = path ? new URL(path, base).href : url;
-          if (path && base !== url && sourceUrl.startsWith(WORKSPACE_URL) && !discoverRoot) {
-            (value as Document).$ref = sourceUrl + (fragment === undefined ? "" : "#" + fragment);
-            scopedExternalRefs.add(value);
-          }
+          const destination = new URL(child, base);
+          const fragment = destination.hash.slice(1);
+          destination.hash = "";
+          const location = destination.href;
+          const embedded = supportsReferenceSiblings && context === "schema" ? resources.get(location) : undefined;
+          const sourceUrl = embedded?.url ?? location;
+          const external = sourceUrl !== url;
           if (!sources.has(sourceUrl)) {
             const sourceText = files.get(sourceUrl);
             if (sourceText === undefined) {
@@ -297,25 +291,24 @@ function readReferencedSources(
               continue;
             }
             sources.set(sourceUrl, source);
+            if (supportsReferenceSiblings) {
+              indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
+                sourceUrl, swagger, resources);
+            }
             if (discoverRoot) {
               pending.push({ node: source, url: sourceUrl, context: "object" });
             }
           }
-          let target = sources.get(sourceUrl);
-          let targetResource: string | undefined;
+          let target = embedded?.node ?? sources.get(sourceUrl);
+          let targetResource: string | undefined = embedded ? location : undefined;
           const namedAnchor = supportsReferenceSiblings && context === "schema" &&
-            fragment && !fragment.startsWith("/");
+            Boolean(fragment) && !fragment.startsWith("/");
           const pointer = namedAnchor
-            ? findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger)
-            : fragment?.startsWith("/") ? decodePointer("#" + fragment) : undefined;
-          if (namedAnchor && !pointer) {
+            ? findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger, targetResource)
+            : fragment.startsWith("/") ? decodePointer("#" + fragment) : [];
+          if (!pointer) {
             target = undefined;
-          }
-          if (namedAnchor && pointer && !discoverRoot) {
-            const externalPath = path && base !== url ? sourceUrl : path;
-            (value as Document).$ref = externalPath + (pointer.length ? localPointer(pointer) : "");
-          }
-          if (pointer) {
+          } else {
             for (const segment of pointer) {
               if (supportsReferenceSiblings && context === "schema" && target) {
                 targetResource = schemaBase(target, targetResource, sourceUrl);
@@ -323,6 +316,13 @@ function readReferencedSources(
               target = target && Object.prototype.hasOwnProperty.call(target, segment) ? target[segment] : undefined;
               if (target && typeof target === "object") {
                 targets.add(target);
+              }
+            }
+            if (!discoverRoot && (embedded || namedAnchor || base !== url)) {
+              const fullPath = [...(embedded?.path ?? []), ...pointer];
+              (value as Document).$ref = (external ? sourceUrl : "") + (fullPath.length ? localPointer(fullPath) : "#");
+              if (external && base !== url && !embedded) {
+                scopedExternalRefs.add(value);
               }
             }
           }
@@ -337,11 +337,15 @@ function readReferencedSources(
             continue;
           }
           reachable.add(value);
-          hasExternal ||= Boolean(path) || Boolean(namedAnchor);
-          if (path && context === "pathItem") {
+          hasExternal ||= external;
+          if (external && context === "pathItem") {
             pathSources.add(sourceUrl);
           }
-          if (pointer || path) {
+          if (pointer?.length || external || embedded) {
+            if (supportsReferenceSiblings && context === "schema") {
+              indexSchemaResources(target, context, sourceUrl, swagger, resources,
+                [...(embedded?.path ?? []), ...(pointer ?? [])], targetResource);
+            }
             pending.push({ node: target, url: sourceUrl, context, resource: targetResource });
           }
         } else if (!literal) {
@@ -351,7 +355,7 @@ function readReferencedSources(
     }
     scan(node, context, resource);
   }
-  return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, schemaResourceRefs, scopedExternalRefs };
+  return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs };
 }
 
 function childContext(parent: ScanContext, key: string): ScanContext {
@@ -402,7 +406,7 @@ function* referenceChildren(node: object, context: ScanContext, swagger: boolean
     yield {
       key,
       child,
-      literal: !namedMap && (context === "link" && key === "requestBody" || isLiteralField(key, child, swagger)),
+      literal: !namedMap && (context === "link" && (key === "requestBody" || key === "parameters") || isLiteralField(key, child, swagger)),
       context: arrayContext ?? childContext(context, key),
     };
   }
@@ -422,7 +426,6 @@ function hideLiteralValues(
   ignored: {
     reachable: WeakSet<object>;
     unresolvedExamples: WeakSet<object>;
-    schemaResourceRefs: WeakSet<object>;
     hiddenRefs: WeakMap<object, string>;
   },
   visited = new WeakMap<object, Set<ScanContext>>(),
@@ -432,7 +435,7 @@ function hideLiteralValues(
   }
   const ref = (node as Document).$ref;
   if (!isNamedMap(context) && typeof ref === "string" &&
-      (ignored.schemaResourceRefs.has(node) || targets.has(node) && !ignored.reachable.has(node))) {
+      targets.has(node) && !ignored.reachable.has(node)) {
     // Keep the pointer target addressable while hiding references the bundler must not follow.
     ignored.hiddenRefs.set(node, ref);
     delete (node as Document).$ref;
@@ -663,7 +666,7 @@ function findBundledSchema(document: Document, initialPath: string[]) {
     path = decodePointer(node.$ref);
     node = readNode(document, path);
   }
-  return node && { node, path };
+  return node === undefined || node === null ? undefined : { node, path };
 }
 
 function decodePointer(pointer: string): string[] {

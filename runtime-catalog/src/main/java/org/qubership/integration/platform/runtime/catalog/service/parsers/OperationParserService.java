@@ -133,7 +133,8 @@ public class OperationParserService {
 
     /**
      * Imports a specification asynchronously. A supplied protocol identifies a native upload, whose
-     * protocol assignment, API, and compiled library commit together.
+     * protocol assignment, API, and compiled library commit together. With a null protocol,
+     * the caller compiles the library after this method saves the API.
      */
     public CompletableFuture<SystemModel> parse(String parserName,
                                                 String specificationGroupId,
@@ -144,16 +145,18 @@ public class OperationParserService {
         String requestId = RequestIdContext.get();
         return CompletableFuture.supplyAsync(() -> {
             RequestIdContext.set(requestId);
-            return transactionHandler.supplyInNewTransaction(() -> {
-                ParsedSystemModel parsedSystemModel =
-                        schemaExtractor.parse(parserName, specificationGroupId, specificationSources, messageHandler);
+            ParsedSystemModel parsedSystemModel =
+                    schemaExtractor.parse(parserName, specificationGroupId, specificationSources, messageHandler);
+            String rootSourceName = parsedSystemModel.getRootSourceName();
+            if (rootSourceName != null) {
+                specificationSources.forEach(source -> source.setMainSource(rootSourceName.equals(source.getName())));
+            }
+            byte[] grpcLibrary = protocol == OperationProtocol.GRPC
+                    ? systemModelBaseService.compileGrpcLibrary(specificationSources) : null;
 
+            return transactionHandler.supplyInNewTransaction(() -> {
                 SpecificationGroup specificationGroup = specificationGroupRepository.findByIdForUpdate(specificationGroupId)
                         .orElseThrow(() -> new EntityNotFoundException("Cannot find specification group '" + specificationGroupId + "'"));
-                String rootSourceName = parsedSystemModel.getRootSourceName();
-                if (rootSourceName != null) {
-                    specificationSources.forEach(source -> source.setMainSource(rootSourceName.equals(source.getName())));
-                }
                 String version = parsedSystemModel.getVersion();
                 if (StringUtils.isBlank(version)) {
                     version = protocol == null ? null : sourceVersion(specificationSources);
@@ -172,7 +175,11 @@ public class OperationParserService {
                 specificationSources.forEach(systemModel::addProvidedSpecificationSource);
                 if (protocol != null) {
                     systemModel.setSpecificationGroup(specificationGroup);
-                    systemModelBaseService.patchModelWithCompiledLibrary(systemModel);
+                    if (protocol == OperationProtocol.GRPC) {
+                        systemModelBaseService.attachCompiledLibrary(systemModel, grpcLibrary);
+                    } else {
+                        systemModelBaseService.patchModelWithCompiledLibrary(systemModel);
+                    }
                 }
                 specificationGroup.addSystemModel(systemModel);
                 // Insert the new model and its children so an ID collision cannot update an existing API.

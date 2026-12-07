@@ -20,12 +20,12 @@ import {
 import * as vscode from "vscode";
 import { type ExtensionContext, Uri } from "vscode";
 import { ContentParser } from "../api-services/parsers/ContentParser";
-import { extractFilename, FILE_EXTENSIONS } from "./file/fileExtensions";
+import { extractFilename, FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
 import { fileApi } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { apiSources, getServiceType, isApiFile, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
-import { writeYamlChanges } from "./file/writeYamlChanges";
+import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
 
@@ -605,13 +605,20 @@ export async function deleteSpecificationGroup(
   groupId: string,
   silent = false,
 ): Promise<void> {
+  await withServiceChange(serviceFileUri, () => deleteSpecificationGroupInService(serviceFileUri, groupId, silent));
+}
+
+async function deleteSpecificationGroupInService(
+  serviceFileUri: Uri,
+  groupId: string,
+  silent = false,
+): Promise<void> {
   try {
     const { groupFile, groupInfo, specificationFiles, files } =
       await getSpecificationFilesByGroup(serviceFileUri, groupId);
 
-    if (files.unreadableApis.length) {
-      throw new Error(`Cannot read API version file ${files.unreadableApis[0].path}`);
-    }
+    const checkAllGroups = hasFileExtension(groupFile, FILE_EXTENSIONS.apiGroup) || files.apis.some(isApiFile);
+    requireReadableOwnership(files, `delete API group "${groupInfo.name}"`, checkAllGroups);
     const names = new Set(specificationFiles);
     const members = files.apis.filter(({ uri }) => names.has(extractFilename(uri)));
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
@@ -687,14 +694,24 @@ export async function deleteSpecificationModel(
   modelId: string,
   silent = false,
 ): Promise<void> {
-  try {
-    const { specificationFile, specificationInfo } =
-      await findSpecificationFileById(serviceFileUri, modelId);
+  await withServiceChange(serviceFileUri, () => deleteSpecificationModelInService(serviceFileUri, modelId, silent));
+}
 
-    const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+async function deleteSpecificationModelInService(
+  serviceFileUri: Uri,
+  modelId: string,
+  silent = false,
+): Promise<void> {
+  try {
     const files = await readServiceFiles(serviceFileUri);
-    const retained = retainedSourcePaths(files, [specificationFile]);
-    const api = { uri: specificationFileUri, document: specificationInfo };
+    requireReadableOwnership(files, `delete API version "${modelId}"`);
+    const match = files.apis.find(({ document }) => document.id === modelId);
+    if (!match) {
+      throw new Error(`Specification with id ${modelId} not found`);
+    }
+    const { document: specificationInfo, uri: specificationFileUri } = match;
+    const retained = retainedSourcePaths(files, [extractFilename(specificationFileUri)]);
+    const api = match;
     const owners = files.owners(api);
     const owner = owners[0]?.document;
     await requireUnusedApi(owner?.content.parentId ?? owner?.parentId, undefined, [specificationInfo]);
@@ -721,6 +738,21 @@ export async function deleteSpecificationModel(
   }
 }
 
+function requireReadableOwnership(
+  files: Awaited<ReturnType<typeof readServiceFiles>>,
+  action: string,
+  checkGroups = true,
+) {
+  const group = checkGroups ? files.unreadableGroups[0] : undefined;
+  const uri = group ?? files.unreadableApis[0];
+  if (uri) {
+    const kind = group ? "group" : "version";
+    const cause = files.readErrors.get(uri.toString());
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    throw new Error(`Cannot ${action}. Cannot read API ${kind} file ${uri.path}. ${detail}`);
+  }
+}
+
 async function requireUnusedApi(
   serviceId: string | undefined,
   groupId: string | undefined,
@@ -731,7 +763,7 @@ async function requireUnusedApi(
   );
   if (chains.length) {
     const target = groupId ? `API group "${groupId}"` : `API version "${versions[0].id}"`;
-    throw new Error(`${target} is used by chain "${chains[0].name}". Remove the chain reference before deleting it.`);
+    throw new Error(`${target} is used by chain "${chains[0].name}" (ID ${chains[0].id}). Remove that reference from the chain before deleting the API.`);
   }
 }
 
@@ -804,15 +836,16 @@ async function deleteWithRollback(
 }
 
 export async function deleteService(serviceFileUri: Uri): Promise<void> {
+  await withServiceChange(serviceFileUri, () => deleteServiceInService(serviceFileUri));
+}
+
+async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
   const fileType = await fileApi.getFileType(serviceFileUri);
   const directoriesToRemove = await fileApi.getDirectoriesToRemove(serviceFileUri);
   if ((fileType as unknown as CipFileType) === CipFileType.SERVICE) {
     const service = await getMainService(serviceFileUri);
     const files = await readServiceFiles(serviceFileUri);
-    const unreadable = [...files.unreadableGroups, ...files.unreadableApis];
-    if (unreadable.length) {
-      throw new Error(`Cannot read API document "${unreadable[0].path}". Correct the file before deleting the service.`);
-    }
+    requireReadableOwnership(files, `delete service "${service.name}"`);
     const groups = files.groups.filter(({ document }) =>
       (document.content.parentId ?? document.parentId) === service.id);
     const groupIds = new Set(groups.map(({ document }) => document.id));
@@ -825,7 +858,7 @@ export async function deleteService(serviceFileUri: Uri): Promise<void> {
       service.id, groupIds, documents.map(({ id }) => id), operationIdsOf(documents), true,
     );
     if (chains.length) {
-      throw new Error(`Service "${service.name}" is used by chain "${chains[0].name}". Remove the chain reference before deleting the service.`);
+      throw new Error(`Service "${service.name}" is used by chain "${chains[0].name}" (ID ${chains[0].id}). Remove that reference before deleting the service.`);
     }
     const sources = unusedSourceUris(versions, retainedSourcePaths(files, versions.map(({ uri }) => extractFilename(uri))));
     await deleteWithRollback(async (remove) => {

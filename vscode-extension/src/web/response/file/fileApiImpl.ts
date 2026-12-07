@@ -196,7 +196,7 @@ export class VSCodeFileApi implements FileApi {
     for (const [name, type] of entries) {
       if (
         (type & vscode.FileType.File) !== 0 &&
-        hasFileExtension(name, extensions.chain)
+        (hasFileExtension(name, extensions.chain) || /\.chain\.qip\.ya?ml$/.test(name))
       ) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
 

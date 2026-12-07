@@ -140,7 +140,7 @@ class ServiceConfigurationsToFilesConverterTest {
                 Map.of(SPEC_ID, api),
                 Map.of(SPEC_GROUP_ID, group),
                 Map.of(),
-                Map.of(resource, "openapi: 3.1.0"));
+                Map.of(resource, "openapi: 3.1.0".getBytes(StandardCharsets.UTF_8)));
 
         Path directory = Path.of(SERVICE_ID);
         assertThat(files).containsKeys(
@@ -234,7 +234,7 @@ class ServiceConfigurationsToFilesConverterTest {
         Map<String, RolloutImportConfigurationItem> specs = Map.of(SPEC_ID, item(SPEC_ID, specContent));
 
         String resourceContent = "{\"openapi\": \"3.0\"}";
-        Map<String, String> resources = Map.of("openapi.json", resourceContent);
+        Map<String, byte[]> resources = Map.of("openapi.json", resourceContent.getBytes(StandardCharsets.UTF_8));
 
         Map<Path, byte[]> result = converter.convert(services, specs, specGroups, emptyConfigMap(), resources);
 
@@ -247,7 +247,7 @@ class ServiceConfigurationsToFilesConverterTest {
         return Collections.emptyMap();
     }
 
-    private Map<String, String> emptyResourceMap() {
+    private Map<String, byte[]> emptyResourceMap() {
         return Collections.emptyMap();
     }
 

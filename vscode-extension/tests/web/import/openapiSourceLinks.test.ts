@@ -8,6 +8,9 @@ beforeEach(() => {
 
 it.each([
   ["a named anchor", "types.yaml#body", '$defs:\n  Payload:\n    $anchor: body\n    type: string', { type: "string" }],
+  ["a scoped anchor", "types.yaml", "$id: urn:example:types\n$defs:\n  Body: { $anchor: body, type: string }\n$ref: '#body'",
+    { allOf: [{ $ref: expect.stringMatching(/^#\/definitions\//) }] }],
+  ["a Boolean schema", "types.yaml", "false", { not: {} }],
 ])("reads %s from a separate OpenAPI 3.1 schema file", async (_case, ref, external, expected) => {
   const servicePath = "services/example/example.service.cip.yaml";
   seedWorkspace({

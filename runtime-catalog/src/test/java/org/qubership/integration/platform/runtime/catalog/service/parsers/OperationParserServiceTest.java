@@ -69,6 +69,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -352,6 +353,25 @@ class OperationParserServiceTest {
         assertThat(system.getProtocol()).isEqualTo(OperationProtocol.GRAPHQL);
         assertThat(result.getCompiledLibrary()).extracting(CompiledLibrary::getName).isEqualTo("orders.jar");
         verify(entityManager).persist(result);
+    }
+
+    @Test
+    void compilesGrpcLibraryBeforeLockingTheGroup() throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        var library = new byte[] {1, 2, 3};
+        when(systemModelBaseService.compileGrpcLibrary(List.of())).thenReturn(library);
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        SystemModel result = service.parse("protobuf", GROUP_ID, List.of(), OperationProtocol.GRPC,
+                Set.of(), messages::add).get();
+
+        var order = inOrder(systemModelBaseService, specificationGroupRepository, entityManager);
+        order.verify(systemModelBaseService).compileGrpcLibrary(List.of());
+        order.verify(specificationGroupRepository).findByIdForUpdate(GROUP_ID);
+        order.verify(systemModelBaseService).attachCompiledLibrary(result, library);
+        order.verify(entityManager).persist(result);
     }
 
     @Test

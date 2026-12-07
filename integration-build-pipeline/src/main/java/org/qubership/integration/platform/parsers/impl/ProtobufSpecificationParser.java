@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.SourceContext;
-import com.google.protobuf.Value;
 import com.squareup.wire.schema.Field;
 import com.squareup.wire.schema.Location;
 import com.squareup.wire.schema.internal.parser.*;
@@ -212,17 +211,47 @@ public class ProtobufSpecificationParser implements SpecificationParser {
                 .forEach(entry -> {
                     ObjectNode definition = (ObjectNode) entry.getValue();
                     definition.remove("description");
-                    switch (entry.getKey()) {
-                        case "google.protobuf.Value" -> useJsonFieldNames(definition, Value.getDescriptor());
-                        case "google.protobuf.SourceContext" -> useJsonFieldNames(definition, SourceContext.getDescriptor());
-                        default -> { }
-                    }
-                    definitions.set(entry.getKey(), definition);
+                    definitions.set(entry.getKey(), protoJsonType(entry.getKey(), definition));
                 });
         protoFiles.stream()
                 .flatMap(file -> buildFileDefinitions(file, typeNames))
                 .forEach(entry -> definitions.set(entry.getKey(), entry.getValue()));
         return definitions;
+    }
+
+    private ObjectNode protoJsonType(String name, ObjectNode descriptorSchema) {
+        ObjectNode schema = objectMapper.createObjectNode();
+        return switch (name) {
+            case "google.protobuf.FieldMask" -> schema.put("type", "string");
+            case "google.protobuf.Timestamp" -> schema.put("type", "string").put("format", "date-time");
+            case "google.protobuf.Duration" -> schema.put("type", "string").put("pattern", "^-?[0-9]+(?:\\.[0-9]{1,9})?s$");
+            case "google.protobuf.Value" -> schema;
+            case "google.protobuf.Struct" -> schema.put("type", "object");
+            case "google.protobuf.ListValue" -> schema.put("type", "array");
+            case "google.protobuf.NullValue" -> schema.put("type", "null");
+            case "google.protobuf.Any" -> {
+                schema.put("type", "object").putArray("required").add("@type");
+                schema.putObject("properties").putObject("@type").put("type", "string");
+                yield schema;
+            }
+            case "google.protobuf.StringValue", "google.protobuf.BytesValue" -> wrapper(schema, "string");
+            case "google.protobuf.BoolValue" -> wrapper(schema, "boolean");
+            case "google.protobuf.Int32Value", "google.protobuf.UInt32Value" -> wrapper(schema, "integer", "string");
+            case "google.protobuf.Int64Value", "google.protobuf.UInt64Value" -> wrapper(schema, "string", "integer");
+            case "google.protobuf.DoubleValue", "google.protobuf.FloatValue" -> wrapper(schema, "number", "string");
+            case "google.protobuf.SourceContext" -> {
+                useJsonFieldNames(descriptorSchema, SourceContext.getDescriptor());
+                yield descriptorSchema;
+            }
+            default -> descriptorSchema;
+        };
+    }
+
+    private static ObjectNode wrapper(ObjectNode schema, String... valueTypes) {
+        var types = schema.putArray("type");
+        Arrays.stream(valueTypes).forEach(types::add);
+        types.add("null");
+        return schema;
     }
 
     private static void useJsonFieldNames(ObjectNode definition, Descriptors.Descriptor descriptor) {

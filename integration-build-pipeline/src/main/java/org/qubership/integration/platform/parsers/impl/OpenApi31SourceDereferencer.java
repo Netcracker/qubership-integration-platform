@@ -1,13 +1,17 @@
 package org.qubership.integration.platform.parsers.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
 import io.swagger.v3.parser.reference.DereferencerContext;
 import io.swagger.v3.parser.reference.OpenAPI31Traverser;
 import io.swagger.v3.parser.reference.OpenAPIDereferencer31;
+import io.swagger.v3.parser.reference.Reference;
 import io.swagger.v3.parser.reference.ReferenceUtils;
 import io.swagger.v3.parser.reference.ReferenceVisitor;
+import io.swagger.v3.parser.reference.Traverser;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 
 import java.net.URI;
 import java.util.Collections;
@@ -19,9 +23,49 @@ import java.util.Set;
 
 final class OpenApi31SourceDereferencer extends OpenAPIDereferencer31 {
 
-    static void resolve(SwaggerParseResult parsed, String location, ParseOptions options) {
-        DereferencerContext context = new DereferencerContext(parsed, null, location, options, null, null, true);
-        new OpenApi31SourceDereferencer().dereference(context, Collections.emptyIterator());
+    private final Map<URI, JsonNode> sources;
+    private final Set<String> missingSources = new HashSet<>();
+
+    private OpenApi31SourceDereferencer(Map<URI, JsonNode> sources) {
+        this.sources = new HashMap<>(sources);
+        sources.forEach((location, document) -> {
+            try {
+                this.sources.putIfAbsent(URI.create(ReferenceUtils.toBaseURI(location.toASCIIString())).normalize(), document);
+            } catch (Exception e) {
+                throw new IllegalArgumentException(e);
+            }
+        });
+    }
+
+    static void resolve(SwaggerParseResult parsed, URI location, ParseOptions options, Map<URI, JsonNode> sources) {
+        var resolver = new OpenApi31SourceDereferencer(sources);
+        var context = new DereferencerContext(parsed, null, location.toASCIIString(), options, null, null, true);
+        resolver.dereference(context, Collections.emptyIterator());
+        if (!resolver.missingSources.isEmpty()) {
+            throw new SpecificationParserException("An OpenAPI reference does not resolve to an uploaded source or embedded schema resource");
+        }
+    }
+
+    @Override
+    public ReferenceVisitor buildReferenceVisitorWithContext(DereferencerContext context, Reference root, Traverser traverser) {
+        // Visitors for nested references share this map. A miss must never trigger the default loader.
+        Map<String, Reference> references = new HashMap<>() {
+            @Override
+            public boolean containsKey(Object key) {
+                if (!super.containsKey(key)) {
+                    String location = (String) key;
+                    JsonNode source = sources.get(URI.create(location).normalize());
+                    if (source == null) {
+                        missingSources.add(location);
+                        throw new SpecificationParserException("OpenAPI source is outside the uploaded documents");
+                    }
+                    put(location, new Reference().uri(location).jsonNode(source).referenceSet(this).messages(root.getMessages()));
+                }
+                return true;
+            }
+        };
+        root.setReferenceSet(references);
+        return super.buildReferenceVisitorWithContext(context, root, traverser);
     }
 
     @Override

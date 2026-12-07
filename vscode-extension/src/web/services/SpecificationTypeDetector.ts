@@ -1,6 +1,7 @@
 import { DOMParser } from "@xmldom/xmldom";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { normalizePath } from "../api-services/pathUtils";
+import { decodeXmlSource } from "../api-services/parsers/soap/xmlSource";
 import { parseStructuredContent } from "../api-services/parsers/structuredContentParser";
 
 export interface SourceProtocol {
@@ -87,16 +88,29 @@ export class SpecificationTypeDetector {
   }
 
   static readSource(file: File, cache?: Map<string, Promise<string>>): Promise<string> {
+    const read = () => file.arrayBuffer().then((bytes) => this.decodeSource(file.name, new Uint8Array(bytes)));
     if (!cache) {
-      return file.text();
+      return read();
     }
     const key = normalizePath(file.name);
     let content = cache.get(key);
     if (!content) {
-      content = file.text();
+      content = read();
       cache.set(key, content);
     }
     return content;
+  }
+
+  static decodeSource(name: string, bytes: Uint8Array): string {
+    if (/\.(wsdl|xsd|xml)$/i.test(name) ||
+        bytes[0] === 0xff && bytes[1] === 0xfe ||
+        bytes[0] === 0xfe && bytes[1] === 0xff ||
+        bytes[0] === 0x3c && bytes[1] === 0 ||
+        bytes[0] === 0 && bytes[1] === 0x3c ||
+        new TextDecoder().decode(bytes.subarray(0, 256)).trimStart().startsWith("<")) {
+      return decodeXmlSource(bytes);
+    }
+    return new TextDecoder().decode(bytes);
   }
 
   /** Parse content as JSON, then YAML. Returns null if both fail. */

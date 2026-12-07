@@ -142,6 +142,7 @@ export async function readServiceFiles(serviceFile: Uri) {
     apis: apis.files,
     unreadableGroups: groups.unreadable,
     unreadableApis: apis.unreadable,
+    readErrors: new Map([...groups.errors, ...apis.errors]),
     owners: (api: ServiceFile) => isApiFile(api)
       ? groupsByApi.get(api.document.id) ?? []
       : groupsById.get(api.document.content.parentId ?? api.document.parentId ?? "") ?? [],
@@ -196,19 +197,25 @@ export async function* serviceOperationFiles(
 async function readDocuments(service: Uri, names: string[], group: boolean) {
   const files: ServiceFile[] = [];
   const unreadable: Uri[] = [];
+  const errors = new Map<string, unknown>();
   for (const name of names) {
     const uri = Uri.joinPath(service, "..", name);
-    const file = await readServiceDocument(uri, group ? "group" : "api");
+    const file = await readServiceDocument(uri, group ? "group" : "api",
+      (error) => errors.set(uri.toString(), error));
     if (file) {
       files.push(file);
     } else {
       unreadable.push(uri);
     }
   }
-  return { files, unreadable };
+  return { files, unreadable, errors };
 }
 
-async function readServiceDocument(uri: Uri, kind: "group" | "api" | "operations"): Promise<ServiceFile | undefined> {
+async function readServiceDocument(
+  uri: Uri,
+  kind: "group" | "api" | "operations",
+  onError?: (error: unknown) => void,
+): Promise<ServiceFile | undefined> {
   try {
     let source: string | undefined;
     const document = kind === "api"
@@ -233,6 +240,7 @@ async function readServiceDocument(uri: Uri, kind: "group" | "api" | "operations
       ...(kind === "api" && { version: await readApiVersion(uri, content?.version, source) }),
     };
   } catch (error) {
+    onError?.(error);
     console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
     return undefined;
   }

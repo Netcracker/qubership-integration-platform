@@ -1,4 +1,4 @@
-import { window, type Uri } from "vscode";
+import { Uri, window } from "vscode";
 import { isAlias, isMap, isNode, isPair, isScalar, isSeq, parseDocument, type CST, type Document, type YAMLMap, type YAMLSeq } from "yaml";
 import type { FileApi } from "./fileApi";
 import { fileApi } from "./fileApiProvider";
@@ -27,6 +27,11 @@ export function createWriteQueue() {
 }
 
 const queueYamlWrite = createWriteQueue();
+const queueServiceChange = createWriteQueue();
+
+export function withServiceChange<T>(file: Uri, apply: () => Promise<T>): Promise<T> {
+  return queueServiceChange(Uri.joinPath(file, ".."), apply);
+}
 
 export async function writeMainServiceChanges(uri: Uri, update: YamlUpdate, files: YamlFiles): Promise<void> {
   if (await writeYamlChanges(uri, update, files)) {
@@ -56,7 +61,7 @@ async function patchYaml(
   const original = source.startsWith("\uFEFF") ? source.slice(1) : source;
   const document = parseDocument(original, { keepSourceTokens: true });
   if (document.errors.length) {
-    throw document.errors[0];
+    throw new Error(`Cannot update "${uri.path}". Correct the YAML and retry. ${document.errors[0].message}`);
   }
   const before = document.toJS();
   const updated = typeof update === "function" ? copyYamlValue(before) : update;
@@ -116,9 +121,15 @@ async function patchYaml(
         original,
       );
     const patchedDocument = parseDocument(patched);
-    if (!patchedDocument.errors.length &&
-        !changedPaths(patchedDocument.toJS(), updated).length) {
-      result = patched;
+    try {
+      if (!patchedDocument.errors.length &&
+          !changedPaths(patchedDocument.toJS(), updated).length) {
+        result = patched;
+      }
+    } catch (error) {
+      if (!(error instanceof ReferenceError)) {
+        throw error;
+      }
     }
   }
   if (!original.endsWith("\n")) {
@@ -173,24 +184,47 @@ function valueAt(value: object, path: YamlPath): any {
 }
 
 function preserveAliasValues(document: Document, updated: object): YamlPath[] {
-  const paths: YamlPath[] = [];
+  const paths = new Map<string, YamlPath>();
+  function replace(path: YamlPath) {
+    const key = JSON.stringify(path);
+    if (paths.has(key)) {
+      return;
+    }
+    const alias = document.getIn(path, true);
+    const value = valueAt(updated, path);
+    const replacement = document.createNode(value);
+    if (isAlias(alias)) {
+      replacement.comment = alias.comment;
+    }
+    if (isScalar(replacement) && typeof value === "string" && value.includes("\n")) {
+      replacement.type = "QUOTE_DOUBLE";
+    }
+    document.setIn(path, replacement);
+    paths.set(key, path);
+  }
+
+  function replaceUnresolved(node: unknown, path: YamlPath) {
+    if (isAlias(node) && !node.resolve(document)) {
+      replace(path);
+    } else if (isMap(node)) {
+      for (const { key, value } of node.items) {
+        if (isScalar(key) && (typeof key.value === "string" || typeof key.value === "number")) {
+          replaceUnresolved(value, [...path, key.value]);
+        }
+      }
+    } else if (isSeq(node)) {
+      node.items.forEach((value, index) => replaceUnresolved(value, [...path, index]));
+    }
+  }
+
+  replaceUnresolved(document.contents, []);
   for (const { path } of changedPaths(document.toJS(), updated)) {
     const prefix = aliasPath(document, path);
     if (prefix) {
-      const alias = document.getIn(prefix, true);
-      const value = valueAt(updated, prefix);
-      const replacement = document.createNode(value);
-      if (isAlias(alias)) {
-        replacement.comment = alias.comment;
-      }
-      if (isScalar(replacement) && typeof value === "string" && value.includes("\n")) {
-        replacement.type = "QUOTE_DOUBLE";
-      }
-      document.setIn(prefix, replacement);
-      paths.push(prefix);
+      replace(prefix);
     }
   }
-  return paths;
+  return [...paths.values()];
 }
 
 function yamlEdit(

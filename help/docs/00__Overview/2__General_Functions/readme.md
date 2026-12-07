@@ -89,6 +89,9 @@ missing or its saved operation schemas cannot identify a WSDL binding.
 
 <details><summary>Export - Legacy Format</summary>
 
+The chain examples below use `CIP_EXPORT_LEGACY_RESOURCE_NAMES=true`. With the default setting, legacy
+exports use the `*.script.cip.groovy` and `*.mapper.cip.json` chain resource names shown above.
+
 ```text
 Project root (git/SVN root, not included in zip-archive)
 └── chains/                                                                    container for chains [1..1]

@@ -17,14 +17,49 @@ export class ProtoTypeDefinitionBuilder {
     for (const nested of nestedArray) {
       if (nested instanceof protobuf.Type) {
         const fullName = this.normalizeFullName(nested.fullName);
-        definitions[fullName] = this.buildMessageDefinition(nested);
+        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildMessageDefinition(nested);
         this.collectDefinitions(nested, definitions);
       } else if (nested instanceof protobuf.Enum) {
         const fullName = this.normalizeFullName(nested.fullName);
-        definitions[fullName] = this.buildEnumDefinition(nested);
+        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildEnumDefinition(nested);
       } else if (nested instanceof protobuf.Namespace) {
         this.collectDefinitions(nested, definitions);
       }
+    }
+  }
+
+  private static wellKnownJsonSchema(name: string): JsonSchema | undefined {
+    switch (name) {
+      case "google.protobuf.FieldMask":
+        return { type: "string" };
+      case "google.protobuf.Timestamp":
+        return { type: "string", format: "date-time" };
+      case "google.protobuf.Duration":
+        return { type: "string", pattern: "^-?[0-9]+(?:\\.[0-9]{1,9})?s$" };
+      case "google.protobuf.Struct":
+        return { type: "object" };
+      case "google.protobuf.Value":
+        return {};
+      case "google.protobuf.ListValue":
+        return { type: "array" };
+      case "google.protobuf.NullValue":
+        return { type: "null" };
+      case "google.protobuf.Any":
+        return { type: "object", properties: { "@type": { type: "string" } }, required: ["@type"] };
+      case "google.protobuf.StringValue":
+      case "google.protobuf.BytesValue":
+        return { type: ["string", "null"] };
+      case "google.protobuf.BoolValue":
+        return { type: ["boolean", "null"] };
+      case "google.protobuf.Int32Value":
+      case "google.protobuf.UInt32Value":
+        return { type: ["integer", "string", "null"] };
+      case "google.protobuf.Int64Value":
+      case "google.protobuf.UInt64Value":
+        return { type: ["string", "integer", "null"] };
+      case "google.protobuf.DoubleValue":
+      case "google.protobuf.FloatValue":
+        return { type: ["number", "string", "null"] };
     }
   }
 

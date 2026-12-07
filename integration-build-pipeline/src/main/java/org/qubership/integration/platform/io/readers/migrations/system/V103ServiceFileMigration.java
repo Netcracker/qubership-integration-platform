@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import io.swagger.v3.parser.util.DeserializationUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.chain.impl.ImportSpecificationSourceImpl;
 import org.qubership.integration.platform.chain.model.ImportSpecificationSource;
@@ -145,17 +146,22 @@ public final class V103ServiceFileMigration {
                     throw new ApiOwnershipException("API " + version.path(ID).asText() + " uses " + actual
                             + " in service " + serviceId + " with protocol " + content(documents.service()).path("protocol").asText());
                 }
-                validateOpenApiRoot(version, actual);
+                validateSingleRoot(version, actual);
             }
         }
     }
 
-    private static void validateOpenApiRoot(ObjectNode version, String type) {
+    private static void validateSingleRoot(ObjectNode version, String type) {
         JsonNode resources = content(version).path(SPECIFICATIONS);
-        if ("openapi".equals(type) && resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count() > 1) {
+        if (List.of("openapi", "wsdl").contains(type)
+                && resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count() > 1) {
             throw new ApiOwnershipException("API " + version.path(ID).asText()
-                    + " has multiple OpenAPI roots. Mark only one source as the root.");
+                    + " has multiple " + rootFormat(type) + " roots. Mark only one source as the root.");
         }
+    }
+
+    private static String rootFormat(String type) {
+        return "wsdl".equals(type) ? "WSDL" : "OpenAPI";
     }
 
     private static String serviceSpecificationType(ObjectNode service) {
@@ -192,12 +198,33 @@ public final class V103ServiceFileMigration {
         }
         String type = content.path(SPECIFICATION_TYPE).textValue();
         JsonNode operations = content.path(OPERATIONS);
+        if ("asyncapi".equals(type)) {
+            validateAsyncApiDirections(version.path(ID).asText(), operations, parserSources);
+        }
         ServicePackages packages = "protobuf".equals(type) && !operations.isEmpty()
                 ? ProtobufSpecificationParser.readServicePackages(parserSources) : ServicePackages.EMPTY;
         for (JsonNode operation : operations) {
             ServiceDocument.readApiOperation((ObjectNode) operation, type, packages);
         }
         return apiSources;
+    }
+
+    private static void validateAsyncApiDirections(String id, JsonNode operations, List<SpecificationSource> sources) {
+        SpecificationSource root = sources.stream().filter(SpecificationSource::isMainSource).findFirst()
+                .orElse(sources.isEmpty() ? null : sources.getFirst());
+        if (root == null || root.getSource() == null) {
+            return;
+        }
+        JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
+        String version = document == null ? "" : document.path("asyncapi").asText();
+        if (version.startsWith("3.")) {
+            for (JsonNode operation : operations) {
+                if (!List.of("send", "receive").contains(operation.path("method").asText())) {
+                    throw new ApiOwnershipException("AsyncAPI " + version + " API " + id + " uses an invalid method in operation "
+                            + operation.path(ID).asText() + ". Use send or receive.");
+                }
+            }
+        }
     }
 
     private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {
@@ -226,8 +253,8 @@ public final class V103ServiceFileMigration {
         JsonNode sourceDocuments = content.path(SOURCES);
         boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
         long explicitRoots = sourceDocuments.valueStream().filter(source -> source.path("mainSource").asBoolean()).count();
-        if ("openapi".equals(type) && explicitRoots > 1) {
-            throw formatException(documents, group, id, "Cannot identify one OpenAPI root among multiple main sources");
+        if (List.of("openapi", "wsdl").contains(type) && explicitRoots > 1) {
+            throw formatException(documents, group, id, "Cannot identify one " + rootFormat(type) + " root among multiple main sources");
         }
         boolean useFirstSource = rootMayDefault && explicitRoots == 0;
         boolean hasRoot = false;

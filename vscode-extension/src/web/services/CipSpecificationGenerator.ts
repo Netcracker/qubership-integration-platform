@@ -454,6 +454,10 @@ export class CipSpecificationGenerator {
 
     const expanded: any = { ...schema };
 
+    if (!isRoot) {
+      delete expanded.$id;
+    }
+    delete expanded.$anchor;
     if (isRoot) {
       expanded.$id ??= `http://system.catalog/schemas/#/components/schemas/${schemaName || schema.title || "Schema"}`;
       expanded.$schema = "http://json-schema.org/draft-07/schema#";
@@ -518,22 +522,22 @@ export class CipSpecificationGenerator {
       return { $ref: ref };
     }
 
+    const pointer = `#/definitions/${schemaName.replace(/~/g, "~0").replace(/\//g, "~1")}`;
     if (!Object.prototype.hasOwnProperty.call(definitions, schemaName)) {
       if (visited.has(ref)) {
-        return { $ref: `#/definitions/${schemaName}` };
+        return { $ref: pointer };
       }
 
       const newVisited = new Set(visited);
       newVisited.add(ref);
 
       const isDefinitionRef = ref.startsWith("#/definitions/");
-      const resolutionRef = isDefinitionRef
-        ? `#/components/schemas/${schemaName}`
-        : ref;
-      const resolvedSchema = this.findRef(resolutionRef, openApiSpec);
+      const resolvedSchema = this.findRef(ref, openApiSpec) ?? (isDefinitionRef
+        ? this.findRef(ref.replace("#/definitions/", "#/components/schemas/"), openApiSpec)
+        : undefined);
 
       if (resolvedSchema === undefined || resolvedSchema === null) {
-        return { $ref: `#/definitions/${schemaName}` };
+        return { $ref: pointer };
       }
 
       definitions[schemaName] = typeof resolvedSchema === "boolean" ? resolvedSchema : this.expandSchemaInternal(
@@ -546,7 +550,7 @@ export class CipSpecificationGenerator {
       );
     }
 
-    return { $ref: `#/definitions/${schemaName}` };
+    return { $ref: pointer };
   }
 
   /**
@@ -558,16 +562,9 @@ export class CipSpecificationGenerator {
     }
 
     const path = ref.substring(2).split("/");
-    // For components/schemas/SchemaName, return SchemaName
-    if (path.length >= 3 && path[0] === "components" && path[1] === "schemas") {
-      return path[2];
-    }
-
-    if (path.length >= 2 && path[0] === "definitions") {
-      return path[1];
-    }
-
-    return undefined;
+    const start = path[0] === "components" && path[1] === "schemas" ? 2
+      : path[0] === "definitions" ? 1 : 0;
+    return path.length > start ? path.slice(start).join("~1") : undefined;
   }
 
   private static resolveReferencedObject(value: any, openApiSpec: any): any {
