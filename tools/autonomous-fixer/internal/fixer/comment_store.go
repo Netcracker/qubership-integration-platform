@@ -48,7 +48,7 @@ func EncodeStateComment(state *State) (string, error) {
 			candidate.Run.RunID, candidate.Run.RunAttempt, state.Repository, candidate.Run.RunID, candidate.Run.RunAttempt))
 	}
 	if publication := state.HostedPublication; publication != nil {
-		lines = append(lines, "", fmt.Sprintf("Draft pull request #%d was published. It awaits checks and human review.", publication.Number))
+		lines = append(lines, "", fmt.Sprintf("Pull request #%d was published. It awaits checks and human review.", publication.Number))
 	}
 	for _, q := range state.Decisions {
 		if q.Status != "open" {

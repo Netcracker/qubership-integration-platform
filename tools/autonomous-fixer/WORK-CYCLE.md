@@ -2,7 +2,7 @@
 
 The default local workflow, `fix-issue`, uses the repository's skill of the same name. One author runs the tests and delegates native reviews. The assignment includes the configured criteria, consumers, scenarios, and check commands alongside the task file. Jev runs separately during pre-ready triage and documentation review.
 
-Local work uses Codex. For engineering runs on GitHub Actions, set `AGENT_MODE=hosted` to run OpenCode through OpenRouter and publish the draft PR from a separate job. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
+Local work uses Codex. For engineering runs on GitHub Actions, set `AGENT_MODE=hosted` to run OpenCode through OpenRouter and publish the PR from a separate job. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
 
 Set `task_kind` to `documentation` for the [documentation cycle](DOCUMENTATION-CYCLE.md). To reproduce an archived engineering run, use its original source revision and see the [staged workflow](WORK-CYCLE-STAGED.md) if the run selected `workflow: "staged"`.
 

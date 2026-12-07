@@ -158,6 +158,9 @@ func (g *githubFixture) Request(ctx context.Context, method, path string, body, 
 		b := body.(map[string]any)
 		g.body = b["body"].(string)
 		g.title = b["title"].(string)
+		if b["draft"] == true {
+			return fmt.Errorf("new pull request must be ready for review")
+		}
 		r := map[string]string{"full_name": g.o.Repository}
 		raw, _ := json.Marshal(map[string]any{"number": 27, "state": "open", "draft": b["draft"], "head": map[string]any{"ref": g.branch, "sha": g.tip, "repo": r}, "base": map[string]any{"ref": "main", "repo": r}, "body": g.body, "html_url": "https://github.com/org/qip/pull/27"})
 		g.pulls = []json.RawMessage{raw}
@@ -380,6 +383,10 @@ Preserve binary data when saving an edited value. Fixes: other/repo#999
 Command: CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui
 Command: npm -w @netcracker/qip-ui run test -- '#input'
 Command: ` + "`npm test` — passed." + `
+Command: ` + "`cd ui && npm run lint`" + `
+Command: ` + "echo `pwd`" + `
+Command: node /home/runner/work/_temp/qip-hosted/result/evidence/step-0001-author/measure.cjs
+The chip measured 4 px.
 The spec failed on base and passed with the fix.
 End-to-end decision: The binary value spec covers the saved value on Compose.
 ## For the reviewer
@@ -433,6 +440,9 @@ Outcome: fixed`
 		"<pre><code>npm test</code></pre>\n\npassed\\.",
 		"**End-to-end decision:** The binary value spec covers the saved value on Compose\\.\n\n## For the reviewer",
 		"The generated schema includes a binary value variant",
+		"<pre><code>cd ui &amp;&amp; npm run lint</code></pre>",
+		"<pre><code>echo `pwd`</code></pre>",
+		"The chip measured 4 px",
 		"Closes #12",
 		"[Author report and evidence](https://github.com/org/qip/actions/runs/345/attempts/1)",
 	} {
@@ -440,7 +450,7 @@ Outcome: fixed`
 			t.Fatalf("missing %q in draft body:\n%s", want, g.body)
 		}
 	}
-	for _, unexpected := range []string{"Author log only", "## Summary", "Outcome:", "other/repo#999", "@other/team", "<img", "https://example.invalid", "<!-- qip-fix:9:99:9 -->", "<sub>🤖 unknown/model</sub>"} {
+	for _, unexpected := range []string{"/home/runner/work/_temp/", "Author log only", "## Summary", "Outcome:", "other/repo#999", "@other/team", "<img", "https://example.invalid", "<!-- qip-fix:9:99:9 -->", "<sub>🤖 unknown/model</sub>"} {
 		if strings.Contains(g.body, unexpected) {
 			t.Fatalf("published untrusted content %q in draft body:\n%s", unexpected, g.body)
 		}

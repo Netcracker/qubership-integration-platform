@@ -154,7 +154,7 @@ func stopMessage(reason string, failure PublicationFailure) (string, error) {
 		case PublicationFailedSaveState:
 			message += " while saving the publication state"
 		case PublicationFailedDraftPR:
-			message += " while publishing the draft documentation pull request"
+			message += " while publishing the documentation pull request"
 		case PublicationFailedIssueClose:
 			message += " while closing the issue"
 		case PublicationFailedProjectDone:
