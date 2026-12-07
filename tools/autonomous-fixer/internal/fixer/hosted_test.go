@@ -285,8 +285,8 @@ func TestHostedReportsQuestionAndCarriesAuthorizedAnswer(t *testing.T) {
 		t.Fatal("the author question was lost or treated as a candidate", result)
 	}
 	decision := state.Decisions[0]
-	answer := "Reject saving the invalid entry."
-	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d %s", decision.ID, decision.Version, decision.ContractVersion, answer))
+	answer := "Reject saving the invalid entry.\nKeep the existing value."
+	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d\n%s", decision.ID, decision.Version, decision.ContractVersion, answer))
 	actionCall(t, "control", cfg)
 	_, next := actionHostedWorker(t, api, cfg)
 	if next.Generation <= checkpoint.Generation || len(next.Answers) != 1 {

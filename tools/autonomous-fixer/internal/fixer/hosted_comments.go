@@ -59,7 +59,7 @@ func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, er
 		}
 		report := decision.HostedResult
 		marker = fmt.Sprintf("<!-- qip-agent-result:v1 %d %d %d -->", a.Task.IssueNumber, report.Run.RunID, report.Run.RunAttempt)
-		answer := fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`.", decision.ID, decision.Version, decision.ContractVersion)
+		answer := fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`. Your answer can start on the next line.", decision.ID, decision.Version, decision.ContractVersion)
 		lines := []string{"## Agent needs input", ""}
 		question, details := operatorQuestion(decision.Question)
 		if question != "" {
