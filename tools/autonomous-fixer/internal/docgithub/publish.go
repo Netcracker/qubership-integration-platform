@@ -571,6 +571,13 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 
 func (p *publisher) recordDocumentationPR(ctx context.Context, pr pullRequest) error {
 	if pr.State == "open" && p.state.PRNumber == 0 {
+		state := p.state
+		state.PRNumber, state.PRURL = pr.Number, pr.HTMLURL
+		if err := p.saveState(ctx, state); err != nil {
+			return err
+		}
+	}
+	if pr.State == "open" && p.state.Status == "publishing" {
 		if err := p.requestDocsReview(ctx, pr); err != nil {
 			return fmt.Errorf("request documentation review on PR #%d: %w", pr.Number, err)
 		}

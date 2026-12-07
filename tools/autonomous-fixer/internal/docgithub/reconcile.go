@@ -258,6 +258,11 @@ func (p *publisher) reconcilePR(ctx context.Context, apply bool, merge *document
 			}
 			return p.state, e
 		}
+		if apply && p.state.Status == "publishing" {
+			if err := p.recordDocumentationPR(ctx, pr); err != nil {
+				return p.state, err
+			}
+		}
 		if p.state.UpdatedAfterPublication != adjusted {
 			state := p.state
 			state.UpdatedAfterPublication = adjusted

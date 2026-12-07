@@ -265,8 +265,11 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if d.Version != event.QuestionVersion || d.ContractVersion != s.Contract.Version || d.ContractVersion != event.ContractVersion || !nonempty(event.Answer) {
 			return reject("Answer does not match the current question.")
 		}
-		if d.Kind == "no-change" && !contains([]string{"confirm", "continue"}, event.Answer) {
-			return reject("Answer confirm or continue.")
+		if d.Kind == "no-change" {
+			event.Answer = strings.TrimSpace(event.Answer)
+			if !contains([]string{"confirm", "continue"}, event.Answer) {
+				return reject("Answer confirm or continue.")
+			}
 		}
 		d.Status = "answered"
 		d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: event.Answer, Source: key}
