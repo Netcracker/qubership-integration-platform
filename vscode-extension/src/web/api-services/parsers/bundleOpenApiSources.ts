@@ -29,19 +29,23 @@ export function openApiRootPaths(
   candidatePaths: string[],
 ): Set<string> {
   const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
-  const reachable = new Map(candidatePaths.map((path) => {
+  const candidates = new Map(candidatePaths.map((path) => {
     const url = sourceUrl(path);
     const root = parseStructuredContent(files.get(url)!);
-    const { sources } = readReferencedSources(root, url, files, Boolean(root.swagger), {
+    const { pathSources } = readReferencedSources(root, url, files, Boolean(root.swagger), {
       discoverRoot: true,
       supportsReferenceSiblings: /^3\.[12]\./.test(String(root.openapi ?? "")),
     });
-    return [path, sources] as const;
+    return [path, { version: root.info?.version, pathSources }] as const;
   }));
-  return new Set(candidatePaths.filter((path) => !candidatePaths.some((other) =>
-    other !== path && reachable.get(other)!.has(sourceUrl(path)) &&
-    !reachable.get(path)!.has(sourceUrl(other)),
-  )));
+  return new Set(candidatePaths.filter((path) => {
+    const candidate = candidates.get(path)!;
+    return !candidatePaths.some((other) => {
+      const parent = candidates.get(other)!;
+      return other !== path && candidate.version === parent.version &&
+        parent.pathSources.has(sourceUrl(path)) && !candidate.pathSources.has(sourceUrl(other));
+    });
+  }));
 }
 
 export async function bundleOpenApiSources(
@@ -154,6 +158,39 @@ function indexSchemaResources(
   }
 }
 
+function findSchemaAnchor(
+  document: Document | undefined,
+  anchor: string,
+  url: string,
+  swagger: boolean,
+): string[] | undefined {
+  const rootContext = document?.openapi || document?.swagger ? "object" : "schema";
+  const rootResource = rootContext === "schema" && document ? schemaBase(document, undefined, url) : undefined;
+  function find(node: unknown, context: ScanContext, path: string[]): string[] | undefined {
+    if (!node || typeof node !== "object") {
+      return undefined;
+    }
+    if (context === "schema" && !Array.isArray(node)) {
+      const schema = node as Document;
+      if (path.length && schemaBase(schema, rootResource, url) !== rootResource) {
+        return undefined;
+      }
+      if (schema.$anchor === anchor) {
+        return path;
+      }
+    }
+    for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
+      if (!literal) {
+        const match = find(child, next, [...path, key]);
+        if (match) {
+          return match;
+        }
+      }
+    }
+  }
+  return find(document, rootContext, []);
+}
+
 function readReferencedSources(
   root: Document,
   rootUrl: string,
@@ -166,6 +203,7 @@ function readReferencedSources(
   },
 ) {
   const sources = new Map<string, Document>([[rootUrl, root]]);
+  const pathSources = new Set<string>();
   const targets = new WeakSet<object>();
   const reachable = new WeakSet<object>();
   const unresolvedExamples = new WeakSet<object>();
@@ -265,8 +303,20 @@ function readReferencedSources(
           }
           let target = sources.get(sourceUrl);
           let targetResource: string | undefined;
-          if (fragment?.startsWith("/")) {
-            for (const segment of decodePointer("#" + fragment)) {
+          const namedAnchor = supportsReferenceSiblings && context === "schema" &&
+            fragment && !fragment.startsWith("/");
+          const pointer = namedAnchor
+            ? findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger)
+            : fragment?.startsWith("/") ? decodePointer("#" + fragment) : undefined;
+          if (namedAnchor && !pointer) {
+            target = undefined;
+          }
+          if (namedAnchor && pointer && !discoverRoot) {
+            const externalPath = path && base !== url ? sourceUrl : path;
+            (value as Document).$ref = externalPath + (pointer.length ? localPointer(pointer) : "");
+          }
+          if (pointer) {
+            for (const segment of pointer) {
               if (supportsReferenceSiblings && context === "schema" && target) {
                 targetResource = schemaBase(target, targetResource, sourceUrl);
               }
@@ -287,8 +337,11 @@ function readReferencedSources(
             continue;
           }
           reachable.add(value);
-          hasExternal ||= Boolean(path);
-          if (fragment?.startsWith("/") || path) {
+          hasExternal ||= Boolean(path) || Boolean(namedAnchor);
+          if (path && context === "pathItem") {
+            pathSources.add(sourceUrl);
+          }
+          if (pointer || path) {
             pending.push({ node: target, url: sourceUrl, context, resource: targetResource });
           }
         } else if (!literal) {
@@ -298,7 +351,7 @@ function readReferencedSources(
     }
     scan(node, context, resource);
   }
-  return { sources, targets, hasExternal, reachable, unresolvedExamples, schemaResourceRefs, scopedExternalRefs };
+  return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, schemaResourceRefs, scopedExternalRefs };
 }
 
 function childContext(parent: ScanContext, key: string): ScanContext {

@@ -43,6 +43,9 @@ export async function extractOperationSchemas(
   const content = api.document.content;
   const processor = new SpecificationProcessorService();
   const sources = apiSources(api);
+  if (isApiFile(api) && content.specificationType === "openapi" && sources.filter(({ root }) => root).length > 1) {
+    throw new Error(`API "${api.document.id}" has multiple OpenAPI roots. Mark only one source as the root.`);
+  }
   const root = apiRootSource(sources);
   if (!root) {
     throw new Error(

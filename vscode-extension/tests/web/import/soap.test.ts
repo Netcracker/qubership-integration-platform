@@ -105,6 +105,30 @@ describe("the SOAP import", () => {
     });
   });
 
+  test.each(["SOAP", "HTTP"] as const)("imports the %s binding alongside a vendor binding", async (protocol) => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const original = fixtureText(WSDL);
+    const binding = original.match(/<wsdl:binding [\s\S]+?<\/wsdl:binding>/)![0];
+    const vendor = binding.replace("OrdersBinding", "VendorBinding")
+      .replace(/<soap:binding[^>]*\/>/, '<vendor:binding xmlns:vendor="urn:vendor:transport"/>');
+    const supported = protocol === "SOAP" ? binding
+      : binding.replace(/<soap:binding[^>]*\/>/, '<http:binding xmlns:http="http://schemas.xmlsoap.org/wsdl/http/" verb="POST"/>');
+    const source = original.replace(binding, supported + "\n" + vendor);
+
+    const result = await postImportGroup(service, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile(WSDL, source, "text/xml"), fixtureFile(XSD, "text/xml")],
+    });
+
+    expect(result.errorMessage).toBeUndefined();
+    const api = yaml.parse(workspaceTree()[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    expect(api.content.operations).toEqual([
+      expect.objectContaining({ name: "createOrder", protocol, binding: "OrdersBinding" }),
+      expect.objectContaining({ name: "getOrder", protocol, binding: "OrdersBinding" }),
+    ]);
+  });
+
   test("imports each binding of the same operation with its own ID and schema", async () => {
     const service = seedServiceDocument({ id: SERVICE_ID });
     const original = fixtureText(WSDL);

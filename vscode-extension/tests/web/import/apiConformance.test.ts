@@ -16,7 +16,7 @@ import {
 import { seedWorkspace, workspaceTree } from "../../fake-vscode";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { ApiSpecificationType } from "../../../src/web/api-services/importApiTypes";
-import { CIP_SCHEMA_URLS } from "../../../src/web/services/cipSchemas";
+import { CIP_DOCUMENT_SCHEMA_URLS } from "../../../src/web/services/cipSchemas";
 
 const CORPUS = join(
   __dirname,
@@ -174,7 +174,7 @@ test("reads GraphQL operation paths when the API file omits SDL", async () => {
     ...JSON.parse(readFileSync(join(fixture, `${name}.expected.json`), "utf8")),
   }));
   const api = stringify({
-    $schema: CIP_SCHEMA_URLS.API,
+    $schema: CIP_DOCUMENT_SCHEMA_URLS.API,
     id: modelId,
     name: "Events",
     content: {
@@ -189,7 +189,7 @@ test("reads GraphQL operation paths when the API file omits SDL", async () => {
   seedWorkspace({
     [apiPath]: api,
     [`services/${SERVICE_ID}/events.api-group.cip.yaml`]: stringify({
-      $schema: CIP_SCHEMA_URLS.API_GROUP,
+      $schema: CIP_DOCUMENT_SCHEMA_URLS.API_GROUP,
       id: "events",
       name: "Events",
       content: { parentId: SERVICE_ID, apis: [modelId] },

@@ -42,7 +42,7 @@ jest.mock("../../src/web/api-services/SystemService", () => ({
 jest.mock("../../src/web/api-services/SpecificationGroupService", () => ({
   SpecificationGroupService: jest.fn().mockImplementation(() => ({
     createSpecificationGroup: mockCreateSpecificationGroup,
-    saveSpecificationGroupFile: mockSaveSpecificationGroupFile,
+    appendImportedVersions: mockSaveSpecificationGroupFile,
     getSpecificationGroupById: mockGetSpecificationGroupById,
   })),
 }));

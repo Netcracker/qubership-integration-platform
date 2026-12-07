@@ -699,6 +699,25 @@ content:
     });
   });
 
+  test("the public group save updates metadata and keeps existing API memberships", async () => {
+    await importVersion("1.1");
+    const groups = new SpecificationGroupService(workspaceUri(SERVICE));
+    const group = (await groups.getSpecificationGroupById("payments", SERVICE_ID))!;
+
+    await groups.saveSpecificationGroupFile(SERVICE_ID, {
+      ...group, name: "Checkout", synchronization: true, labels: [{ name: "orders", technical: false }],
+    });
+
+    const saved = parse(workspaceTree()[GROUP_FILE]);
+    expect(saved).toMatchObject({
+      name: "Checkout",
+      content: { synchronization: true, labels: ["orders"], apis: [API_V2_ID] },
+    });
+
+    await groups.saveSpecificationGroupFile(SERVICE_ID, { ...group, labels: [] });
+    expect(parse(workspaceTree()[GROUP_FILE]).content).toMatchObject({ labels: [], apis: [API_V2_ID] });
+  });
+
   test("adds a group label through an alias and leaves the version links intact", async () => {
     const original = workspaceTree()[GROUP_FILE] +
       '  apis: &versions [payments-v2] # keep\n  labels: *versions\n';

@@ -1,7 +1,7 @@
 import type { API } from "@netcracker/qip-schemas";
 import { FileType, Uri, workspace as editorWorkspace } from "vscode";
 import { isScalar, parseDocument } from "yaml";
-import { CIP_SCHEMA_URLS, getCipSchemaType } from "../../services/cipSchemas";
+import { CIP_DOCUMENT_SCHEMA_URLS, getCipDocumentSchemaType } from "../../services/cipSchemas";
 import {
   extractFilename,
   FILE_EXTENSIONS,
@@ -47,16 +47,16 @@ export async function serviceDirectory(
 export function serviceSchema(serviceType: string): string {
   switch (serviceType) {
     case "INTERNAL":
-      return CIP_SCHEMA_URLS.INTERNAL_SERVICE;
+      return CIP_DOCUMENT_SCHEMA_URLS.INTERNAL_SERVICE;
     case "IMPLEMENTED":
-      return CIP_SCHEMA_URLS.IMPLEMENTED_SERVICE;
+      return CIP_DOCUMENT_SCHEMA_URLS.IMPLEMENTED_SERVICE;
     default:
-      return CIP_SCHEMA_URLS.EXTERNAL_SERVICE;
+      return CIP_DOCUMENT_SCHEMA_URLS.EXTERNAL_SERVICE;
   }
 }
 
 export function getServiceType(document: ServiceDocument, uri?: Uri): string {
-  const type = getCipSchemaType(document.$schema ?? "");
+  const type = getCipDocumentSchemaType(document.$schema ?? "");
   switch (type) {
     case "EXTERNAL_SERVICE":
       return "EXTERNAL";
@@ -79,7 +79,7 @@ export function getServiceType(document: ServiceDocument, uri?: Uri): string {
 
 export function isApiFile(file: ServiceFile): file is ApiFile {
   return (
-    getCipSchemaType(file.document.$schema ?? "") === "API" ||
+    getCipDocumentSchemaType(file.document.$schema ?? "") === "API" ||
     hasFileExtension(file.uri, FILE_EXTENSIONS.api)
   );
 }
@@ -178,12 +178,15 @@ async function legacyAdapterNames(service: Uri, kind: "group" | "api") {
   return [...new Set([...names, ...siblings.map(extractFilename)])];
 }
 
-export async function* serviceOperationFiles(service: Uri): AsyncGenerator<ServiceFile> {
+export async function* serviceOperationFiles(
+  service: Uri,
+  readVersion = false,
+): AsyncGenerator<ServiceFile> {
   const names = fileApi.getServiceSpecificationFiles
     ? (await fileApi.getServiceSpecificationFiles(service)).apis
     : await legacyAdapterNames(service, "api");
   for (const name of names) {
-    const file = await readServiceDocument(Uri.joinPath(service, "..", name), "operations");
+    const file = await readServiceDocument(Uri.joinPath(service, "..", name), readVersion ? "api" : "operations");
     if (file) {
       yield file;
     }
@@ -255,10 +258,10 @@ export async function findApiFile(
   currentFile?: Uri,
 ): Promise<ServiceFile | undefined> {
   if (currentFile && hasFileExtension(currentFile, FILE_EXTENSIONS.service)) {
-    const { apis } = await readServiceFiles(currentFile);
-    const match = apis.find((api) => api.document.id === modelId);
-    if (match) {
-      return match;
+    for await (const api of serviceOperationFiles(currentFile, true)) {
+      if (api.document.id === modelId) {
+        return api;
+      }
     }
   }
   for (const extension of [

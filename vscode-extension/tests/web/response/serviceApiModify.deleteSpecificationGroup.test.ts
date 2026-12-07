@@ -158,29 +158,34 @@ describe("deleteSpecificationGroup", () => {
     expect(mockDeleteFile).not.toHaveBeenCalled();
   });
 
-  it("should swallow error deleting source file with not empty and still delete group", async () => {
-    mockDeleteFile.mockImplementation((uri: any) => {
-      if (uri.path.includes("resources/folder")) return Promise.reject(new Error("Directory folder is not empty"));
-      if (uri.path.includes("resources/openapi.yaml")) return Promise.resolve(undefined);
-      return Promise.resolve(undefined);
+  it("keeps a nonempty directory after removing the group's source files", async () => {
+    mockDeleteFile.mockImplementation(async (uri: Uri) => {
+      if (uri.path.endsWith("resources/folder")) {
+        throw new Error("Directory folder is not empty");
+      }
     });
 
     await deleteSpecificationGroup(serviceFileUri, "g1");
 
-    expect(consoleErrorSpy).not.toHaveBeenCalledWith(expect.stringContaining("Error deleting source file"), expect.anything());
-    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
+    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("folder/a.yaml") }));
+    expect(vscode.window.showInformationMessage).toHaveBeenCalled();
   });
 
-  it("should log error when deleting source file fails with other error", async () => {
-    mockDeleteFile.mockImplementation((uri: any) => {
-      if (uri.path.includes("resources/openapi.yaml")) return Promise.reject(new Error("EBUSY"));
-      return Promise.resolve(undefined);
+  it("reports each file that could not be restored after deletion fails", async () => {
+    mockDeleteFile.mockImplementation(async (uri: Uri) => {
+      if (uri.path.includes("resources/openapi.yaml")) {
+        throw new Error("Cannot delete openapi.yaml");
+      }
+    });
+    (fileApi.writeFile as jest.Mock).mockImplementation(async (uri: Uri) => {
+      if (uri.path.includes("s1.specification")) {
+        throw new Error("File is read-only");
+      }
     });
 
-    await deleteSpecificationGroup(serviceFileUri, "g1");
-
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("Error deleting source file"), expect.any(Error));
-    expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s1.specification.cip.yaml") }));
+    await expect(deleteSpecificationGroup(serviceFileUri, "g1", true)).rejects.toThrow(
+      /Cannot delete openapi.yaml\. Restore .*s1\.specification.* from source control or a backup/,
+    );
   });
 
   it("keeps the group when a specification cannot be deleted", async () => {

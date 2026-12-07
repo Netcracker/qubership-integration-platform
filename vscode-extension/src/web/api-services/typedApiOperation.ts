@@ -6,7 +6,7 @@ import type {
 } from "@netcracker/qip-schemas";
 import type { SystemOperation } from "@netcracker/qip-ui";
 
-type WritableOperation = Partial<SystemOperation> & {
+export type WritableOperation = Partial<SystemOperation> & {
   id: string;
   name: string;
   summary?: string;

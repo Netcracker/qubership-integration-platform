@@ -4,7 +4,7 @@ import { fileApi } from "../response/file/fileApiProvider";
 import { getMainService } from "../response/serviceApiRead";
 import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
 import { LabelUtils } from "./LabelUtils";
-import { getCipSchemaType } from "../services/cipSchemas";
+import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { getServiceType } from "../response/file/serviceFiles";
 
 /**
@@ -72,7 +72,7 @@ export class SystemService {
 
       const service = await fileApi.getMainService(serviceFileUri);
       service.content ??= {};
-      if (!getCipSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
+      if (!getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
         service.content.integrationSystemType = system.type;
       } else {
         delete service.content.integrationSystemType;

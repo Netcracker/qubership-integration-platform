@@ -9,7 +9,7 @@ import {
   FILE_EXTENSIONS,
   hasFileExtension,
 } from "../response/file/fileExtensions";
-import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
+import { CIP_DOCUMENT_SCHEMA_URLS } from "../services/cipSchemas";
 
 export class SpecificationGroupService {
   constructor(private readonly serviceFile?: Uri) {}
@@ -149,7 +149,9 @@ export class SpecificationGroupService {
           );
         }
         versions.add(version);
-        const id = availableId(candidateId,
+        const fileId = candidateId.replace(/[%/\\:*?"<>|\x00-\x1f]/g,
+          (character) => `%${character.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase()}`);
+        const id = availableId(fileId,
           (id) => usedIds.has(id) || usedNames.has(`${id}${FILE_EXTENSIONS.api}`));
         usedIds.add(id);
         return id;
@@ -162,30 +164,66 @@ export class SpecificationGroupService {
     };
   }
 
-  async saveSpecificationGroupFile(
+  async saveSpecificationGroupFile(systemId: string, group: SpecificationGroup): Promise<void> {
+    const serviceFile = await this.serviceFileFor(systemId);
+    const { groups } = await readServiceFiles(serviceFile);
+    const existing = groups.find(({ document }) => document.id === group.id);
+    if (existing) {
+      await writeYamlChanges(existing.uri, (document) => {
+        document.name = group.name;
+        document.content ??= {};
+        document.content.synchronization = group.synchronization ?? false;
+        document.content.labels = LabelUtils.fromEntityLabels(group.labels ?? []);
+      });
+    } else {
+      await this.writeNewGroup(serviceFile, systemId, group);
+    }
+  }
+
+  async appendImportedVersions(
     systemId: string,
     group: SpecificationGroup,
-    afterWrite?: () => Promise<void>,
+    saveProtocol: () => Promise<void>,
   ): Promise<void> {
     const serviceFile = await this.serviceFileFor(systemId);
     const { groups } = await readServiceFiles(serviceFile);
     const existing = groups.find(({ document }) => document.id === group.id);
-    const ids = group.specifications.map(({ id }) => id);
-    if (existing) {
-      const original = afterWrite ? await fileApi.readFileBytes(existing.uri) : undefined;
-      await writeYamlChanges(existing.uri, (document) => {
-        document.content ??= {};
-        document.content.apis = [...new Set([...(document.content.apis ?? []), ...ids])];
-      });
+    if (!existing) {
+      const uri = await this.writeNewGroup(serviceFile, systemId, group);
       try {
-        await afterWrite?.();
+        await saveProtocol();
       } catch (error) {
-        await fileApi.writeFile(existing.uri, original!);
+        await fileApi.deleteFile(uri);
         throw error;
       }
       return;
     }
 
+    let added: string[] = [];
+    let hadMemberships = false;
+    await writeYamlChanges(existing.uri, (document) => {
+      document.content ??= {};
+      const current: string[] = document.content.apis ?? [];
+      hadMemberships = Object.prototype.hasOwnProperty.call(document.content, "apis");
+      added = group.specifications.map(({ id }) => id).filter((id) => !current.includes(id));
+      document.content.apis = [...current, ...added];
+    });
+    try {
+      await saveProtocol();
+    } catch (error) {
+      await writeYamlChanges(existing.uri, (document) => {
+        const keep = (document.content.apis ?? []).filter((id: string) => !added.includes(id));
+        if (keep.length || hadMemberships) {
+          document.content.apis = keep;
+        } else {
+          delete document.content.apis;
+        }
+      });
+      throw error;
+    }
+  }
+
+  private async writeNewGroup(serviceFile: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
     const uri = Uri.joinPath(
       serviceFile,
       "..",
@@ -193,21 +231,16 @@ export class SpecificationGroupService {
     );
     await fileApi.writeServiceFile(uri, {
       id: group.id,
-      $schema: CIP_SCHEMA_URLS.API_GROUP,
+      $schema: CIP_DOCUMENT_SCHEMA_URLS.API_GROUP,
       name: group.name,
       content: {
         synchronization: group.synchronization,
         parentId: systemId,
         labels: LabelUtils.fromEntityLabels(group.labels ?? []),
-        apis: ids,
+        apis: group.specifications.map(({ id }) => id),
       },
     });
-    try {
-      await afterWrite?.();
-    } catch (error) {
-      await fileApi.deleteFile(uri);
-      throw error;
-    }
+    return uri;
   }
 }
 

@@ -421,6 +421,9 @@ async function findOperation(service: Uri, operationId: string): Promise<Operati
 }
 
 function requireUniqueOperationIds(api: ServiceFile, operations: Array<{ id?: unknown } | null>): void {
+  if (!isApiFile(api)) {
+    return;
+  }
   const ids = new Set<string>();
   for (const operation of operations) {
     const id = operation?.id;
@@ -538,19 +541,21 @@ async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | u
 }
 
 async function getChainsUsingSpecificationGroup(serviceId: string, groupId: string): Promise<BaseEntity[]> {
-  return await findChainsReferencingApi(serviceId, groupId, []);
+  return await findChainsReferencingApi(serviceId, [groupId], []);
 }
 
 async function getChainsUsingSpecification(serviceId: string, specificationId: string): Promise<BaseEntity[]> {
-  return await findChainsReferencingApi(serviceId, undefined, [specificationId]);
+  return await findChainsReferencingApi(serviceId, [], [specificationId]);
 }
 
 export async function findChainsReferencingApi(
   serviceId: string | undefined,
-  groupId: string | undefined,
+  groupIds: Iterable<string>,
   versionIds: Iterable<string>,
   operationIds: Iterable<string> = [],
+  includeService = false,
 ): Promise<BaseEntity[]> {
+  const groups = new Set(groupIds);
   const versions = new Set(versionIds);
   const operations = new Set(operationIds);
   const result: BaseEntity[] = [];
@@ -569,7 +574,7 @@ export async function findChainsReferencingApi(
     const props = element?.properties;
     return Boolean(
       props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
-      (groupId !== undefined && props.integrationSpecificationGroupId === groupId ||
+      (includeService && props.integrationSystemId === serviceId || groups.has(props.integrationSpecificationGroupId) ||
         versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
     ) || Boolean(element?.children?.some(matches));
   }

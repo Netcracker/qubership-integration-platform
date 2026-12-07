@@ -26,10 +26,10 @@ import { AsyncApiSpecificationParser } from "./parsers/AsyncApiSpecificationPars
 import { SoapSpecificationParser } from "./parsers/SoapSpecificationParser";
 import { LabelUtils } from "./LabelUtils";
 import type { API, SpecificationResource } from "@netcracker/qip-schemas";
-import { toTypedApiOperation } from "./typedApiOperation";
+import { toTypedApiOperation, type WritableOperation } from "./typedApiOperation";
 import { resourceUri } from "../response/file/serviceFiles";
 import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
-import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
+import { CIP_DOCUMENT_SCHEMA_URLS } from "../services/cipSchemas";
 import { SpecificationValidator } from "./SpecificationValidator";
 import { ApiSpecificationType } from "./importApiTypes";
 import { normalizePath } from "./pathUtils";
@@ -208,7 +208,7 @@ export class SpecificationImportService {
       const created: Uri[] = [];
       try {
         await this.saveSpecificationFiles(specificationGroup, sourcesByApi, resolveOperationId, created);
-        await this.specificationGroupService.saveSpecificationGroupFile(
+        await this.specificationGroupService.appendImportedVersions(
           params.systemId,
           specificationGroup,
           () => this.ensureSystemProtocol(params.system, importingProtocol),
@@ -401,7 +401,14 @@ export class SpecificationImportService {
       const parsed = SpecificationTypeDetector.parse(content);
       const specificationType = this.specificationProcessorService.getSpecificationFormat(sourceFile, content, parsed);
       const specificationVersion = parsed?.openapi ?? parsed?.swagger ?? parsed?.asyncapi;
-      const operations = (api.operations ?? []).map((operation) => toTypedApiOperation({
+      const detectedOperations: WritableOperation[] = api.operations ?? [];
+      const supportedOperations = specificationType === "wsdl"
+        ? detectedOperations.filter(({ binding, protocol }) => binding && (protocol === "SOAP" || protocol === "HTTP"))
+        : detectedOperations;
+      if (detectedOperations.length && !supportedOperations.length) {
+        throw new Error(`The WSDL "${sourceFile.name}" has no supported SOAP or HTTP binding.`);
+      }
+      const operations = supportedOperations.map((operation) => toTypedApiOperation({
         ...operation,
         id: resolveOperationId(operation.id),
       }, specificationType));
@@ -434,7 +441,7 @@ export class SpecificationImportService {
       }
       const document: API = {
         id: api.id,
-        $schema: CIP_SCHEMA_URLS.API,
+        $schema: CIP_DOCUMENT_SCHEMA_URLS.API,
         name: api.name,
         content: {
           deprecated: api.deprecated,

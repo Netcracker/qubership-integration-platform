@@ -1,5 +1,8 @@
 import {
   CIP_SCHEMA_URLS,
+  CIP_DOCUMENT_SCHEMA_URLS,
+  type CipSchemaType,
+  getCipDocumentSchemaType,
   getCipSchemaType,
   getSchemaUrl,
   isCipSchema,
@@ -17,7 +20,7 @@ describe("cipSchemas helpers", () => {
   it("uses the CIP ids without the .schema.yaml postfix", () => {
     const base =
       "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model";
-    expect(CIP_SCHEMA_URLS).toEqual({
+    expect(CIP_DOCUMENT_SCHEMA_URLS).toEqual({
       API: `${base}/api`,
       API_GROUP: `${base}/api-group`,
       EXTERNAL_SERVICE: `${base}/external-service`,
@@ -28,6 +31,18 @@ describe("cipSchemas helpers", () => {
       SERVICE: `${base}/service`,
       CHAIN: `${base}/chain`,
     });
+  });
+
+  it("keeps typed documents outside the public schema classification", () => {
+    const labels: Record<CipSchemaType, string> = {
+      SPECIFICATION: "Specification",
+      SPECIFICATION_GROUP: "Specification group",
+      SERVICE: "Service",
+      CHAIN: "Chain",
+    };
+    expect(Object.keys(CIP_SCHEMA_URLS)).toEqual(Object.keys(labels));
+    expect(getCipSchemaType(CIP_DOCUMENT_SCHEMA_URLS.API)).toBeNull();
+    expect(getCipDocumentSchemaType(CIP_DOCUMENT_SCHEMA_URLS.API)).toBe("API");
   });
 
   it("returns null for an unknown URL", () => {

@@ -1,12 +1,15 @@
 import { Uri } from "vscode";
 import { deleteService } from "../../../src/web/response/serviceApiModify";
 import { fileApi } from "../../../src/web/response/file/fileApiProvider";
-import { ContentParser } from "../../../src/web/api-services/parsers/ContentParser";
 import { CipFileType } from "../../../src/web/response/serviceApiUtils";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
   fileApi: {
     getFileType: jest.fn(),
+    getMainService: jest.fn().mockResolvedValue({ id: "svc", name: "Service" }),
+    parseFile: jest.fn(),
+    findAndBuildChainsRecursively: jest.fn().mockResolvedValue(undefined),
+    readFileBytes: jest.fn().mockResolvedValue(new Uint8Array()),
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
     findFiles: jest.fn().mockResolvedValue([]),
@@ -18,6 +21,10 @@ jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
 jest.mock("../../../src/web/response/file", () => ({
   fileApi: {
     getFileType: jest.fn(),
+    getMainService: jest.fn().mockResolvedValue({ id: "svc", name: "Service" }),
+    parseFile: jest.fn(),
+    findAndBuildChainsRecursively: jest.fn().mockResolvedValue(undefined),
+    readFileBytes: jest.fn().mockResolvedValue(new Uint8Array()),
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
     findFiles: jest.fn().mockResolvedValue([]),
@@ -71,7 +78,7 @@ describe("deleteService", () => {
   const mockGetSpecFiles = (fileApi as any).getSpecificationFiles as jest.Mock;
   const mockGetDirectoriesToRemove = (fileApi as any).getDirectoriesToRemove as jest.Mock;
   const mockDeleteFile = (fileApi as any).deleteFile as jest.Mock;
-  const mockParse = ContentParser.parseContentFromFile as jest.Mock;
+  const mockParse = (fileApi as any).parseFile as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -90,13 +97,17 @@ describe("deleteService", () => {
   describe("resource cleanup for SERVICE", () => {
     it("should attempt to delete spec groups when fileType is SERVICE", async () => {
       mockGetSpecGroupFiles.mockResolvedValue(["a.specification-group.cip.yaml", "b.specification-group.cip.yaml"]);
-      mockParse.mockResolvedValue({ id: "g1", name: "g1", content: {} });
+      mockParse.mockImplementation((uri: Uri) => Promise.resolve({
+        id: uri.path.includes("/a.") ? "a" : "b", name: "Group", content: { parentId: "svc" },
+      }));
       mockGetSpecFiles.mockResolvedValue([]);
 
       await deleteService(serviceFileUri);
 
       expect(mockGetFileType).toHaveBeenCalledWith(serviceFileUri);
       expect(mockGetSpecGroupFiles).toHaveBeenCalledWith(serviceFileUri);
+      expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("/a.specification-group.cip.yaml") }));
+      expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("/b.specification-group.cip.yaml") }));
       expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
     });
 
@@ -125,53 +136,20 @@ describe("deleteService", () => {
       expect(mockGetSpecGroupFiles).not.toHaveBeenCalled();
     });
 
-    it("should swallow error from getFileType catch and still delete files (UNKNOWN fallback)", async () => {
+    it("preserves the service when its file type cannot be read", async () => {
       mockGetFileType.mockRejectedValue(new Error("stat failed"));
 
-      await deleteService(serviceFileUri);
-
-      expect(mockGetSpecGroupFiles).not.toHaveBeenCalled();
-      expect(mockGetDirectoriesToRemove).toHaveBeenCalledWith(serviceFileUri);
-      expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
+      await expect(deleteService(serviceFileUri)).rejects.toThrow("stat failed");
+      expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
-    it("should swallow error from getSpecificationGroupFiles and still delete files", async () => {
+    it("preserves the service when its API group listing fails", async () => {
       mockGetSpecGroupFiles.mockRejectedValue(new Error("read failed"));
 
-      await deleteService(serviceFileUri);
-
-      expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
+      await expect(deleteService(serviceFileUri)).rejects.toThrow("read failed");
+      expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
-    it("should skip group when parse returns null or missing id and continue", async () => {
-      mockGetSpecGroupFiles.mockResolvedValue(["a.specification-group.cip.yaml", "b.specification-group.cip.yaml", "c.specification-group.cip.yaml"]);
-      mockParse.mockResolvedValueOnce(null).mockResolvedValueOnce({ name: "no-id" }).mockResolvedValueOnce({ id: "g3", name: "g3", content: {} });
-      mockGetSpecFiles.mockResolvedValue([]);
-
-      await deleteService(serviceFileUri);
-
-      expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
-    });
-
-    it("should swallow error from deleteSpecificationGroup and still delete service", async () => {
-      mockGetSpecGroupFiles.mockResolvedValue(["a.specification-group.cip.yaml", "b.specification-group.cip.yaml"]);
-      mockParse.mockResolvedValue({ id: "g1", name: "g1", content: {} });
-      const { fileApi: innerFileApi } = await import("../../../src/web/response/file/fileApiProvider");
-      (innerFileApi.getSpecificationFiles as jest.Mock).mockRejectedValue(new Error("fail group"));
-      await deleteService(serviceFileUri);
-
-      expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
-    });
-
-    it("should log cleanup error with original exception from outer block on sync throw", async () => {
-      const cause = new Error("ENOENT");
-      mockGetFileType.mockImplementation(() => { throw cause; });
-
-      await deleteService(serviceFileUri);
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith("Failed to cleanup resources before deleting service", cause);
-      expect(mockDeleteFile).toHaveBeenCalledWith(serviceFileUri);
-    });
   });
 
   describe("deletion sequence", () => {

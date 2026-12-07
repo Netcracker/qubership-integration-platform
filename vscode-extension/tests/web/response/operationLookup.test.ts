@@ -100,6 +100,45 @@ content:
     },
   );
 
+  test("opens legacy GraphQL versions with duplicate IDs and keeps the first shared match", async () => {
+    seedWorkspace({
+      "services/svc/status.specification.cip.yaml": `id: status
+content:
+  operations:
+    - { id: status-shared, name: status, method: QUERY, specification: { operation: queryStatus } }
+    - { id: status-shared, name: status, method: MUTATION, specification: { operation: mutateStatus } }
+    - { id: status-available, name: available, method: QUERY, specification: { operation: available } }
+`,
+    });
+
+    await expect(getApiResponse(
+      { type: "getOperations", requestId: "list", payload: "status" }, workspaceUri(SERVICE),
+    )).resolves.toMatchObject([{ id: "status-shared" }, { id: "status-shared" }, { id: "status-available" }]);
+    await expect(getApiResponse(
+      { type: "getOperationInfo", requestId: "read", payload: "status-shared" }, workspaceUri(SERVICE),
+    )).resolves.toMatchObject({ specification: { operation: "queryStatus" } });
+  });
+
+  test("stops a model lookup after the first matching version and skips groups", async () => {
+    const version = "services/svc/1-current.api.cip.yaml";
+    seedWorkspace({
+      [version]: "id: payments\ncontent: { operations: [{id: pay, name: Pay}] }\n",
+      "services/svc/2-refunds.api.cip.yaml": "id: refunds\ncontent: {}\n",
+      "services/svc/payments.api-group.cip.yaml": "id: group\ncontent: { apis: [payments] }\n",
+    });
+    const reads = jest.spyOn(workspace.fs, "readFile");
+    try {
+      await expect(getApiResponse(
+        { type: "getOperations", requestId: "list", payload: "payments" }, workspaceUri(SERVICE),
+      )).resolves.toMatchObject([{ id: "pay" }]);
+      const apiReads = reads.mock.calls.map(([uri]) => uri.path)
+        .filter((name) => name.endsWith(".api.cip.yaml") || name.endsWith(".api-group.cip.yaml"));
+      expect(apiReads).toEqual([workspaceUri(version).path]);
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   test.each([
     {
       methods: "GET and GET",

@@ -24,9 +24,9 @@ import { extractFilename, FILE_EXTENSIONS } from "./file/fileExtensions";
 import { fileApi } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { apiSources, getServiceType, isApiFile, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument } from "./file/serviceFiles";
+import { apiSources, getServiceType, isApiFile, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
 import { writeYamlChanges } from "./file/writeYamlChanges";
-import { getCipSchemaType } from "../services/cipSchemas";
+import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
 
 export async function updateContextService(
@@ -120,7 +120,7 @@ export async function updateService(
     }
     if (serviceRequest.type !== undefined && serviceRequest.type !== getServiceType(service, serviceFileUri)) {
       validateAllowedSystemProtocol(serviceRequest.type, service.content.protocol);
-      if (getCipSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
+      if (getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
         service.$schema = serviceSchema(serviceRequest.type);
       } else {
         service.content.integrationSystemType = serviceRequest.type;
@@ -446,47 +446,61 @@ async function deleteSourceFilesFromSpecificationSources(
   if (!retainedPaths) {
     return;
   }
-  const foldersToCheck: string[] = [];
-  const sources = apiSources({ uri: serviceFileUri, document: specificationInfo });
-  for (const source of sources) {
+  const files = unusedSourceUris([{ uri: serviceFileUri, document: specificationInfo }], retainedPaths);
+  for (const uri of files) {
     try {
-      const filePath = source.path;
-      if (filePath && !retainedPaths.has(filePath)) {
-        const sourceFileUri = resourceUri(serviceFileUri, filePath);
-
-        try {
-          await fileApi.validateServiceResource?.(serviceFileUri, sourceFileUri, "file");
-          await fileApi.deleteFile(sourceFileUri);
-          const folderPath = filePath.split("/")[0];
-          if (folderPath && !foldersToCheck.includes(folderPath)) {
-            foldersToCheck.push(folderPath);
-          }
-        } catch (error) {
-          if (
-            !(error instanceof Error && error.message.includes("not empty"))
-          ) {
-            console.error(`Error deleting source file ${source.path}:`, error);
-          }
-        }
-      }
+      await removeSource(serviceFileUri, uri, (file) => fileApi.deleteFile(file));
     } catch (error) {
-      console.error(`Error processing source file ${source.path}:`, error);
+      console.error(`Cannot delete source file "${uri.path}"`, error);
     }
   }
+  await pruneSourceDirectories(serviceFileUri, files);
+}
 
-  for (const folderName of foldersToCheck) {
+function unusedSourceUris(
+  versions: ServiceFile[],
+  retained: ReadonlySet<string> | undefined,
+): Uri[] {
+  if (!retained) {
+    return [];
+  }
+  const sources = new Set(versions.flatMap((version) => apiSources(version).map(({ path }) => path)));
+  return [...sources].filter((path) => path && !retained.has(path))
+    .map((path) => resourceUri(versions[0].uri, path));
+}
+
+async function removeSource(service: Uri, uri: Uri, remove: (uri: Uri) => Promise<void>): Promise<void> {
+  try {
+    await fileApi.validateServiceResource?.(service, uri, "file");
+    await remove(uri);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "FileNotFound")) {
+      throw error;
+    }
+  }
+}
+
+async function pruneSourceDirectories(service: Uri, files: Uri[]): Promise<void> {
+  const root = Uri.joinPath(service, "..", "resources");
+  const directories = new Map<string, Uri>();
+  for (const file of files) {
+    if (!file.path.startsWith(root.path + "/")) {
+      continue;
+    }
+    const parts = file.path.slice(root.path.length + 1).split("/");
+    for (let count = 1; count < parts.length; count++) {
+      const directory = Uri.joinPath(root, ...parts.slice(0, count));
+      directories.set(directory.path, directory);
+    }
+  }
+  for (const [path, directory] of [...directories].sort(([a], [b]) => b.length - a.length)) {
     try {
-      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-      const folderUri = vscode.Uri.joinPath(
-        serviceFolderUri,
-        "resources",
-        folderName,
-      );
-      await fileApi.validateServiceResource?.(serviceFileUri, folderUri, "directory");
-      await fileApi.deleteFile(folderUri);
+      await fileApi.validateServiceResource?.(service, directory, "directory");
+      await fileApi.deleteFile(directory);
     } catch (error) {
-      if (!(error instanceof Error && error.message.includes("not empty"))) {
-        console.error(`Error checking folder ${folderName}:`, error);
+      if (!(error instanceof Error && (error.message.includes("not empty") ||
+          "code" in error && error.code === "FileNotFound"))) {
+        console.error(`Cannot remove source directory "${path}"`, error);
       }
     }
   }
@@ -602,17 +616,17 @@ export async function deleteSpecificationGroup(
     const members = files.apis.filter(({ uri }) => names.has(extractFilename(uri)));
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
     await requireUnusedApi(groupInfo.content?.parentId ?? groupInfo.parentId, groupId, members.map(({ document }) => document));
-    await deleteWithRollback(groupInfo.id, async (remove) => {
+    const sources = unusedSourceUris(members, retainedSourcePaths(files, specificationFiles));
+    await deleteWithRollback(async (remove) => {
       for (const { uri } of members) {
         await remove(uri);
       }
       await remove(groupFileUri);
+      for (const uri of sources) {
+        await removeSource(serviceFileUri, uri, remove);
+      }
     });
-
-    const retainedPaths = retainedSourcePaths(files, specificationFiles);
-    for (const { uri, document } of members) {
-      await deleteSourceFilesFromSpecificationSources(uri, document, retainedPaths);
-    }
+    await pruneSourceDirectories(serviceFileUri, sources);
 
     if (!silent) {
       vscode.window.showInformationMessage(
@@ -712,13 +726,18 @@ async function requireUnusedApi(
   groupId: string | undefined,
   versions: ServiceDocument[],
 ): Promise<void> {
-  const operations = versions.flatMap(({ content }) =>
-    (content?.operations ?? []).map(({ id }: { id: string }) => id));
-  const chains = await findChainsReferencingApi(serviceId, groupId, versions.map(({ id }) => id), operations);
+  const chains = await findChainsReferencingApi(
+    serviceId, groupId ? [groupId] : [], versions.map(({ id }) => id), operationIdsOf(versions),
+  );
   if (chains.length) {
     const target = groupId ? `API group "${groupId}"` : `API version "${versions[0].id}"`;
     throw new Error(`${target} is used by chain "${chains[0].name}". Remove the chain reference before deleting it.`);
   }
+}
+
+function operationIdsOf(versions: ServiceDocument[]): string[] {
+  return versions.flatMap(({ content }) =>
+    (content?.operations ?? []).map(({ id }: { id: string }) => id));
 }
 
 async function deleteApiVersion(
@@ -728,86 +747,103 @@ async function deleteApiVersion(
   retained: ReadonlySet<string> | undefined,
 ): Promise<void> {
   const owners = files.owners({ uri: api, document });
-  await deleteWithRollback(document.id, async (remove, undo) => {
+  const sources = unusedSourceUris([{ uri: api, document }], retained);
+  await deleteWithRollback(async (remove, undo) => {
     await remove(api);
+    for (const uri of sources) {
+      await removeSource(api, uri, remove);
+    }
     for (const { uri } of owners) {
-      const original = await fileApi.readFileBytes(uri);
+      let position = -1;
       if (await writeYamlChanges(uri, (group) => {
+        position = group.content.apis.indexOf(document.id);
         group.content.apis = group.content.apis.filter((id: string) => id !== document.id);
       })) {
-        undo.push(() => fileApi.writeFile(uri, original));
-      }
-    }
-    if (retained) {
-      const sources = new Set(apiSources({ uri: api, document }).map(({ path }) => path));
-      for (const path of sources) {
-        if (!retained.has(path)) {
-          const resource = resourceUri(api, path);
-          try {
-            await fileApi.validateServiceResource?.(api, resource, "file");
-            await remove(resource);
-          } catch (error) {
-            if (!(error instanceof Error && "code" in error && error.code === "FileNotFound")) {
-              throw error;
+        undo.push({ uri, restore: async () => {
+          await writeYamlChanges(uri, (group) => {
+            if (!group.content.apis.includes(document.id)) {
+              group.content.apis.splice(position, 0, document.id);
             }
-          }
-        }
+          });
+        } });
       }
     }
   });
+  await pruneSourceDirectories(api, sources);
 }
 
+type DeletedFile = { uri: Uri; restore: () => Promise<void> };
+
 async function deleteWithRollback(
-  id: string,
-  apply: (
-    remove: (uri: Uri) => Promise<void>,
-    undo: Array<() => Promise<void>>,
-  ) => Promise<void>,
+  apply: (remove: (uri: Uri) => Promise<void>, undo: DeletedFile[]) => Promise<void>,
 ): Promise<void> {
-  const undo: Array<() => Promise<void>> = [];
+  const undo: DeletedFile[] = [];
   const remove = async (uri: Uri) => {
     const content = await fileApi.readFileBytes(uri);
     await fileApi.deleteFile(uri);
-    undo.push(() => fileApi.writeFile(uri, content));
+    undo.push({ uri, restore: () => fileApi.writeFile(uri, content) });
   };
   try {
     await apply(remove, undo);
   } catch (error) {
-    for (const restore of undo.reverse()) {
+    const unrestored: string[] = [];
+    for (const { uri, restore } of undo.reverse()) {
       try {
         await restore();
       } catch (rollbackError) {
-        console.error(`Cannot restore API files for "${id}" after deletion failed`, rollbackError);
+        unrestored.push(uri.path);
+        console.error(`Cannot restore "${uri.path}" after deletion failed`, rollbackError);
       }
+    }
+    if (unrestored.length) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason}. Restore ${unrestored.join(", ")} from source control or a backup before retrying.`);
     }
     throw error;
   }
 }
 
 export async function deleteService(serviceFileUri: Uri): Promise<void> {
-  try {
-    const fileType = await fileApi.getFileType(serviceFileUri).catch(() => CipFileType.UNKNOWN);
-    if ((fileType as unknown as CipFileType) === CipFileType.SERVICE) {
-      const groupFiles = await fileApi.getSpecificationGroupFiles(serviceFileUri).catch(() => [] as string[]);
-      for (const groupFile of groupFiles) {
-        try {
-          const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-          const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-          const groupFileContent = await ContentParser.parseContentFromFile(groupFileUri).catch(() => null);
-          if (groupFileContent?.id) {
-            await deleteSpecificationGroup(serviceFileUri, groupFileContent.id, true);
-          }
-        } catch {}
-      }
-    }
-  } catch (e) {
-    console.error("Failed to cleanup resources before deleting service", e);
-  }
+  const fileType = await fileApi.getFileType(serviceFileUri);
   const directoriesToRemove = await fileApi.getDirectoriesToRemove(serviceFileUri);
-  await fileApi.deleteFile(serviceFileUri);
-  for (const dirToRemove of directoriesToRemove) {
+  if ((fileType as unknown as CipFileType) === CipFileType.SERVICE) {
+    const service = await getMainService(serviceFileUri);
+    const files = await readServiceFiles(serviceFileUri);
+    const unreadable = [...files.unreadableGroups, ...files.unreadableApis];
+    if (unreadable.length) {
+      throw new Error(`Cannot read API document "${unreadable[0].path}". Correct the file before deleting the service.`);
+    }
+    const groups = files.groups.filter(({ document }) =>
+      (document.content.parentId ?? document.parentId) === service.id);
+    const groupIds = new Set(groups.map(({ document }) => document.id));
+    const versions = files.apis.filter((api) => {
+      const owners = files.owners(api);
+      return owners.length > 0 && owners.every(({ document }) => groupIds.has(document.id));
+    });
+    const documents = versions.map(({ document }) => document);
+    const chains = await findChainsReferencingApi(
+      service.id, groupIds, documents.map(({ id }) => id), operationIdsOf(documents), true,
+    );
+    if (chains.length) {
+      throw new Error(`Service "${service.name}" is used by chain "${chains[0].name}". Remove the chain reference before deleting the service.`);
+    }
+    const sources = unusedSourceUris(versions, retainedSourcePaths(files, versions.map(({ uri }) => extractFilename(uri))));
+    await deleteWithRollback(async (remove) => {
+      for (const { uri } of [...versions, ...groups]) {
+        await remove(uri);
+      }
+      for (const uri of sources) {
+        await removeSource(serviceFileUri, uri, remove);
+      }
+      await remove(serviceFileUri);
+    });
+    await pruneSourceDirectories(serviceFileUri, sources);
+  } else {
+    await fileApi.deleteFile(serviceFileUri);
+  }
+  for (const directory of directoriesToRemove) {
     try {
-      await fileApi.deleteFile(dirToRemove);
+      await fileApi.deleteFile(directory);
     } catch {}
   }
 }
