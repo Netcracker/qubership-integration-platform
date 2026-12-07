@@ -53,6 +53,7 @@ export const CORRELATION_HEADER = "external-session-cip-id";
 export const REQUEST_ID_HEADER = "X-Request-Id";
 /** The `X-Request-Id` a case sends as the caller's. */
 export const CALLER_REQUEST_ID = "e2e-request-id";
+export const CHANNEL_REQUEST_ID_HEADER = "X-Channel-Request-Id";
 
 /**
  * How long a lookup waits for OpenSearch to make the session visible.

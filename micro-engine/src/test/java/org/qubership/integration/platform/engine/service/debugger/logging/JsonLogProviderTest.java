@@ -58,6 +58,7 @@ class JsonLogProviderTest {
         logRecord.setInstant(Instant.parse("2023-01-01T10:00:00Z"));
         logRecord.setMdc(Map.of(
                 "requestId", "req-123",
+                "x_channel_request_id", "channel-123",
                 "tenantId", "tenant-1",
                 "trace_id", "trace-456",
                 "span_id", "span-1",
@@ -70,6 +71,7 @@ class JsonLogProviderTest {
         jsonLogProvider.writeTo(jsonGenerator, logRecord);
 
         verify(jsonGenerator).writeStringField("request_id", "req-123");
+        verify(jsonGenerator).writeStringField("x_channel_request_id", "channel-123");
         verify(jsonGenerator).writeStringField("tenant_id", "tenant-1");
         verify(jsonGenerator).writeStringField("traceId", "trace-456");
         verify(jsonGenerator).writeStringField("spanId", "span-1");

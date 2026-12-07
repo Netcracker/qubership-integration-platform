@@ -757,6 +757,7 @@ defaults below are the Compose ports; on `k8s` they are the fixed host ports fro
 | Variable                  | Default                              | What it does                                                                        |
 | ------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------- |
 | `E2E_PROVISION`           | `auto`                               | `never` checks health only and fails naming whatever is down. Any other value is rejected. |
+| `E2E_CHANNEL_REQUEST_ID_PROPAGATION` | unset | Set to `1` when the engine under test is configured to propagate `X-Channel-Request-Id`. The HTTP and Kafka sender cases then expect the header when `propagateContext` is on. |
 | `E2E_WORKERS`             | `8`                                  | The worker pool, pinned rather than inherited from your cores.                      |
 | `E2E_KEEP`                | unset                                | `1` skips teardown and leaves the corpus and every created entity behind.            |
 | `E2E_SWEEP`               | unset                                | `never` stops a run from collecting a previous run's residue at its start.           |

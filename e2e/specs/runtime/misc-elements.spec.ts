@@ -7,8 +7,10 @@
  *   correlation header is sent to the testing service rather than to its URI, so these calls carry
  *   none and the session is the chain's one uncorrelated session the call added. `propagateContext`
  *   is read the other way round, off a mock whose matcher requires the caller's `X-Request-Id` or
- *   requires it empty. `correlationIdPosition` puts the correlation id in the mock's answer, in a
- *   header or in a body field, and the step after the sender writes what the sender received.
+ *   requires it empty. The matcher also checks `X-Channel-Request-Id`, which reaches the receiver
+ *   only when the engine is configured to propagate it and the sender enables propagation.
+ *   `correlationIdPosition` puts the correlation id in the mock's answer, in a header or in a body
+ *   field, and the step after the sender writes what the sender received.
  * - `graphql-sender` is never mocked. Its `propagateContext` chains call the same echo, whose steps
  *   land in the caller's session, and the echo's own trace carries the context it received. Its
  *   `correlationIdPosition` chains call `fixtures/chains/correlation-echo/`, which answers a different
@@ -28,6 +30,9 @@
  *   chain removes the tool is a case of its own, on a chain it builds.
  *   `mcp-trigger-idempotency.spec.ts` covers its `actionOnDuplicate=throw-exception` row, and its
  *   other idempotency rows are shared with `http-trigger`.
+ *
+ * Shown failing: before #1368 the HTTP sender forwarded the channel request id with optional
+ * propagation off, so the endpoint mock did not match and the chain returned HTTP 500.
  *
  * `swimlane.color` has no runtime at all, and the registry says why.
  */
@@ -59,6 +64,7 @@ import { callToken, tokenized } from "../../support/run.js";
 import { noChainRequestId, type RequestMatcher } from "../../support/testing-service.js";
 import {
   CALLER_REQUEST_ID,
+  CHANNEL_REQUEST_ID_HEADER,
   callChain,
   element,
   elementNames,
@@ -71,7 +77,7 @@ import {
   type ChainCall,
   type RecordedSession,
 } from "../../support/sessions.js";
-import { covers } from "../../registry/covers.js";
+import { covers, coversBehavior } from "../../registry/covers.js";
 import { waitForFirstRecording, withBuilt } from "../../support/cleanup.js";
 import type { APIRequestContext } from "@playwright/test";
 import { McpSession, mcpSessionsOf, offeredTool } from "../../support/mcp.js";
@@ -107,19 +113,27 @@ test.describe("misc elements", { tag: ["@engine", "@sessions"] }, () => {
       const branch = `propagateContext=${value}`;
       test(`${branch}: ${value ? "sends" : "drops"} the caller's request id`, { tag: ["@testing-service"] }, async ({ request, env, sessions, testingService, run }) => {
         covers("http-sender", "propagateContext", value);
+        if (value) coversBehavior("http-sender", "optional-channel-request-id");
         const chain = generated({ family: "http-sender", axisPath: "propagateContext", value });
         const matcher: RequestMatcher = value
           ? { type: "equal", entityType: "header", entityName: REQUEST_ID_HEADER, value: CALLER_REQUEST_ID }
           : noChainRequestId(env);
+        const channelRequestId = callToken("channel");
+        const channelMatcher: RequestMatcher = value && test.info().config.metadata.channelRequestIdPropagation === true
+          ? { type: "equal", entityType: "header", entityName: CHANNEL_REQUEST_ID_HEADER, value: channelRequestId }
+          : { type: "empty", entityType: "header", entityName: CHANNEL_REQUEST_ID_HEADER };
         await testingService.withMock(
           {
             name: tokenized(run, `http-sender-propagateContext-${value}`),
             reference: { chainId: chain.id, elementId: chain.elements[branch] },
             response: { status: 200, body: MOCKED, headers: [{ name: "Content-Type", value: "application/json" }] },
-            matchers: [matcher],
+            matchers: [matcher, channelMatcher],
           },
           async () => {
-            const call = await callChain(request, env.chainUrl(chain.contextPath), { data: {}, headers: { [REQUEST_ID_HEADER]: CALLER_REQUEST_ID } });
+            const call = await callChain(request, env.chainUrl(chain.contextPath), {
+              data: {},
+              headers: { [REQUEST_ID_HEADER]: CALLER_REQUEST_ID, [CHANNEL_REQUEST_ID_HEADER]: channelRequestId },
+            });
             const body = await call.response.text();
             expect(call.response.status(), body).toBe(200);
             expect(body).toBe(MOCKED);

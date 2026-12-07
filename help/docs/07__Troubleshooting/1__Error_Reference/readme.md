@@ -113,6 +113,14 @@ It shall be also noted that [Retry Session from the Middle] functionality will c
 
 List of technical headers is available in the [article](https://github.com/Netcracker/qubership-core-java-libs/tree/main/core-context-propagation#framework-contexts).
 
+The engine records the incoming `X-Channel-Request-Id` in chain logs as
+`x_channel_request_id`. Outbound context propagation for this header is off by default.
+To enable it, set the property for your engine to `X-Channel-Request-Id` and enable
+**Propagate context** in the sender.
+
+- Classic engine uses `context.propagation.headers.enable.optional`.
+- Micro engine uses `quarkus.context.propagation.headers.enable.optional`.
+
 #### Rest API Errors
 
 Please refer to the tables below to see all available codes for each of CIP REST API, exposed for usage. Tables also contain technical information about error resolution, expected frequency of the error, etc., so it could be used to more operative analysis and resolution.

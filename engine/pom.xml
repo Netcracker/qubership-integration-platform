@@ -25,6 +25,7 @@
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
 
+    <context-propagation.version>8.0.12</context-propagation.version>
     <netty-bom.version>4.1.110.Final</netty-bom.version>
   </properties>
 
@@ -182,6 +183,23 @@
   </dependencyManagement>
 
   <dependencies>
+    <!-- The 8.x RestTemplate adapter uses Spring 7 APIs. -->
+    <dependency>
+      <groupId>com.netcracker.cloud</groupId>
+      <artifactId>context-propagation-core</artifactId>
+      <version>${context-propagation.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.netcracker.cloud</groupId>
+      <artifactId>framework-contexts</artifactId>
+      <version>${context-propagation.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.netcracker.cloud</groupId>
+      <artifactId>context-propagation-spring-common</artifactId>
+      <version>${context-propagation.version}</version>
+    </dependency>
+
     <!--   DBaaS dependencies    -->
 
     <dependency>

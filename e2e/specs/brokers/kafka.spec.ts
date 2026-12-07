@@ -15,15 +15,19 @@
  *
  * `propagateContext` is read off the record's headers: the engine strips the caller's `X-Request-Id`
  * from the exchange when the exchange starts, and only `contextPropagationProcessor` writes it back
- * before the send.
+ * before the send. The record carries `X-Channel-Request-Id` when the engine is configured to
+ * propagate it and the sender enables propagation.
+ *
+ * Shown failing: before #1368 the broker received the caller's channel request id even with
+ * optional propagation off, with both values of `propagateContext`.
  */
 import { test, expect } from "../../support/fixtures.js";
 import { brokerChain, readBrokersCorpusState } from "../../support/brokers.js";
 import { publishKafka as publish, consumeOneKafka as consumeOne } from "../../support/broker-clients.js";
 import { callToken } from "../../support/run.js";
-import { CALLER_REQUEST_ID, callChain, elementNames, failedElements, HTTP_TRIGGER_STEPS, REQUEST_ID_HEADER } from "../../support/sessions.js";
+import { CALLER_REQUEST_ID, CHANNEL_REQUEST_ID_HEADER, callChain, elementNames, failedElements, HTTP_TRIGGER_STEPS, REQUEST_ID_HEADER } from "../../support/sessions.js";
 import { expectBrokerTrigger } from "../../support/broker-trigger.js";
-import { covers } from "../../registry/covers.js";
+import { covers, coversBehavior } from "../../registry/covers.js";
 import { readUntil } from "../../support/poll.js";
 
 /** What `readUntil` gets for the offset-moved case's settle window, instead of a bare literal. */
@@ -115,20 +119,34 @@ test.describe("kafka", { tag: ["@engine", "@sessions", "@kafka"] }, () => {
       const branch = `propagateContext=${value}`;
       test(`${branch} ${value ? "sends" : "drops"} the caller's request id`, async ({ request, env, sessions }) => {
         covers("kafka-sender-2", "propagateContext", value);
+        if (value) coversBehavior("kafka-sender-2", "optional-channel-request-id");
 
         const chain = brokerChain(readBrokersCorpusState(), `kafka-sender-propagate-context-${value}`);
         const topic = chain.broker.topics as string;
-        const body = { ping: "kafka-propagate-context", nonce: callToken("nonce") };
+        const propagatesChannelId = value && test.info().config.metadata.channelRequestIdPropagation === true;
+        const channelRequestIds = propagatesChannelId ? [callToken("channel"), callToken("channel"), undefined] : [callToken("channel")];
 
-        const { token, response } = await callChain(request, env.chainUrl(chain.contextPath), { data: body, headers: { [REQUEST_ID_HEADER]: CALLER_REQUEST_ID } });
-        expect(response.status()).toBe(200);
-        const session = await sessions.byExternalId(token, { elements: 3 });
-        expect(elementNames(session)).toEqual([...HTTP_TRIGGER_STEPS, branch]);
-        expect(failedElements(session)).toEqual([]);
+        for (const channelRequestId of channelRequestIds) {
+          await test.step(channelRequestId ?? "Missing channel request id", async () => {
+            const body = { ping: "kafka-propagate-context", nonce: callToken("nonce") };
+            const headers: Record<string, string> = { [REQUEST_ID_HEADER]: CALLER_REQUEST_ID };
+            if (channelRequestId !== undefined) headers[CHANNEL_REQUEST_ID_HEADER] = channelRequestId;
 
-        const message = await consumeOne(topic, `${topic}-consumer`, (each) => each?.includes(body.nonce) ?? false);
-        expect(message, `no message arrived on ${topic} within the wait`).not.toBeNull();
-        expect(message!.headers[REQUEST_ID_HEADER]).toBe(value ? CALLER_REQUEST_ID : undefined);
+            const { token, response } = await callChain(request, env.chainUrl(chain.contextPath), { data: body, headers });
+            expect(response.status()).toBe(200);
+            const session = await sessions.byExternalId(token, { elements: 3 });
+            expect(elementNames(session)).toEqual([...HTTP_TRIGGER_STEPS, branch]);
+            expect(failedElements(session)).toEqual([]);
+
+            const message = await consumeOne(topic, `${topic}-consumer`, (each) => each?.includes(body.nonce) ?? false);
+            expect(message, `no message arrived on ${topic} within the wait`).not.toBeNull();
+            expect(message!.headers[REQUEST_ID_HEADER]).toBe(value ? CALLER_REQUEST_ID : undefined);
+            const channelHeaders = Object.entries(message!.headers)
+              .filter(([name]) => name.toLowerCase() === CHANNEL_REQUEST_ID_HEADER.toLowerCase())
+              .map(([, headerValue]) => headerValue);
+            expect(channelHeaders).toEqual(propagatesChannelId ? [channelRequestId ?? "-"] : []);
+          });
+        }
       });
     }
   });
