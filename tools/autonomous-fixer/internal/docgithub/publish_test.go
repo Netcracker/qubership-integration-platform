@@ -803,6 +803,9 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 		t.Fatalf("review requests = %d, want 1", a.reviewRequests)
 	}
 	prBody := a.pr.Body
+	if strings.Count(prBody, "\nRelated #1\n") != 1 {
+		t.Fatalf("expected one issue reference: %s", prBody)
+	}
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
 	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 {
 		t.Fatalf("missing author signature on the final PR line: %s", prBody)

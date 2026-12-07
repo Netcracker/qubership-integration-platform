@@ -19,6 +19,16 @@ func VerifyDocumentationPR(ctx context.Context, c *Client, number int, publisher
 
 var documentationBranch = regexp.MustCompile(`^agent/docs/([1-9][0-9]*)/([a-f0-9]{12})$`)
 
+func hasRelatedIssueLine(body string, issue int) bool {
+	reference := fmt.Sprintf("Related #%d", issue)
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.TrimRight(line, " \t\r") == reference {
+			return true
+		}
+	}
+	return false
+}
+
 func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLogin string) (pullRequest, Publication, error) {
 	var pr pullRequest
 	var publication Publication
@@ -56,7 +66,7 @@ func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLo
 		if p.ID[:12] != m[2] {
 			continue
 		}
-		if !strings.Contains(pr.Body, marker(*p)) || !regexp.MustCompile(fmt.Sprintf(`(?m)^Related #%d\s*$`, issue)).MatchString(pr.Body) {
+		if !strings.Contains(pr.Body, marker(*p)) || !hasRelatedIssueLine(pr.Body, issue) {
 			continue
 		}
 		if state.Branch != pr.Head.Ref || state.CandidateDigest == "" || p.DefaultBranch != pr.Base.Ref || (state.PRNumber != number && !(state.PRNumber == 0 && state.Status == "publishing")) {
