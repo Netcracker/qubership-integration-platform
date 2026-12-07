@@ -109,6 +109,21 @@ class IntakeTest(unittest.TestCase):
             facts, r"additionalProperties occurs in \d+ element schemas, including "
         )
 
+    def test_open_closing_pr_skips_automatic_triage(self):
+        self.issue["open_closing_pr"] = 1457
+        self.write("issue.json", self.issue)
+        self.run_script("prepare")
+        self.assertFalse((self.root / "packet.json").exists())
+        self.run_script("summary")
+        self.assertIn("#1457", (self.root / "summary.md").read_text())
+        self.assertFalse((self.root / "comment.md").exists())
+
+    def test_pr_linked_during_classification_suppresses_the_comment(self):
+        self.write("current.json", {**self.issue, "open_closing_pr": 1457})
+        self.write_report()
+        self.assertIn("#1457", self.summary())
+        self.assertFalse((self.root / "comment.md").exists())
+
     def test_skip_before_call(self):
         for change in [
             {"state": "closed"},
