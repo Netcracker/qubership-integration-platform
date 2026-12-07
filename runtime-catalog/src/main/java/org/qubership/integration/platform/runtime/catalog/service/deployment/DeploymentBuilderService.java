@@ -45,6 +45,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -62,6 +63,7 @@ public class DeploymentBuilderService {
     private static final Pattern DEPLOYMENT_ID_PLACEHOLDER_PATTERN = Pattern.compile("%%\\{deployment-id-placeholder}");
     private static final String DOMAIN_PLACEHOLDER = "%%{domain-placeholder}";
 
+    private final Set<String> reportedStaleDeployments = ConcurrentHashMap.newKeySet();
     private final ChainFinderService chainFinderService;
     private final SnapshotService snapshotService;
     private final ElementPropertiesBuilderFactory elementPropertiesBuilderFactory;
@@ -91,6 +93,19 @@ public class DeploymentBuilderService {
         for (Deployment deployment : deployments) {
             Chain chain = chainFinderService.findById(deployment.getChain().getId());
             Snapshot snapshot = snapshotService.findById(deployment.getSnapshot().getId());
+            List<String> staleElements = SnapshotEnvironmentProperties.findBrokerElementsWithoutProperties(
+                    snapshot.getElements());
+            if (!staleElements.isEmpty()) {
+                // The engine polls every 2.5 s, so report once per deployment instead of on every poll.
+                if (reportedStaleDeployments.add(deployment.getId())) {
+                    log.error("Skipping deployment '{}' ({}): chain '{}' ({}), snapshot '{}' ({}) has broker elements {} "
+                                    + "whose environment has no properties, so its XML has no broker connection settings. "
+                                    + "Create a new snapshot (CREATE_NEW) to build it from the current environment properties.",
+                            deployment.getId(), deployment.getName(), chain.getName(), chain.getId(),
+                            snapshot.getName(), snapshot.getId(), String.join(", ", staleElements));
+                }
+                continue;
+            }
 
             DeploymentConfiguration config = createUpdateDeploymentConfiguration(deployment);
 
