@@ -149,6 +149,9 @@ func (c *Controller) Handle(ctx context.Context, event Event) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if event.Type == "status" {
+		return result, nil
+	}
 	previous := map[string]bool{}
 	if state != nil {
 		for _, effect := range state.Effects {

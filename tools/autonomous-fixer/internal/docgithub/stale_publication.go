@@ -132,7 +132,7 @@ func (p *publisher) stalePublicationNotice(ctx context.Context) string {
 	}
 	branch := p.documentationBranch()
 	if p.state.PRAttempted {
-		return fmt.Sprintf("%sCheck the pull request history for branch `%s`. If GitHub shows the draft, use `reconcile` with `apply` enabled.", base, branch)
+		return fmt.Sprintf("%sCheck the pull request history for branch `%s`. If GitHub shows the PR, use `reconcile` with `apply` enabled.", base, branch)
 	}
 	return fmt.Sprintf("%sCheck branch `%s` and its pull request history. %s", base, branch, reconcile)
 }

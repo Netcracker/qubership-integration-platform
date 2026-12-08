@@ -529,6 +529,13 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 				return output, fmt.Errorf("issue is not open")
 			}
 			result, err = controller.Handle(ctx, *event)
+			if event.Type == "status" {
+				output.Result = &result
+				if err == nil && result.Disposition == "status" {
+					err = session.adapter.replyToStatus(ctx, *event, result.State)
+				}
+				return output, err
+			}
 		}
 		output.Result = &result
 		output.Dispatch = session.adapter.dispatch

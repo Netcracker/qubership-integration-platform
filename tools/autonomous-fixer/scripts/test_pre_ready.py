@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pre_ready
 
 
-class IntakeTest(unittest.TestCase):
+class TriageFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -89,6 +89,8 @@ class IntakeTest(unittest.TestCase):
         self.run_script("summary")
         return (self.root / "summary.md").read_text()
 
+
+class IntakeTest(TriageFixture):
     def test_intake_uses_published_command_titles_and_configuration_names(self):
         self.issue["body"] = (
             "Open VS Code and invoke Missing Command. Enable CIP_EXPORT_LEGACY_RESOURCE_NAMES. Inspect afterValidation."
@@ -109,6 +111,21 @@ class IntakeTest(unittest.TestCase):
             facts, r"additionalProperties occurs in \d+ element schemas, including "
         )
 
+    def test_open_closing_pr_skips_automatic_triage(self):
+        self.issue["open_closing_pr"] = 1457
+        self.write("issue.json", self.issue)
+        self.run_script("prepare")
+        self.assertFalse((self.root / "packet.json").exists())
+        self.run_script("summary")
+        self.assertIn("#1457", (self.root / "summary.md").read_text())
+        self.assertFalse((self.root / "comment.md").exists())
+
+    def test_pr_linked_during_classification_suppresses_the_comment(self):
+        self.write("current.json", {**self.issue, "open_closing_pr": 1457})
+        self.write_report()
+        self.assertIn("#1457", self.summary())
+        self.assertFalse((self.root / "comment.md").exists())
+
     def test_skip_before_call(self):
         for change in [
             {"state": "closed"},
@@ -121,6 +138,8 @@ class IntakeTest(unittest.TestCase):
             self.assertIsNone(packet)
             self.assertTrue(reason)
 
+
+class RecommendationTest(TriageFixture):
     def test_manual_agreement_archives_only_the_reviewed_snapshot(self):
         assessed = self.assess_snapshot("ready")
         self.write_report()

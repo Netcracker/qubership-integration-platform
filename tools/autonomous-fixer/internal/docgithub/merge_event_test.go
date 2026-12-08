@@ -56,6 +56,37 @@ func TestMergedDocumentationReconcilesOnceWithoutOperatorAccessForMerger(t *test
 	}
 }
 
+func TestMergeCompletesAfterReviewRequestFails(t *testing.T) {
+	ctx := t.Context()
+	plan, run, _ := publicationFixture(t, true)
+	plan.IssueState = "open"
+	plan.ID = ""
+	plan.ID = Digest(plan)
+	client, api := apiFixture(t, plan)
+	api.state = "open"
+	api.reviewFailure = 403
+	if _, err := Publish(ctx, client, plan, run, PublishOptions{Actor: "alice", Apply: true}); err == nil || api.reviewRequests != 1 {
+		t.Fatalf("expected a rejected review request, got %v", err)
+	}
+	api.pr.Merged, api.pr.State = true, "closed"
+	api.mergeSHA = strings.Repeat("f", 40)
+	api.head = api.mergeSHA
+	event := DocumentationMergeEvent{Action: "closed", Repository: fixer.Repository{FullName: plan.Repository, DefaultBranch: "main"}, PullRequest: *api.pr}
+	route, err := RouteDocumentationMerge(ctx, client, event, "agent-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		state, err := ReconcileDocumentationMerge(ctx, client, event, route)
+		if err != nil || state.Status != "completed" {
+			t.Fatalf("status=%s err=%v", state.Status, err)
+		}
+	}
+	if api.reviewRequests != 1 || api.doneCalls != 1 || api.closeCalls != 1 {
+		t.Fatalf("requests=%d project updates=%d issue closes=%d", api.reviewRequests, api.doneCalls, api.closeCalls)
+	}
+}
+
 func TestDocumentationMergeRouteRejectsUntrustedEvents(t *testing.T) {
 	for _, change := range []struct {
 		name string

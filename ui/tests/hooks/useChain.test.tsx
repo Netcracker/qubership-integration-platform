@@ -14,6 +14,30 @@ const chain = (name: string) => ({ id: "a", name }) as Chain;
 beforeEach(() => {
   jest.clearAllMocks();
 });
+it("loads the initial chain once when StrictMode replays effects", async () => {
+  mockGet.mockResolvedValue(chain("Current"));
+  const view = renderHook(() => useChain("a"), {
+    reactStrictMode: true,
+  });
+  await waitFor(() => expect(view.result.current.chain?.name).toBe("Current"));
+  expect(mockGet).toHaveBeenCalledTimes(1);
+});
+it("loads the new chain when the chain id changes", async () => {
+  mockGet
+    .mockResolvedValueOnce(chain("Current"))
+    .mockResolvedValueOnce(chain("Next"));
+  const view = renderHook(({ chainId }) => useChain(chainId), {
+    initialProps: { chainId: "a" },
+    reactStrictMode: true,
+  });
+  await waitFor(() => expect(view.result.current.chain?.name).toBe("Current"));
+
+  view.rerender({ chainId: "b" });
+
+  await waitFor(() => expect(view.result.current.chain?.name).toBe("Next"));
+  expect(mockGet).toHaveBeenNthCalledWith(1, "a");
+  expect(mockGet).toHaveBeenNthCalledWith(2, "b");
+});
 it("preserves the current chain when a background read fails", async () => {
   mockGet.mockResolvedValueOnce(chain("Current"));
   const view = renderHook(() => useChain("a"));
