@@ -25,7 +25,7 @@
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
 
-    <netty-bom.version>4.1.110.Final</netty-bom.version>
+    <netty-bom.version>4.1.135.Final</netty-bom.version>
   </properties>
 
   <dependencyManagement>
