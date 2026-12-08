@@ -116,6 +116,8 @@ func (s *State) executionRun(execution Execution) *RunIdentity {
 	return nil
 }
 
+const actorNotAllowed = "Actor is not allowed."
+
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
 	reject := func(reason string) (Result, error) { return Result{previous, "ignored", reason}, nil }
 	if previous != nil {
@@ -154,7 +156,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		return reject("Event already handled.")
 	}
 	if contains(humanEvents, event.Type) && !Allowed(context.AllowedActors, event.Actor) {
-		return reject("Actor is not allowed.")
+		return reject(actorNotAllowed)
 	}
 	if contains(callbackEvents, event.Type) && !context.TrustedWorkflow {
 		return reject("Workflow provenance is not trusted.")
@@ -290,11 +292,15 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		}
 		for _, i := range openQuestions(s) {
 			d := &s.Decisions[i]
-			if d.Kind != "authorization" {
+			switch {
+			case event.Type == "retry" && d.workerBlocked():
+				d.Status = "superseded"
+			case d.Kind == "authorization":
+				d.Status = "answered"
+				d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
+			default:
 				return reject("Answer the open questions first.")
 			}
-			d.Status = "answered"
-			d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
 			for j := range s.StopEpisodes {
 				if s.StopEpisodes[j].DecisionID == d.ID {
 					s.StopEpisodes[j].Status = "resolved"
