@@ -51,7 +51,7 @@ export async function extractOperationSchemas(
   const root = apiRootSource(sources);
   if (!root) {
     throw new Error(
-      `Cannot read source "(missing)" for operation ${operation.id}`,
+      `API "${api.document.id}" has no specification source file for operation ${operation.id}. Add a source file and retry.`,
     );
   }
   const separator = root.path.indexOf("/");

@@ -1,4 +1,5 @@
 import { DOMParser } from "@xmldom/xmldom";
+import { isScalar, parseDocument } from "yaml";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { normalizePath } from "../api-services/pathUtils";
 import { decodeXmlSource } from "../api-services/parsers/soap/xmlSource";
@@ -150,14 +151,22 @@ export class SpecificationTypeDetector {
   }
 
   /** Spec version from `info.version` for OpenAPI/Swagger/AsyncAPI, else default. */
-  static extractSpecVersion(parsed: any, fallback = "1.0.0"): string {
+  static extractSpecVersion(parsed: any, fallback = "1.0.0", rawContent?: string | null): string {
     const version = parsed?.info?.version;
-    if (
-      (parsed?.openapi || parsed?.swagger || parsed?.asyncapi) &&
-      typeof version === "string" &&
-      version.length > 0
-    ) {
+    if (!(parsed?.openapi || parsed?.swagger || parsed?.asyncapi)) {
+      return fallback;
+    }
+    if (typeof version === "string" && version.length > 0) {
       return version;
+    }
+    if (typeof version === "number" && Number.isFinite(version)) {
+      if (rawContent) {
+        const scalar = parseDocument(rawContent).getIn(["info", "version"], true);
+        if (isScalar(scalar) && scalar.source) {
+          return scalar.source;
+        }
+      }
+      return String(version);
     }
     return fallback;
   }

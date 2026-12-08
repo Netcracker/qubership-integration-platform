@@ -78,8 +78,7 @@ for the supported formats and recovery steps.
 An API group lists the IDs of its API versions in `content.apis`. Each API belongs to one group. The
 `content.specifications[].filePath` value is relative to `resources/`, for example `source-payments/openapi.yaml`.
 Existing projects can also contain `*.specification-group.cip.yaml` and `*.specification.cip.yaml` files, including
-groups that refer to API versions from both formats. The catalog keeps a historical specification when its source is
-missing or its saved operation schemas cannot identify a WSDL binding.
+groups that refer to API versions from both formats.
 
 > ℹ️ Before the move to the CIP namespace, these files ended in `.qip.yaml` and declared
 > `http://qubership.org/schemas/product/qip/<type>`. Import accepts both `*.qip.yaml` and `*.cip.yaml` files, and both

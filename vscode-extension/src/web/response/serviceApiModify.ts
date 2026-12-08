@@ -50,7 +50,7 @@ export async function updateContextService(
     service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
   }
 
-  await writeMainService(serviceFileUri, service);
+  await fileApi.writeMainService(serviceFileUri, service);
   const updatedService = await getContextService(serviceFileUri, serviceId);
 
   return updatedService;
@@ -86,7 +86,7 @@ export async function updateMcpService(
     service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
   }
 
-  await writeMainService(serviceFileUri, service);
+  await fileApi.writeMainService(serviceFileUri, service);
   const updatedService = await getMcpService(serviceFileUri, serviceId);
 
   return updatedService;
@@ -278,10 +278,6 @@ function findEnvironmentIndex(environments: StoredEnvironment[], id: string): nu
     throw new Error("EnvironmentId not found");
   }
   return index;
-}
-
-async function writeMainService(serviceFileUri: Uri, service: any) {
-  await fileApi.writeMainService(serviceFileUri, service);
 }
 
 export async function updateApiSpecificationGroup(

@@ -93,7 +93,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
      * server environments against the owning system.
      *
      * @param groupId the id of the specification group the model will belong to; unused here
-     * @param sources the specification sources from which to select the root document
+     * @param sources the specification sources; the parser reads the first source in iteration order
      * @param messageHandler receives human-readable warnings raised while parsing; unused here
      * @return the parsed system model
      * @throws SpecificationParserException if the source cannot be parsed

@@ -455,7 +455,7 @@ export class SpecificationProcessorService {
   private async extractVersionFromFile(file: File, contentCache?: Map<string, Promise<string>>): Promise<string> {
     const content = await this.getFileContentWithCache(file, contentCache);
     const parsed = content ? SpecificationTypeDetector.parse(content) : undefined;
-    const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "");
+    const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "", content);
     if (declaredVersion) {
       return declaredVersion;
     }
@@ -604,7 +604,10 @@ export class SpecificationProcessorService {
       }));
     }
     if (!rpcFiles.length) {
-      throw new Error("Proto specification must declare at least one RPC method");
+      const names = files.map((file) => file.name).join(", ");
+      throw new Error(
+        `Proto specification (${names}) declares no RPC method. Add a service with at least one rpc method and retry.`,
+      );
     }
 
     const imported = new Set<File>();

@@ -77,6 +77,7 @@
     <jandex.version>3.4.0</jandex.version>
     <jose4j.version>0.9.6</jose4j.version>
     <json-filter.version>4.0.1</json-filter.version>
+    <json-schema-validator.version>1.5.9</json-schema-validator.version>
     <json.version>20231013</json.version>
     <kubernetes-client-java.version>27.0.0</kubernetes-client-java.version>
     <logback-gelf.version>5.0.1</logback-gelf.version>
@@ -244,6 +245,11 @@
         <groupId>io.smallrye</groupId>
         <artifactId>jandex</artifactId>
         <version>${jandex.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${json-schema-validator.version}</version>
       </dependency>
       <dependency>
         <groupId>net.logstash.logback</groupId>

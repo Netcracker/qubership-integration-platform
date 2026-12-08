@@ -169,7 +169,7 @@ export class ProtoSpecificationParser {
         name: operation.operationId,
         method: operation.rpcName,
         path: operation.path,
-        // The API writer joins the Java package and service, omitting an empty package.
+        // Stored separately in V103 API documents; deriveTypedMethodPath joins javaPackage and service on read.
         package: operation.packageName,
         service: operation.serviceName,
         rpcMethod: operation.rpcName,

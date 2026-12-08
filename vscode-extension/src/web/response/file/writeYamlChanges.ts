@@ -37,7 +37,7 @@ export function withServiceChange<T>(file: Uri, apply: () => Promise<T>): Promis
 export async function writeMainServiceChanges(uri: Uri, update: YamlUpdate, files: YamlFiles): Promise<void> {
   if (await writeYamlChanges(uri, update, files)) {
     FileCacheService.getInstance().invalidateByUri(uri);
-    window.showInformationMessage("Service has been updated!");
+    window.showInformationMessage("Service has been updated.");
   }
 }
 

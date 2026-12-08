@@ -109,7 +109,7 @@ definitions:
       type:
         const: wsdl
         title: Type
-        description: Specifies that this operation is an WSDL Operation
+        description: Specifies that this operation is a WSDL Operation
       protocol:
         type: string
         title: Protocol
@@ -137,7 +137,7 @@ definitions:
       type:
         const: graphql
         title: Type
-        description: Specifies that this operation is an GraphQL Operation
+        description: Specifies that this operation is a GraphQL Operation
       operationType:
         type: string
         title: Operation type
@@ -157,7 +157,7 @@ definitions:
       type:
         const: protobuf
         title: Type
-        description: Specifies that this operation is an Protobuf Operation
+        description: Specifies that this operation is a Protobuf Operation
       package:
         type: string
         title: Package

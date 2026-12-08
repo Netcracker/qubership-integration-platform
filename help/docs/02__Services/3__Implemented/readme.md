@@ -284,12 +284,12 @@ When environment is saved, its updated item will be available under the environm
 To import the service(s), click the icon ![cloud-upload](img/cloud-upload.svg), drag and drop **.zip** file into import area
 or click **"browse"** link and select **single** file with respective format from the explorer menu.
 When appropriate file is added to the window, click **"Import"** button to start the import process.
-The catalog reads each API version from the project document’s `content.version`, falling back to its top-level `name`. Versions must be unique within a group.
+The catalog reads each API version from the project document's `content.version`, falling back to its top-level `name`. Versions must be unique within a group.
 During the import, system follows next logic:
 - Verify Import Instructions, saved in the system. Proceed with the step below only if they exist:
   - Fetch the list of service IDs with **ignore** action and skip import process for them.
 - Find existing services, specification groups and specification by IDs from import archive:
-  - An existing API ID must belong to its original group. If an archive assigns it to another group, the catalog rejects the entire archive before importing any service. Keep the original group ID when importing another copy of that API.
+  - An existing API ID must belong to its original group. If an archive assigns it to another group, the catalog rejects the entire archive before importing any service. An imported copy of an existing API must keep its original group ID.
   - If system already has entities with IDs, specified in import archive:
     - Merge data from archive, including **custom labels**, into existing entities.
     - Technical labels are going to be removed from existing entities if they are updated as a part of import process.

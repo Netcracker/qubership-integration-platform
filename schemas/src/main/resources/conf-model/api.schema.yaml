@@ -142,7 +142,7 @@ properties:
         type: string
         title: API Specification Type
         description: >
-          API definition / documentation format
+          API definition or documentation format
         enum:
           - openapi
           - asyncapi

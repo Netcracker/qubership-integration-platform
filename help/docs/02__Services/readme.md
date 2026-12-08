@@ -78,15 +78,15 @@ A partial import reports the failures and keeps the successfully imported specif
 
 ### Working with API versions
 
-When you add a specification from a source file, choose a version that is free in its API group. The catalog and the
-VS Code extension reject duplicate versions and keep the existing operations and source files. Adding a version to an
-older group in VS Code updates its list of API IDs and leaves its existing specifications in place.
+Each specification added from a source file requires a version that is unused in its API group. The catalog and the
+VS Code extension reject duplicate versions and keep the existing operations and source files unchanged. Adding a
+version to an older group in VS Code updates its list of API IDs and leaves its existing specifications in place.
 
-GraphQL imports queries, mutations, and subscriptions from the schema's root types. This includes fields added
-with `extend type`.
+GraphQL imports queries, mutations, and subscriptions from the schema's root types, including fields added with
+`extend type`.
 
-In the catalog and VS Code, remove chain references to an API group, its versions, and its operations before deleting the group.
-Remove references to a version and its operations before deleting that version.
+Both the catalog and VS Code block deletion of an API group while any chain references the group, its versions, or its
+operations, and block deletion of a version while any chain references that version or its operations.
 
 ### Exporting service archives
 
@@ -94,39 +94,37 @@ The catalog exports External, Internal, and Implemented services as typed servic
 default. Each exported API version appears in one group's `content.apis` list. The same rule applies to services
 included in a chain or project export.
 
-If the catalog reports HTTP `409 Conflict`, open the error details to find the service, group, and version IDs.
-For an API with missing source files, restore the files and retry, or export only unaffected versions.
-For a historical version with saved operation schemas, use legacy export when the error recommends it. Ask the
-catalog administrator to set `CIP_EXPORT_LEGACY_FORMAT=true` and restart the catalog. Runtime Catalog 1.8.0
-requires UTF-8 XML source files and service IDs that fit in legacy filenames. If either condition prevents
-export, use the default format to keep the original source files and IDs. Open that archive in a current
-catalog or in VS Code.
+If a selected version cannot be represented in the current format, the catalog returns HTTP `409 Conflict` with the
+blocking service, group, and version IDs and the recommended recovery action:
+- For an API with missing source files, the source files must be restored before exporting that version, or only
+  unaffected versions can be exported.
+- For a historical version with saved operation schemas, legacy export is available when `CIP_EXPORT_LEGACY_FORMAT=true`
+  is enabled on the catalog. Legacy export requires UTF-8 XML source files and service IDs that fit in legacy
+  filenames; otherwise the catalog returns HTTP `409 Conflict` so the archive can be exported in the default format,
+  which retains the original source bytes and IDs.
 
-The catalog can export one transport per service. When appending an AsyncAPI version in VS Code, choose a
-service with the same transport, such as Kafka or AMQP.
+The catalog exports one transport per service. Appending an AsyncAPI version in VS Code requires a service with the
+same transport, such as Kafka or AMQP.
 
 Imports accept legacy, current, and mixed service archives in both modes.
 
-### Fixing API ownership in VS Code
+### API ownership diagnostics in VS Code
 
-After editing API references by hand, open **Problems**. If an API has a missing owner or belongs
-to multiple groups, open its file and copy the top-level `id`. In the same service folder, add
-that ID to the intended group's `content.apis` list and remove it from the lists of any other
-groups that contain it. Save the edited group files and check that the diagnostic clears.
+VS Code reports diagnostics in **Problems** when an API document has no owning group or appears in more than one
+group's `content.apis` list within the service folder. Each API's top-level `id` must be listed in exactly one group's
+`content.apis` array for the diagnostic to clear.
 
 ### API version selection
 
-OpenAPI and AsyncAPI use `info.version` when it is present. If an existing VS Code project uses a
-versioned filename, set `info.version` to the version you want to import. For example,
-`orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
+OpenAPI and AsyncAPI use `info.version` when it is present, taking precedence over any version in the filename. For
+example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
 
-WSDL, GraphQL, and Protobuf can carry a three-part version
-in the source filename, such as `payments-v2.3.4.proto`. For an unversioned filename, the catalog
-assigns the next automatic version in the group. VS Code uses `1.0.0`.
+WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`. For
+an unversioned filename, the catalog assigns the next automatic version in the group, while VS Code uses `1.0.0`.
 
-When uploading a WSDL to the catalog, include the WSDL and XSD files it references. The catalog
-needs those files to read operation schemas after the upload.
+WSDL uploads to the catalog must include the WSDL and XSD files they reference so operation schemas can be derived from
+the stored sources.
 
-The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a
-`.proto` file that declares RPC methods supplies a version unless another such file imports it
-directly or indirectly. Files with the same filename version form one API version with their dependencies.
+The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a `.proto` file
+that declares RPC methods supplies a version unless another such file imports it directly or indirectly. Files with the
+same filename version form one API version with their dependencies.
