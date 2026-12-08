@@ -206,7 +206,7 @@ class ImportConfigFactoryTest {
 
         ImportConfig result = factory.fromConfigurationsAndResources(null, List.of(resource));
 
-        assertThat(result.getResources().get(RESOURCE_FILE_NAME)).isEqualTo("plain content".getBytes(StandardCharsets.UTF_8));
+        assertThat(result.getResources()).containsEntry(RESOURCE_FILE_NAME, "plain content".getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
@@ -218,7 +218,7 @@ class ImportConfigFactoryTest {
 
         ImportConfig result = factory.fromConfigurationsAndResources(null, List.of(resource));
 
-        assertThat(result.getResources().get(RESOURCE_FILE_NAME)).isEqualTo(original.getBytes(StandardCharsets.UTF_8));
+        assertThat(result.getResources()).containsEntry(RESOURCE_FILE_NAME, original.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test

@@ -66,6 +66,7 @@ public class ServiceSerializer {
     private static final String RETRY_IN_CURRENT_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=false and retry.";
     private static final String OPERATIONS = "operations";
     private static final String SPECIFICATION_SOURCES = "specificationSources";
+    private static final String FILE_NAME = "fileName";
     private static final String SPECIFICATION = "specification";
     private static final String REQUEST_SCHEMA = "requestSchema";
     private static final String RESPONSE_SCHEMAS = "responseSchemas";
@@ -171,7 +172,7 @@ public class ServiceSerializer {
         }
         for (JsonNode resource : node.path(CONTENT).path(SPECIFICATION_SOURCES)) {
             ObjectNode source = (ObjectNode) resource;
-            source.put("fileName", sourcePath(source.path("fileName").asText(), legacy));
+            source.put(FILE_NAME, sourcePath(source.path(FILE_NAME).asText(), legacy));
         }
         if (legacy && model.isApi()) {
             restoreLegacySchemas(node, model);
@@ -229,7 +230,7 @@ public class ServiceSerializer {
         JsonNode resources = legacy ? version.path(SPECIFICATION_SOURCES) : version.path(CONTENT).path(SPECIFICATIONS);
         List<ExportedSpecificationSource> sources = new ArrayList<>();
         for (JsonNode resource : resources) {
-            String path = resource.path(legacy ? "fileName" : "filePath").asText();
+            String path = resource.path(legacy ? FILE_NAME : "filePath").asText();
             if (writtenResources.add(path)) {
                 sources.add(new ExportedSpecificationSource(
                         resource.path(ID).textValue(), documents.resources().get(path), ServiceFileUtil.sourceEntryName(path, legacy)));

@@ -809,40 +809,42 @@ export class VSCodeFileApi implements FileApi {
 
       const serviceId = crypto.randomUUID();
 
-      const service =
-        serviceType.value === "CONTEXT"
-          ? {
-              $schema: `${CONF_MODEL_BASE_URL}context-service`,
-              id: serviceId,
-              name: serviceName.trim(),
-              content: {
-                description: serviceDescription?.trim() || "",
-              },
-            }
-          : serviceType.value === "MCP"
-            ? {
-                $schema: `${CONF_MODEL_BASE_URL}mcp-service`,
-                id: serviceId,
-                name: serviceName.trim(),
-                content: {
-                  identifier: identifier?.trim() || "",
-                  instructions: "",
-                  description: serviceDescription?.trim() || "",
-                },
-              }
-            : {
-                $schema: serviceSchema(serviceType.value),
-                id: serviceId,
-                name: serviceName.trim(),
-                content: {
-                  description: serviceDescription?.trim() || "",
-                  activeEnvironmentId: "",
-                  extendedProtocol: "",
-                  specification: "",
-                  environments: [],
-                  labels: [],
-                },
-              };
+      let service: Record<string, unknown>;
+      if (serviceType.value === "CONTEXT") {
+        service = {
+          $schema: `${CONF_MODEL_BASE_URL}context-service`,
+          id: serviceId,
+          name: serviceName.trim(),
+          content: {
+            description: serviceDescription?.trim() || "",
+          },
+        };
+      } else if (serviceType.value === "MCP") {
+        service = {
+          $schema: `${CONF_MODEL_BASE_URL}mcp-service`,
+          id: serviceId,
+          name: serviceName.trim(),
+          content: {
+            identifier: identifier?.trim() || "",
+            instructions: "",
+            description: serviceDescription?.trim() || "",
+          },
+        };
+      } else {
+        service = {
+          $schema: serviceSchema(serviceType.value),
+          id: serviceId,
+          name: serviceName.trim(),
+          content: {
+            description: serviceDescription?.trim() || "",
+            activeEnvironmentId: "",
+            extendedProtocol: "",
+            specification: "",
+            environments: [],
+            labels: [],
+          },
+        };
+      }
 
       const extension =
         serviceType.value === "CONTEXT"

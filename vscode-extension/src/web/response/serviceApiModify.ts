@@ -249,7 +249,8 @@ function serviceEnvironments(service: ServiceDocument, serviceId: string): Store
     throw new Error("ServiceId mismatch");
   }
   service.content ??= {};
-  return service.content.environments ??= [];
+  service.content.environments ??= [];
+  return service.content.environments;
 }
 
 function findEnvironmentIndex(environments: StoredEnvironment[], id: string): number {

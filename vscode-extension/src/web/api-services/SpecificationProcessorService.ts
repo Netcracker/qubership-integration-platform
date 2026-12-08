@@ -103,7 +103,14 @@ export class SpecificationProcessorService {
       if (specificationType === ApiSpecificationType.HTTP && openApiRoots && !openApiRoots.has(normalizePath(file.name))) {
         continue;
       }
-      const sources = archiveUpload ? files : specificationType === ApiSpecificationType.GRAPHQL ? [file] : protoImports?.get(file) ?? files;
+      let sources: File[];
+      if (archiveUpload) {
+        sources = files;
+      } else if (specificationType === ApiSpecificationType.GRAPHQL) {
+        sources = [file];
+      } else {
+        sources = protoImports?.get(file) ?? files;
+      }
       const specification = await this.processSpecificationFile(
         file,
         specificationType,
@@ -487,7 +494,7 @@ export class SpecificationProcessorService {
       return declaredVersion;
     }
     const filename = normalizePath(file.name).split("/").pop() ?? "";
-    return filename.match(/(?:^|\D)(\d+\.\d+\.\d+)/)?.[1] ?? fallback();
+    return /(?:^|\D)(\d+\.\d+\.\d+)/.exec(filename)?.[1] ?? fallback();
   }
 
   /**
@@ -533,7 +540,7 @@ export class SpecificationProcessorService {
       }
 
       switch (actualSpecificationType) {
-        case ApiSpecificationType.SOAP:
+        case ApiSpecificationType.SOAP: {
           const additionalDocuments = await this.buildWsdlAdditionalDocuments(
             file,
             allFiles,
@@ -551,21 +558,24 @@ export class SpecificationProcessorService {
             wsdlData,
             specificationId,
           );
+        }
 
-        case ApiSpecificationType.GRPC:
+        case ApiSpecificationType.GRPC: {
           const protoData = await this.parseProtobuf(file, allFiles, contentCache, content);
           return ProtoSpecificationParser.createOperationsFromProto(
             protoData,
             specificationId,
           );
+        }
 
-        case ApiSpecificationType.GRAPHQL:
+        case ApiSpecificationType.GRAPHQL: {
           const graphqlData =
             await GraphQLSpecificationParser.parseGraphQLContent(content);
           return GraphQLSpecificationParser.createOperationsFromGraphQL(
             graphqlData,
             specificationId,
           );
+        }
 
         case ApiSpecificationType.HTTP: {
           // For OpenAPI, use OpenApiSpecificationParser directly

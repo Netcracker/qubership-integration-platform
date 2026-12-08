@@ -572,15 +572,18 @@ export class SoapSchemaGenerator {
         switch (facet.localName) {
           case "enumeration": {
             const lexical = value.trim();
+            schema.enum ??= [];
             if (enumerationType === "number" && ["INF", "-INF", "NaN"].includes(lexical)) {
-              (schema.enum ??= []).push(lexical);
+              schema.enum.push(lexical);
               delete schema.type;
             } else {
-              (schema.enum ??= []).push(
-                enumerationType === "integer" || enumerationType === "number"
-                  ? Number(lexical)
-                  : enumerationType === "boolean" ? ["1", "true"].includes(lexical) : value,
-              );
+              let enumValue: string | number | boolean = value;
+              if (enumerationType === "integer" || enumerationType === "number") {
+                enumValue = Number(lexical);
+              } else if (enumerationType === "boolean") {
+                enumValue = ["1", "true"].includes(lexical);
+              }
+              schema.enum.push(enumValue);
             }
             break;
           }

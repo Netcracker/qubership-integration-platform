@@ -147,8 +147,8 @@ class ServiceConfigurationsToFilesConverterTest {
                 directory.resolve(SPEC_GROUP_ID + ".api-group.cip.yaml"),
                 directory.resolve(SPEC_ID + ".api.cip.yaml"),
                 directory.resolve("resources/" + resource));
-        assertThat(files.get(directory.resolve("resources/" + resource)))
-                .isEqualTo("openapi: 3.1.0".getBytes(StandardCharsets.UTF_8));
+        assertThat(files).containsEntry(directory.resolve("resources/" + resource),
+                "openapi: 3.1.0".getBytes(StandardCharsets.UTF_8));
         assertThat(objectMapper.readTree(files.get(directory.resolve(SERVICE_ID + ".service.cip.yaml")))
                 .path("$schema").asText()).isEqualTo(ServiceDocument.schema("internal-service"));
         assertThat(service.getSchema()).isEqualTo(schemas.getInternalService());
@@ -159,8 +159,11 @@ class ServiceConfigurationsToFilesConverterTest {
         RolloutImportConfigurationItem api = item(SPEC_ID, objectMapper.createObjectNode());
         api.setSchema(schemas.getApi());
 
-        assertThatThrownBy(() -> converter.convert(
-                Map.of(), Map.of(SPEC_ID, api), Map.of(), Map.of(), Map.of()))
+        Map<String, RolloutImportConfigurationItem> apis = Map.of(SPEC_ID, api);
+        Map<String, RolloutImportConfigurationItem> empty = Map.of();
+        Map<String, byte[]> emptyResources = Map.of();
+
+        assertThatThrownBy(() -> converter.convert(empty, apis, empty, empty, emptyResources))
                 .isInstanceOf(ApiOwnershipException.class)
                 .hasMessageContainingAll(SPEC_ID, "has no group");
     }
@@ -174,8 +177,11 @@ class ServiceConfigurationsToFilesConverterTest {
         Map<String, RolloutImportConfigurationItem> groups = Map.of(paymentsId, owningGroup(paymentsId),
                 refundsId, owningGroup(refundsId));
 
-        assertThatThrownBy(() -> converter.convert(
-                Map.of(), Map.of(SPEC_ID, api), groups, Map.of(), Map.of()))
+        Map<String, RolloutImportConfigurationItem> apis = Map.of(SPEC_ID, api);
+        Map<String, RolloutImportConfigurationItem> empty = Map.of();
+        Map<String, byte[]> emptyResources = Map.of();
+
+        assertThatThrownBy(() -> converter.convert(empty, apis, groups, empty, emptyResources))
                 .isInstanceOf(ApiOwnershipException.class)
                 .hasMessageContainingAll(SPEC_ID, paymentsId, refundsId);
     }

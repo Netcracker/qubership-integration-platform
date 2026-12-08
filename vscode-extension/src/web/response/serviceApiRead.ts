@@ -507,11 +507,12 @@ async function parseOperations(api: ServiceFile | undefined): Promise<SystemOper
       method: typeof op.method === "string" ? op.method : undefined,
       path: typeof op.path === "string" ? op.path : undefined,
     };
-    const sourcePath = typed?.type === "protobuf"
-      ? protoPaths?.get(protoRpcName(typed.package, typed.service, typed.rpcMethod))
-      : typed?.type === "graphql" && typed.name !== undefined && !path
-        ? graphqlPaths?.get(typed.operationType)?.get(typed.name)
-        : undefined;
+    let sourcePath: string | undefined;
+    if (typed?.type === "protobuf") {
+      sourcePath = protoPaths?.get(protoRpcName(typed.package, typed.service, typed.rpcMethod));
+    } else if (typed?.type === "graphql" && typed.name !== undefined && !path) {
+      sourcePath = graphqlPaths?.get(typed.operationType)?.get(typed.name);
+    }
     return {
       id: op.id,
       name: op.name ?? "",

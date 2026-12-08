@@ -497,7 +497,8 @@ class ServiceDeserializerTest {
                     - {filePath: payments.yaml, isRoot: true}
                 """);
 
-        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+        File serviceFile = service.toFile();
+        assertThatThrownBy(() -> deserializer.readApiOwners(serviceFile, "service"))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll("payments-v2", "multiple OpenAPI roots");
     }
 
@@ -529,7 +530,8 @@ class ServiceDeserializerTest {
         String invalidFile = "payments." + kind + ".cip.yaml";
         writeFile(directory.resolve(invalidFile), "id: payments\ncontent: [\n");
 
-        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+        File serviceFile = service.toFile();
+        assertThatThrownBy(() -> deserializer.readApiOwners(serviceFile, "service"))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(invalidFile, "invalid YAML", "line");
     }
 
@@ -809,14 +811,15 @@ class ServiceDeserializerTest {
                 """);
         writeFile(directory.resolve("resources/source-payments-v2/openapi.yaml"), "openapi: 3.0.3");
 
+        File serviceFile = service.toFile();
         ApiOwnershipException noGroup = assertThrows(ApiOwnershipException.class,
-                () -> deserializer.readApiOwners(service.toFile(), "service"));
+                () -> deserializer.readApiOwners(serviceFile, "service"));
         assertTrue(noGroup.getMessage().contains("payments-v2"));
         writeGroup(directory.resolve("checkout-group.specification-group.cip.yaml"), "checkout-group");
         writeGroup(directory.resolve("refunds-group.api-group.cip.yaml"), "refunds-group");
 
         ApiOwnershipException bothGroups = assertThrows(ApiOwnershipException.class,
-                () -> deserializer.deserializeSystem(service.toFile()));
+                () -> deserializer.deserializeSystem(serviceFile));
         assertThat(bothGroups).hasMessageContainingAll("payments-v2", "checkout-group", "refunds-group");
 
         Files.delete(directory.resolve("refunds-group.api-group.cip.yaml"));
@@ -836,7 +839,8 @@ class ServiceDeserializerTest {
         writeFile(service, "id: service\nname: Payments\ncontent: { protocol: HTTP }\n");
         writeGroup(directory.resolve("checkout-group.api-group.cip.yaml"), "checkout-group");
 
-        assertThatThrownBy(() -> deserializer.readApiOwners(service.toFile(), "service"))
+        File serviceFile = service.toFile();
+        assertThatThrownBy(() -> deserializer.readApiOwners(serviceFile, "service"))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll("checkout-group", "payments-v2");
     }
 
@@ -849,7 +853,8 @@ class ServiceDeserializerTest {
         String service = Files.readString(files.serviceFile()).replace("protocol: HTTP", "protocol: " + protocol);
         Files.writeString(files.serviceFile(), service);
 
-        assertThatThrownBy(() -> deserializer.deserializeSystem(files.serviceFile().toFile()))
+        File serviceFile = files.serviceFile().toFile();
+        assertThatThrownBy(() -> deserializer.deserializeSystem(serviceFile))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "openapi", protocol);
     }
 

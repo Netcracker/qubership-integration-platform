@@ -102,7 +102,7 @@ async function patchYaml(
   }
   // Editing an anchor can change the value of untouched aliases.
   const preserved = preserveAliasValues(updatedDocument, updated);
-  const indentlessSequence = /^([ ]*)[^\s:][^\n]*:[ \t]*(?:#[^\n]*)?\r?\n\1- /m;
+  const indentlessSequence = /^( *)[^\s:][^\n]*:[ \t]*(?:#[^\n]*)?\r?\n\1- /m;
   const serialized = updatedDocument.toString({
     lineWidth: 0,
     indentSeq: !indentlessSequence.test(original),
@@ -114,8 +114,8 @@ async function patchYaml(
   const lineEnding = original.includes("\r\n") ? "\r\n" : "\n";
   let result = serialized.replace(/\n/g, lineEnding);
   if (edits.every((edit) => edit !== undefined)) {
-    const patched = edits
-      .sort((a, b) => a.start - b.start)
+    const sortedEdits = [...edits].sort((a, b) => a.start - b.start);
+    const patched = sortedEdits
       .reduceRight(
         (source, { start, end, text }) =>
           source.slice(0, start) + text.replace(/\n/g, lineEnding) + source.slice(end),
@@ -258,7 +258,7 @@ function yamlEdit(
     }
     if (isScalar(before) && isBlockScalar(before) && isScalar(after) && isBlockScalar(after)) {
       const indentAt = (source: string, offset: number) =>
-        source.slice(source.lastIndexOf("\n", offset - 1) + 1).match(/^ */)![0];
+        /^ */.exec(source.slice(source.lastIndexOf("\n", offset - 1) + 1))![0];
       const beforeIndent = indentAt(original, start);
       const afterIndent = indentAt(serialized, newStart);
       const text = value.replace(
@@ -356,7 +356,7 @@ function appendMultilineFlowItem(
     return undefined;
   }
   const lastLine = original.lastIndexOf("\n", entryStart - 1) + 1;
-  const indent = original.slice(lastLine, entryStart).match(/^ */)![0];
+  const indent = /^ */.exec(original.slice(lastLine, entryStart))![0];
   const hasComma = /^\s*,/.test(original.slice(valueEnd, close.offset));
   const comma = hasComma || moreItems ? "," : "";
   const edits = [{ start: closeLine, end: closeLine, text: indent + field + comma + "\n" }];
@@ -447,7 +447,7 @@ function deleteFlowItems(
     const commentPattern = original[start - 1] === "\n"
       ? /^[ \t]+#[^\r\n]*(?:\r?\n)?/
       : /^[ \t]+#[^\r\n]*/;
-    const inlineComment = original.slice(valueEnd, itemEnd).match(commentPattern)?.[0];
+    const inlineComment = commentPattern.exec(original.slice(valueEnd, itemEnd))?.[0];
     const end = commaAfter
       ? flowItemStart(following, commaAfter.offset + 1)
       : valueEnd + (inlineComment?.length ?? 0);

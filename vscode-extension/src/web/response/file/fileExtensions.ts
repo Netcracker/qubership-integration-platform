@@ -37,9 +37,7 @@ export function hasFileExtension(
   const filename = extractFilename(uri);
   return (
     filename.endsWith(extension) ||
-    ([FILE_EXTENSIONS.api, FILE_EXTENSIONS.apiGroup].some(
-      (type) => type === extension,
-    ) &&
+    ((extension === FILE_EXTENSIONS.api || extension === FILE_EXTENSIONS.apiGroup) &&
       filename.endsWith(legacyQipExtension(extension)))
   );
 }

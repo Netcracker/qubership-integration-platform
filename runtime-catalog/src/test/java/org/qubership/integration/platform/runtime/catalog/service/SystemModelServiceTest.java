@@ -62,8 +62,9 @@ class SystemModelServiceTest {
                     .thenReturn(false, true);
         }
 
-        systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", deletions);
-        assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(List.of(MODEL_ID), "replacement", deletions))
+        List<String> apiIds = List.of(MODEL_ID);
+        systemModelService.checkApiOwnershipAfterDeletes(apiIds, "replacement", deletions);
+        assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(apiIds, "replacement", deletions))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "previous", "replacement");
         verify(systemModelRepository, never()).delete(any(SystemModel.class));
     }

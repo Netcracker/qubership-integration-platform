@@ -93,7 +93,7 @@ export async function extractOperationSchemas(
       throw new Error(`Unknown specification type "${format}"`);
     }
     const files = format === "graphql" ? [main] : (await Promise.all(sources.map((source) => source === root
-      ? main
+      ? Promise.resolve(main)
       : readSource(source, protocol === ApiSpecificationType.HTTP)))).filter((file) => file !== undefined);
     const typed = isTypedOperation(operation) ? operation : undefined;
     const { method, path } = typed ? deriveMethodPath(typed) : {

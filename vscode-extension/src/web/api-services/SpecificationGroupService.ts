@@ -264,8 +264,10 @@ async function saveProtocolWithRollback(save: () => Promise<void>, path: Uri, ro
 
 function availableId(candidate: string, isUsed: (id: string) => boolean): string {
   let id = candidate;
-  for (let suffix = 2; isUsed(id); suffix++) {
+  let suffix = 2;
+  while (isUsed(id)) {
     id = `${candidate}-${suffix}`;
+    suffix++;
   }
   return id;
 }

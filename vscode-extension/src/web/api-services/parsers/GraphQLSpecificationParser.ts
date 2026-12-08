@@ -37,8 +37,10 @@ export class GraphQLSpecificationParser {
       (graphqlData[ROOT_TYPES[method].field] ?? []).map((operation) => {
         const preferredId = `${specificationId}-${operation.name}`;
         let id = preferredId;
-        for (let suffix = 1; ids.has(id); suffix++) {
+        let suffix = 1;
+        while (ids.has(id)) {
           id = `${preferredId}-${suffix}`;
+          suffix++;
         }
         ids.add(id);
         return {

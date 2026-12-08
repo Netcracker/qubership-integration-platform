@@ -70,10 +70,12 @@ export class AsyncApiSpecificationParser {
   }
 
   private static allocateAmqpId(modelId: string, channel: string, used: Set<string>): string {
-    const prefix = `${modelId}-${channel}`.replace(/\[|\]/g, "");
+    const prefix = `${modelId}-${channel}`.replace(/[[\]]/g, "");
     let id = prefix;
-    for (let suffix = 1; used.has(id); suffix++) {
+    let suffix = 1;
+    while (used.has(id)) {
       id = `${prefix}-${suffix}`;
+      suffix++;
     }
     used.add(id);
     return id;
@@ -101,9 +103,10 @@ export class AsyncApiSpecificationParser {
     );
     const method = resolver.getMethod(channel, operationObject);
     const name = usedAmqpIds ? channelName : operationObject.operationId ?? channelName;
+    const operationSuffix = operationObject.operationId ?? `${method}-${channelName}`;
     const id = usedAmqpIds
       ? this.allocateAmqpId(specificationId, channelName, usedAmqpIds)
-      : `${specificationId}-${operationObject.operationId ?? `${method}-${channelName}`}`;
+      : `${specificationId}-${operationSuffix}`;
     return {
       id,
       name,

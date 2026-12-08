@@ -29,11 +29,18 @@ export function deriveMethodPath(typed: ReadableOperation): { method: string; pa
       const pkg = typeof typed.javaPackage === "string" ? typed.javaPackage : typed.package;
       return { method: typed.rpcMethod, path: pkg ? `${pkg}.${typed.service}` : typed.service };
     }
-    case "graphql":
+    case "graphql": {
+      let path: string | null = null;
+      if (typeof typed.sdl === "string") {
+        path = typed.sdl;
+      } else if (typeof typed.path === "string") {
+        path = typed.path;
+      }
       return {
         method: typed.operationType,
-        path: typeof typed.sdl === "string" ? typed.sdl : typeof typed.path === "string" ? typed.path : null,
+        path,
       };
+    }
     case "wsdl":
       return { method: typeof typed.method === "string" ? typed.method : "POST",
         path: typeof typed.path === "string" ? typed.path : "" };

@@ -34,12 +34,12 @@ export class ProtoSpecificationParser {
     };
   }
 
-  static parseProtoContent(
+  static async parseProtoContent(
     content: string,
     path = "source.proto",
     additionalDocuments: Array<{ path: string; text: string }> = [],
   ): Promise<ProtoData> {
-    return new Promise((resolve) => resolve(this.parseProtoDocuments(content, path, additionalDocuments)));
+    return this.parseProtoDocuments(content, path, additionalDocuments);
   }
 
   private static parseProtoDocuments(
@@ -165,8 +165,10 @@ export class ProtoSpecificationParser {
     return resolvedOperations.map((operation) => {
       const preferredId = `${specificationId}-${operation.operationId}`;
       let id = preferredId;
-      for (let suffix = 1; usedIds.has(id); suffix++) {
+      let suffix = 1;
+      while (usedIds.has(id)) {
         id = `${preferredId}-${suffix}`;
+        suffix++;
       }
       usedIds.add(id);
       const requestSchema = cloneSchema(operation.requestSchema);
@@ -302,7 +304,13 @@ function normalizeJavaPackageEscapes(source: string): string {
         return /['"\\\r\n]/.test(decoded) ? escapes : decoded;
       });
     }
-    matched = token === prefix[matched] ? matched + 1 : token === prefix[0] ? 1 : 0;
+    if (token === prefix[matched]) {
+      matched += 1;
+    } else if (token === prefix[0]) {
+      matched = 1;
+    } else {
+      matched = 0;
+    }
     return token;
   });
 }

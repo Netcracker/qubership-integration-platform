@@ -14,32 +14,35 @@ public class ApplicationJsonSchemaProperties {
     private static final String URI_PREFIX =
             "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/";
 
+    private static final String SPECIFICATION_GROUP_NAME = "specification-group";
+    private static final String SPECIFICATION_NAME = "specification";
+
     // Import also accepts these URIs, which exports wrote before the move to the CIP namespace.
     private static final String LEGACY_URI_PREFIX = "http://qubership.org/schemas/product/qip/";
     private static final String LEGACY_CHAIN = LEGACY_URI_PREFIX + "chain";
     private static final String LEGACY_SERVICE = LEGACY_URI_PREFIX + "service";
     private static final String LEGACY_CONTEXT_SERVICE = LEGACY_URI_PREFIX + "context-service";
     private static final String LEGACY_MCP_SERVICE = LEGACY_URI_PREFIX + "mcp-service";
-    private static final String LEGACY_SPECIFICATION_GROUP = LEGACY_URI_PREFIX + "specification-group";
-    private static final String LEGACY_SPECIFICATION = LEGACY_URI_PREFIX + "specification";
+    private static final String LEGACY_SPECIFICATION_GROUP = LEGACY_URI_PREFIX + SPECIFICATION_GROUP_NAME;
+    private static final String LEGACY_SPECIFICATION = LEGACY_URI_PREFIX + SPECIFICATION_NAME;
 
-    private static final String API = ServiceDocument.schema(ServiceDocument.API);
-    private static final String API_GROUP = ServiceDocument.schema(ServiceDocument.API_GROUP);
-    private static final String EXTERNAL_SERVICE = ServiceDocument.schema("external-service");
-    private static final String INTERNAL_SERVICE = ServiceDocument.schema("internal-service");
-    private static final String IMPLEMENTED_SERVICE = ServiceDocument.schema("implemented-service");
+    private static final String DEFAULT_API = ServiceDocument.schema(ServiceDocument.API);
+    private static final String DEFAULT_API_GROUP = ServiceDocument.schema(ServiceDocument.API_GROUP);
+    private static final String DEFAULT_EXTERNAL_SERVICE = ServiceDocument.schema("external-service");
+    private static final String DEFAULT_INTERNAL_SERVICE = ServiceDocument.schema("internal-service");
+    private static final String DEFAULT_IMPLEMENTED_SERVICE = ServiceDocument.schema("implemented-service");
 
-    private String api = API;
-    private String apiGroup = API_GROUP;
-    private String externalService = EXTERNAL_SERVICE;
-    private String internalService = INTERNAL_SERVICE;
-    private String implementedService = IMPLEMENTED_SERVICE;
+    private String api = DEFAULT_API;
+    private String apiGroup = DEFAULT_API_GROUP;
+    private String externalService = DEFAULT_EXTERNAL_SERVICE;
+    private String internalService = DEFAULT_INTERNAL_SERVICE;
+    private String implementedService = DEFAULT_IMPLEMENTED_SERVICE;
     private String chain = URI_PREFIX + "chain";
     private String service = URI_PREFIX + "service";
     private String contextService = URI_PREFIX + "context-service";
     private String mcpService = URI_PREFIX + "mcp-service";
-    private String specificationGroup = URI_PREFIX + "specification-group";
-    private String specification = URI_PREFIX + "specification";
+    private String specificationGroup = URI_PREFIX + SPECIFICATION_GROUP_NAME;
+    private String specification = URI_PREFIX + SPECIFICATION_NAME;
 
     public boolean isChain(String schema) {
         return chain.equals(schema) || LEGACY_CHAIN.equals(schema);
@@ -50,39 +53,39 @@ public class ApplicationJsonSchemaProperties {
     }
 
     public boolean isApi(String schema) {
-        return api.equals(schema) || API.equals(schema);
+        return api.equals(schema) || DEFAULT_API.equals(schema);
     }
 
     public boolean isApiGroup(String schema) {
-        return apiGroup.equals(schema) || API_GROUP.equals(schema);
+        return apiGroup.equals(schema) || DEFAULT_API_GROUP.equals(schema);
     }
 
     public String canonicalSchema(String schema) {
         if (isApi(schema)) {
-            return API;
+            return DEFAULT_API;
         }
         if (isApiGroup(schema)) {
-            return API_GROUP;
+            return DEFAULT_API_GROUP;
         }
         if (isSpecification(schema)) {
-            return URI_PREFIX + "specification";
+            return URI_PREFIX + SPECIFICATION_NAME;
         }
         if (isSpecificationGroup(schema)) {
-            return URI_PREFIX + "specification-group";
+            return URI_PREFIX + SPECIFICATION_GROUP_NAME;
         }
         String typedService = canonicalTypedServiceSchema(schema);
         return typedService != null ? typedService : schema;
     }
 
     public String canonicalTypedServiceSchema(String schema) {
-        if (externalService.equals(schema) || EXTERNAL_SERVICE.equals(schema)) {
-            return EXTERNAL_SERVICE;
+        if (externalService.equals(schema) || DEFAULT_EXTERNAL_SERVICE.equals(schema)) {
+            return DEFAULT_EXTERNAL_SERVICE;
         }
-        if (internalService.equals(schema) || INTERNAL_SERVICE.equals(schema)) {
-            return INTERNAL_SERVICE;
+        if (internalService.equals(schema) || DEFAULT_INTERNAL_SERVICE.equals(schema)) {
+            return DEFAULT_INTERNAL_SERVICE;
         }
-        if (implementedService.equals(schema) || IMPLEMENTED_SERVICE.equals(schema)) {
-            return IMPLEMENTED_SERVICE;
+        if (implementedService.equals(schema) || DEFAULT_IMPLEMENTED_SERVICE.equals(schema)) {
+            return DEFAULT_IMPLEMENTED_SERVICE;
         }
         return null;
     }

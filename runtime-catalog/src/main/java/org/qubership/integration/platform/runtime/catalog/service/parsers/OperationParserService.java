@@ -67,7 +67,7 @@ public class OperationParserService {
     private static final String SWAGGER_PARSER = "swagger";
     private static final String SOAP_PARSER = "soap";
     private static final String ASYNCAPI_PARSER = "asyncapi";
-    private static final Pattern VERSION_IN_FILENAME = Pattern.compile("(?<!\\d)\\d++\\.\\d++\\.\\d++");
+    private static final Pattern VERSION_IN_FILENAME = Pattern.compile("(?:^|\\D)(\\d++\\.\\d++\\.\\d++)");
 
     private final OperationSchemaExtractor schemaExtractor;
     private final EntityManager entityManager;
@@ -253,7 +253,7 @@ public class OperationParserService {
                 .map(FilenameUtils::getName)
                 .orElse("");
         Matcher version = VERSION_IN_FILENAME.matcher(fileName);
-        return version.find() ? version.group() : null;
+        return version.find() ? version.group(1) : null;
     }
 
     private String generateVersion(List<SystemModel> models) {

@@ -145,9 +145,10 @@ class ProtocolExtractionServiceV3Test {
         MockMultipartFile amqp = new MockMultipartFile(
                 "spec", "amqp.yaml", null, readResourceBytes("asyncapi/v3/amqp-v3-simple.yaml"));
 
+        List<MultipartFile> files = List.of(kafka, amqp);
         SpecificationImportException error = assertThrows(
                 SpecificationImportException.class,
-                () -> service.getOperationProtocol(List.of(kafka, amqp)));
+                () -> service.getOperationProtocol(files));
 
         assertTrue(error.getMessage().contains("kafka"));
         assertTrue(error.getMessage().contains("amqp"));
@@ -160,9 +161,10 @@ class ProtocolExtractionServiceV3Test {
         MockMultipartFile graphql = new MockMultipartFile(
                 "spec", "schema.graphql", null, "type Query { ping: String }".getBytes(StandardCharsets.UTF_8));
 
+        List<MultipartFile> files = List.of(kafka, graphql);
         SpecificationImportException error = assertThrows(
                 SpecificationImportException.class,
-                () -> service.getOperationProtocol(List.of(kafka, graphql)));
+                () -> service.getOperationProtocol(files));
 
         assertTrue(error.getMessage().contains("kafka"));
         assertTrue(error.getMessage().contains("graphql"));

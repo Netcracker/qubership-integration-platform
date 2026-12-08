@@ -253,8 +253,9 @@ class SpecificationImportServiceTest {
         when(systemBaseService.getByIdOrNull("system-1")).thenReturn(new IntegrationSystem("system-1"));
         when(protocolExtractionService.getOperationProtocol(any())).thenReturn(OperationProtocol.HTTP);
 
+        MultipartFile[] files = specificationFiles();
         assertThatThrownBy(() -> importService.importSpecificationGroup(
-                "system-1", "orders", "graphql", specificationFiles()))
+                "system-1", "orders", "graphql", files))
                 .isInstanceOf(SpecificationImportException.class)
                 .hasMessage(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
         verify(specificationGroupService, never()).createImportGroup(any(), anyString());

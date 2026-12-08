@@ -97,12 +97,12 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     for (const api of files.apis.filter(isApiFile)) {
       const owners = files.owners(api);
       const apiId = api.document.id;
-      const message =
-        owners.length > 1
-          ? `API ${apiId} is assigned to multiple groups: ${owners.map(({ document }) => document.id).join(", ")}.`
-          : owners.length === 0 && files.unreadableGroups.length === 0
-            ? `API ${apiId} does not belong to a group.`
-            : undefined;
+      let message: string | undefined;
+      if (owners.length > 1) {
+        message = `API ${apiId} is assigned to multiple groups: ${owners.map(({ document }) => document.id).join(", ")}.`;
+      } else if (owners.length === 0 && files.unreadableGroups.length === 0) {
+        message = `API ${apiId} does not belong to a group.`;
+      }
       if (message) {
         problems.push([api.uri, message]);
       }

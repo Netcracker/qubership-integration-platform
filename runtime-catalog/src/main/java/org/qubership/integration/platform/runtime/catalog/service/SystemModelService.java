@@ -99,28 +99,33 @@ public class SystemModelService extends SystemModelBaseService {
     public void checkApiOwnershipAfterDeletes(
             Collection<String> apiIds, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
         for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
-            SpecificationGroup owner = model.getSpecificationGroup();
-            if (owner.getId().equals(groupId)) {
-                continue;
+            if (!isOwnershipCleared(model, groupId, deletions, removableServices)) {
+                throw ownershipConflict(model, groupId);
             }
-            String serviceId = owner.getSystem().getId();
-            if (deletions.services().contains(serviceId)
-                    && removableServices.computeIfAbsent(serviceId,
-                            id -> !elementHelperService.isSystemUsedByElement(id, deletions.chains()))) {
-                continue;
-            }
-            if (canDeleteVersion(model, deletions)) {
-                continue;
-            }
-            if (deletions.groups().contains(owner.getId())) {
-                List<SystemModel> surviving = owner.getSystemModels().stream()
-                        .filter(version -> !canDeleteVersion(version, deletions)).toList();
-                if (!elementHelperService.isSpecificationUsedByElement(owner.getId(), surviving, deletions.chains())) {
-                    continue;
-                }
-            }
-            throw ownershipConflict(model, groupId);
         }
+    }
+
+    private boolean isOwnershipCleared(
+            SystemModel model, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
+        SpecificationGroup owner = model.getSpecificationGroup();
+        if (owner.getId().equals(groupId)) {
+            return true;
+        }
+        String serviceId = owner.getSystem().getId();
+        if (deletions.services().contains(serviceId)
+                && Boolean.TRUE.equals(removableServices.computeIfAbsent(serviceId,
+                        id -> !elementHelperService.isSystemUsedByElement(id, deletions.chains())))) {
+            return true;
+        }
+        if (canDeleteVersion(model, deletions)) {
+            return true;
+        }
+        if (deletions.groups().contains(owner.getId())) {
+            List<SystemModel> surviving = owner.getSystemModels().stream()
+                    .filter(version -> !canDeleteVersion(version, deletions)).toList();
+            return !elementHelperService.isSpecificationUsedByElement(owner.getId(), surviving, deletions.chains());
+        }
+        return false;
     }
 
     private boolean canDeleteVersion(SystemModel version, ImportDeletions deletions) {

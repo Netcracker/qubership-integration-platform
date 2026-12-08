@@ -216,6 +216,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       const children = services.filter((service) =>
         type === "" ? !service.serviceType : service.serviceType === type,
       );
+      children.sort((a, b) => a.label.localeCompare(b.label));
       return children.length ? [{
         id: `services-category-${type}`,
         label,
@@ -223,7 +224,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
         contextValue: "cip-services-type",
         collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
         type: "category" as const,
-        children: children.sort((a, b) => a.label.localeCompare(b.label)),
+        children,
       }] : [];
     });
   }

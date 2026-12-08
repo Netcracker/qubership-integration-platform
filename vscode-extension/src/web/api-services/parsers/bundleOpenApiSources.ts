@@ -17,7 +17,8 @@ const PATH_MAPS = new Set(["paths", "pathItems", "webhooks"]);
 const SCHEMA_MAPS = new Set(["schemas", "definitions", "$defs", "dependentSchemas", "patternProperties", "properties"]);
 const SUBSCHEMAS = new Set<string>(SUBSCHEMA_KEYWORDS);
 
-const supportsReferenceSiblingsVersion = (version: unknown) => /^3\.[12]\./.test(String(version ?? ""));
+const supportsReferenceSiblingsVersion = (version: unknown) =>
+  typeof version === "string" && /^3\.[12]\./.test(version);
 
 const WORKSPACE_URL = "https://cip-workspace.invalid/";
 const sourceUrl = (path: string) =>
@@ -227,9 +228,20 @@ function readReferencedSources(
   if (supportsReferenceSiblings) {
     indexSchemaResources(root, "object", rootUrl, swagger, resources);
   }
+  let initialNode: unknown;
+  let initialContext: ScanContext;
+  if (discoverRoot) {
+    initialNode = root;
+    initialContext = "object";
+  } else if (operation) {
+    initialNode = root.paths?.[operation.path];
+    initialContext = "pathItem";
+  } else {
+    initialNode = root.paths;
+    initialContext = "pathMap";
+  }
   const pending: Array<{ node: unknown; url: string; context: ScanContext; resource?: string }> = [
-    { node: discoverRoot ? root : operation ? root.paths?.[operation.path] : root.paths,
-      url: rootUrl, context: discoverRoot ? "object" : operation ? "pathItem" : "pathMap" },
+    { node: initialNode, url: rootUrl, context: initialContext },
   ];
   let hasExternal = false;
   for (const { node, url, context, resource } of pending) {
@@ -305,9 +317,14 @@ function readReferencedSources(
           let targetResource: string | undefined = embedded ? location : undefined;
           const namedAnchor = supportsReferenceSiblings && context === "schema" &&
             Boolean(fragment) && !fragment.startsWith("/");
-          const pointer = namedAnchor
-            ? findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger, targetResource)
-            : fragment.startsWith("/") ? decodePointer("#" + fragment) : [];
+          let pointer: string[] | undefined;
+          if (namedAnchor) {
+            pointer = findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger, targetResource);
+          } else if (fragment.startsWith("/")) {
+            pointer = decodePointer("#" + fragment);
+          } else {
+            pointer = [];
+          }
           if (!pointer) {
             target = undefined;
           } else {
@@ -401,9 +418,10 @@ function isNamedMap(context: ScanContext): boolean {
 
 function* referenceChildren(node: object, context: ScanContext, swagger: boolean) {
   const namedMap = isNamedMap(context);
-  const arrayContext: ScanContext | undefined = Array.isArray(node)
-    ? context === "schema" ? "schema" : "object"
-    : undefined;
+  let arrayContext: ScanContext | undefined;
+  if (Array.isArray(node)) {
+    arrayContext = context === "schema" ? "schema" : "object";
+  }
   for (const [key, child] of Object.entries(node)) {
     yield {
       key,
@@ -545,7 +563,13 @@ function promoteComponentSchemas(
   swagger: boolean,
   targets: WeakSet<object>,
 ): void {
-  const components = bundle.openapi ? (bundle.components ??= {}) : bundle;
+  let components: Document;
+  if (bundle.openapi) {
+    bundle.components ??= {};
+    components = bundle.components;
+  } else {
+    components = bundle;
+  }
   const bucket = bundle.openapi ? "schemas" : "definitions";
   const prefix = bundle.openapi ? "#/components/schemas/" : "#/definitions/";
   const schemas = components[bucket] ?? {};
@@ -565,8 +589,10 @@ function promoteComponentSchemas(
       return undefined;
     }
     let name = baseName;
-    for (let i = 1; Object.prototype.hasOwnProperty.call(schemas, name); i++) {
+    let i = 1;
+    while (Object.prototype.hasOwnProperty.call(schemas, name)) {
       name = `${baseName}_${i}`;
+      i++;
     }
     schemas[name] = target.node;
     components[bucket] = schemas;

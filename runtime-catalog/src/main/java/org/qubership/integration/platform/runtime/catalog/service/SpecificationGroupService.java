@@ -126,6 +126,10 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
 
     @Transactional(noRollbackFor = SpecificationDeleteException.class)
     public Optional<SpecificationGroup> deleteByIdExists(String specificationGroupId) {
+        return deleteIfExists(specificationGroupId);
+    }
+
+    private Optional<SpecificationGroup> deleteIfExists(String specificationGroupId) {
         Optional<SpecificationGroup> group = specificationGroupRepository.findById(specificationGroupId);
         group.ifPresent(this::deleteGroup);
         return group;
@@ -256,7 +260,7 @@ public class SpecificationGroupService extends AbstractSpecificationGroupService
 
     @Transactional
     public void delete(String specificationGroupId) {
-        deleteByIdExists(specificationGroupId).orElseThrow(() ->
+        deleteIfExists(specificationGroupId).orElseThrow(() ->
                 new EntityNotFoundException("Can't find specification group with id: " + specificationGroupId));
     }
 

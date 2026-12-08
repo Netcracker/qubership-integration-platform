@@ -563,8 +563,12 @@ export class CipSpecificationGenerator {
     }
 
     const path = ref.substring(2).split("/");
-    const start = path[0] === "components" && path[1] === "schemas" ? 2
-      : path[0] === "definitions" ? 1 : 0;
+    let start = 0;
+    if (path[0] === "components" && path[1] === "schemas") {
+      start = 2;
+    } else if (path[0] === "definitions") {
+      start = 1;
+    }
     return path.length > start ? path.slice(start).join("~1") : undefined;
   }
 

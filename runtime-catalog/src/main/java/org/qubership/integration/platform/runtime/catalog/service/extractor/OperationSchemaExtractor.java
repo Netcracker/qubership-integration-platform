@@ -32,6 +32,10 @@ import java.util.stream.Collectors;
 @Service
 public class OperationSchemaExtractor {
 
+    private static final String BINDING = "binding";
+    private static final String BINDING_NAMESPACE = "bindingNamespace";
+    private static final String PROTOCOL = "protocol";
+
     private enum ParseMode { UPLOAD, STORED, HISTORICAL_WSDL }
 
     private final Map<String, SpecificationParser> parsers = new HashMap<>();
@@ -326,7 +330,7 @@ public class OperationSchemaExtractor {
     }
 
     private static boolean hasWsdlBinding(JsonNode specification) {
-        return specification != null && specification.hasNonNull("binding");
+        return specification != null && specification.hasNonNull(BINDING);
     }
 
     private static ParsedOperation matchSoap(Operation operation, List<ParsedOperation> candidates) {
@@ -334,11 +338,11 @@ public class OperationSchemaExtractor {
         return candidates.stream()
                 .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
                 .filter(candidate -> candidate.getSpecification() != null
-                        && specification.path("binding").equals(candidate.getSpecification().path("binding"))
-                        && (!specification.hasNonNull("bindingNamespace")
-                                || specification.path("bindingNamespace").equals(candidate.getSpecification().path("bindingNamespace")))
-                        && (!specification.hasNonNull("protocol")
-                                || specification.path("protocol").equals(candidate.getSpecification().path("protocol"))))
+                        && specification.path(BINDING).equals(candidate.getSpecification().path(BINDING))
+                        && (!specification.hasNonNull(BINDING_NAMESPACE)
+                                || specification.path(BINDING_NAMESPACE).equals(candidate.getSpecification().path(BINDING_NAMESPACE)))
+                        && (!specification.hasNonNull(PROTOCOL)
+                                || specification.path(PROTOCOL).equals(candidate.getSpecification().path(PROTOCOL))))
                 .findFirst().orElse(null);
     }
 

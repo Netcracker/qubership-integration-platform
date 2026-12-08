@@ -35,7 +35,7 @@ export class ProtoTypeDefinitionBuilder {
       case "google.protobuf.Timestamp":
         return { type: "string", format: "date-time" };
       case "google.protobuf.Duration":
-        return { type: "string", pattern: "^-?[0-9]+(?:\\.[0-9]{1,9})?s$" };
+        return { type: "string", pattern: String.raw`^-?[0-9]+(?:\.[0-9]{1,9})?s$` };
       case "google.protobuf.Struct":
         return { type: "object" };
       case "google.protobuf.Value":

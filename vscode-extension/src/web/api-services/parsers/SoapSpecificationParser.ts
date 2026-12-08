@@ -104,8 +104,10 @@ export class SoapSpecificationParser {
     return operations.map(({ name, binding, bindingNamespace, protocol, details }) => {
       const prefix = `${specificationId}-${name}`;
       let id = prefix;
-      for (let suffix = 1; ids.has(id); suffix++) {
+      let suffix = 1;
+      while (ids.has(id)) {
         id = `${prefix}-${suffix}`;
+        suffix++;
       }
       ids.add(id);
       const schemas = schemaGenerator.buildSchemas(details);
