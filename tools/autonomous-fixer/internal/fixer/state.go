@@ -4,11 +4,18 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var shaPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func nonempty(s string) bool { return strings.TrimSpace(s) != "" }
+
+func validStateTime(value string) bool {
+	_, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil
+}
+
 func (c Contract) validRequirements() bool {
 	if c.RequirementsSHA256 == "" {
 		return nonempty(c.Requirements)
@@ -70,6 +77,9 @@ func ValidateState(s *State) error {
 	if s.ControllerSHA != "" && !shaPattern.MatchString(s.ControllerSHA) {
 		return bad("controllerSha")
 	}
+	if s.RetryAvailableAt != "" && !validStateTime(s.RetryAvailableAt) {
+		return bad("retryAvailableAt")
+	}
 	for _, p := range c.ScopePaths {
 		if !canonicalPath(strings.TrimSuffix(p, "/")) {
 			return bad("scopePaths")
@@ -123,6 +133,9 @@ func ValidateState(s *State) error {
 	for _, d := range s.Decisions {
 		if !unique(d.ID) || d.Version <= 0 || d.ContractVersion <= 0 || d.ContractVersion > c.Version || !contains(StopReasons, d.Reason) || !contains([]string{"decision", "authorization", "no-change"}, d.Kind) || !contains([]string{"open", "answered", "superseded"}, d.Status) || !nonempty(d.Question) || !nonempty(d.ResumeCondition) {
 			return bad("decision")
+		}
+		if d.OpenedAt != "" && !validStateTime(d.OpenedAt) {
+			return bad("decision.openedAt")
 		}
 		if d.Status == "answered" && (d.Answer == nil || !validLogin(d.Answer.Actor) || !nonempty(d.Answer.Text) || !nonempty(d.Answer.Source)) {
 			return bad("decision.answer")
@@ -187,6 +200,16 @@ func ValidateState(s *State) error {
 	for _, r := range s.Receipts {
 		if !unique(r) {
 			return bad("receipts")
+		}
+	}
+	commandReceipts := map[string]bool{}
+	for _, execution := range s.Executions {
+		if c := execution.Command; c != nil {
+			key := EventKey(c.event())
+			if (c.Type != "fix" && c.Type != "retry") || !validLogin(c.Actor) || !ids[key] || commandReceipts[key] {
+				return bad("execution.command")
+			}
+			commandReceipts[key] = true
 		}
 	}
 	if s.HostedCandidate != nil && validateHostedCandidate(s, *s.HostedCandidate) != nil {

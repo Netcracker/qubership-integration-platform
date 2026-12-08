@@ -103,9 +103,6 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(body)
 		if command != nil {
 			event.Type = command[1]
-			if event.Type == "fix" && state == nil && !issue.ReadyForAgent() {
-				return nil
-			}
 			return event
 		}
 		answer := regexp.MustCompile(`(?s)^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*)(?:[ \t]*\r?\n| )(.+)$`).FindStringSubmatch(body)

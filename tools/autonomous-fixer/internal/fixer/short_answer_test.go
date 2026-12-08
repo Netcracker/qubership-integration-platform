@@ -30,6 +30,78 @@ func TestShortAnswersKeepQuestionNumbers(t *testing.T) {
 	}
 }
 
+func TestShortAnswersSkipWorkerBlockers(t *testing.T) {
+	s := &State{TaskID: "qip-42", Decisions: []Decision{
+		{ID: "old", Status: "answered"},
+		{ID: "qip-42/checkpoint/1", Status: "open", Reason: "verification-blocked", Version: 1, ContractVersion: 3},
+		{ID: "engines", Status: "open", Version: 2, ContractVersion: 3},
+	}}
+	for _, tc := range []struct{ body, id string }{
+		{"/agent answer both", "engines"},
+		{"/agent answer 2 both", ""},
+		{"/agent answer 3 both", "engines"},
+	} {
+		e := bindShortAnswer(&Event{}, tc.body, s)
+		if e == nil {
+			t.Errorf("bindShortAnswer(%q) = nil, want an answer event", tc.body)
+			continue
+		}
+		if e.QuestionID != tc.id {
+			t.Errorf("bindShortAnswer(%q) bound question %q, want %q", tc.body, e.QuestionID, tc.id)
+		}
+	}
+}
+
+func TestAnswerReplyShowsTheOnlyAnswerableQuestionWithoutAChoice(t *testing.T) {
+	s := &State{TaskID: "qip-42", Decisions: []Decision{
+		{ID: "qip-42/checkpoint/1", Status: "open", Reason: "verification-blocked", Question: "The preview stopped serving requests."},
+		{ID: "engines", Status: "open", Question: "Which engines should support the feature?"},
+	}}
+	reply := answerReply(Event{Type: "answer", shortAnswer: true}, Result{State: s, Reason: "Answer does not match the current question."})
+	const want = "Answer does not match the current question.\n\n" +
+		"The preview stopped serving requests\\.\n\nAfter resolving the blocker, use `/agent retry` to start another run.\n\n" +
+		"Question 2: Which engines should support the feature?\n\nReply with `/agent answer <answer>`."
+	if reply != want {
+		t.Errorf("answerReply() = %q, want %q", reply, want)
+	}
+}
+
+func TestShortAnswerToWorkerBlockerLeavesItOpen(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg, checkpoint := actionStartHosted(t, api)
+	blocked, _ := sealFixture(t, *checkpoint, "blocked", "The preview stopped serving requests.\nOutcome: blocked")
+	cfg = actionHostedComplete(api, cfg, blocked)
+	actionCall(t, "control", cfg)
+	for i, c := range api.Comments {
+		if c.User.ID == api.Bot.ID && strings.Contains(c.Body, stateMarker) {
+			if !strings.Contains(c.Body, retryWorker) || strings.Contains(c.Body, "/agent answer") {
+				t.Errorf("canonical blocker comment should show the retry command only: %s", c.Body)
+			}
+			api.Comments[i].UpdatedAt = "2026-11-06T09:59:59Z"
+		}
+	}
+
+	cfg = actionComment(api, cfg, 41, "alice", "/agent answer The preview is back.")
+	actionCall(t, "control", cfg)
+
+	state := actionReadState(t, api)
+	if d := state.Decisions[0]; d.Status != "open" || d.Answer != nil {
+		t.Errorf("worker blocker = %+v, want an open blocker without an answer", d)
+	}
+	if got := len(state.Executions); got != 1 {
+		t.Errorf("execution count = %d, want 1", got)
+	}
+	var reply string
+	for _, c := range api.Comments {
+		if strings.Contains(c.Body, "<!-- qip-agent-answer:v1 41 -->") {
+			reply = c.Body
+		}
+	}
+	if !strings.Contains(reply, retryWorker) || strings.Contains(reply, "Answer recorded") {
+		t.Errorf("answer reply = %q, want guidance to retry the worker", reply)
+	}
+}
+
 func TestShortAnswerMustFollowTheDisplayedState(t *testing.T) {
 	const displayed = "2026-12-08T12:00:01Z"
 	for _, tc := range []struct {
@@ -38,7 +110,7 @@ func TestShortAnswerMustFollowTheDisplayedState(t *testing.T) {
 	}{
 		{"2026-12-08T12:00:00Z", false}, {displayed, false}, {"", false}, {"2026-12-08T12:00:02Z", true},
 	} {
-		if got := answerAfterState(tc.posted, displayed); got != tc.accepted {
+		if got := commentAfterState(tc.posted, displayed); got != tc.accepted {
 			t.Errorf("posted %q against %q: accepted=%t", tc.posted, displayed, got)
 		}
 	}

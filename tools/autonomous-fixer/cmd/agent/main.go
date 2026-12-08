@@ -228,6 +228,9 @@ func run(ctx context.Context, args []string) error {
 	if err := writeOutput(os.Getenv("GITHUB_OUTPUT"), result.Outputs); err != nil {
 		return err
 	}
+	if result.CommandReplyError != nil {
+		fmt.Fprintf(os.Stderr, "::warning::Could not write the agent command reply for issue %s: %v\n", result.Outputs["issue"], result.CommandReplyError)
+	}
 	if err := syncProjectStatus(ctx, args[0], result); err != nil {
 		fmt.Fprintf(os.Stderr, "::warning::Could not update the engineering project status for issue %s. Check the card and project credentials: %v\n", result.Outputs["issue"], err)
 	}
