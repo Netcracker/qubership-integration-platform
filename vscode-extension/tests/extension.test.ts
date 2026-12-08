@@ -168,7 +168,11 @@ describe("extension.ts", () => {
         expect.objectContaining({
           requestId: "req-1",
           type: "getChain",
-          error: { message: "Something went wrong", name: "TestError" },
+          error: {
+            message: "Something went wrong",
+            name: "TestError",
+            stack: testError.stack,
+          },
         }),
       );
     });

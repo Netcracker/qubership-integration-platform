@@ -490,7 +490,7 @@ async function enrichWebview(
     } catch (e) {
       console.error("Failed to fetch data for CIP Extension API", e);
       if (e instanceof Error) {
-        response.error = { message: e.message, name: e.name };
+        response.error = { message: e.message, name: e.name, stack: e.stack };
       }
     }
     panel.webview.postMessage(response);

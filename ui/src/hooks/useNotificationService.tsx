@@ -8,6 +8,33 @@ import {
 import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
 import { ApiError } from "../api/apiTypes.ts";
 import { useNotificationApi } from "../components/notifications/contexts/NotificationApiContext.tsx";
+import { api } from "../api/api.ts";
+import { VSCodeExtensionApi } from "../api/rest/vscodeExtensionApi.ts";
+import { getErrorMessage } from "../misc/error-utils.ts";
+
+/** In a VS Code webview the workbench shows the notification, not the page's antd host. */
+const isNativeNotification = api instanceof VSCodeExtensionApi;
+
+/** Joins the parts a native message can carry, dropping repeats such as an exception echoing the description. */
+function describeNative(
+  description: string | undefined,
+  exception?: unknown,
+): string | undefined {
+  const errorMessage =
+    exception === undefined ? "" : getErrorMessage(exception, "");
+  const parts = [description ?? "", errorMessage].filter(
+    (part) => part.trim().length > 0,
+  );
+  return parts.length > 0 ? [...new Set(parts)].join(" — ") : undefined;
+}
+
+/** Whether the details modal has anything to show beyond the message already in the notification text. */
+function hasErrorDetails(error: unknown): boolean {
+  return (
+    Boolean((error as ApiError)?.responseBody) ||
+    getErrorMessage(error, "").length > 0
+  );
+}
 
 type DescriptionWithDetailsProps = {
   description: string;
@@ -59,14 +86,20 @@ export const useNotificationService = (): NotificationService => {
   const showDetailsClick = useCallback(
     (error: unknown) => {
       const data = (error as ApiError)?.responseBody;
+      // In the extension the error body is what the bridge sent, not a catalog response.
+      const raw = (
+        error as { rawError?: { message?: string; stack?: string } }
+      )?.rawError;
 
       showModal({
         component: (
           <ErrorDetails
             service={data?.serviceName ?? ""}
             timestamp={data?.errorDate ?? ""}
-            message={data?.errorMessage ?? ""}
-            stacktrace={data?.stacktrace ?? ""}
+            message={
+              data?.errorMessage ?? raw?.message ?? getErrorMessage(error, "")
+            }
+            stacktrace={data?.stacktrace ?? raw?.stack ?? ""}
           />
         ),
       });
@@ -110,6 +143,36 @@ export const useNotificationService = (): NotificationService => {
     [showDetailsClick],
   );
 
+  /**
+   * Shows `item` through the workbench in a VS Code webview. Only a string description crosses the
+   * bridge: the JSX wrappers above render in the page, not in the native message.
+   */
+  const showNative = useCallback(
+    (
+      item: NotificationItem,
+      description: string | undefined,
+      error?: unknown,
+    ): boolean => {
+      if (!isNativeNotification) return false;
+      if (typeof item.message !== "string" || item.message.length === 0) {
+        return false;
+      }
+      const nativeApi = api as VSCodeExtensionApi;
+      const withDetails = error !== undefined && hasErrorDetails(error);
+      nativeApi.showNotification(
+        {
+          level: item.type ?? "info",
+          message: item.message,
+          description,
+          showDetails: withDetails,
+        },
+        withDetails ? () => showDetailsClick(error) : undefined,
+      );
+      return true;
+    },
+    [showDetailsClick],
+  );
+
   return useMemo(
     () => ({
       requestFailed: (
@@ -136,7 +199,9 @@ export const useNotificationService = (): NotificationService => {
           );
         }
         addToHistory(item);
-        notificationApi.error(item);
+        if (!showNative(item, describeNative(description, error), error)) {
+          notificationApi.error(item);
+        }
       },
       errorWithDetails: (
         message: string,
@@ -145,7 +210,9 @@ export const useNotificationService = (): NotificationService => {
       ) => {
         const item = buildErrorNotification(message, description, error);
         addToHistory(item);
-        notificationApi.error(item);
+        if (!showNative(item, describeNative(description, error), error)) {
+          notificationApi.error(item);
+        }
       },
       error: (message: string, description?: ReactNode) => {
         const item: NotificationItem = {
@@ -154,12 +221,26 @@ export const useNotificationService = (): NotificationService => {
           description,
         };
         addToHistory(item);
-        notificationApi.error(item);
+        if (
+          !showNative(
+            item,
+            typeof description === "string" ? description : undefined,
+          )
+        ) {
+          notificationApi.error(item);
+        }
       },
       info: (message: string, description?: ReactNode) => {
         const item = buildInfoNotification(message, description);
         addToHistory(item);
-        notificationApi.info(item);
+        if (
+          !showNative(
+            item,
+            typeof description === "string" ? description : undefined,
+          )
+        ) {
+          notificationApi.info(item);
+        }
       },
       warning: (
         message: string,
@@ -179,7 +260,14 @@ export const useNotificationService = (): NotificationService => {
             </>
           );
         addToHistory(item);
-        notificationApi.warning(item);
+        if (
+          !showNative(
+            item,
+            typeof description === "string" ? description : undefined,
+          )
+        ) {
+          notificationApi.warning(item);
+        }
       },
     }),
     [
@@ -188,6 +276,7 @@ export const useNotificationService = (): NotificationService => {
       buildInfoNotification,
       buildWarningNotification,
       notificationApi,
+      showNative,
     ],
   );
 };

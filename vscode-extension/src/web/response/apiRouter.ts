@@ -58,6 +58,7 @@ import {
 } from "./serviceApiModify";
 import {fileApi} from "./file";
 import {getChainUri} from "./chainApiUtils";
+import {showNotification} from "./notifications";
 import {
   getContextServiceUri,
   getMcpServiceUri,
@@ -140,6 +141,9 @@ export async function getApiResponse(
   switch (message.type) {
     case "startup":
       return getExtensionConfiguration(panel);
+    case "showNotification":
+      showNotification(message.payload, panel, message.requestId);
+      return undefined;
     case "navigate":
       if (message.payload?.path) {
         return await parseNavigatePath(

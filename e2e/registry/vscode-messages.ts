@@ -124,6 +124,9 @@ export const messageRegistry: MessageEntry[] = [
   covered("getMcpService"),
   covered("updateMcpService"),
 
+  // specs/vscode/notifications.spec.ts
+  covered("showNotification"),
+
   ...notCovered(`${NO_UI_SENDER}: the UI reports the end of an export with exportImagesComplete, which shares the handler`, "exportImagesDone"),
   ...notCovered(`${NO_UI_SENDER}: the extension calls it itself when an export starts (extension.ts)`, "listChainExportTargets"),
 

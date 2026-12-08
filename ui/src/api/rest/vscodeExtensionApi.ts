@@ -95,11 +95,32 @@ import { isVsCodeWebview } from "../../misc/isVsCodeWebview.ts";
 export const NAVIGATE_EVENT = "navigate";
 export const STARTUP_EVENT = "startup";
 export const COMPARED_DOCUMENTS_REQUEST_EVENT = "comparedDocumentsRequest";
+export const NOTIFICATION_ACTION_EVENT = "notificationAction";
 export const isVsCode = isVsCodeWebview();
+
+/** The dialog the extension offers under an error notification; the UI opens its details modal. */
+const SHOW_DETAILS_ACTION = "details";
+
+/** How many `Show Details` handlers wait for a click; the oldest is dropped first. */
+const MAX_PENDING_NOTIFICATION_ACTIONS = 16;
+
+export type WebviewNotification = {
+  level: "info" | "warning" | "error";
+  message: string;
+  description?: string;
+  showDetails?: boolean;
+};
+
+type NotificationActionMessage = {
+  type?: string;
+  payload?: { id?: string; action?: string };
+};
 
 export class VSCodeExtensionApi implements Api {
   vscode: VSCodeApi<never>;
   responseResolvers: Record<string, MessageResolver> = {};
+  /** `Show Details` callbacks by the request id of the notification they belong to. */
+  pendingNotificationActions = new Map<string, () => void>();
 
   constructor() {
     this.vscode = acquireVsCodeApi();
@@ -108,6 +129,19 @@ export class VSCodeExtensionApi implements Api {
     window.addEventListener(
       "message",
       (event: MessageEvent<VSCodeResponse<never>>) => {
+        const action = event.data as unknown as NotificationActionMessage;
+        if (action.type === NOTIFICATION_ACTION_EVENT) {
+          const { id, action: chosen } = action.payload ?? {};
+          const onShowDetails = id
+            ? this.pendingNotificationActions.get(id)
+            : undefined;
+          if (id && chosen === SHOW_DETAILS_ACTION && onShowDetails) {
+            this.pendingNotificationActions.delete(id);
+            onShowDetails();
+          }
+          return;
+        }
+
         const message: VSCodeResponse<never> = event.data;
         const { requestId, error } = message;
 
@@ -135,8 +169,8 @@ export class VSCodeExtensionApi implements Api {
   sendMessageToExtension = async <T, V>(
     type: string,
     payload?: V,
+    requestId: string = crypto.randomUUID(),
   ): Promise<VSCodeResponse<T>> => {
-    const requestId = crypto.randomUUID();
     const message: VSCodeMessage<V> = { type, requestId, payload };
 
     this.vscode.postMessage({
@@ -149,6 +183,39 @@ export class VSCodeExtensionApi implements Api {
       this.responseResolvers[requestId] = { resolve, reject };
     });
   };
+
+  /**
+   * Sends a notification to the extension, which shows it through the workbench. Best-effort: the
+   * webview keeps working without an answer, and a notification the extension does not know is
+   * dropped there.
+   */
+  showNotification = (
+    notification: WebviewNotification,
+    onShowDetails?: () => void,
+  ): void => {
+    const requestId = crypto.randomUUID();
+    if (onShowDetails) {
+      this.rememberNotificationAction(requestId, onShowDetails);
+    }
+    void this.sendMessageToExtension(
+      "showNotification",
+      notification,
+      requestId,
+    ).catch(() => undefined);
+  };
+
+  private rememberNotificationAction(
+    requestId: string,
+    onShowDetails: () => void,
+  ): void {
+    if (this.pendingNotificationActions.size >= MAX_PENDING_NOTIFICATION_ACTIONS) {
+      const oldest = this.pendingNotificationActions.keys().next().value;
+      if (oldest !== undefined) {
+        this.pendingNotificationActions.delete(oldest);
+      }
+    }
+    this.pendingNotificationActions.set(requestId, onShowDetails);
+  }
 
   getLibrary = async (): Promise<LibraryData> => {
     return <LibraryData>(
