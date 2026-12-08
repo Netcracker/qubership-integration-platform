@@ -17,18 +17,19 @@ import (
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("choose pack or publish")
+		return fmt.Errorf("choose pack, patch, or publish")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	workspace := fs.String("workspace", "", "Git checkout")
 	base := fs.String("base", "", "Base commit")
-	output := fs.String("output", "", "New candidate file")
+	output := fs.String("output", "", "New candidate or recovery patch file")
 	bundle := fs.String("bundle", "", "Candidate file")
 	digest := fs.String("expected-sha256", "", "Authorized artifact digest")
 	reportDigest := fs.String("expected-report-sha256", "", "Authorized author report digest")
 	repo := fs.String("repository", os.Getenv("GITHUB_REPOSITORY"), "Repository")
 	branch := fs.String("default-branch", "", "Default branch")
 	scope := fs.String("scope-paths", os.Getenv("AGENT_SCOPE_PATHS"), "Allowed paths")
+	patchScope := fs.String("scope-paths-json", "", "JSON array of admitted paths for a recovery patch")
 	issue := fs.Int64("issue", 0, "Issue number")
 	id := fs.Int64("run", 0, "Workflow run")
 	attempt := fs.Int64("attempt", 0, "Run attempt")
@@ -41,20 +42,28 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		file, err := os.OpenFile(*output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		return writeNewFile(*output, func(file *os.File) error {
+			return json.NewEncoder(file).Encode(c)
+		})
+	case "patch":
+		var paths []string
+		if err := fixer.DecodeJSON([]byte(*patchScope), &paths); err != nil {
+			return fmt.Errorf("invalid --scope-paths-json: %w", err)
+		}
+		patch, omitted, err := hc.RecoveryPatch(ctx, *workspace, *base, paths)
 		if err != nil {
 			return err
 		}
-		err = json.NewEncoder(file).Encode(c)
-		closeErr := file.Close()
-		if err != nil || closeErr != nil {
-			os.Remove(*output)
-			if err != nil {
-				return err
-			}
-			return closeErr
+		if omitted > 0 {
+			fmt.Fprintf(os.Stderr, "Recovery excluded %d of the changed paths under the scope policy.\n", omitted)
 		}
-		return nil
+		if len(patch) == 0 {
+			return nil
+		}
+		return writeNewFile(*output, func(file *os.File) error {
+			_, err := file.Write(patch)
+			return err
+		})
 	case "publish":
 		c, err := hc.Read(*bundle, *digest)
 		if err != nil {
@@ -80,7 +89,9 @@ func run(ctx context.Context, args []string) error {
 			}
 			signature = &parsed
 		}
-		result, err := hc.Publish(ctx, api, c, hc.Options{Workspace: *workspace, Base: *base, Issue: *issue, Run: *id, Attempt: *attempt, Scope: fixer.ParseScopes(*scope), DefaultBranch: *branch, Repository: *repo, Signature: signature, AuthorSummary: authorSummary})
+		result, err := hc.Publish(ctx, api, c, hc.Options{Workspace: *workspace, Base: *base, Issue: *issue, Run: *id, Attempt: *attempt, Scope: fixer.ParseScopes(*scope), DefaultBranch: *branch, Repository: *repo, Signature: signature, AuthorSummary: authorSummary, Screenshots: func(ctx context.Context) string {
+			return screenshotSection(ctx, filepath.Dir(*bundle), os.Getenv("GITHUB_REPOSITORY_ID"), token, authorSummary)
+		}})
 		if err != nil {
 			return err
 		}
@@ -88,6 +99,23 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown candidate operation")
 	}
+}
+
+func writeNewFile(path string, write func(*os.File) error) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	err = write(file)
+	closeErr := file.Close()
+	if err != nil || closeErr != nil {
+		os.Remove(path)
+		if err != nil {
+			return err
+		}
+		return closeErr
+	}
+	return nil
 }
 
 func main() {

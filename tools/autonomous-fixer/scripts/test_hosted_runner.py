@@ -1,4 +1,6 @@
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shlex
@@ -8,9 +10,11 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, call
 from urllib.request import Request
 
 import hosted_issue
+import hosted_launch
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = "Netcracker/qubership-integration-platform"
@@ -76,7 +80,10 @@ class HostedIssueTest(unittest.TestCase):
             self.assertFalse(directory.exists())
 
     def test_captures_large_unicode_requirements_from_the_issue(self):
-        body = "Последовательность действий.\r\n" * 1800
+        body = (
+            "Open the \u201cSettings\u201d page and review the configuration.\r\n"
+            * 1800
+        )
         checkpoint, issue = admitted_issue(body)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary) / "assignment"
@@ -92,6 +99,30 @@ class HostedIssueTest(unittest.TestCase):
                 checkpoint["contract"]["requirements"],
                 (directory / "task.md").read_text(),
             )
+
+    def test_assignment_includes_frozen_issue_comments_with_provenance(self):
+        checkpoint, issue = admitted_issue("Original acceptance criteria.")
+        checkpoint["contract"]["issueComments"] = [
+            {
+                "commentId": 21,
+                "actor": "maintainer",
+                "actorId": 40,
+                "createdAt": "2026-11-06T09:00:00Z",
+                "updatedAt": "2026-11-06T09:01:00Z",
+                "body": f"Keep the original schema.\n![Example]({IMAGE})",
+            }
+        ]
+        fetch = Mock(return_value=("image/png", b"example PNG data"))
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "assignment"
+            hosted_issue.snapshot(checkpoint, issue, REPO, directory, None, fetch)
+            task = (directory / "task.md").read_text()
+            self.assertIn(
+                f"[@maintainer](https://github.com/{REPO}/issues/878#issuecomment-21)"
+                f" (2026-11-06T09:01:00Z)\n\n> Keep the original schema.\n> ![Example]({IMAGE})",
+                task,
+            )
+            self.assertEqual(fetch.call_args_list, [call(IMAGE, REPO, None)])
 
     def test_binds_the_authorized_answers_to_the_assignment(self):
         checkpoint, issue = admitted_issue()
@@ -283,6 +314,35 @@ class HostedIssueTest(unittest.TestCase):
             )
 
 
+class HostedProgressTest(unittest.TestCase):
+    def test_idle_heartbeats_keep_the_last_event_time_and_worker_exit_code(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hosted = Path(temporary)
+            result = hosted / "result"
+            result.mkdir()
+            (result / "runtime-progress.json").write_text(
+                json.dumps(
+                    {
+                        "stage": "author",
+                        "last_event_type": "tool_use",
+                        "last_tool": "private-tool-name",
+                        "last_event_at": "2026-12-01T10:01:02Z",
+                        "observed_at": "2026-12-01T10:15:00Z",
+                        "active_commands": [{"command": "private command"}],
+                    }
+                )
+            )
+            child = Mock(spec=subprocess.Popen, returncode=7)
+            child.poll.side_effect = [None, None, 7]
+            child.wait.side_effect = [subprocess.TimeoutExpired("worker", 60), 7]
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                self.assertEqual(hosted_launch.wait_with_progress(child, hosted), 7)
+
+            heartbeat = "author | last event: tool use at 10:01:02 UTC | shell command in progress"
+            self.assertEqual(log.getvalue().splitlines(), [heartbeat, heartbeat])
+
+
 class HostedRunnerTest(unittest.TestCase):
     def test_prepares_and_launches_with_separate_credentials(self):
         self.run_fixture("author-reported-fixed", 0)
@@ -372,7 +432,7 @@ class HostedRunnerTest(unittest.TestCase):
             if revision:
                 npm_check += (
                     'test -z "${GITHUB_TOKEN:-}${GH_TOKEN:-}${NODE_AUTH_TOKEN:-}'
-                    '${AGENT_PUBLICATION_TOKEN:-}${AGENT_VARIABLES_READ_TOKEN:-}"\n'
+                    '${AGENT_PUBLICATION_TOKEN:-}${GH_ACCESS_TOKEN:-}"\n'
                     'test -z "${NPM_CONFIG_USERCONFIG:-}${MAVEN_ARGS:-}${MAVEN_OPTS:-}${GIT_CONFIG_COUNT:-}"\n'
                     'test ! -f "$HOME/.npmrc"\n'
                     'test ! -f "$HOME/.m2/settings.xml"\n'
@@ -393,7 +453,14 @@ test "$E2E_PROVISION" = never
                 'jq -e \'.workflow == "fix-issue" and .hosted and .environment.CIP_TARGET == "k8s" '
                 'and (.environment | has("OPENROUTER_API_KEY") | not)\' "$1"\n'
                 """result=$(jq -r '.output_directory' "$1")
-mkdir "$result"
+mkdir -p "$result/step-0001-author"
+cat > "$result/step-0001-author/stdout.jsonl" <<'JSON'
+{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"filePath":"e2e/package.json"}}}}
+JSON
+cat > "$result/runtime-progress.json" <<'JSON'
+{"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",
+ "last_event_at":"2026-12-01T10:01:02Z", "last_command":{"command":"private-fixture"}}
+JSON
 """
                 + f"printf '%s\\n' '{json.dumps({'status': status})}' > \"$result/report.json\"\nexit {exit_code}\n",
             )
@@ -406,7 +473,7 @@ mkdir "$result"
             if revision:
                 maven_check = """
   for (const name of ['MAVEN_GITHUB_USERNAME', 'MAVEN_GITHUB_PASSWORD', 'GITHUB_TOKEN', 'GH_TOKEN',
-                      'NODE_AUTH_TOKEN', 'AGENT_PUBLICATION_TOKEN', 'AGENT_VARIABLES_READ_TOKEN', 'MAVEN_OPTS',
+                      'NODE_AUTH_TOKEN', 'AGENT_PUBLICATION_TOKEN', 'GH_ACCESS_TOKEN', 'MAVEN_OPTS',
                       'GIT_CONFIG_COUNT', 'NPM_CONFIG_USERCONFIG']) {
     assert.equal(process.env[name], undefined);
   }
@@ -423,10 +490,11 @@ mkdir "$result"
                 workspace / "e2e/env/provision/k8s.ts",
                 """
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { expected } from './check.js';
 export async function provisionK8s(mode: string) {
   assert.equal(mode, 'auto');
+  mkdirSync(new URL('../../../quarkus-app-boot', import.meta.url));
 """
                 + maven_check
                 + """
@@ -487,7 +555,7 @@ export async function releaseUiServer(owner: number) {
                     MAVEN_OPTS="maven-dummy",
                     NPM_CONFIG_USERCONFIG=str(root / "home/.npmrc"),
                     AGENT_PUBLICATION_TOKEN="publication-dummy",
-                    AGENT_VARIABLES_READ_TOKEN="variables-dummy",
+                    GH_ACCESS_TOKEN="variables-dummy",
                     GIT_CONFIG_COUNT="0",
                 )
             execute("git", "init", "-q", cwd=workspace)
@@ -509,6 +577,11 @@ export async function releaseUiServer(owner: number) {
 
             prepare = "hosted_prepare_revision.sh" if revision else "hosted_prepare.sh"
             execute("bash", SCRIPTS / prepare, trusted, workspace, hosted)
+            self.assertEqual(
+                (workspace / "quarkus-app-boot").stat().st_mode & 0o005, 0o005
+            )
+            for private in ("kubeconfig", "runner.json", "preparation/stand.log"):
+                self.assertEqual((hosted / private).stat().st_mode & 0o077, 0, private)
             runner = (hosted / "runner.json").read_text()
             self.assertIn("kind-qip-20-1", runner)
             self.assertNotIn("read-fixture", runner)
@@ -526,7 +599,7 @@ export async function releaseUiServer(owner: number) {
                 QIP_AGENT_REVIEW_MODEL="openrouter/openai/gpt-6-luna",
                 QIP_AGENT_REVIEW_EFFORT="xhigh",
             )
-            execute(
+            log = execute(
                 "python3",
                 SCRIPTS / "hosted_launch.py",
                 workspace,
@@ -536,6 +609,9 @@ export async function releaseUiServer(owner: number) {
                 tools / "opencode",
                 expected=exit_code,
             )
+            self.assertIn("author | read e2e/package.json | completed", log)
+            self.assertIn("author | last event: edit at 10:01:02 UTC", log)
+            self.assertNotIn("private-fixture", log)
             self.assertEqual(
                 json.loads((hosted / "result/report.json").read_text())["status"],
                 status,

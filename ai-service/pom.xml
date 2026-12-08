@@ -16,7 +16,7 @@
     <description>Quarkus AI service for QIP chain design, planning, and catalog implementation</description>
 
     <properties>
-        <revision>1.6.1</revision>
+        <revision>1.6.2</revision>
         <changelist>-SNAPSHOT</changelist>
 
         <maven.compiler.release>21</maven.compiler.release>

@@ -40,6 +40,7 @@ type Progress struct {
 	StartedAt          time.Time         `json:"started_at"`
 	LastEventAt        *time.Time        `json:"last_event_at,omitempty"`
 	LastEventType      string            `json:"last_event_type,omitempty"`
+	LastTool           string            `json:"last_tool,omitempty"`
 	LastStdoutAt       *time.Time        `json:"last_stdout_at,omitempty"`
 	LastStderrAt       *time.Time        `json:"last_stderr_at,omitempty"`
 	IdleSeconds        float64           `json:"idle_seconds"`
@@ -240,6 +241,10 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 	p.state.EventCount++
 	p.state.LastEventAt = &now
 	p.state.LastEventType = e.Type
+	p.state.LastTool = ""
+	if p.options.Runtime == "opencode" && e.Type == "tool_use" {
+		p.state.LastTool = e.Part.Tool
+	}
 	id, command, status, output, exitCode := e.Item.ID, e.Item.Command, e.Item.Status, e.Item.Output, e.Item.ExitCode
 	isCommand := p.options.Runtime == "codex" && e.Item.Type == "command_execution"
 	if p.options.Runtime == "opencode" && e.Type == "tool_use" && e.Part.Tool == "bash" {

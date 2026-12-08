@@ -27,23 +27,22 @@ describe("useBrowserTabTitle", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPathname = "/chains/chain-1/graph";
+    document.title = "CIP";
     mockGetChain.mockResolvedValue({ name: "Test Chain" });
   });
 
-  it("does not reload a chain when switching between its tabs", async () => {
+  it("leaves the chain title to ChainPage", async () => {
     const { rerender } = renderHook(() => useBrowserTabTitle());
 
     await waitFor(() => {
-      expect(document.title).toBe("Test Chain");
+      expect(document.title).toBe("CIP");
     });
-    expect(mockGetChain).toHaveBeenCalledTimes(1);
+    expect(mockGetChain).not.toHaveBeenCalled();
 
     mockPathname = "/chains/chain-1/snapshots";
     rerender();
 
-    await waitFor(() => {
-      expect(mockGetChain).toHaveBeenCalledTimes(1);
-    });
+    expect(mockGetChain).not.toHaveBeenCalled();
   });
 
   it.each([

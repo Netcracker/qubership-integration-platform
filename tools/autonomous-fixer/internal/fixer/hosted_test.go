@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,8 +81,71 @@ func actionHostedComplete(api *testAPI, cfg ActionConfig, result HostedResult) A
 	return cfg
 }
 
+func TestHostedCheckpointIncludesPreAdmissionIssueComments(t *testing.T) {
+	for _, trigger := range []string{"fix command", "ready label"} {
+		t.Run(trigger, func(t *testing.T) {
+			api := testGitHubServer(t)
+			api.Variables["AGENT_MODE"] = "hosted"
+			before := "2026-11-06T09:00:00Z"
+			edited := "2026-11-06T09:59:00Z"
+			cutoff := "2026-11-06T10:00:00Z"
+			after := "2026-11-06T10:01:00Z"
+			alice := api.Issue.User
+			api.Comments = []Comment{
+				{ID: 2, User: alice, CreatedAt: before, UpdatedAt: edited, Body: "Keep the original schema when both names match."},
+				{ID: 3, User: GitHubUser{ID: 15, Login: "triage[bot]", Type: "Bot"}, CreatedAt: before, UpdatedAt: before, Body: "Bot report"},
+				{ID: 4, User: GitHubUser{ID: 14, Login: "outsider", Type: "User"}, CreatedAt: before, UpdatedAt: before, Body: "Outside comment"},
+				{ID: 5, User: alice, CreatedAt: before, UpdatedAt: before, Body: " \n /agent status"},
+				{ID: 6, User: alice, CreatedAt: before, UpdatedAt: cutoff, Body: "Edit at admission"},
+				{ID: 7, User: alice, CreatedAt: before, UpdatedAt: before, Body: " \n "},
+				{ID: 8, User: alice, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Preserve the reference in the exported file."},
+				{ID: 9, User: alice, CreatedAt: before, UpdatedAt: after, Body: "Edit after admission"},
+				{ID: 11, User: alice, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Comment after admission"},
+			}
+			cfg := actionConfig(t, api)
+			cfg.Mode = "hosted"
+			want := []IssueComment{{CommentID: 2, Actor: "alice", ActorID: 12, CreatedAt: before, UpdatedAt: edited, Body: "Keep the original schema when both names match."}}
+			if trigger == "fix command" {
+				cfg = actionComment(api, cfg, 10, "alice", "/agent fix")
+				want = append(want, IssueComment{CommentID: 8, Actor: "alice", ActorID: 12, CreatedAt: cutoff, UpdatedAt: cutoff, Body: "Preserve the reference in the exported file."})
+			} else {
+				cfg.EventName = "issues"
+				cfg.Payload.Issue = api.Issue
+				cfg.Payload.Label = Label{Name: "ready-for-agent"}
+				cfg.Payload.Action = "labeled"
+				cfg.Payload.Sender = alice
+				api.Events = []json.RawMessage{json.RawMessage(`{"id":50,"event":"labeled","actor":{"id":12,"login":"alice","type":"User"},"label":{"name":"ready-for-agent"},"created_at":"2026-11-06T10:00:00Z"}`)}
+			}
+			actionCall(t, "control", cfg)
+			api.Comments[0].Body = "Edited after the task already started"
+			api.Comments[0].UpdatedAt = after
+			_, checkpoint := actionHostedWorker(t, api, cfg)
+			if got := checkpoint.Contract.IssueComments; !reflect.DeepEqual(got, want) {
+				t.Errorf("checkpoint issueComments = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestHostedRefusesIssueCommentsThatExceedTheStateBudget(t *testing.T) {
+	api := testGitHubServer(t)
+	api.Variables["AGENT_MODE"] = "hosted"
+	cfg := actionConfig(t, api)
+	cfg.Mode = "hosted"
+	actionComment(api, cfg, 9, "alice", strings.Repeat("<", 3000))
+	cfg = actionComment(api, cfg, 10, "alice", "/agent fix")
+	result, err := RunAction(context.Background(), "control", cfg)
+	if err == nil || !strings.Contains(err.Error(), "authorized issue comments exceed the 16 KiB task state limit") {
+		t.Errorf("RunAction(control) = %+v, %v, want issue comment size error", result, err)
+	}
+	if len(api.Comments) != 2 || len(api.Runs) != 0 {
+		t.Errorf("controller left %d comments and %d runs, want 2 comments and 0 runs", len(api.Comments), len(api.Runs))
+	}
+}
+
 func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	api := testGitHubServer(t)
+	actionComment(api, actionConfig(t, api), 9, "alice", "Preserve the selected row when the dialog closes.")
 	cfg, checkpoint := actionStartHosted(t, api)
 	sealed, _ := sealFixture(t, *checkpoint, "author-reported-fixed", "Fixed and exercised the reported behavior.\nOutcome: fixed")
 	cfg = actionHostedComplete(api, cfg, sealed)
@@ -139,7 +203,7 @@ func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	}
 	sha, branch := strings.Repeat("b", 40), hostedBranch(1, checkpoint.Run)
 	cfg.HostedPublication = &HostedPublication{Number: 10, SHA: sha, Branch: branch}
-	api.DraftPullRequest = map[string]any{"number": 10, "state": "open", "draft": true, "html_url": "https://github.com/org/repo/pull/10",
+	api.DraftPullRequest = map[string]any{"number": 10, "state": "open", "draft": false, "html_url": "https://github.com/org/repo/pull/10",
 		"head": map[string]any{"ref": branch, "sha": sha, "repo": map[string]any{"full_name": api.Repository}},
 		"base": map[string]any{"ref": "main", "sha": checkpoint.Contract.BaseSHA, "repo": map[string]any{"full_name": api.Repository}}}
 	if result := actionCall(t, "confirm-publish", cfg); result.Result.State.Phase != "waiting-ci" ||
@@ -150,17 +214,31 @@ func TestHostedRegistersThenPublishesSelectedCandidate(t *testing.T) {
 	if route := actionCall(t, "route-publish", manual); route.Outputs["process"] != "false" || route.Result.Disposition != "already-published" {
 		t.Fatal("published the same artifact again", route)
 	}
+	api.Comments[0].Body = "This later edit does not apply to the revision."
+	revision, err := RevisionCheckpoint(actionReadState(t, api), api.Issue, sha, RunIdentity{RunID: 900, RunAttempt: 1}, 42, strings.Repeat("c", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := revision.Contract.IssueComments; len(got) != 1 || got[0].Body != "Preserve the selected row when the dialog closes." {
+		t.Errorf("revision issueComments = %+v, want comment 9 with its original body", got)
+	}
 }
 
 func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	api := testGitHubServer(t)
 	body := strings.Repeat("Details about the reported behavior.\r\n", 1400)
 	api.Issue.Body = &body
+	actionComment(api, actionConfig(t, api), 9, "alice", "First clarification.")
 	cfg, first := actionStartHosted(t, api)
 	if first.Contract.Requirements != "" || first.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the checkpoint does not contain compact issue requirements")
 	}
 
+	if len(first.Contract.IssueComments) != 1 {
+		t.Fatal("missing initial comment")
+	}
+	api.Comments[0].Body = "Corrected clarification."
+	api.Comments[0].UpdatedAt = "2026-11-06T10:03:00Z"
 	revised := "Updated acceptance criteria.\n" + body
 	api.Issue.Body = &revised
 	if result, err := RunAction(context.Background(), "work", cfg); err == nil || result.Checkpoint != nil {
@@ -186,6 +264,9 @@ func TestHostedLongIssueRequirementsAndResume(t *testing.T) {
 	resume := actionComment(api, cfg, 12, "alice", "/agent resume")
 	actionCall(t, "control", resume)
 	_, next := actionHostedWorker(t, api, resume)
+	if len(next.Contract.IssueComments) != 1 || next.Contract.IssueComments[0].Body != "Corrected clarification." {
+		t.Fatalf("revised comments = %+v", next.Contract.IssueComments)
+	}
 	if next.ContractVersion != first.ContractVersion+1 ||
 		next.Contract.Requirements != "" || next.Contract.RequirementsSHA256 != requirementsSHA256(api.Issue.Requirements()) {
 		t.Fatal("the resumed checkpoint does not match the revised requirements")
@@ -204,8 +285,8 @@ func TestHostedReportsQuestionAndCarriesAuthorizedAnswer(t *testing.T) {
 		t.Fatal("the author question was lost or treated as a candidate", result)
 	}
 	decision := state.Decisions[0]
-	answer := "Reject saving the invalid entry."
-	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d %s", decision.ID, decision.Version, decision.ContractVersion, answer))
+	answer := "Reject saving the invalid entry.\nKeep the existing value."
+	cfg = actionComment(api, cfg, 11, "bob", fmt.Sprintf("/agent answer %s %d %d\n%s", decision.ID, decision.Version, decision.ContractVersion, answer))
 	actionCall(t, "control", cfg)
 	_, next := actionHostedWorker(t, api, cfg)
 	if next.Generation <= checkpoint.Generation || len(next.Answers) != 1 {
@@ -235,5 +316,70 @@ func TestHostedReportAndPackageAreBoundToArtifact(t *testing.T) {
 	}
 	if _, err := SealHostedResult(*checkpoint, dir); err == nil || !strings.Contains(err.Error(), "approved scope") {
 		t.Fatal("sealed a candidate with a protected path", err)
+	}
+}
+
+func TestHostedFailedJobRerunGetsFreshCheckpoint(t *testing.T) {
+	api := testGitHubServer(t)
+	actionComment(api, actionConfig(t, api), 9, "alice", "Check the saved item's name in the list.")
+	cfg, first := actionStartHosted(t, api)
+	api.Comments[0].Body = "This later edit does not apply to the retry."
+	old := api.Runs[0]
+	old.Status, old.Conclusion = "completed", "failure"
+	api.Runs[0] = old
+	done := cfg
+	done.EventName = "workflow_run"
+	done.Payload.WorkflowRun = old
+	actionCall(t, "control", done)
+
+	next := old
+	next.RunAttempt++
+	next.Status, next.Conclusion = "completed", "success"
+	next.TriggeringActor = GitHubUser{ID: 14, Login: "outsider", Type: "User"}
+	api.Runs = append(api.Runs, next)
+	request := cfg
+	request.EventName = "workflow_dispatch"
+	request.Actor, request.TriggeringActor = ActionsBotLogin, ActionsBotLogin
+	request.Payload.Sender = api.Bot
+	request.Inputs = map[string]string{"operation": "reconcile-run", "issue": "1", "worker_run": strconv.FormatInt(next.ID, 10), "worker_attempt": "2"}
+	if result := actionCall(t, "control", request); result.Result.Disposition != "ignored" || len(api.Runs) != 2 {
+		t.Fatal("unlisted rerun operator admitted")
+	}
+	api.Runs[1].TriggeringActor = GitHubUser{ID: 13, Login: "bob", Type: "User"}
+	original := api.Issue.Body
+	edited := "Changed after the first attempt"
+	api.Issue.Body = &edited
+	if result := actionCall(t, "control", request); result.Result.Disposition != "ignored" {
+		t.Fatal("rerun accepted changed requirements")
+	}
+	api.Issue.Body = original
+	api.Runs[0].Conclusion = "success"
+	if result := actionCall(t, "control", request); result.Result.Disposition != "ignored" {
+		t.Fatal("retried a successful run")
+	}
+	api.Runs[0].Conclusion = "failure"
+	actionCall(t, "control", request)
+	actionCall(t, "control", request)
+	if len(api.Runs) != 3 {
+		t.Fatalf("expected one replacement dispatch, got %d run records", len(api.Runs))
+	}
+	cfg, retry := actionHostedWorker(t, api, cfg)
+	if retry.Run.RunID == first.Run.RunID || retry.ExecutionID == first.ExecutionID || retry.AttemptID == first.AttemptID {
+		t.Fatal("replacement reused the failed admission", retry)
+	}
+	if got := retry.Contract.IssueComments; len(got) != 1 || got[0].Body != "Check the saved item's name in the list." {
+		t.Errorf("retry issueComments = %+v, want comment 9 with its original body", got)
+	}
+	actionCall(t, "control", done)
+	after := actionReadState(t, api)
+	if after.Phase != "working" {
+		t.Fatal("old completion changed the active execution", after.Phase)
+	}
+	sealed, _ := sealFixture(t, *retry, "author-reported-fixed", "Fixed on the replacement run.")
+	complete := actionHostedComplete(api, cfg, sealed)
+	actionCall(t, "control", complete)
+	state := actionReadState(t, api)
+	if state.HostedCandidate == nil || state.HostedCandidate.Run != retry.Run {
+		t.Fatal("candidate is not bound to the replacement run", state.Phase)
 	}
 }

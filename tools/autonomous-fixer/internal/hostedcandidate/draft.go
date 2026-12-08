@@ -83,7 +83,21 @@ func renderDraftSection(content string, allowCommands bool) string {
 	lines := strings.Split(limitDraftText(strings.TrimSpace(content)), "\n")
 	for i, line := range lines {
 		if command, ok := strings.CutPrefix(line, "Command: "); ok && allowCommands {
-			lines[i] = "\n<pre><code>" + commandText.Replace(command) + "</code></pre>\n"
+			note := ""
+			if quoted, ok := strings.CutPrefix(command, "`"); ok {
+				literal, suffix, closed := strings.Cut(quoted, "`")
+				if closed && suffix == "" {
+					command = literal
+				} else if result, ok := strings.CutPrefix(suffix, " — "); ok {
+					command = literal
+					note = "\n" + draftText.Replace(result)
+				}
+			}
+			if strings.Contains(command, "/home/runner/work/_temp/") || strings.Contains(command, "$RUNNER_TEMP/") || strings.Contains(command, "${RUNNER_TEMP}/") {
+				lines[i] = "The worker ran this check in its temporary directory. See the linked author evidence." + note
+				continue
+			}
+			lines[i] = "\n<pre><code>" + commandText.Replace(command) + "</code></pre>\n" + note
 		} else if bullet, ok := strings.CutPrefix(line, "- "); ok {
 			lines[i] = "- " + draftText.Replace(bullet)
 		} else {

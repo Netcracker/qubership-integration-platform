@@ -21,7 +21,6 @@ import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.ServiceEnvironment;
 import org.qubership.integration.platform.library.constants.CamelNames;
 import org.qubership.integration.platform.library.constants.CamelOptions;
-import org.qubership.integration.platform.runtime.catalog.exception.exceptions.DeploymentProcessingException;
 import org.qubership.integration.platform.runtime.catalog.service.deployment.properties.ElementPropertiesBuilder;
 import org.qubership.integration.platform.util.ElementUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,7 +29,7 @@ import org.springframework.stereotype.Component;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Objects;
 
 import static org.qubership.integration.platform.library.constants.CamelNames.OPERATION_PATH_TOPIC;
 import static org.qubership.integration.platform.library.constants.CamelOptions.SASL_MECHANISM;
@@ -76,32 +75,32 @@ public class OperationElementPropertiesBuilder implements ElementPropertiesBuild
 
     private Map<String, String> buildProtocolSpecificProperties(Element element, ServiceEnvironment environment) {
         Object protocolType = element.getProperties().get(CamelNames.OPERATION_PROTOCOL_TYPE_PROP);
+        Map<String, Object> environmentProperties = Objects.requireNonNullElse(
+                environment.getProperties(),
+                Collections.emptyMap()
+        );
         if (CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA.equals(protocolType)) {
-            Map<String, String> elementProperties = Optional.ofNullable(environment.getProperties())
-                    .map(environmentProperties -> kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(
-                            ElementUtils.getPropertyAsString(element, OPERATION_PATH_TOPIC),
-                            environment.getAddress(),
-                            (String) environmentProperties.get(CamelOptions.SECURITY_PROTOCOL),
-                            (String) environmentProperties.get(SASL_MECHANISM),
-                            (String) environmentProperties.get(CamelOptions.SASL_JAAS_CONFIG),
-                            environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null
-                    ))
-                    .orElseThrow(() -> getEnvironmentNotFoundException(element));
+            Map<String, String> elementProperties = kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(
+                    ElementUtils.getPropertyAsString(element, OPERATION_PATH_TOPIC),
+                    environment.getAddress(),
+                    (String) environmentProperties.get(CamelOptions.SECURITY_PROTOCOL),
+                    (String) environmentProperties.get(SASL_MECHANISM),
+                    (String) environmentProperties.get(CamelOptions.SASL_JAAS_CONFIG),
+                    environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null
+            );
             kafkaElementPropertiesBuilder.enrichWithMaasProperties(element, elementProperties);
             return elementProperties;
         } else if (CamelNames.OPERATION_PROTOCOL_TYPE_AMQP.equals(protocolType)) {
-            Map<String, String> elementProperties = Optional.ofNullable(environment.getProperties())
-                    .map(environmentProperties -> rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(
-                            (String) environmentProperties.get(CamelOptions.SSL),
-                            environment.getAddress(),
-                            getQueueName(element, ((String) environmentProperties.get(CamelOptions.QUEUES))),
-                            ElementUtils.getPropertyAsString(element, CamelNames.OPERATION_PATH_EXCHANGE),
-                            (String) environmentProperties.get(CamelOptions.USERNAME),
-                            (String) environmentProperties.get(CamelOptions.PASSWORD),
-                            environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null,
-                            (String) environmentProperties.get(CamelOptions.VHOST)
-                    ))
-                    .orElseThrow(() -> getEnvironmentNotFoundException(element));
+            Map<String, String> elementProperties = rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(
+                    (String) environmentProperties.get(CamelOptions.SSL),
+                    environment.getAddress(),
+                    getQueueName(element, ((String) environmentProperties.get(CamelOptions.QUEUES))),
+                    ElementUtils.getPropertyAsString(element, CamelNames.OPERATION_PATH_EXCHANGE),
+                    (String) environmentProperties.get(CamelOptions.USERNAME),
+                    (String) environmentProperties.get(CamelOptions.PASSWORD),
+                    environment.getSourceType() != null ? String.valueOf(environment.getSourceType()) : null,
+                    (String) environmentProperties.get(CamelOptions.VHOST)
+            );
             rabbitMqElementPropertiesBuilder.enrichWithAdditionalProperties(element, elementProperties);
             return elementProperties;
         } else if (CamelNames.OPERATION_PROTOCOL_TYPE_GRPC.equals(protocolType)) {
@@ -128,11 +127,5 @@ public class OperationElementPropertiesBuilder implements ElementPropertiesBuild
 
     private static Map<String, String> buildGrpcProperties(Element element) {
         return Map.of(CamelOptions.MODEL_ID, ElementUtils.getPropertyAsString(element, CamelOptions.MODEL_ID));
-    }
-
-    private static RuntimeException getEnvironmentNotFoundException(Element element) {
-        String message = String.format("Can't find active environment for element %s, %s",
-                element.getName(), element.getId());
-        return new DeploymentProcessingException(message);
     }
 }

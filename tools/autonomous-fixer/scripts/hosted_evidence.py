@@ -16,7 +16,14 @@ PREPARATION = (
     "controller.log",
 )
 RESULT = ("report.json", "config.json", "provider-usage.json", "metrics.json")
-STAGE = ("profile.json", "process.json", "response-raw.txt", "observed-agent.json")
+STAGE = (
+    "profile.json",
+    "process.json",
+    "response-raw.txt",
+    "submitted-result.json",
+    "observed-agent.json",
+    "provider-requests.json",
+)
 PUBLIC_CONFIG = ("task_id", "task_kind", "workflow", "hosted")
 PROFILE_FIELDS = ("Runtime", "Model", "Effort")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -53,6 +60,8 @@ OPENCODE_ERROR_MESSAGES = {
     "Prompt was not promoted": "prompt-not-promoted",
     "Session ended without a recorded outcome": "missing-session-outcome",
     "Session failed": "session-failed",
+    "Event stream disconnected during prompt execution": "stream-lost-during-execution",
+    "Event stream disconnected before prompt admission": "stream-lost-before-admission",
 }
 STDERR_SIGNALS = {
     b"event stream disconnected": "event-stream-disconnected",
@@ -124,7 +133,7 @@ def last_opencode_error(data):
             continue
         error = event.get("error")
         if not isinstance(error, dict):
-            return {"type": "unknown"}
+            error = {}
         kind = error.get("type")
         result = {
             "type": (
@@ -134,11 +143,35 @@ def last_opencode_error(data):
             )
         }
         message = error.get("message")
-        if isinstance(message, str) and message in OPENCODE_ERROR_MESSAGES:
-            result["reason"] = OPENCODE_ERROR_MESSAGES[message]
-        status = error.get("status")
-        if isinstance(status, int) and 100 <= status <= 599:
-            result["http_status"] = status
+        if isinstance(message, str):
+            if message in OPENCODE_ERROR_MESSAGES:
+                result["reason"] = OPENCODE_ERROR_MESSAGES[message]
+            elif message.startswith(
+                "Cancelled a request for input this run cannot answer: "
+            ):
+                result["reason"] = "unanswered-form"
+            elif message.startswith("Session interrupted: "):
+                result["reason"] = "session-interrupted"
+            else:
+                lowered = message.lower().encode(errors="replace")
+                signals = [
+                    signal
+                    for marker, signal in STDERR_SIGNALS.items()
+                    if marker in lowered
+                ]
+                if signals:
+                    result["signals"] = signals
+        for key, value, minimum, maximum in (
+            ("http_status", error.get("status"), 100, 599),
+            ("timestamp_ms", event.get("timestamp"), 0, 2**53 - 1),
+            ("retry_after_ms", error.get("retryAfterMs"), 0, 2**53 - 1),
+        ):
+            if (
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and minimum <= value <= maximum
+            ):
+                result[key] = value
         return result
     return None
 
@@ -151,6 +184,7 @@ class Evidence:
         self.bytes = 0
         self.entries = 0
         self.status = None
+        self.steps = {"final_author_step": None, "visual_author_step": None}
 
     def omit(self, path, reason):
         record = self.omissions.setdefault(reason, {"count": 0, "examples": []})
@@ -255,6 +289,10 @@ class Evidence:
                 self.status = parsed["status"][:100]
         self.record(path, data)
 
+    def submitted_result(self, step, path):
+        captured = self.read(step, (*path, "submitted-result.json"), 256)
+        return json_object(captured[0]) if captured else {}
+
     def runtime_failure(self, root, path):
         captured = self.read(root, (*path, "process.json"), 4096)
         if captured is None:
@@ -304,19 +342,16 @@ class Evidence:
                     if (
                         error["type"] != "unknown"
                         or "reason" in error
+                        or "signals" in error
                         or "http_status" in error
                     ):
                         reason_identified = True
             report[stream] = details
         if not reason_identified:
             report["reason"] = "unknown"
-        captured = self.read(root, (*path, "response-raw.txt"), 1024, tail=True)
-        if captured is not None:
-            outcome = captured[0].strip().rpartition(b"\n")[2].strip().lower()
-            for value in ("fixed", "needs-human", "blocked"):
-                if outcome == f"outcome: {value}".encode():
-                    report["author_reported_outcome"] = value
-                    break
+        outcome = self.submitted_result(root, path).get("outcome")
+        if outcome in ("fixed", "needs-human", "blocked"):
+            report["author_reported_outcome"] = outcome
         self.record(
             (*path, "runtime-failure.json"),
             (json.dumps(report, indent=2) + "\n").encode(),
@@ -358,6 +393,20 @@ class Evidence:
                 else:
                     self.file(root, child)
 
+    def collect_visual_evidence(self, step, name):
+        target = ("result", "evidence", name)
+        with self.source_dir(step, ("result", name, "evidence")) as alternate:
+            if alternate is None:
+                return
+            with directory(self.destination, target, create=True) as staged:
+                for phase in ("before", "after"):
+                    for suffix in ("light.png", "dark.png", "measurements.json"):
+                        filename = f"{phase}-{suffix}"
+                        try:
+                            os.stat(filename, dir_fd=staged, follow_symlinks=False)
+                        except FileNotFoundError:
+                            self.file(alternate, (*target, filename))
+
     def collect(self, source):
         with self.source_dir(source, ("preparation",)) as prep:
             if prep is not None:
@@ -368,6 +417,8 @@ class Evidence:
                 return
             for name in RESULT:
                 self.file(result, ("result", name))
+            author_steps = []
+            visual_sources = {}
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -380,9 +431,32 @@ class Evidence:
                                 self.runtime_failure(step, path)
                                 for name in STAGE:
                                     self.file(step, (*path, name))
+                                author_steps.append(path)
+                                receipt = self.submitted_result(step, path)
+                                if receipt.get("outcome") == "fixed":
+                                    visual_sources[entry.name] = receipt.get(
+                                        "evidence_step"
+                                    )
+                else:
+                    if author_steps:
+                        final = max(author_steps)[-1]
+                        visual = visual_sources.get(final)
+                        if ("result", visual) not in author_steps:
+                            visual = final
+                        self.steps = {
+                            "final_author_step": final,
+                            "visual_author_step": visual,
+                        }
             with self.source_dir(result, ("result", "evidence")) as evidence:
                 if evidence is not None:
                     self.walk(evidence, ("result", "evidence"), 1)
+            for path in author_steps:
+                with self.source_dir(result, path) as step:
+                    if step is not None:
+                        try:
+                            self.collect_visual_evidence(step, path[-1])
+                        except NotADirectoryError:
+                            self.omit(("result", "evidence", path[-1]), "path_conflict")
 
 
 def stage(source, destination):
@@ -412,6 +486,7 @@ def stage(source, destination):
                         json.dumps(
                             {
                                 "reported_status": evidence.status,
+                                **evidence.steps,
                                 "files": sorted(
                                     evidence.files, key=lambda file: file["path"]
                                 ),

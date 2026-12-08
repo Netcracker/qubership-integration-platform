@@ -59,3 +59,26 @@ func TestAgentAndLinkedIssueWorkflowsRemainProtected(t *testing.T) {
 		}
 	}
 }
+
+func TestConfiguredProductScope(t *testing.T) {
+	for _, tc := range []struct {
+		setting string
+		path    string
+		allowed bool
+	}{
+		{"", "micro-engine/src/Main.java", true},
+		{"", "e2e/specs/api/chain.spec.ts", true},
+		{"", "package-lock.json", true},
+		{"", "tools/autonomous-fixer/go.mod", false},
+		{"", ".github/workflows/build.yaml", false},
+		{"ui,e2e", "engine/pom.xml", false},
+		{"ui,e2e", "ui/package.json", true},
+		{"ui,", "ui/package.json", false},
+		{" ", "engine/pom.xml", false},
+	} {
+		got := len(CheckPaths([]string{tc.path}, ParseScopes(tc.setting), false)) == 0
+		if got != tc.allowed {
+			t.Errorf("scope %q, path %q: allowed = %t, want %t", tc.setting, tc.path, got, tc.allowed)
+		}
+	}
+}

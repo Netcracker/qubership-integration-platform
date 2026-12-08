@@ -47,6 +47,7 @@ type fixture struct {
 	ciRunStatus    string
 	e2eRerunning   bool
 	requiredChecks string
+	variableStatus map[string]int
 }
 
 func revisionFixture(t *testing.T) *fixture {
@@ -122,6 +123,12 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	send := func(value any) { _ = json.NewEncoder(w).Encode(value) }
 	p := strings.TrimPrefix(r.URL.Path, "/repos/org/repo")
+	if name, ok := strings.CutPrefix(p, "/actions/variables/"); ok {
+		if status := f.variableStatus[name]; status != 0 {
+			w.WriteHeader(status)
+			return
+		}
+	}
 	switch {
 	case p == "/users/github-actions[bot]":
 		send(f.bot)
@@ -216,7 +223,7 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case p == "/actions/runs/123/attempts/1":
 		send(fixer.WorkflowRun{ID: 123, RunAttempt: 1, HeadRepository: f.cfg.Payload.Repository, Event: "issue_comment",
-			Path: ".github/workflows/agent-work.yaml", HeadBranch: "main", HeadSHA: f.cfg.WorkflowSHA,
+			Path: ".github/workflows/agent-control.yaml", HeadBranch: "main", HeadSHA: f.cfg.WorkflowSHA,
 			DisplayTitle: "qip-agent-revise|4|13", Status: f.status})
 	case p == "/rules/branches/main":
 		send([]any{})
@@ -327,6 +334,37 @@ func TestRevisionAdmitsOnceAndFreezesTheHumanHeadAndSelectedFeedback(t *testing.
 	}
 }
 
+func TestManualRevisionCompletionUsesItsReceiptBeforeTheWorkflowEnds(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	ctx := t.Context()
+	if complete, err := c.CompletedManualRevision(ctx); complete || err != nil {
+		t.Fatalf("completion with only an admission receipt = %t, %v", complete, err)
+	}
+	if err := c.Report(ctx, a, Result{Status: "failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if complete, err := c.CompletedManualRevision(ctx); !complete || err != nil {
+		t.Fatalf("completion with a terminal receipt = %t, %v", complete, err)
+	}
+	f.change(func() { f.permission = "read" })
+	if complete, err := c.CompletedManualRevision(ctx); complete || !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("completion after the author lost write access = %t, %v", complete, err)
+	}
+}
+
+func TestFailedPreparationReceiptExplainsCacheRecovery(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		f, c, a := acceptedFixture(t)
+		if err := c.Report(t.Context(), a, Result{Status: "failed", PreparationFailed: true, CacheMissing: missing}); err != nil {
+			t.Fatal(err)
+		}
+		body := f.comments[len(f.comments)-1].Body
+		if !strings.Contains(body, "before the author started") || strings.Contains(body, "prewarm-revision-cache") != missing {
+			t.Errorf("cache missing %t: unexpected preparation receipt %s", missing, body)
+		}
+	}
+}
+
 func TestRevisionRejectsUnsupportedOrUntrustedRequests(t *testing.T) {
 	for name, change := range map[string]func(*fixture){
 		"insufficient permissions":  func(f *fixture) { f.permission = "read" },
@@ -393,6 +431,96 @@ func TestRevisionDetectsHeadChangesAndClosureAndSignsItsReport(t *testing.T) {
 	if f.writes != 2 || !strings.HasSuffix(f.comments[1].Body, "\n\n"+result.Signature.Line()) ||
 		!strings.Contains(f.comments[1].Body, "The pull request closed before publication") {
 		t.Fatalf("reports = %#v", f.comments)
+	}
+}
+
+func TestRecheckReportsWithdrawalWhenARequiredVariableIsDeleted(t *testing.T) {
+	for _, name := range []string{"AGENT_ENABLED", "AGENT_MODE", "AGENT_ALLOWED_ACTORS"} {
+		t.Run(name, func(t *testing.T) {
+			f, c, a := acceptedFixture(t)
+			f.change(func() { f.variableStatus = map[string]int{name: http.StatusNotFound} })
+
+			if err := c.Recheck(t.Context(), a); !errors.Is(err, ErrUnauthorized) {
+				t.Errorf("Recheck() = %v, want %v", err, ErrUnauthorized)
+			}
+			if got := RevisionResultStatus(f.comments, c.authors, a); got != "withdrawn" {
+				t.Errorf("revision receipt status = %q, want withdrawn", got)
+			}
+		})
+	}
+}
+
+func TestRecheckReportsStaleWhenTheHeadChanges(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	f.change(func() { f.pr.Head.SHA = strings.Repeat("d", 40) })
+
+	if err := c.Recheck(t.Context(), a); !errors.Is(err, ErrStale) {
+		t.Errorf("Recheck() = %v, want %v", err, ErrStale)
+	}
+	if got := RevisionResultStatus(f.comments, c.authors, a); got != "stale" {
+		t.Errorf("revision receipt status = %q, want stale", got)
+	}
+}
+
+func TestRecheckLeavesTheReceiptOpenWhenTheVariablesAPIIsUnavailable(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	f.change(func() { f.variableStatus = map[string]int{"AGENT_ALLOWED_ACTORS": http.StatusServiceUnavailable} })
+
+	err := c.Recheck(t.Context(), a)
+	var response *fixer.HTTPError
+	if !errors.As(err, &response) || response.Status != http.StatusServiceUnavailable {
+		t.Errorf("Recheck() = %v, want HTTP %d", err, http.StatusServiceUnavailable)
+	}
+	if f.writes != 1 {
+		t.Errorf("receipt writes = %d, want the admission receipt only", f.writes)
+	}
+}
+
+func TestRecheckAcceptsAnUnchangedRevision(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+
+	if err := c.Recheck(t.Context(), a); err != nil {
+		t.Errorf("Recheck() = %v, want nil", err)
+	}
+	if f.writes != 1 {
+		t.Errorf("receipt writes = %d, want the admission receipt only", f.writes)
+	}
+}
+
+func TestUnconfirmedPublisherFailureLeavesTheResultOpenForRetry(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	ctx := t.Context()
+	result := Result{Status: "published", Commit: strings.Repeat("d", 40)}
+	transportFailure := errors.New("publication readback timed out")
+	if err := c.ReportOutcome(ctx, a, result, transportFailure); !errors.Is(err, transportFailure) {
+		t.Errorf("ReportOutcome() = %v, want %v", err, transportFailure)
+	}
+	if f.writes != 1 {
+		t.Fatalf("receipt writes = %d, want the admission receipt only", f.writes)
+	}
+
+	if err := c.ReportOutcome(ctx, a, result, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := RevisionResultStatus(f.comments, c.authors, a); got != "published" {
+		t.Errorf("revision receipt status = %q, want published", got)
+	}
+}
+
+func TestConfirmedStalePublicationClosesTheRequestWithTheWorkerSignature(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	signature := &agentsignature.Signature{Model: "openrouter/test/model"}
+	result := Result{Status: "published", Signature: signature}
+
+	if err := c.ReportOutcome(t.Context(), a, result, ErrStale); err != nil {
+		t.Fatal(err)
+	}
+	if got := RevisionResultStatus(f.comments, c.authors, a); got != "stale" {
+		t.Errorf("revision receipt status = %q, want stale", got)
+	}
+	body := f.comments[len(f.comments)-1].Body
+	if !strings.HasSuffix(body, "\n\n"+signature.Line()) {
+		t.Errorf("receipt body = %q, want signature %q at the end", body, signature.Line())
 	}
 }
 

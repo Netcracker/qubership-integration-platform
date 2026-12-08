@@ -151,6 +151,8 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 		{name: "merged documentation PR mentions this issue", reference: &referencedPR{"MERGED", "", "help/docs/topic.md"}},
 		{name: "open documentation PR closes a foreign issue with the same number", reference: &referencedPR{"OPEN", "OTHER_ISSUE", "help/docs/topic.md"}},
 		{name: "merged product PR closes a foreign issue with the same number", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, reason: "ambiguous-implementations"},
+		{name: "fixer evaluation mentions the issue", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "tools/autonomous-fixer/internal/docpacket/build.go"}},
+		{name: "implementing PR changes the fixer", implementationFile: "tools/autonomous-fixer/internal/docpacket/build.go"},
 		{name: "implementing PR changes only e2e tests", implementationFile: "e2e/specs/ui/navigation.spec.ts"},
 		{name: "implementing PR changes only module tests", implementationFile: "engine/src/test/java/EngineTest.java"},
 	} {
@@ -215,6 +217,34 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	claim(501, false, "basis-already-attempted", 1)
 	a.jobs[firstPath] = []any{job("skipped")}
 	claim(501, true, "", 2)
+}
+
+func TestScheduleHistoryRequiresTrustedWorkflowEvent(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	const path = "/actions/runs/500/attempts/1"
+	api.jobs[path] = []any{map[string]any{
+		"name":  "Documentation command / Process documentation issue #1 / Work on documentation issue #1",
+		"steps": []any{map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": "success"}},
+	}}
+	for _, tc := range []struct {
+		name, event, workflow, want string
+	}{
+		{"scheduled queue", "schedule", ".github/workflows/agent-docs-schedule.yaml", "basis-already-attempted"},
+		{"dispatched queue", "workflow_dispatch", ".github/workflows/agent-docs-schedule.yaml@main", "basis-already-attempted"},
+		{"legacy command", "issue_comment", ".github/workflows/agent-docs-schedule.yaml", "basis-already-attempted"},
+		{"controller command", "issue_comment", ".github/workflows/agent-control.yaml", "basis-already-attempted"},
+		{"controller dispatch", "workflow_dispatch", ".github/workflows/agent-control.yaml", ""},
+		{"merge reconciliation", "pull_request_target", ".github/workflows/agent-docs-schedule.yaml", ""},
+		{"nondefault workflow ref", "issue_comment", ".github/workflows/agent-control.yaml@topic", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: "org/repo"}, HeadBranch: "main", Event: tc.event, Path: tc.workflow, Status: "completed"}
+			got, err := previousScheduleWork(t.Context(), c.API, c.Repository, plan.IssueNumber, ScheduledAttempt{RunID: 500, Attempt: 1})
+			if got != tc.want || (err == nil) != (tc.want != "") {
+				t.Errorf("previousScheduleWork(%q, %q) = %q, %v; want %q", tc.event, tc.workflow, got, err, tc.want)
+			}
+		})
+	}
 }
 
 func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {

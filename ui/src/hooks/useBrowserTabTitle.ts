@@ -80,15 +80,6 @@ async function resolveServiceTabTitle(
   }
 }
 
-async function resolveChainTabTitle(chainId: string): Promise<string | null> {
-  try {
-    const chain = await api.getChain(chainId);
-    return chain.name;
-  } catch {
-    return null;
-  }
-}
-
 export function useBrowserTabTitle(): void {
   const { pathname, hash } = useLocation();
   const chainId = extractChainId(pathname);
@@ -103,21 +94,9 @@ export function useBrowserTabTitle(): void {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-
-    if (!chainId) {
-      return;
+    if (chainId) {
+      document.title = BROWSER_TAB_DEFAULT_TITLE;
     }
-
-    void resolveChainTabTitle(chainId).then((chainTitle) => {
-      if (!cancelled) {
-        document.title = chainTitle ?? BROWSER_TAB_DEFAULT_TITLE;
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
   }, [chainId]);
 
   useEffect(() => {

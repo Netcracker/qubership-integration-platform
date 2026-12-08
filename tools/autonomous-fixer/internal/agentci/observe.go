@@ -38,7 +38,6 @@ type Options struct {
 	Ref            string
 	PullRequest    int64
 	RequiredChecks string
-	Apply          bool
 }
 
 type Report struct {
@@ -48,7 +47,6 @@ type Report struct {
 	Issue          int64             `json:"issue"`
 	PublicationSHA string            `json:"publication_sha"`
 	WorkerRun      fixer.RunIdentity `json:"worker_run"`
-	CommentID      int64             `json:"comment_id,omitempty"`
 	Disposition    string            `json:"disposition"`
 	CI             Snapshot          `json:"ci"`
 }
@@ -84,8 +82,7 @@ func Observe(ctx context.Context, client *fixer.GitHubClient, options Options) (
 func completedRevision(repo fixer.Repository, event Event) int64 {
 	run := event.WorkflowRun
 	if event.Action != "completed" || run.Status != "completed" || run.ID <= 0 ||
-		!agentpr.SameRepository(run.HeadRepository, repo) || run.HeadBranch != repo.DefaultBranch ||
-		run.Path != ".github/workflows/agent-work.yaml" {
+		!agentpr.SameRepository(run.HeadRepository, repo) || run.HeadBranch != repo.DefaultBranch {
 		return 0
 	}
 	identity, err := run.RevisionIdentity()
@@ -97,6 +94,11 @@ func completedRevision(repo fixer.Repository, event Event) int64 {
 
 func targets(ctx context.Context, client *fixer.GitHubClient, repo fixer.Repository, options Options) ([]int64, error) {
 	switch options.EventName {
+	case "issue_comment":
+		if options.PullRequest > 0 {
+			return []int64{options.PullRequest}, nil
+		}
+		return nil, nil
 	case "workflow_dispatch":
 		if options.PullRequest <= 0 {
 			return nil, fmt.Errorf("a pull request number is required")
@@ -212,10 +214,19 @@ func observePullRequest(ctx context.Context, client *fixer.GitHubClient, repo fi
 	}
 	report := &Report{ObservedAt: time.Now().UTC(), Repository: repo.FullName, PullRequest: number, Issue: state.IssueNumber,
 		PublicationSHA: state.HostedPublication.SHA, WorkerRun: *execution.Run, Disposition: "observed", CI: snapshot}
-	if options.Apply {
-		if err := publish(ctx, client, repo, pr, report); err != nil {
-			return report, err
-		}
+	live, state, err := agentpr.Read(ctx, client, repo, number)
+	if errors.Is(err, agentpr.ErrNotPublished) || errors.Is(err, agentpr.ErrPublicationPending) {
+		report.Disposition = "stale"
+		return report, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	execution, ok = agentpr.PublicationExecution(state)
+	if live.State != "open" || live.Merged || live.Head.SHA != pr.Head.SHA || live.MergeSHA != pr.MergeSHA ||
+		live.Base.Ref != pr.Base.Ref || state.HostedPublication.SHA != report.PublicationSHA || !ok || *execution.Run != report.WorkerRun {
+		report.Disposition = "stale"
+		return report, nil
 	}
 	return report, nil
 }

@@ -18,11 +18,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Answers;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.components.grpc.GrpcCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.pubsub.CustomGooglePubSubComponent;
+import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
@@ -50,7 +52,7 @@ class ContextCustomizerTest {
     @Mock
     private CamelDebugger debugger;
 
-    @Mock
+    @Mock(answer = Answers.RETURNS_DEEP_STUBS)
     private CamelContext camelContext;
 
     private ContextCustomizer contextCustomizer;
@@ -77,6 +79,13 @@ class ContextCustomizerTest {
         contextCustomizer.configure(camelContext);
 
         verify(camelContext).addComponent(eq("grpc"), isA(GrpcCustomComponent.class));
+    }
+
+    @Test
+    void shouldRegisterChannelRequestIdSendInterceptor() {
+        contextCustomizer.configure(camelContext);
+
+        verify(camelContext.getCamelContextExtension()).addInterceptStrategy(isA(ChannelRequestIdSendInterceptor.class));
     }
 
     @Test

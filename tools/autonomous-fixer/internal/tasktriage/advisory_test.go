@@ -2,8 +2,10 @@ package tasktriage
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/jev"
 )
@@ -18,6 +20,9 @@ func TestPreReadyUsesOnlyIntakeSnapshot(t *testing.T) {
 	if len(state) != 2 || !strings.Contains(state["issue_at_intake"].(string), "contract") || state["known_access_and_scope"] != p.Context || len(req.Questions) != 2 {
 		t.Fatal(req)
 	}
+	if got := req.Questions["next_step"].Instructions; strings.Contains(got, "Use repository facts") {
+		t.Errorf("next_step instructions with access context only = %q, want no repository guidance", got)
+	}
 	r := jev.Response{Answers: map[string]jev.Answer{
 		"next_step":           answer(req.Questions["next_step"], "request_info", .95),
 		"missing_information": answer(req.Questions["missing_information"], "integration_contract", .80),
@@ -29,6 +34,40 @@ func TestPreReadyUsesOnlyIntakeSnapshot(t *testing.T) {
 	r.Answers["missing_information"] = answer(req.Questions["missing_information"], "integration_contract", .60)
 	if s = Select(p, r); s.PreReadyAction != "uncertain" {
 		t.Fatal(s)
+	}
+}
+
+func TestPreReadyBoundsRepositoryFactsSeparatelyFromAccess(t *testing.T) {
+	var p Packet
+	raw := `{
+		"phase": "pre-ready",
+		"task_id": "issue",
+		"task": "Open the session list.",
+		"context": "The environment is available.",
+		"repository_facts": "The command is registered. Password=fixture-value ` + strings.Repeat("\u00e9", 1000) + `"
+	}`
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatal(err)
+	}
+	req, err := Build(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := req.State.(map[string]any)
+	if got := state["known_access_and_scope"]; got != "The environment is available." {
+		t.Errorf("known_access_and_scope = %q, want %q", got, "The environment is available.")
+	}
+	facts, _ := state["repository_facts"].(string)
+	if !strings.HasPrefix(facts, "The command is registered. Password=<REDACTED> ") ||
+		!strings.HasSuffix(facts, " [excerpt truncated]") || len(facts) > 2000 || !utf8.ValidString(facts) {
+		t.Errorf("repository_facts = %q, want a redacted excerpt of at most 2000 UTF-8 bytes", facts)
+	}
+	if got := req.Questions["next_step"].Instructions; !strings.Contains(got, "Use repository facts") {
+		t.Errorf("next_step instructions with repository facts = %q, want repository guidance", got)
+	}
+	r := jev.Response{Answers: map[string]jev.Answer{"next_step": answer(req.Questions["next_step"], "ready", .95)}}
+	if got := Select(p, r).PreReadyAction; got != "ready" {
+		t.Errorf("Select with truncated repository facts = %q, want ready", got)
 	}
 }
 

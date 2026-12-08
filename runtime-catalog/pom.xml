@@ -26,6 +26,9 @@
     <qip.integration-build-pipeline.revision>1.8.0</qip.integration-build-pipeline.revision>
 
     <okhttp-bom.version>5.3.2</okhttp-bom.version>
+
+    <!--  Overridden due to vulnerabilities  -->
+    <freemarker.version>2.3.35</freemarker.version>
   </properties>
 
   <dependencyManagement>
@@ -236,6 +239,13 @@
         <groupId>com.graphql-java-generator</groupId>
         <artifactId>graphql-maven-plugin-logic</artifactId>
         <version>${graphql-maven-plugin.version}</version>
+      </dependency>
+
+      <!--  Overridden due to vulnerabilities  -->
+      <dependency>
+        <groupId>org.freemarker</groupId>
+        <artifactId>freemarker</artifactId>
+        <version>${freemarker.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
@@ -471,6 +481,10 @@
     <dependency>
       <groupId>commons-validator</groupId>
       <artifactId>commons-validator</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>commons-beanutils</groupId>
+      <artifactId>commons-beanutils</artifactId>
     </dependency>
     <!-- Apache POI dependencies -->
     <dependency>

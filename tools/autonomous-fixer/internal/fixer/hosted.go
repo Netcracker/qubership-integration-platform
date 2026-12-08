@@ -109,6 +109,10 @@ func validHostedIssueResult(result *HostedIssueResult) bool {
 	return result != nil && result.Run.RunID > 0 && result.Run.RunAttempt > 0 && result.ArtifactID > 0 && digestPattern.MatchString(result.ReportSHA256) && result.Signature.Validate() == nil && result.Signature.Line() != ""
 }
 
+func supportsHostedIssueResult(reason string) bool {
+	return contains([]string{"decision-required", "verification-blocked", "environment-blocked"}, reason)
+}
+
 func ReadHostedFile(path string, limit int64) ([]byte, error) {
 	info, err := os.Lstat(path)
 	if err != nil {

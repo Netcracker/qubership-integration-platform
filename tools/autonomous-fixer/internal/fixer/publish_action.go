@@ -102,7 +102,7 @@ func (s *actionSession) publishAction(ctx context.Context, operation string, out
 		if err := s.confirmHostedPublication(ctx, candidate); err != nil {
 			return output, err
 		}
-		output.Result = &Result{State: s.state, Disposition: "published", Reason: "Draft pull request confirmed."}
+		output.Result = &Result{State: s.state, Disposition: "published", Reason: "Pull request confirmed."}
 		return output, nil
 	}
 	current, err := s.adapter.Context(ctx, nil)
@@ -124,7 +124,7 @@ func (s *actionSession) publishAction(ctx context.Context, operation string, out
 		return output, fmt.Errorf("the publication operators are outside AGENT_ALLOWED_ACTORS")
 	}
 	if state.HostedPublication != nil && state.Phase == "waiting-ci" {
-		output.Result = &Result{State: state, Disposition: "already-published", Reason: "The candidate already has a draft pull request."}
+		output.Result = &Result{State: state, Disposition: "already-published", Reason: "The candidate already has a pull request."}
 		return output, nil
 	}
 	if state.Phase != "awaiting-publication" || state.Desired != "running" || len(openQuestions(state)) != 0 || len(active(state)) != 0 {
@@ -188,7 +188,6 @@ func (s *actionSession) confirmHostedPublication(ctx context.Context, candidate 
 	var pr struct {
 		Number int64  `json:"number"`
 		State  string `json:"state"`
-		Draft  bool   `json:"draft"`
 		URL    string `json:"html_url"`
 		Body   string `json:"body"`
 		Head   struct {
@@ -205,11 +204,11 @@ func (s *actionSession) confirmHostedPublication(ctx context.Context, candidate 
 	if err := s.cfg.Client.Request(ctx, "GET", fmt.Sprintf("/pulls/%d", publication.Number), nil, &pr); err != nil {
 		return err
 	}
-	if pr.Number != publication.Number || pr.State != "open" || !pr.Draft || pr.Head.Ref != publication.Branch || pr.Head.SHA != publication.SHA || pr.Head.Repo.FullName != s.state.Repository || pr.Base.Ref != s.repo.DefaultBranch || pr.Base.Repo.FullName != s.state.Repository || !commitPattern.MatchString(pr.Base.SHA) {
-		return fmt.Errorf("the draft pull request differs from the publication receipt")
+	if pr.Number != publication.Number || pr.State != "open" || pr.Head.Ref != publication.Branch || pr.Head.SHA != publication.SHA || pr.Head.Repo.FullName != s.state.Repository || pr.Base.Ref != s.repo.DefaultBranch || pr.Base.Repo.FullName != s.state.Repository || !commitPattern.MatchString(pr.Base.SHA) {
+		return fmt.Errorf("the pull request differs from the publication receipt")
 	}
 	if candidate.Signature != nil && candidate.Signature.Append(pr.Body) != pr.Body {
-		return fmt.Errorf("the draft pull request signature differs from the worker result")
+		return fmt.Errorf("the pull request signature differs from the worker result")
 	}
 	next := cloneState(s.state)
 	next.HostedPublication = &HostedPublication{

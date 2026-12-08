@@ -24,6 +24,7 @@ type Options struct {
 	Scope                                      []string
 	Signature                                  *agentsignature.Signature
 	AuthorSummary                              string
+	Screenshots                                func(context.Context) string
 }
 type Published struct {
 	Number int64  `json:"number"`
@@ -73,7 +74,7 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 		return out, fmt.Errorf("invalid publication identity")
 	}
 	if o.Signature != nil && (o.Signature.Validate() != nil || o.Signature.Line() == "") {
-		return out, fmt.Errorf("invalid draft signature")
+		return out, fmt.Errorf("invalid PR signature")
 	}
 	if err := Validate(c, o.Base, o.Scope); err != nil {
 		return out, err
@@ -243,6 +244,9 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 			return out, err
 		}
 		title, body := draftFromAuthor(o.AuthorSummary, title)
+		if o.Screenshots != nil {
+			body += o.Screenshots(ctx)
+		}
 		body += fmt.Sprintf("\n\n---\n\nCloses #%d\n\n[Author report and evidence](https://github.com/%s/actions/runs/%d/attempts/%d)", o.Issue, o.Repository, o.Run, o.Attempt)
 		if parent != o.Base {
 			body += fmt.Sprintf("\n\nProduct validated at `%s`. Publication includes controller updates through `%s`.", o.Base, parent)
@@ -251,10 +255,10 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 		if o.Signature != nil {
 			body = o.Signature.Append(body)
 		}
-		createErr := api.Request(ctx, "POST", "/pulls", map[string]any{"title": title, "head": branch, "base": o.DefaultBranch, "draft": true, "body": body}, nil)
+		createErr := api.Request(ctx, "POST", "/pulls", map[string]any{"title": title, "head": branch, "base": o.DefaultBranch, "draft": false, "body": body}, nil)
 		prs, err = api.List(ctx, query, "")
 		if err != nil || len(prs) == 0 {
-			return out, errors.Join(createErr, err, fmt.Errorf("draft PR creation could not be confirmed"))
+			return out, errors.Join(createErr, err, fmt.Errorf("PR creation could not be confirmed"))
 		}
 	}
 	if len(prs) != 1 {
@@ -263,7 +267,6 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 	var pr struct {
 		Number      int64
 		State, Body string
-		Draft       bool
 		URL         string `json:"html_url"`
 		Head, Base  struct {
 			SHA, Ref string
@@ -276,10 +279,10 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 		return out, err
 	}
 	matches := func() bool {
-		return pr.Number > 0 && pr.State == "open" && pr.Draft && pr.Head.SHA == head.Object.SHA && pr.Head.Ref == branch && pr.Base.Ref == o.DefaultBranch && pr.Head.Repo.FullName == o.Repository && pr.Base.Repo.FullName == o.Repository && strings.Contains(pr.Body, marker)
+		return pr.Number > 0 && pr.State == "open" && pr.Head.SHA == head.Object.SHA && pr.Head.Ref == branch && pr.Base.Ref == o.DefaultBranch && pr.Head.Repo.FullName == o.Repository && pr.Base.Repo.FullName == o.Repository && strings.Contains(pr.Body, marker)
 	}
 	if !matches() {
-		return out, fmt.Errorf("pull request differs from the recorded draft")
+		return out, fmt.Errorf("pull request differs from the recorded publication")
 	}
 	if o.Signature != nil {
 		signed := o.Signature.Append(pr.Body)
@@ -288,7 +291,7 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 			path := fmt.Sprintf("/pulls/%d", number)
 			updateErr := api.Request(ctx, "PATCH", path, map[string]string{"body": signed}, nil)
 			if err := api.Request(ctx, "GET", path, nil, &pr); err != nil || pr.Number != number || !matches() || pr.Body != signed {
-				return out, errors.Join(updateErr, err, fmt.Errorf("draft signature update could not be confirmed"))
+				return out, errors.Join(updateErr, err, fmt.Errorf("PR signature update could not be confirmed"))
 			}
 		}
 	}

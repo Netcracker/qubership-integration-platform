@@ -11,6 +11,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static com.netcracker.cloud.framework.contexts.xchannelrequestid.XChannelRequestIdContextObject.X_CHANNEL_REQUEST_ID;
 import static java.util.Objects.nonNull;
 
 @Slf4j
@@ -60,7 +61,8 @@ public class CamelExchangeContextPropagation {
         Set<String> downstreamHeaders = ContextManager.executeWithContext(
             getContextForHeaders(new CamelExchangeRequestContextData(exchangeHeaders)),
                 contextPropsProvider::getDownstreamHeaders);
-        exchangeHeaders.entrySet().removeIf(entry -> downstreamHeaders.contains(entry.getKey()));
+        exchangeHeaders.keySet().removeIf(name -> !X_CHANNEL_REQUEST_ID.equalsIgnoreCase(name)
+                && downstreamHeaders.contains(name));
     }
 
     public void clear() {
@@ -93,6 +95,8 @@ public class CamelExchangeContextPropagation {
                 .entrySet()
                 .stream()
                 .filter(entry -> nonNull(entry.getValue()))
+                // The provider supplies a fallback when a restricted channel ID is absent from contextHeaders.
+                .filter(entry -> !X_CHANNEL_REQUEST_ID.equals(entry.getKey()) || contextHeaders.containsKey(X_CHANNEL_REQUEST_ID))
                 .forEach(entry -> ContextManager.set(entry.getKey(), entry.getValue()));
     }
 

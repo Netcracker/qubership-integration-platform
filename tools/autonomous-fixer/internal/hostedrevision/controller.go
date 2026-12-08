@@ -20,7 +20,8 @@ var ErrUnauthorized = errors.New("the revision is no longer authorized")
 var ErrAlreadyActive = errors.New("another revision is already running for this pull request")
 
 type Config struct {
-	Client, Variables                           *fixer.GitHubClient
+	Client                                      *fixer.GitHubClient
+	Variables                                   fixer.RepositoryVariables
 	Repository, Ref, Event, Actor, TriggerActor string
 	WorkflowSHA                                 string
 	Run                                         fixer.RunIdentity
@@ -143,7 +144,7 @@ func (c *Controller) commandCurrent(ctx context.Context) (fixer.Comment, error) 
 
 func (c *Controller) allowedActors(ctx context.Context) (string, error) {
 	for _, pair := range [][2]string{{"AGENT_ENABLED", "true"}, {"AGENT_MODE", "hosted"}} {
-		value, err := c.cfg.Variables.RepositoryVariable(ctx, pair[0])
+		value, err := c.requiredVariable(ctx, pair[0])
 		if err != nil {
 			return "", err
 		}
@@ -151,7 +152,15 @@ func (c *Controller) allowedActors(ctx context.Context) (string, error) {
 			return "", ErrUnauthorized
 		}
 	}
-	return c.cfg.Variables.RepositoryVariable(ctx, "AGENT_ALLOWED_ACTORS")
+	return c.requiredVariable(ctx, "AGENT_ALLOWED_ACTORS")
+}
+
+func (c *Controller) requiredVariable(ctx context.Context, name string) (string, error) {
+	value, err := c.cfg.Variables.RepositoryVariable(ctx, name)
+	if notFound(err) {
+		return "", errors.Join(ErrUnauthorized, err)
+	}
+	return value, err
 }
 
 func (c *Controller) operatorCurrent(ctx context.Context, actors string, actor fixer.GitHubUser) error {
@@ -171,9 +180,6 @@ func (c *Controller) jobCurrent(ctx context.Context, a Assignment) (bool, error)
 	if err := c.cfg.Client.Request(ctx, "GET", path, nil, &actual); err != nil {
 		return false, err
 	}
-	workflow := ".github/workflows/agent-work.yaml"
-	branch := c.repo.DefaultBranch
-	validPath := actual.Path == workflow || actual.Path == workflow+"@"+branch || actual.Path == workflow+"@refs/heads/"+branch
 	identity, err := actual.RevisionIdentity()
 	if a.Automatic {
 		var expected struct {
@@ -183,12 +189,12 @@ func (c *Controller) jobCurrent(ctx context.Context, a Assignment) (bool, error)
 		if err := c.cfg.Client.Request(ctx, "GET", "/actions/workflows/agent-work.yaml", nil, &expected); err != nil {
 			return false, err
 		}
-		if expected.ID <= 0 || expected.Path != workflow || actual.WorkflowID != expected.ID {
+		if expected.ID <= 0 || expected.Path != ".github/workflows/agent-work.yaml" || actual.WorkflowID != expected.ID {
 			return false, ErrUnauthorized
 		}
 	}
 	if actual.ID != a.Run.RunID || actual.RunAttempt != a.Run.RunAttempt || !agentpr.SameRepository(actual.HeadRepository, c.repo) ||
-		err != nil || !validPath || actual.HeadBranch != branch || actual.HeadSHA != a.WorkflowSHA ||
+		err != nil || actual.HeadBranch != c.repo.DefaultBranch || actual.HeadSHA != a.WorkflowSHA ||
 		identity != (fixer.RevisionRunIdentity{PullNumber: a.PullNumber, RequestID: a.CommentID, Automatic: a.Automatic}) {
 		return false, fmt.Errorf("the revision workflow differs from the recorded run")
 	}
@@ -418,6 +424,18 @@ func (c *Controller) Verify(ctx context.Context, a Assignment) (fixer.Checkpoint
 func (c *Controller) VerifyWork(ctx context.Context, a Assignment) (Assignment, fixer.Checkpoint, error) {
 	checkpoint, err := c.verify(ctx, &a)
 	return a, checkpoint, err
+}
+
+// Recheck verifies an admitted revision before work and records a terminal receipt for a confirmed rejection.
+func (c *Controller) Recheck(ctx context.Context, a Assignment) error {
+	_, err := c.Verify(ctx, a)
+	if err == nil {
+		_, err = c.CheckHead(ctx, a, "")
+	}
+	if status := rejectionStatus(err); status != "" {
+		return errors.Join(err, c.Report(ctx, a, Result{Status: status}))
+	}
+	return err
 }
 
 func (c *Controller) verify(ctx context.Context, a *Assignment) (fixer.Checkpoint, error) {

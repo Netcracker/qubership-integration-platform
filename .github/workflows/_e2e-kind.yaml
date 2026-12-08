@@ -213,7 +213,7 @@ jobs:
 
       - name: Reconcile the coverage registry
         id: reconcile
-        if: ${{ always() && !inputs.pull-request && hashFiles('e2e/test-results/report.json') != '' }}
+        if: ${{ !inputs.pull-request && steps.suite.outcome == 'success' && hashFiles('e2e/test-results/report.json') != '' }}
         working-directory: e2e
         run: npm run reconcile
 

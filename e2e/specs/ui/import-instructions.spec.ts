@@ -8,6 +8,7 @@
  * covers the instruction store and the import's report.
  */
 import { test, expect } from "../../support/page-guard.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import type { Catalog } from "../../support/catalog.js";
 import { TableView } from "../../pages/TableView.js";
 import { chainExists, importChains } from "../../support/chain-import.js";
@@ -45,6 +46,7 @@ test.describe("import instructions", () => {
       await row.getByRole("checkbox").check();
       await page.getByTestId("import-instructions-delete").click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Delete instructions" });
+      await waitForDialogReady(confirm);
       await confirm.getByRole("button", { name: "Delete" }).click();
       await expect(confirm).toBeHidden();
       await expect(row).toHaveCount(0);
