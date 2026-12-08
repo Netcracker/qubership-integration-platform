@@ -82,12 +82,10 @@ class KubeOperatorTest {
     }
 
     @Test
-    void getSecretsFromRoleReturnsEmptyWhenRoleNotFound() throws ApiException {
+    void getSecretsFromRoleThrowsKubeApiExceptionWhenRoleNotFound() throws ApiException {
         stubRoleFailure(new ApiException(404, "Not Found"));
 
-        Map<String, Map<String, String>> secrets = kubeOperator.getSecretsFromRole(ROLE_NAME);
-
-        assertTrue(secrets.isEmpty());
+        assertThrows(KubeApiException.class, () -> kubeOperator.getSecretsFromRole(ROLE_NAME));
     }
 
     @Test

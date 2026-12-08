@@ -103,11 +103,7 @@ public class KubeOperator {
             V1Role role = rbacApi.readNamespacedRole(roleName, namespace, null);
             resourceNames = extractSecretResourceNames(role);
         } catch (ApiException e) {
-            if (e.getCode() == 404) {
-                log.warn("Role '{}' not found in namespace '{}', no secured secrets will be read",
-                    roleName, namespace);
-                return secrets;
-            }
+            // A missing Role fails the refresh too, so the engine keeps the variables it has.
             if (!isDevmode()) {
                 log.error(DEFAULT_ERR_MESSAGE + e.getResponseBody());
             }
