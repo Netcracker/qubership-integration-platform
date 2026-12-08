@@ -1861,8 +1861,9 @@ The `scheduler` target tests the modern `quartz-scheduler` element through nativ
 Quartz jobs. The deprecated `scheduler` element has a different configuration
 model and is outside this target.
 
-The fixture installs a uniquely named RAMJobStore scheduler with the production
-15000 ms misfire threshold. It uses one worker for exact firing windows and two
+The blue-green scenario uses the production JDBC job store on PostgreSQL. Other scheduler
+scenarios use a uniquely named RAMJobStore scheduler. Both use the production 15000 ms
+misfire threshold. The fixture uses one worker for exact firing windows and two
 for the overlap case. Normal cron catch-up below the misfire threshold can acquire
 several overdue ticks concurrently; one worker lets the observation window pause
 the trigger before another tick is acquired. This controls the fixture thread pool
