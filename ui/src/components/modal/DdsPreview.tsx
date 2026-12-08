@@ -7,6 +7,7 @@ import { api } from "../../api/api.ts";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
+import rehypeSanitize from "rehype-sanitize";
 import { downloadFile } from "../../misc/download-utils.ts";
 import JSZip from "jszip";
 import { exportAsMarkdown } from "../../mapper/markdown/markdown.ts";
@@ -176,7 +177,7 @@ export const DdsPreview: React.FC<DdsViewProps> = ({
           <Spin className={styles.loader} size={"large"}></Spin>
         ) : (
           <Markdown
-            rehypePlugins={[rehypeRaw]}
+            rehypePlugins={[rehypeRaw, rehypeSanitize]}
             remarkPlugins={[remarkGfm]}
             components={{
               img(props) {
