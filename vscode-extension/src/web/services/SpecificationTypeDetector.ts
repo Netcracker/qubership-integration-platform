@@ -156,7 +156,7 @@ export class SpecificationTypeDetector {
     if (!(parsed?.openapi || parsed?.swagger || parsed?.asyncapi)) {
       return fallback;
     }
-    if (typeof version === "string" && version.length > 0) {
+    if (typeof version === "string" && version.trim().length > 0) {
       return version;
     }
     if (typeof version === "number" && Number.isFinite(version)) {

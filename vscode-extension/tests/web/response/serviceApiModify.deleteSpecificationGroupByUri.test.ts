@@ -142,6 +142,29 @@ describe("deleteSpecificationGroupByUri", () => {
     expect(mockShowError).not.toHaveBeenCalled();
   });
 
+  it("should resolve top-level parentId on a historical specification group file", async () => {
+    mockParse.mockImplementation(async (uri: any) => {
+      const p = uri.path as string;
+      if (p.includes("group1.specification-group")) {
+        return { id: "group1", name: "Group One", parentId: "svc1", content: {} };
+      }
+      if (p.includes(".specification.cip.yaml")) {
+        return { id: "spec1", name: "S1", content: { parentId: "group1" } };
+      }
+      return { id: "unknown", name: "unknown" };
+    });
+    mockFindFileById.mockResolvedValue(serviceFileUri);
+    mockGetSpecGroupFiles.mockResolvedValue(["group1.specification-group.cip.yaml"]);
+    mockGetSpecFiles.mockResolvedValue(["spec1.specification.cip.yaml"]);
+
+    await deleteSpecificationGroupByUri(groupFileUri);
+
+    expect(mockFindFileById).toHaveBeenCalledWith("svc1", extensions.service);
+    expect(mockDeleteFile).toHaveBeenCalledWith(
+      expect.objectContaining({ path: expect.stringContaining("group1.specification-group.cip.yaml") }),
+    );
+  });
+
   it("should throw when the group file does not contain an id", async () => {
     mockParse.mockResolvedValue({ name: "no-id", content: { parentId: "svc1" } });
 

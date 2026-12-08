@@ -108,8 +108,8 @@ class OperationParserServiceSystemModelIdentityTest {
     @DisplayName("parse keeps one SystemModel instance per id in the group's cascade collection")
     void parseKeepsOneSystemModelInstancePerIdInTheGroupCollection() throws Exception {
         when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
-        when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
-                .thenReturn(0L);
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of());
         doAnswer(invocation -> {
             SystemModel argument = invocation.getArgument(0);
             persistenceContext.put(argument.getId(), argument);
@@ -133,9 +133,28 @@ class OperationParserServiceSystemModelIdentityTest {
     @Test
     @DisplayName("parse rejects a specification whose declared version already exists")
     void parseRejectsADuplicateDeclaredVersion() {
+        SystemModel existing = SystemModel.builder().id(SYSTEM_MODEL_ID).version(DECLARED_VERSION).build();
         when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
-        when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
-                .thenReturn(1L);
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(existing));
+
+        CompletableFuture<SystemModel> future = service.parse(
+                PARSER_NAME, GROUP_ID, List.of(), null, Set.of(), message -> { });
+
+        assertThatThrownBy(future::get)
+                .hasCauseInstanceOf(SpecificationSimilarVersionException.class);
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+        verifyNoInteractions(environmentBaseService, systemModelRepository, entityManager);
+    }
+
+    @Test
+    @DisplayName("parse rejects a specification whose version matches a historical model name")
+    void parseRejectsADuplicateHistoricalModelName() {
+        SystemModel historical = SystemModel.builder().id("legacy-id").build();
+        historical.setName(DECLARED_VERSION);
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(historical));
 
         CompletableFuture<SystemModel> future = service.parse(
                 PARSER_NAME, GROUP_ID, List.of(), null, Set.of(), message -> { });
@@ -150,8 +169,8 @@ class OperationParserServiceSystemModelIdentityTest {
     @DisplayName("parse rejects a specification whose id already exists in the system")
     void parseRejectsADuplicateSystemModelId() {
         when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
-        when(systemModelBaseService.countBySpecificationGroupIdAndVersion(GROUP_ID, DECLARED_VERSION))
-                .thenReturn(0L);
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of());
 
         CompletableFuture<SystemModel> future = service.parse(
                 PARSER_NAME, GROUP_ID, List.of(), null, Set.of(SYSTEM_MODEL_ID), message -> { });

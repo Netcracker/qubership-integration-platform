@@ -75,12 +75,19 @@ public class ProtocolExtractionService {
             throw new SpecificationImportException(FILE_LIST_IS_EMPTY_ERROR_MESSAGE);
         }
 
+        OperationProtocol detected = null;
         SpecificationImportException failure = null;
         for (MultipartFile file : files) {
             try {
                 OperationProtocol protocol = detectFileProtocol(file);
                 if (protocol != null) {
-                    return protocol;
+                    if (detected != null && detected != protocol) {
+                        throw new SpecificationImportException(
+                                "Uploaded files contain incompatible API protocols ("
+                                        + detected.getValue() + " and " + protocol.getValue()
+                                        + "). Upload files for one protocol at a time.");
+                    }
+                    detected = protocol;
                 }
             } catch (IOException e) {
                 String filename = file.getOriginalFilename();
@@ -93,6 +100,9 @@ public class ProtocolExtractionService {
                     failure.addSuppressed(current);
                 }
             }
+        }
+        if (detected != null) {
+            return detected;
         }
         if (failure != null) {
             throw failure;

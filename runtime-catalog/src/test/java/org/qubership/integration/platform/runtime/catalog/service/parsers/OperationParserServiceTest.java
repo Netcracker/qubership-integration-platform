@@ -131,7 +131,7 @@ class OperationParserServiceTest {
 
     private void stubHappyPersistence() {
         when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
-        when(systemModelBaseService.countBySpecificationGroupIdAndVersion(eq(GROUP_ID), any())).thenReturn(0L);
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID)).thenReturn(List.of());
     }
 
     private SystemModel parse(SpecificationParser parser, String parserName) throws Exception {
@@ -420,6 +420,21 @@ class OperationParserServiceTest {
                 .hasMessage(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
         assertThat(system.getProtocol()).isEqualTo(OperationProtocol.HTTP);
         assertThat(specificationGroup.getSystemModels()).isEmpty();
+    }
+
+    @Test
+    void parseAutoVersionSkipsHistoricalModelNameWhenVersionIsBlank() throws Exception {
+        SystemModel existing = SystemModel.builder().id("legacy-1").version("1.0.0").build();
+        SystemModel historical = SystemModel.builder().id("legacy-2").version("   ").build();
+        historical.setName("2.0.0");
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(existing, historical));
+
+        SystemModel created = parse(new SwaggerParser(ParsedSystemModelImpl.builder().build()), "swagger");
+
+        assertThat(created.getVersion()).isEqualTo("3.0.0");
+        assertThat(created.getName()).isEqualTo("3.0.0");
     }
 
     private static ParsedSystemModel modelWithOneEnvironment() {

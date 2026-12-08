@@ -40,11 +40,10 @@ public class ImportedOperationIds {
 
         Set<String> preferredIds = models.stream().flatMap(model -> model.getOperations().stream())
                 .map(Operation::getId).collect(Collectors.toSet());
-        Set<String> idsToLock = new HashSet<>(preferredIds);
-        operations.forEach(operation -> idsToLock.add(replacementId(operation.getSystemModel().getId(), operation.getId())));
-        operationRepository.lockImportIds(idsToLock.toArray(String[]::new));
+        Set<String> candidateIds = new HashSet<>(preferredIds);
+        operations.forEach(operation -> candidateIds.add(replacementId(operation.getSystemModel().getId(), operation.getId())));
 
-        Set<String> occupied = new HashSet<>(operationRepository.findExistingIds(idsToLock));
+        Set<String> occupied = new HashSet<>(operationRepository.findExistingIds(candidateIds));
         Set<OperationKey> incoming = new HashSet<>();
         for (Operation operation : operations) {
             String modelId = operation.getSystemModel().getId();

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
@@ -13,6 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -134,6 +136,48 @@ class ProtocolExtractionServiceV3Test {
         OperationProtocol protocol = service.getOperationProtocol(files);
 
         assertNull(protocol);
+    }
+
+    @Test
+    void rejectsIncompatibleAsyncProtocolsInSingleUpload() throws IOException {
+        MockMultipartFile kafka = new MockMultipartFile(
+                "spec", "kafka.yaml", null, readResourceBytes("asyncapi/v3/kafka-v3-simple.yaml"));
+        MockMultipartFile amqp = new MockMultipartFile(
+                "spec", "amqp.yaml", null, readResourceBytes("asyncapi/v3/amqp-v3-simple.yaml"));
+
+        SpecificationImportException error = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(kafka, amqp)));
+
+        assertTrue(error.getMessage().contains("kafka"));
+        assertTrue(error.getMessage().contains("amqp"));
+    }
+
+    @Test
+    void rejectsMixedAsyncAndGraphqlFilesInSingleUpload() throws IOException {
+        MockMultipartFile kafka = new MockMultipartFile(
+                "spec", "kafka.yaml", null, readResourceBytes("asyncapi/v3/kafka-v3-simple.yaml"));
+        MockMultipartFile graphql = new MockMultipartFile(
+                "spec", "schema.graphql", null, "type Query { ping: String }".getBytes(StandardCharsets.UTF_8));
+
+        SpecificationImportException error = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(kafka, graphql)));
+
+        assertTrue(error.getMessage().contains("kafka"));
+        assertTrue(error.getMessage().contains("graphql"));
+    }
+
+    @Test
+    void allowsMultiFileOpenApiWithCompanionSchema() {
+        MockMultipartFile openapi = new MockMultipartFile(
+                "spec", "openapi.yaml", null,
+                "openapi: 3.1.0\ninfo:\n  title: Orders\n  version: 1.0.0\npaths: {}\n".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile companion = new MockMultipartFile(
+                "spec", "order.yaml", null,
+                "type: object\nproperties:\n  id:\n    type: string\n".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.HTTP, service.getOperationProtocol(List.of(openapi, companion)));
     }
 
     private byte[] readResourceBytes(String path) throws IOException {

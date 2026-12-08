@@ -157,15 +157,17 @@ public class OperationParserService {
             return transactionHandler.supplyInNewTransaction(() -> {
                 SpecificationGroup specificationGroup = specificationGroupRepository.findByIdForUpdate(specificationGroupId)
                         .orElseThrow(() -> new EntityNotFoundException("Cannot find specification group '" + specificationGroupId + "'"));
+                List<SystemModel> existingModels =
+                        systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
                 String version = parsedSystemModel.getVersion();
                 if (StringUtils.isBlank(version)) {
                     version = protocol == null ? null : sourceVersion(specificationSources);
                     if (version == null) {
-                        version = generateVersion(specificationGroupId);
+                        version = generateVersion(existingModels);
                     }
                 }
                 SystemModel systemModel = buildSystemModel(
-                        parsedSystemModel, specificationGroup, version, oldSystemModelsIds, messageHandler);
+                        parsedSystemModel, specificationGroup, existingModels, version, oldSystemModelsIds, messageHandler);
 
                 if (protocol != null) {
                     assignUploadProtocol(specificationGroup.getSystem(), protocol);
@@ -206,17 +208,17 @@ public class OperationParserService {
 
     private SystemModel buildSystemModel(ParsedSystemModel parsedSystemModel,
                                          SpecificationGroup specificationGroup,
+                                         List<SystemModel> existingModels,
                                          String version,
                                          Set<String> oldSystemModelsIds,
                                          Consumer<String> messageHandler) {
         String groupId = specificationGroup.getId();
-        checkSimilarVersions(groupId, version);
+        checkSimilarVersions(existingModels, version);
 
         String preferredId = buildId(groupId, version);
         checkSpecId(oldSystemModelsIds, preferredId);
         String systemModelId = preferredId;
         for (int suffix = 2; ; suffix++) {
-            systemModelRepository.lockSourceImportId(systemModelId);
             if (!systemModelRepository.existsById(systemModelId)) {
                 break;
             }
@@ -254,10 +256,9 @@ public class OperationParserService {
         return version.find() ? version.group() : null;
     }
 
-    private String generateVersion(String specificationGroupId) {
-        List<SystemModel> models = systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
+    private String generateVersion(List<SystemModel> models) {
         Set<String> existing = new HashSet<>();
-        models.forEach(model -> existing.add(model.getVersion()));
+        models.forEach(model -> existing.add(effectiveVersion(model)));
         int sequence = models.size() + 1;
         while (existing.contains(sequence + ".0.0")) {
             sequence++;
@@ -265,11 +266,17 @@ public class OperationParserService {
         return sequence + ".0.0";
     }
 
-    private void checkSimilarVersions(String specificationGroupId, String version) {
-        long count = systemModelBaseService.countBySpecificationGroupIdAndVersion(specificationGroupId, version);
-        if (count > 0) {
+    private void checkSimilarVersions(List<SystemModel> existingModels, String version) {
+        boolean duplicate = existingModels.stream()
+                .map(OperationParserService::effectiveVersion)
+                .anyMatch(version::equals);
+        if (duplicate) {
             throw new SpecificationSimilarVersionException(version);
         }
+    }
+
+    private static String effectiveVersion(SystemModel model) {
+        return StringUtils.isNotBlank(model.getVersion()) ? model.getVersion() : model.getName();
     }
 
     private String buildId(String parentId, String entityName) {

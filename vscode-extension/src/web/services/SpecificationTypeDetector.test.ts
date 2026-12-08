@@ -57,6 +57,12 @@ describe("SpecificationTypeDetector", () => {
       expect(
         SpecificationTypeDetector.extractSpecVersion({ openapi: "3.0.0" }),
       ).toBe("1.0.0");
+      expect(
+        SpecificationTypeDetector.extractSpecVersion(
+          { openapi: "3.0.0", info: { version: "   " } },
+          "2.0.0",
+        ),
+      ).toBe("2.0.0");
     });
   });
 

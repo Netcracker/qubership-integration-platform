@@ -672,7 +672,7 @@ export async function deleteSpecificationGroupByUri(
     }
 
     const extensions = FILE_EXTENSIONS;
-    const serviceId = groupInfo?.content?.parentId;
+    const serviceId = groupInfo?.content?.parentId ?? groupInfo?.parentId;
 
     if (!serviceId) {
       throw new Error(
@@ -844,7 +844,7 @@ export async function deleteService(serviceFileUri: Uri): Promise<void> {
 async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
   const fileType = await fileApi.getFileType(serviceFileUri);
   const directoriesToRemove = await fileApi.getDirectoriesToRemove(serviceFileUri);
-  if ((fileType as unknown as CipFileType) === CipFileType.SERVICE) {
+  if (fileType === CipFileType.SERVICE) {
     const service = await getMainService(serviceFileUri);
     const files = await readServiceFiles(serviceFileUri);
     requireReadableOwnership(files, `delete service "${service.name}"`);
