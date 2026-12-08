@@ -27,7 +27,9 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.logging.*;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -85,7 +87,13 @@ public class ChainRuntimePropertiesService {
         );
     }
 
-    public void updateRuntimeProperties(Map<String, ChainRuntimeConfiguration> propertiesMap) {
-        this.propertiesMap.set(propertiesMap);
+    public void updateRuntimeProperties(Map<String, ChainRuntimeConfiguration> configurations) {
+        propertiesMap.updateAndGet(previous -> {
+            Map<String, ChainRuntimeConfiguration> next = new HashMap<>(configurations);
+            // A null value marks a Consul entry whose configuration could not be parsed.
+            next.replaceAll((chainId, configuration) -> isNull(configuration) ? previous.get(chainId) : configuration);
+            next.values().removeIf(Objects::isNull);
+            return next;
+        });
     }
 }

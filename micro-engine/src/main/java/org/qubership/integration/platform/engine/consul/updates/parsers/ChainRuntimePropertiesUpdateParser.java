@@ -11,10 +11,10 @@ import org.apache.commons.lang3.tuple.Pair;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
@@ -33,8 +33,8 @@ public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValu
     public Map<String, ChainRuntimeConfiguration> apply(List<KeyValue> entries) {
         return entries.stream()
             .map(this::processKeyValue)
-            .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
-            .collect(Collectors.toMap(Pair::getKey, Pair::getValue));
+            .filter(p -> nonNull(p.getKey()))
+            .collect(HashMap::new, (configurations, p) -> configurations.put(p.getKey(), p.getValue()), Map::putAll);
     }
 
     private Pair<String, ChainRuntimeConfiguration> processKeyValue(KeyValue kv) {
