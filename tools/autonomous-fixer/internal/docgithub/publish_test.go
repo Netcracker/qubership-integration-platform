@@ -792,7 +792,7 @@ func TestPublicationStopsForStaleMovedOrUnauthorizedTask(t *testing.T) {
 	}
 }
 func TestRelatedIssueFooterKeepsExamplesAndProse(t *testing.T) {
-	const prose = "See #1 for the affected screen."
+	const prose = "See #1 for the affected screen.\n```/agent docs```"
 	const example = "~~~text\nRelated #1\n~~~"
 	lines, count := relatedIssueLines(prose+"\n"+example+"\nRelated #1\r\nRelated #1", 1)
 	if got := strings.Join(lines, "\n"); got != prose+"\n"+example || count != 2 {

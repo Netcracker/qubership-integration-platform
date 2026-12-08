@@ -32,7 +32,7 @@ func relatedIssueLines(body string, issue int) ([]string, int) {
 			rest := strings.TrimLeft(left, char)
 			run := left[:len(left)-len(rest)]
 			switch {
-			case fence == "" && len(run) >= 3:
+			case fence == "" && len(run) >= 3 && (char == "~" || !strings.Contains(rest, "`")):
 				fence = run
 			case fence != "" && strings.HasPrefix(run, fence) && strings.TrimSpace(rest) == "":
 				fence = ""
