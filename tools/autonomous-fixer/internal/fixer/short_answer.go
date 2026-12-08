@@ -31,6 +31,16 @@ func (d Decision) workerBlocked() bool {
 
 const retryWorker = "After resolving the blocker, use `/agent retry` to start another run."
 
+func openAnswerableQuestions(state *State) []int {
+	var answerable []int
+	for _, i := range openQuestions(state) {
+		if !state.Decisions[i].workerBlocked() {
+			answerable = append(answerable, i)
+		}
+	}
+	return answerable
+}
+
 func bindShortAnswer(event *Event, body string, state *State) *Event {
 	match := shortAnswer.FindStringSubmatch(body)
 	if state == nil || match == nil {
@@ -41,15 +51,15 @@ func bindShortAnswer(event *Event, body string, state *State) *Event {
 		return nil
 	}
 	event.Type, event.Answer = "answer", text
-	open := openQuestions(state)
 	idx := -1
 	if numbered := numberedAnswer.FindStringSubmatch(text); numbered != nil && !strings.Contains(match[1], "\n") {
+		event.numberedAnswer = true
 		n, err := strconv.Atoi(numbered[1])
-		if err == nil && n <= len(state.Decisions) {
+		if err == nil && n <= len(state.Decisions) && !state.Decisions[n-1].workerBlocked() {
 			idx = n - 1
 		}
 		event.Answer = strings.TrimSpace(numbered[2])
-	} else if len(open) == 1 {
+	} else if open := openAnswerableQuestions(state); len(open) == 1 {
 		idx = open[0]
 	}
 	if idx >= 0 {
@@ -61,13 +71,13 @@ func bindShortAnswer(event *Event, body string, state *State) *Event {
 }
 
 func answerCommand(state *State, index int) string {
-	if len(openQuestions(state)) > 1 {
+	if len(openAnswerableQuestions(state)) > 1 {
 		return fmt.Sprintf("/agent answer %d <answer>", index+1)
 	}
 	return "/agent answer <answer>"
 }
 
-func answerAfterState(comment, updated string) bool {
+func commentAfterState(comment, updated string) bool {
 	answer, err := time.Parse(time.RFC3339Nano, comment)
 	state, stateErr := time.Parse(time.RFC3339Nano, updated)
 	return err == nil && stateErr == nil && answer.After(state)

@@ -52,10 +52,11 @@ func (cfg ActionConfig) allowedActors(ctx context.Context) (string, error) {
 }
 
 type ActionResult struct {
-	Outputs    map[string]string
-	Result     *Result
-	Checkpoint *Checkpoint
-	Dispatch   *DispatchDiagnostic
+	Outputs           map[string]string
+	Result            *Result
+	Checkpoint        *Checkpoint
+	Dispatch          *DispatchDiagnostic
+	CommandReplyError error
 }
 type Checkpoint struct {
 	SchemaVersion   int            `json:"schemaVersion"`
@@ -308,9 +309,8 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 		}
 	}
 	event := DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID)
-	if event != nil && event.shortAnswer && !answerAfterState(eventTime, s.adapter.Store.canonicalUpdated) {
-		event.QuestionID = ""
-		event.Reason = "The task state changed before this answer could be matched to a question."
+	if event != nil && (event.shortAnswer || event.Type == "retry") {
+		event.commentCreatedAt = &eventTime
 	}
 	if s.state == nil && s.cfg.Mode == "hosted" && event != nil && (event.Type == "fix" || event.Type == "label-added") {
 		cutoff, err := time.Parse(time.RFC3339Nano, eventTime)
@@ -477,8 +477,11 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 		}
 		result, err := controller.Handle(ctx, session.callback("run-started", 1))
 		output.Result = &result
-		if err == nil && result.Disposition == "accepted" {
-			output.Outputs["admitted"] = "true"
+		if err == nil {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, session.execution.ID)
+			if result.Disposition == "accepted" {
+				output.Outputs["admitted"] = "true"
+			}
 		}
 		return output, err
 	case "control":
@@ -529,10 +532,29 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			if event == nil {
 				return output, nil
 			}
-			if session.issue.State != "open" && event.Type != "stop" && event.Type != "status" && event.Type != "label-removed" {
+			command := event.dispatchCommand()
+			if session.issue.State != "open" && command == nil && event.Type != "stop" && event.Type != "status" && event.Type != "label-removed" {
 				return output, fmt.Errorf("issue is not open")
 			}
+			var reply *Comment
+			if command != nil {
+				if session.adapter.Store.authors.Contains(cfg.Payload.Comment.User) {
+					return output, nil
+				}
+				reply, eventErr = session.adapter.findAgentComment(ctx, nil, commandReplyMarker(*event))
+				if eventErr != nil {
+					return output, eventErr
+				}
+				if reply != nil && session.state.commandExecution(*command) == nil {
+					output.Result = &Result{State: session.state, Disposition: "ignored", Reason: "Event already handled."}
+					return output, nil
+				}
+			}
 			result, err = controller.Handle(ctx, *event)
+			if command != nil && err == nil {
+				controllerRun := &RunIdentity{RunID: cfg.RunID, RunAttempt: cfg.RunAttempt}
+				output.CommandReplyError = session.adapter.replyToDispatchCommand(ctx, *command, reply, result, controllerRun)
+			}
 			if event.Type == "answer" && err == nil && result.State != nil && result.Disposition != "recovery-required" && result.Reason != actorNotAllowed {
 				err = session.adapter.replyToCommand(ctx, *event, "answer", answerReply(*event, result))
 			}
@@ -546,6 +568,12 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 		}
 		output.Result = &result
 		output.Dispatch = session.adapter.dispatch
+		if err == nil && cfg.EventName == "workflow_dispatch" && !cfg.IsCompletionEvent() {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, "")
+		}
+		if err == nil && cfg.IsCompletionEvent() {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, session.execution.ID)
+		}
 		if cfg.IsCompletionEvent() && err == nil && result.Disposition == "ignored" && result.State != nil {
 			err = session.adapter.repairHostedReport(ctx, RunIdentity{RunID: session.run.ID, RunAttempt: session.run.RunAttempt})
 		}

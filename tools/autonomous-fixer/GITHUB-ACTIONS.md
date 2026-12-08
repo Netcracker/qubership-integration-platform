@@ -36,7 +36,7 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
-Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. If GitHub confirms the run later, the fixer adds the worker link to the same reply.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
 When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.

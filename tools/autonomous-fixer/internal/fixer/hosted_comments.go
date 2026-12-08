@@ -171,9 +171,7 @@ func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *S
 	if state != nil {
 		status = fmt.Sprintf("The current phase is **%s**.", state.Phase)
 		if n := len(state.Executions); n > 0 {
-			if run := state.executionRun(state.Executions[n-1]); run != nil {
-				status += fmt.Sprintf(" [View worker run](https://github.com/%s/actions/runs/%d/attempts/%d).", state.Repository, run.RunID, run.RunAttempt)
-			}
+			status += actionRunLink(state.Repository, state.executionRun(state.Executions[n-1]), "View worker run")
 		}
 		if pr := state.HostedPublication; pr != nil {
 			status += fmt.Sprintf(" Pull request #%d.", pr.Number)
@@ -183,12 +181,103 @@ func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *S
 }
 
 func (a *GitHubAdapter) replyToCommand(ctx context.Context, event Event, label, message string) error {
-	marker := fmt.Sprintf("<!-- qip-agent-%s:v1 %d -->", event.Type, event.Source.ID)
+	marker := commandReplyMarker(event)
 	if existing, err := a.findAgentComment(ctx, nil, marker); err != nil || existing != nil {
 		return err
 	}
+	return a.writeCommandReply(ctx, event, nil, label, message)
+}
+
+func commandReplyMarker(event Event) string {
+	return fmt.Sprintf("<!-- qip-agent-%s:v1 %d -->", event.Type, event.Source.ID)
+}
+
+func (a *GitHubAdapter) writeCommandReply(ctx context.Context, event Event, existing *Comment, label, message string) error {
+	marker := commandReplyMarker(event)
 	body := fmt.Sprintf("@%s, in reply to [your %s](#issuecomment-%d): %s\n\n%s", event.Actor, label, event.Source.ID, message, marker)
+	if existing != nil {
+		if existing.Body == body {
+			return nil
+		}
+		return a.Client.UpdateIssueComment(ctx, existing.ID, existing.User, body)
+	}
 	return a.Client.CreateIssueComment(ctx, a.Task.IssueNumber, a.Store.authors.Writer(), body, nil)
+}
+
+func actionRunLink(repository string, run *RunIdentity, label string) string {
+	if run == nil || run.RunID <= 0 || run.RunAttempt <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" [%s](https://github.com/%s/actions/runs/%d/attempts/%d).", label, repository, run.RunID, run.RunAttempt)
+}
+
+func (s *State) commandExecution(command dispatchCommand) *Execution {
+	if s != nil {
+		for i := range s.Executions {
+			e := &s.Executions[i]
+			if e.Command != nil && *e.Command == command {
+				return e
+			}
+		}
+	}
+	return nil
+}
+
+func (a *GitHubAdapter) replyToDispatchCommand(ctx context.Context, command dispatchCommand, existing *Comment, result Result, controllerRun *RunIdentity) error {
+	var message string
+	if e := result.State.commandExecution(command); e != nil {
+		run := result.State.executionRun(*e)
+		controllerLink := actionRunLink(result.State.Repository, controllerRun, "View QIP agent control run")
+		if controllerLink == "" {
+			controllerLink = " Check the QIP agent control run for this command."
+		}
+		switch {
+		case run != nil:
+			message = "The agent queued a worker." + actionRunLink(result.State.Repository, run, "View worker run")
+		case existing != nil:
+			return nil
+		case a.dispatch != nil && a.dispatch.executionID == e.ID && a.dispatch.Receipt == "rejected":
+			message = "GitHub rejected the worker dispatch." + controllerLink
+		case result.Disposition == "recovery-required":
+			message = "The controller could not confirm the worker dispatch." + controllerLink
+		default:
+			message = "The agent accepted the command. Waiting for GitHub to make the worker run available."
+		}
+	} else {
+		if result.Disposition != "ignored" || result.Reason == actorNotAllowed {
+			return nil
+		}
+		message = result.Reason
+		if result.State != nil && (message == existingTask || message == activeWorkerRun) {
+			if workers := active(result.State); len(workers) > 0 {
+				run := result.State.executionRun(result.State.Executions[workers[len(workers)-1]])
+				message = "A worker is already active for this issue." + actionRunLink(result.State.Repository, run, "View worker run")
+			} else if message == existingTask {
+				message = "This issue already has an agent task. Use `/agent status` to check its phase."
+			}
+		}
+	}
+	return a.writeCommandReply(ctx, command.event(), existing, "`/agent "+command.Type+"` command", message)
+}
+
+func (a *GitHubAdapter) repairDispatchReply(ctx context.Context, state *State, executionID string) error {
+	if state == nil || len(state.Executions) == 0 {
+		return nil
+	}
+	if executionID == "" {
+		executionID = state.Executions[len(state.Executions)-1].ID
+	}
+	for _, execution := range state.Executions {
+		if execution.ID != executionID || execution.Command == nil || state.executionRun(execution) == nil {
+			continue
+		}
+		reply, err := a.findAgentComment(ctx, nil, commandReplyMarker(execution.Command.event()))
+		if err != nil {
+			return err
+		}
+		return a.replyToDispatchCommand(ctx, *execution.Command, reply, Result{State: state}, nil)
+	}
+	return nil
 }
 
 func answerReply(event Event, result Result) string {
@@ -202,9 +291,7 @@ func answerReply(event Event, result Result) string {
 		return "There are no open questions. Your answer did not start another run."
 	}
 	message := result.Reason
-	if event.shortAnswer && event.Reason != "" {
-		message = event.Reason
-	} else if event.QuestionID == "" && len(open) > 1 {
+	if message != staleShortAnswer && event.QuestionID == "" && len(openAnswerableQuestions(result.State)) > 1 {
 		message = "Please choose which question to answer."
 	}
 	for _, i := range open {

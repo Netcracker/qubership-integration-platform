@@ -94,8 +94,10 @@ For feedback on an existing engineering PR, see [Request changes in the same PR]
 An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <answer>`.
 With one open question, write your answer on the command line or start it on the next line.
 With several open questions, use the number shown beside the question, for example `/agent answer 2 Keep the existing behavior.` Numbers stay with their questions. To start the answer itself with a number, put the text on the next line.
-The agent acknowledges the question it answered. If the task state changed after you posted, it shows the current questions so you can reply again.
+The agent acknowledges the question it answered. A numbered answer stays valid when another question is answered, as long as its own question version is still open. If the agent cannot match an answer, its reply shows what needs your input.
+After resolving a technical blocker, post `/agent retry`. Use `/agent answer` for questions about the product.
 Commands copied from older comments with a question ID and two versions still work.
+The agent replies to `/agent fix` and `/agent retry` in the issue. The reply links to the worker run once GitHub confirms it, or explains why the command could not start work.
 The agent replies to each `/agent status` comment with the task phase and a worker run link when available.
 The canonical state comment lists open questions and their answer syntax.
 

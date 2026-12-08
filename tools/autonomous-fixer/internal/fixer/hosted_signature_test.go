@@ -182,6 +182,7 @@ func TestHostedIssueSignaturesPersistAcrossDecisionsAndCallbackRetries(t *testin
 		}
 	}
 	before := len(api.Runs)
+	setCanonicalCommentTime(t, api, "2026-11-06T09:59:59Z")
 	actionCall(t, "control", actionComment(api, cfg, 30, "bob", "/agent retry"))
 	if len(api.Runs) != before+1 {
 		t.Fatal("retry did not start a worker after the verification blocker")

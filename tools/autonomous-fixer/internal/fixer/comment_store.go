@@ -171,7 +171,7 @@ func (s *CommentStore) ReadState(ctx context.Context) (StateRead, error) {
 	}
 	s.read = true
 	s.observed = cloneState(state)
-	return StateRead{Status: "ok", State: state}, nil
+	return StateRead{Status: "ok", State: state, updatedAt: s.canonicalUpdated}, nil
 }
 func (s *CommentStore) WriteState(ctx context.Context, state *State) error {
 	if s.unknown || !s.read {
