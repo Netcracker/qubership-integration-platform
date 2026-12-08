@@ -490,10 +490,11 @@ JSON
                 workspace / "e2e/env/provision/k8s.ts",
                 """
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { expected } from './check.js';
 export async function provisionK8s(mode: string) {
   assert.equal(mode, 'auto');
+  mkdirSync(new URL('../../../quarkus-app-boot', import.meta.url));
 """
                 + maven_check
                 + """
@@ -576,6 +577,9 @@ export async function releaseUiServer(owner: number) {
 
             prepare = "hosted_prepare_revision.sh" if revision else "hosted_prepare.sh"
             execute("bash", SCRIPTS / prepare, trusted, workspace, hosted)
+            self.assertEqual((workspace / "quarkus-app-boot").stat().st_mode & 0o005, 0o005)
+            for private in ("kubeconfig", "runner.json", "preparation/stand.log"):
+                self.assertEqual((hosted / private).stat().st_mode & 0o077, 0, private)
             runner = (hosted / "runner.json").read_text()
             self.assertIn("kind-qip-20-1", runner)
             self.assertNotIn("read-fixture", runner)
