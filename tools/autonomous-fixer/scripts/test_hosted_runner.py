@@ -577,7 +577,9 @@ export async function releaseUiServer(owner: number) {
 
             prepare = "hosted_prepare_revision.sh" if revision else "hosted_prepare.sh"
             execute("bash", SCRIPTS / prepare, trusted, workspace, hosted)
-            self.assertEqual((workspace / "quarkus-app-boot").stat().st_mode & 0o005, 0o005)
+            self.assertEqual(
+                (workspace / "quarkus-app-boot").stat().st_mode & 0o005, 0o005
+            )
             for private in ("kubeconfig", "runner.json", "preparation/stand.log"):
                 self.assertEqual((hosted / private).stat().st_mode & 0o077, 0, private)
             runner = (hosted / "runner.json").read_text()
