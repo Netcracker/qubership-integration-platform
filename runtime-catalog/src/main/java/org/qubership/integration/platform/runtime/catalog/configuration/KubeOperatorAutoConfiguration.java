@@ -143,32 +143,37 @@ public class KubeOperatorAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "kubernetes", name = "devmode", havingValue = "false", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "kubernetes", name = "localdev", havingValue = "false", matchIfMissing = true)
     public RbacAuthorizationV1Api rbacAuthorizationApi(ApiClient kubeApiClient) {
         return new RbacAuthorizationV1Api(kubeApiClient);
     }
 
     /**
-     * Outside cluster ApiClient configuration
+     * Outside cluster ApiClient shared by the secret operator and the secured variables Role sync
      * Uses the cluster account token
      */
     @Bean
     @ConditionalOnExpression("${kubernetes.devmode:false} and !${kubernetes.localdev:false}")
-    public KubeSecretOperator kubeSecretOperatorDev() {
+    public ApiClient kubeApiClientDev() {
         try {
-            log.info("Creating KubernetesSecretOperator bean in DEV mode");
+            log.info("Creating Kubernetes ApiClient bean in DEV mode");
 
-            ApiClient client = new ClientBuilder()
+            return new ClientBuilder()
                     .setVerifyingSsl(false)
                     .setBasePath(uri)
                     .setAuthentication(new AccessTokenAuthentication(token))
                     .build();
-
-            return new DefaultKubeSecretOperator(client, namespace);
         } catch (Exception e) {
             log.error("Invalid k8s cluster parameters, can't initialize k8s API. {}", e.getMessage());
-            return new DefaultKubeSecretOperator();
+            return new ClientBuilder().build();
         }
+    }
+
+    @Bean
+    @ConditionalOnExpression("${kubernetes.devmode:false} and !${kubernetes.localdev:false}")
+    public KubeSecretOperator kubeSecretOperatorDev(ApiClient kubeApiClientDev) {
+        log.info("Creating KubernetesSecretOperator bean in DEV mode");
+        return new DefaultKubeSecretOperator(kubeApiClientDev, namespace);
     }
 
 

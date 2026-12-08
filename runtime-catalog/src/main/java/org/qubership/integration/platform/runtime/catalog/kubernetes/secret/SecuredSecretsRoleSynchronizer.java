@@ -24,7 +24,7 @@ import java.util.*;
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(prefix = "kubernetes", name = "devmode", havingValue = "false", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "kubernetes", name = "localdev", havingValue = "false", matchIfMissing = true)
 public class SecuredSecretsRoleSynchronizer {
     static final int MAX_CONFLICT_ATTEMPTS = 3;
 
