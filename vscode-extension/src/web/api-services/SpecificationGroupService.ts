@@ -156,7 +156,7 @@ export class SpecificationGroupService {
         }
         versions.add(version);
         const fileId = candidateId.replace(/[%/\\:*?"<>|\x00-\x1f]/g,
-          (character) => `%${character.charCodeAt(0).toString(16).padStart(2, "0").toUpperCase()}`);
+          (character) => `%${character.codePointAt(0)!.toString(16).padStart(2, "0").toUpperCase()}`);
         const id = availableId(fileId,
           (id) => usedIds.has(id) || usedNames.has(`${id}${FILE_EXTENSIONS.api}`));
         usedIds.add(id);

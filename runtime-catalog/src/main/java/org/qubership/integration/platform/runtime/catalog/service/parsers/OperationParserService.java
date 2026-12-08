@@ -67,7 +67,7 @@ public class OperationParserService {
     private static final String SWAGGER_PARSER = "swagger";
     private static final String SOAP_PARSER = "soap";
     private static final String ASYNCAPI_PARSER = "asyncapi";
-    private static final Pattern VERSION_IN_FILENAME = Pattern.compile("\\d+\\.\\d+\\.\\d+");
+    private static final Pattern VERSION_IN_FILENAME = Pattern.compile("(?<!\\d)\\d++\\.\\d++\\.\\d++");
 
     private final OperationSchemaExtractor schemaExtractor;
     private final EntityManager entityManager;

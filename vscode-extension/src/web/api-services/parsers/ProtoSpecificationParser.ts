@@ -34,11 +34,19 @@ export class ProtoSpecificationParser {
     };
   }
 
-  static async parseProtoContent(
+  static parseProtoContent(
     content: string,
     path = "source.proto",
     additionalDocuments: Array<{ path: string; text: string }> = [],
   ): Promise<ProtoData> {
+    return new Promise((resolve) => resolve(this.parseProtoDocuments(content, path, additionalDocuments)));
+  }
+
+  private static parseProtoDocuments(
+    content: string,
+    path: string,
+    additionalDocuments: Array<{ path: string; text: string }>,
+  ): ProtoData {
     const root = new protobuf.Root();
     const documents = new Map(
       [{ path, text: content }, ...additionalDocuments].map(({ path, text }) => [
@@ -284,7 +292,9 @@ function normalizeJavaPackageEscapes(source: string): string {
     if (matched === prefix.length && (token.startsWith('"') || token.startsWith("'"))) {
       return token.replace(/(?:\\(?:[0-7]{1,3}|[xX][\da-fA-F]{1,2}))+|\\./g, (escapes) => {
         const bytes = [...escapes.matchAll(/\\([0-7]{1,3}|[xX][\da-fA-F]{1,2})/g)]
-          .map(([, digits]) => /^[xX]/.test(digits) ? parseInt(digits.slice(1), 16) : parseInt(digits, 8));
+          .map(([, digits]) => /^[xX]/.test(digits)
+            ? Number.parseInt(digits.slice(1), 16)
+            : Number.parseInt(digits, 8));
         if (bytes.length === 0) {
           return escapes;
         }

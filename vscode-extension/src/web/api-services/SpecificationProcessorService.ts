@@ -482,7 +482,7 @@ export class SpecificationProcessorService {
       return declaredVersion;
     }
     const filename = normalizePath(file.name).split("/").pop() ?? "";
-    return filename.match(/v?(\d+\.\d+\.\d+)/)?.[1] ?? fallback;
+    return filename.match(/(?:^|\D)(\d+\.\d+\.\d+)/)?.[1] ?? fallback;
   }
 
   /**
@@ -649,7 +649,10 @@ export class SpecificationProcessorService {
     const independentRoots = rpcFiles.filter((file) => !imported.has(file));
     const roots = independentRoots.length ? independentRoots : rpcFiles;
     if (archiveUpload) {
-      const primary = roots.reduce((first, file) => normalizePath(file.name) < normalizePath(first.name) ? file : first);
+      const primary = roots.reduce(
+        (first, file) => normalizePath(file.name) < normalizePath(first.name) ? file : first,
+        roots[0],
+      );
       return new Map([[primary, files]]);
     }
     const versions = new Map<string, [File, ...File[]]>();

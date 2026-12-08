@@ -8,6 +8,12 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.chain.impl.ElementBuilder;
 import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ApiSpecificationExportException;
+import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationFormat;
+import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationType;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ElementRepository;
+import org.qubership.integration.platform.runtime.catalog.service.OperationService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
 
 import java.lang.reflect.InvocationTargetException;
@@ -19,6 +25,11 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.qubership.integration.platform.library.constants.CamelOptions.HTTP_METHOD_RESTRICT;
+import static org.qubership.integration.platform.library.constants.CamelOptions.MODEL_ID;
+import static org.qubership.integration.platform.library.constants.CamelOptions.OPERATION_ID;
+import static org.qubership.integration.platform.library.constants.CamelOptions.OPERATION_PATH;
+import static org.qubership.integration.platform.util.TriggerUtils.getHttpTriggerTypeName;
 
 class ApiSpecificationExportServiceMergeTest {
 
@@ -210,6 +221,28 @@ class ApiSpecificationExportServiceMergeTest {
         mergeAsyncApiSpec.invoke(service, base, other);
 
         assertTrue(base.at("/components/schemas").has("A"));
+    }
+
+    @Test
+    void exportReportsAnImplementedOperationWithoutADefinition() {
+        String operationId = "get-order";
+        String triggerType = getHttpTriggerTypeName();
+        ChainElement trigger = ChainElement.builder()
+                .chain(Chain.builder().name("Orders").build())
+                .type(triggerType)
+                .properties(Map.of(HTTP_METHOD_RESTRICT, "GET", MODEL_ID, "orders",
+                        OPERATION_ID, operationId, OPERATION_PATH, "/orders"))
+                .build();
+        ElementRepository elements = mock(ElementRepository.class);
+        when(elements.findAllDeployedElementsByTypes(List.of(triggerType))).thenReturn(List.of(trigger));
+        OperationService operations = mock(OperationService.class);
+        when(operations.getSpecification(operationId)).thenReturn(null);
+        var exportService = new ApiSpecificationExportService("/cip-routes", elements, operations, systemModelService);
+
+        var error = assertThrows(ApiSpecificationExportException.class, () -> exportService.exportApiSpecification(
+                List.of(), List.of(), List.of(), List.of(), false, ApiSpecificationType.OpenAPI, ApiSpecificationFormat.YAML
+        ));
+        assertTrue(error.getMessage().contains(operationId));
     }
 
     @Test

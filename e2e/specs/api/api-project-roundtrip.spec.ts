@@ -1480,21 +1480,15 @@ components:
         });
       });
       await test.step("Read the operation and its resolved parameter and response", async () => {
+        const parameters = [
+          { name: "status", in: "query", schema: { type: "string" } },
+          { name: "limit", in: "query", schema: { type: "integer", maximum: 10 } },
+          { name: "region", in: "query", schema: { type: "string" } },
+        ];
         expect(await catalog.operationInfo(operationId)).toMatchObject({
           id: operationId,
-          specification: {
-            parameters: [
-              { name: "status", in: "query", schema: { type: "string" } },
-              { name: "limit", in: "query", schema: { type: "integer", maximum: 10 } },
-              { name: "region", in: "query", schema: { type: "string" } },
-            ],
-          },
-          requestSchema: {
-            parameters: [
-              { name: "status", in: "query", schema: { type: "string" } },
-              { name: "limit", in: "query", schema: { type: "integer", maximum: 10 } },
-            ],
-          },
+          specification: { parameters },
+          requestSchema: { parameters },
           responseSchemas: { "200": { "application/json": { type: "string" } } },
         });
       });

@@ -402,32 +402,44 @@ describe("AddSpecificationModal", () => {
     );
   });
 
-  it("should report a failed file import and let the user retry", async () => {
-    renderModal(
-      "catalog",
-      {},
+  it.each([
+    [
+      "upload",
       {
         importSpecification: jest
           .fn()
           .mockRejectedValue(new Error("import down")),
       },
-    );
+    ],
+    [
+      "processing",
+      {
+        getImportSpecificationResult: jest
+          .fn()
+          .mockResolvedValue(doneImport({ errorMessage: "import down" })),
+      },
+    ],
+  ])(
+    "should let the user retry after a file import fails during %s",
+    async (_phase, overrides) => {
+      renderModal("catalog", {}, overrides);
 
-    await screen.findByText(/Supported file types:/);
-    fireEvent.change(fileInput(), {
-      target: { files: [new File(["a"], "a.yaml")] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await screen.findByText(/Supported file types:/);
+      fireEvent.change(fileInput(), {
+        target: { files: [new File(["a"], "a.yaml")] },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() =>
-      expect(mockRequestFailed).toHaveBeenCalledWith(
-        "import down",
-        expect.any(Error),
-      ),
-    );
-    expect(mockCloseContainingModal).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
-  });
+      await waitFor(() =>
+        expect(mockRequestFailed).toHaveBeenCalledWith(
+          "import down",
+          expect.any(Error),
+        ),
+      );
+      expect(mockCloseContainingModal).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    },
+  );
 
   it("should name a group after the chosen file and import it under an edited name", async () => {
     renderModal("catalog", { groupMode: true });

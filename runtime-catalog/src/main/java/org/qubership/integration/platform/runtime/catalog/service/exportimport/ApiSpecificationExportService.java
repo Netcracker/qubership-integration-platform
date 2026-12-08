@@ -483,6 +483,9 @@ public class ApiSpecificationExportService {
         String modelId = getImplementedServiceTriggerSpecificationId(element);
         String operationId = getImplementedServiceTriggerOperationId(element);
         String operationSpecificationText = operationService.getSpecification(operationId);
+        if (operationSpecificationText == null) {
+            throw new ApiSpecificationExportException("Missing API definition for operation '" + operationId + "'");
+        }
         ApiSpecificationFormat format = guessFormat(operationSpecificationText);
         ObjectMapper mapper = getSpecificationMapper(format);
         try {
