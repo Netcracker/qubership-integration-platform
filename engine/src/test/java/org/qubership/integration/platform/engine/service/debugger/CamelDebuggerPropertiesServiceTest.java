@@ -1,19 +1,18 @@
 package org.qubership.integration.platform.engine.service.debugger;
 
-import org.apache.commons.lang3.tuple.Pair;
+import org.apache.camel.Exchange;
+import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.qubership.integration.platform.engine.consul.ConsulService;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
-
-import java.util.Map;
+import org.qubership.integration.platform.engine.service.runtimecfg.ChainRuntimeConfigurationService;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class CamelDebuggerPropertiesServiceTest {
@@ -21,51 +20,33 @@ class CamelDebuggerPropertiesServiceTest {
     private static final String CHAIN_ID = "chain";
     private static final String DEPLOYMENT_ID = "deployment";
 
-    private final ConsulService consul = mock(ConsulService.class);
-    private final CamelDebuggerPropertiesService service = new CamelDebuggerPropertiesService(consul);
+    private final ChainRuntimeConfigurationService runtimeConfigurationService = mock(ChainRuntimeConfigurationService.class);
+    private final CamelDebuggerPropertiesService service = new CamelDebuggerPropertiesService(runtimeConfigurationService);
 
     @BeforeEach
     void registerDeployment() {
-        service.mergeWithRuntimeProperties(CamelDebuggerProperties.builder()
+        service.putDeployProperties(CamelDebuggerProperties.builder()
             .deploymentInfo(DeploymentInfo.builder().chainId(CHAIN_ID).deploymentId(DEPLOYMENT_ID).build())
             .build());
     }
 
     @Test
-    void discardsWatchSnapshotWhenDeploymentRefreshedTheCache() {
-        DeploymentRuntimeProperties deployed = properties(SessionsLoggingLevel.DEBUG);
-        DeploymentRuntimeProperties later = properties(SessionsLoggingLevel.INFO);
-        when(consul.readChainRuntimeConfig()).thenReturn(Map.of(CHAIN_ID, deployed));
-        when(consul.waitForChainRuntimeConfig())
-            .thenAnswer(invocation -> {
-                service.refreshRuntimePropertiesForDeployment();
-                return Pair.of(true, Map.of(CHAIN_ID, properties(SessionsLoggingLevel.OFF)));
-            })
-            .thenReturn(Pair.of(true, Map.of(CHAIN_ID, later)));
+    void keepsTheOriginalConfigurationOnAnInFlightExchange() {
+        ChainRuntimeConfiguration original = ChainRuntimeConfiguration.builder()
+            .sessionsLoggingLevel(SessionsLoggingLevel.DEBUG)
+            .build();
+        ChainRuntimeConfiguration updated = ChainRuntimeConfiguration.builder()
+            .sessionsLoggingLevel(SessionsLoggingLevel.INFO)
+            .build();
+        DefaultCamelContext context = new DefaultCamelContext();
+        Exchange inFlight = new DefaultExchange(context);
+        Exchange newExchange = new DefaultExchange(context);
 
-        service.watchRuntimeProperties();
+        when(runtimeConfigurationService.getEffectiveRuntimeConfiguration(CHAIN_ID)).thenReturn(original);
+        assertSame(original, service.getProperties(inFlight, DEPLOYMENT_ID).getRuntimeProperties(inFlight));
 
-        assertSame(deployed, service.getActualProperties(DEPLOYMENT_ID).getActualRuntimeProperties());
-        verify(consul).rollbackChainsRuntimeConfigLastIndex();
-
-        service.watchRuntimeProperties();
-
-        assertSame(later, service.getActualProperties(DEPLOYMENT_ID).getActualRuntimeProperties());
-    }
-
-    @Test
-    void keepsCachedSettingsWhenDeploymentRefreshFails() {
-        DeploymentRuntimeProperties cached = properties(SessionsLoggingLevel.DEBUG);
-        when(consul.waitForChainRuntimeConfig()).thenReturn(Pair.of(true, Map.of(CHAIN_ID, cached)));
-        when(consul.readChainRuntimeConfig()).thenThrow(new IllegalStateException("Consul unavailable"));
-        service.watchRuntimeProperties();
-
-        service.refreshRuntimePropertiesForDeployment();
-
-        assertSame(cached, service.getActualProperties(DEPLOYMENT_ID).getActualRuntimeProperties());
-    }
-
-    private static DeploymentRuntimeProperties properties(SessionsLoggingLevel level) {
-        return DeploymentRuntimeProperties.builder().sessionsLoggingLevel(level).build();
+        when(runtimeConfigurationService.getEffectiveRuntimeConfiguration(CHAIN_ID)).thenReturn(updated);
+        assertSame(updated, service.getProperties(newExchange, DEPLOYMENT_ID).getRuntimeProperties(newExchange));
+        assertSame(original, service.getProperties(inFlight, DEPLOYMENT_ID).getRuntimeProperties(inFlight));
     }
 }

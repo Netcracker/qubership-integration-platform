@@ -38,10 +38,8 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.logging.ElementRetryProperties;
-import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
-import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
+import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.*;
 import org.qubership.integration.platform.engine.model.sessionsreporting.EventSourceType;
 import org.qubership.integration.platform.engine.persistence.shared.entity.Checkpoint;
 import org.qubership.integration.platform.engine.persistence.shared.entity.SessionInfo;
@@ -55,6 +53,7 @@ import org.qubership.integration.platform.engine.service.debugger.tracing.Tracin
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.MaskedFieldUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.util.IdentifierUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.ConfigurableBeanFactory;
@@ -65,6 +64,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
 import static java.util.Objects.nonNull;
@@ -89,6 +89,8 @@ public class CamelDebugger extends DefaultDebugger {
     private final CamelExchangeContextPropagation exchangeContextPropagation;
     private final BlueGreenStateService blueGreenStateService;
     private final JsonSessionStepCoordinator jsonSessionStepCoordinator;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
+
     @Setter
     @Getter
     private String deploymentId;
@@ -107,7 +109,8 @@ public class CamelDebugger extends DefaultDebugger {
             CamelDebuggerPropertiesService propertiesService,
             CamelExchangeContextPropagation exchangeContextPropagation,
             BlueGreenStateService blueGreenStateService,
-            JsonSessionStepCoordinator jsonSessionStepCoordinator
+            JsonSessionStepCoordinator jsonSessionStepCoordinator,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService
     ) {
         this.serverConfiguration = serverConfiguration;
         this.tracingService = tracingService;
@@ -122,6 +125,7 @@ public class CamelDebugger extends DefaultDebugger {
         this.exchangeContextPropagation = exchangeContextPropagation;
         this.blueGreenStateService = blueGreenStateService;
         this.jsonSessionStepCoordinator = jsonSessionStepCoordinator;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
     }
 
     @Override
@@ -430,7 +434,11 @@ public class CamelDebugger extends DefaultDebugger {
         variablesService.injectVariablesToExchangeProperties(exchange.getProperties());
         exchangeStarted(exchange, dbgProperties);
         // Propagate masked fields if not already present
-        MaskedFieldUtils.addMaskedFields(exchange, dbgProperties.getMaskedFields());
+        MaskedFieldUtils.addMaskedFields(exchange, Optional.ofNullable(dbgProperties.getRuntimeProperties(exchange))
+            .map(ChainRuntimeConfiguration::getMaskedFields)
+            .orElse(Collections.emptySet()).stream()
+            .map(MaskedField::getName)
+            .collect(Collectors.toSet()));
         if (tracingService.isTracingEnabled()) {
             // tracing context doesn't present at this point,
             // only store custom tags to camel property
@@ -877,8 +885,12 @@ public class CamelDebugger extends DefaultDebugger {
         return propertiesService.getProperties(exchange, deploymentId);
     }
 
-    public CamelDebuggerProperties getRelatedProperties() {
-        return propertiesService.getActualProperties(deploymentId);
+    public ChainRuntimeConfiguration getActualRuntimeProperties() {
+        return Optional.ofNullable(propertiesService.getActualProperties(deploymentId))
+            .map(CamelDebuggerProperties::getDeploymentInfo)
+            .map(DeploymentInfo::getChainId)
+            .map(chainRuntimeConfigurationService::getEffectiveRuntimeConfiguration)
+            .orElse(null);
     }
 
     private void setFailedElementId(Exchange exchange, Map<String, String> elementProperties) {

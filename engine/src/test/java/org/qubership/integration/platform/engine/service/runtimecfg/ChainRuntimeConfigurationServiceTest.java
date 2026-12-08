@@ -1,0 +1,82 @@
+package org.qubership.integration.platform.engine.service.runtimecfg;
+
+import org.apache.commons.lang3.tuple.Pair;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.engine.configuration.MapperConfiguration;
+import org.qubership.integration.platform.engine.configuration.consul.ConsulKeysProperties;
+import org.qubership.integration.platform.engine.consul.ConsulClient;
+import org.qubership.integration.platform.engine.consul.KVNotFoundException;
+import org.qubership.integration.platform.engine.model.consul.KeyResponse;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
+import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class ChainRuntimeConfigurationServiceTest {
+    private static final String SETTINGS_KEY = "/config/test/cip-engine-configurations/runtime-configurations/chains";
+    private static final String CHAIN_ID = "chain";
+
+    private final ConsulClient client = mock(ConsulClient.class);
+    private ChainRuntimeConfigurationService service;
+
+    @BeforeEach
+    void setUp() {
+        ConsulKeysProperties keys = new ConsulKeysProperties();
+        keys.setPrefix("/config/test");
+        keys.setEngineConfigRoot("/cip-engine-configurations");
+        keys.setRuntimeConfigurations("/runtime-configurations");
+        keys.setChains("/chains");
+        service = new ChainRuntimeConfigurationService(client, new MapperConfiguration().objectMapper(),
+            keys, new ChainRuntimeConfigurationCombiner());
+    }
+
+    @Test
+    void combinesConsulDefaultsAndChainSettings() {
+        KeyResponse defaults = settings("default-settings", """
+            {"sessionsLoggingLevel":"INFO","logLoggingLevel":"WARN"}
+            """);
+        KeyResponse chain = settings(CHAIN_ID, """
+            {"sessionsLoggingLevel":"DEBUG","maskedFields":[{"name":"customerToken"}]}
+            """);
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(defaults, chain)));
+
+        service.updateRuntimeConfigurationCache();
+
+        ChainRuntimeConfiguration effective = service.getEffectiveRuntimeConfiguration(CHAIN_ID);
+        assertEquals(SessionsLoggingLevel.DEBUG, effective.getSessionsLoggingLevel());
+        assertEquals(LogLoggingLevel.WARN, effective.getLogLoggingLevel());
+        assertEquals(List.of(new MaskedField("customerToken")), List.copyOf(effective.getMaskedFields()));
+        assertEquals(SessionsLoggingLevel.INFO, service.getEffectiveRuntimeConfiguration("another-chain").getSessionsLoggingLevel());
+    }
+
+    @Test
+    void fallsBackToBuiltInSettingsWhenConsulHasNoRuntimeConfiguration() {
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenThrow(new KVNotFoundException());
+
+        service.updateRuntimeConfigurationCache();
+
+        ChainRuntimeConfiguration effective = service.getEffectiveRuntimeConfiguration(CHAIN_ID);
+        assertEquals(SessionsLoggingLevel.OFF, effective.getSessionsLoggingLevel());
+        assertEquals(LogLoggingLevel.ERROR, effective.getLogLoggingLevel());
+        assertTrue(effective.getMaskedFields().isEmpty());
+    }
+
+    private static KeyResponse settings(String key, String json) {
+        return KeyResponse.builder()
+            .key(SETTINGS_KEY + "/" + key)
+            .value(Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8)))
+            .build();
+    }
+}

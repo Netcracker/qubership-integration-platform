@@ -18,8 +18,8 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.ElementRetryProperties;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
@@ -242,7 +242,7 @@ class ChainLoggerTest {
     @Test
     void shouldLogExchangeFinished() {
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
@@ -264,7 +264,7 @@ class ChainLoggerTest {
         when(exchange.getMessage()).thenReturn(message);
 
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
@@ -287,7 +287,7 @@ class ChainLoggerTest {
         when(exchange.getMessage()).thenReturn(message);
 
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
@@ -334,7 +334,7 @@ class ChainLoggerTest {
     void shouldLogMessageWhenLogBeforeProcessOnSchedulerElement() {
         Exchange exchange = mock(Exchange.class);
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
         when(runtimeProperties.getLogPayload()).thenReturn(null);
@@ -351,7 +351,7 @@ class ChainLoggerTest {
     void shouldLogExchangeWhenLogBeforeProcessOnTriggerElement() {
         Exchange exchange = mock(Exchange.class);
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
         when(runtimeProperties.getLogPayload())
@@ -373,7 +373,7 @@ class ChainLoggerTest {
         when(exchange.getMessage()).thenReturn(message);
         when(message.getHeader(Headers.HTTP_URI, String.class)).thenReturn("http://example.com");
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
         when(runtimeProperties.getLogPayload())
@@ -400,7 +400,7 @@ class ChainLoggerTest {
         when(exchange.getMessage()).thenReturn(message);
         when(message.getHeader(Headers.HTTP_URI, String.class)).thenReturn("http://example.com");
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
         when(runtimeProperties.getLogPayload())
@@ -423,7 +423,7 @@ class ChainLoggerTest {
         Exchange exchange = mock(Exchange.class);
         when(exchange.getException()).thenReturn(new RuntimeException("Kafka error"));
         CamelDebuggerProperties dbgProperties = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(dbgProperties.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
         DeploymentInfo deploymentInfo = DeploymentInfo.builder()
                 .chainId("chain-1").chainName("Test Chain").build();

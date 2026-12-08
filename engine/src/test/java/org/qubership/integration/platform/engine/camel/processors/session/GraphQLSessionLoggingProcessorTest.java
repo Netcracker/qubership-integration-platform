@@ -18,7 +18,7 @@ import org.qubership.integration.platform.engine.camel.components.graphql.Graphq
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomEndpoint;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -222,7 +222,7 @@ class GraphQLSessionLoggingProcessorTest {
         camelContext.setDebugger(camelDebugger);
         exchange.setProperty(CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED, sessionShouldBeLogged);
 
-        DeploymentRuntimeProperties runtimeProperties = DeploymentRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(logLevel)
                 .sessionsLoggingLevel(sessionLevel)
                 .logPayload(logPayload)

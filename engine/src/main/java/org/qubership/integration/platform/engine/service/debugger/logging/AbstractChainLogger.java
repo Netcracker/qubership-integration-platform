@@ -17,7 +17,7 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.ElementRetryProperties;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
@@ -183,7 +183,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                     beforeElementProperties == null ? null
                             : beforeElementProperties.get(ChainProperties.ELEMENT_TYPE));
 
-            DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
+            ChainRuntimeConfiguration runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
             if (runtimeProperties.getLogPayload() != null) {
                 Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
                 headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging
@@ -239,7 +239,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                     afterElementProperties == null ? null
                             : afterElementProperties.get(ChainProperties.ELEMENT_TYPE));
 
-            DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
+            ChainRuntimeConfiguration runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
             if (runtimeProperties.getLogPayload() != null) {
                 Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
                 headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging

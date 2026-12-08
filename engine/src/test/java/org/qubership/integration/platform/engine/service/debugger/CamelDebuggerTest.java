@@ -24,9 +24,10 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.persistence.shared.entity.SessionInfo;
@@ -41,6 +42,7 @@ import org.qubership.integration.platform.engine.service.debugger.sessions.Sessi
 import org.qubership.integration.platform.engine.service.debugger.sessions.SessionsService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.util.CheckpointUtils;
 
 import java.util.Deque;
@@ -95,6 +97,8 @@ class CamelDebuggerTest {
     @Mock
     private CamelDebuggerPropertiesService propertiesService;
     @Mock
+    private ChainRuntimeConfigurationService chainRuntimeConfigurationService;
+    @Mock
     private CamelExchangeContextPropagation exchangeContextPropagation;
     @Mock
     private BlueGreenStateService blueGreenStateService;
@@ -105,7 +109,7 @@ class CamelDebuggerTest {
 
     private CamelDebugger debugger;
     private CamelDebuggerProperties dbgProperties;
-    private DeploymentRuntimeProperties runtimeProperties;
+    private ChainRuntimeConfiguration runtimeProperties;
 
     @BeforeEach
     void setUp() {
@@ -124,15 +128,15 @@ class CamelDebuggerTest {
                 propertiesService,
                 exchangeContextPropagation,
                 blueGreenStateService,
-                jsonSessionStepCoordinator);
+                jsonSessionStepCoordinator,
+                chainRuntimeConfigurationService);
         debugger.setDeploymentId(DEPLOYMENT_ID);
 
         dbgProperties = mock(CamelDebuggerProperties.class);
-        runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        runtimeProperties = mock(ChainRuntimeConfiguration.class);
 
         lenient().when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
         lenient().when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
-        lenient().when(dbgProperties.getMaskedFields()).thenReturn(java.util.Collections.emptySet());
         lenient().when(dbgProperties.getDeploymentInfo()).thenReturn(
                 DeploymentInfo.builder().deploymentId(DEPLOYMENT_ID).chainId("chain-1")
                         .chainName("chain").containsCheckpointElements(false).build());
@@ -167,6 +171,7 @@ class CamelDebuggerTest {
     @Test
     void onEventExchangeCreatedShouldInitializeSession() {
         Exchange exchange = createExchange();
+        when(runtimeProperties.getMaskedFields()).thenReturn(Set.of(new MaskedField("customerToken")));
         Session session = mock(Session.class);
         lenient().when(sessionsService.startSession(any(), any(), anyString(), any(), anyString(), anyString(),
                 anyString())).thenReturn(session);
@@ -178,6 +183,7 @@ class CamelDebuggerTest {
             debugger.onEvent(exchange, event);
 
             assertNotNull(exchange.getProperty(Properties.SESSION_ID));
+            assertEquals(Set.of("customerToken"), exchange.getProperty(Properties.MASKED_FIELDS_PROPERTY));
             verify(sessionsService).startSession(any(), any(), anyString(), any(), anyString(), anyString(),
                     anyString());
         }
