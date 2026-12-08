@@ -82,6 +82,18 @@ class ContextCustomizerTest {
     }
 
     @Test
+    void shouldInstallQipCircuitBreakerProcessorFactoryBeforeRoutesStart() throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
+
+            context.start();
+
+            assertInstanceOf(CustomCircuitBreakerProcessorFactory.class,
+                    org.apache.camel.support.PluginHelper.getProcessorFactory(context));
+        }
+    }
+
+    @Test
     void shouldRegisterChannelRequestIdSendInterceptor() {
         contextCustomizer.configure(camelContext);
 
