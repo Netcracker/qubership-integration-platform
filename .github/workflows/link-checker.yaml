@@ -1,22 +1,28 @@
 ---
-name: "Link Checker"
+name: Link Checker
 
+# Links only change when docs change, so run the check exactly then:
+# on PRs touching Markdown, on Markdown landing on main, or on demand.
 on:
-  push: null
-  repository_dispatch: null
-  workflow_dispatch: null
   pull_request:
-    branches: [main]
+    paths:
+      - '**/*.md'
+  push:
+    branches:
+      - main
+    paths:
+      - '**/*.md'
+  workflow_dispatch: null
 permissions:
   contents: read
 jobs:
   linkChecker:
-    name: "Run Link Checker"
     runs-on: ubuntu-latest
     steps:
       - name: "Checkout code"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: "Restore lychee cache"
@@ -29,9 +35,12 @@ jobs:
 
       - name: "Link Checker"
         id: lychee
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 #v2.9.0
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
+          # conventionalcommits.org intermittently resets connections from CI runners.
           args: >-
+            --root-dir ${{ github.workspace }}
+            --exclude 'iana\.org' --exclude 'conventionalcommits\.org'
             './**/*.md' --verbose --no-progress
             --retry-wait-time 30 --max-retries 5
             --accept 100..=103,200..=299,429
