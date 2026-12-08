@@ -113,9 +113,9 @@ It shall be also noted that [Retry Session from the Middle] functionality will c
 
 List of technical headers is available in the [article](https://github.com/Netcracker/qubership-core-java-libs/tree/main/core-context-propagation#framework-contexts).
 
-The engine records the incoming `X-Channel-Request-Id` in chain logs as
-`x_channel_request_id`. Outbound context propagation for this header is off by default.
-While outbound propagation is off, chain elements can still read the incoming header.
+Chain elements can read the incoming `X-Channel-Request-Id` with outbound propagation on
+or off. The engine records it in chain logs as `x_channel_request_id`.
+Outbound context propagation for this header is off by default.
 To enable outbound propagation, set the property for your engine to
 `X-Channel-Request-Id` and enable **Propagate context** in the sender.
 

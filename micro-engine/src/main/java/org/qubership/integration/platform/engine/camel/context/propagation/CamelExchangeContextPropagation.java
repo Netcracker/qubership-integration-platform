@@ -66,7 +66,8 @@ public class CamelExchangeContextPropagation {
         Set<String> downstreamHeaders = ContextManager.executeWithContext(
             getContextForHeaders(new CamelExchangeRequestContextData(exchangeHeaders)),
                 contextPropsProvider::getDownstreamHeaders);
-        exchangeHeaders.entrySet().removeIf(entry -> downstreamHeaders.contains(entry.getKey()));
+        exchangeHeaders.entrySet().removeIf(entry -> !X_CHANNEL_REQUEST_ID.equalsIgnoreCase(entry.getKey())
+                && downstreamHeaders.contains(entry.getKey()));
     }
 
     public void clear() {

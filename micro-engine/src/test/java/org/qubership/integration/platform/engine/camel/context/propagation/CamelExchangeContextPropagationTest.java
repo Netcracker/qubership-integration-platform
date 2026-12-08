@@ -307,7 +307,7 @@ class CamelExchangeContextPropagationTest {
     }
 
     @Test
-    void shouldRemoveDownstreamContextHeadersFromExchangeHeaders() {
+    void shouldKeepChannelIdWhenRemovingDownstreamContextHeaders() {
         Map<String, Object> exchangeHeaders = new LinkedHashMap<>();
         exchangeHeaders.put("X-Request-Id", "0350d916-60f2-4a5f-a7de-2eb154468643");
         exchangeHeaders.put("X-Tenant", "default-tenant");
@@ -316,7 +316,8 @@ class CamelExchangeContextPropagationTest {
 
         Set<String> downstreamHeaders = CaseInsensitiveNameSet.construct(Set.of(
             "x-request-id",
-            "x-tenant"
+            "x-tenant",
+            "X-Channel-Request-Id"
         ));
 
         when(contextPropsProvider.getDownstreamHeaders()).thenReturn(downstreamHeaders);

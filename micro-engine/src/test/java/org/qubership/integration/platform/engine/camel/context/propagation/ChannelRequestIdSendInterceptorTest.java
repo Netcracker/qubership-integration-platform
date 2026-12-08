@@ -16,6 +16,8 @@ import org.apache.camel.model.ToDynamicDefinition;
 import org.apache.camel.support.DefaultMessage;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
@@ -42,35 +44,62 @@ class ChannelRequestIdSendInterceptorTest {
     private static final String CHANNEL_REQUEST_ID = "channel-123";
     private final ChannelRequestIdSendInterceptor interceptor = new ChannelRequestIdSendInterceptor();
 
-    @Test
-    void shouldKeepRestrictedHeaderVisibleBeforeAndAfterExternalSend() throws Exception {
+    @ParameterizedTest
+    @CsvSource({
+        "true, , , caller-channel-id",
+        "true, , response-channel-id, caller-channel-id",
+        "false, , , caller-channel-id",
+        "false, sender-channel-id, , caller-channel-id",
+        "false, sender-channel-id, sender-channel-id, caller-channel-id",
+        "false, -, ,"
+    })
+    void shouldKeepChannelIdVisibleWhenSenderFiltersRequestHeaders(
+            boolean restricted, String preparedId, String responseId, String incomingId) throws Exception {
         AtomicReference<Headers> sentHeaders = new AtomicReference<>();
+        String expectedAfterSend = responseId == null ? incomingId : responseId;
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", request -> {
             sentHeaders.set(request.getRequestHeaders());
+            if (responseId != null) {
+                request.getResponseHeaders().set("x-channel-request-id", responseId);
+            }
             request.sendResponseHeaders(204, -1);
             request.close();
         });
         server.start();
         try (DefaultCamelContext context = new DefaultCamelContext();
              MockedStatic<HeaderPropagationConfiguration> config = mockStatic(HeaderPropagationConfiguration.class)) {
-            config.when(() -> HeaderPropagationConfiguration.isRestricted(X_CHANNEL_REQUEST_ID)).thenReturn(true);
+            config.when(() -> HeaderPropagationConfiguration.isRestricted(X_CHANNEL_REQUEST_ID)).thenReturn(restricted);
             context.getCamelContextExtension().addInterceptStrategy(interceptor);
             context.addRoutes(new RouteBuilder() {
                 @Override
                 public void configure() {
                     from("direct:start")
-                            .process(exchange -> assertEquals(CHANNEL_REQUEST_ID, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID)))
+                            .process(exchange -> assertEquals(incomingId, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID)))
+                            .process(exchange -> {
+                                if (preparedId != null) {
+                                    ChannelRequestIdSendInterceptor.prepare(exchange, preparedId);
+                                }
+                            })
                             .toD("http://127.0.0.1:" + server.getAddress().getPort() + "/${body}")
-                            .process(exchange -> assertEquals(CHANNEL_REQUEST_ID, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID)));
+                            .process(exchange -> {
+                                assertEquals(expectedAfterSend, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID));
+                                assertEquals(expectedAfterSend != null, exchange.getMessage().getHeaders().containsKey(X_CHANNEL_REQUEST_ID));
+                            });
                 }
             });
             context.start();
 
             try (var producer = context.createProducerTemplate()) {
-                producer.requestBodyAndHeader("direct:start", "sender", "x-channel-request-id", CHANNEL_REQUEST_ID);
+                Exchange result = producer.request("direct:start", exchange -> {
+                    exchange.getMessage().setBody("sender");
+                    if (incomingId != null) {
+                        exchange.getMessage().setHeader("x-channel-request-id", incomingId);
+                    }
+                });
+                assertNull(result.getException());
             }
-            assertNull(sentHeaders.get().getFirst(X_CHANNEL_REQUEST_ID));
+            assertEquals(preparedId, sentHeaders.get().getFirst(X_CHANNEL_REQUEST_ID));
         } finally {
             server.stop(0);
         }
@@ -127,21 +156,33 @@ class ChannelRequestIdSendInterceptorTest {
     }
 
     @Test
-    void shouldPassThroughEnabledChannelIdAtExternalSend() {
+    void shouldReusePreparedChannelIdWhenSameSenderRetries() {
         Exchange exchange = exchangeWithChannelId();
         AsyncCallback completion = mock(AsyncCallback.class);
         AsyncProcessor target = mock(AsyncProcessor.class);
-        when(target.process(exchange, completion)).thenAnswer(invocation -> {
-            assertEquals(CHANNEL_REQUEST_ID, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID));
+        String preparedId = "serialized-channel-id";
+        when(target.process(eq(exchange), any(AsyncCallback.class))).thenAnswer(invocation -> {
+            assertEquals(preparedId, exchange.getMessage().removeHeader(X_CHANNEL_REQUEST_ID));
+            invocation.<AsyncCallback>getArgument(1).done(true);
+            return true;
+        });
+        AsyncProcessor otherTarget = mock(AsyncProcessor.class);
+        when(otherTarget.process(eq(exchange), any(AsyncCallback.class))).thenAnswer(invocation -> {
+            assertNull(exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID));
+            invocation.<AsyncCallback>getArgument(1).done(true);
             return true;
         });
 
         try (MockedStatic<HeaderPropagationConfiguration> config = mockStatic(HeaderPropagationConfiguration.class)) {
             config.when(() -> HeaderPropagationConfiguration.isRestricted(X_CHANNEL_REQUEST_ID)).thenReturn(false);
-            wrap(new ToDefinition("https:sender"), target).process(exchange, completion);
+            ChannelRequestIdSendInterceptor.prepare(exchange, preparedId);
+            AsyncProcessor sender = wrap(new ToDefinition("https:sender"), target);
+            sender.process(exchange, completion);
+            sender.process(exchange, completion);
+            wrap(new ToDefinition("https:next-sender"), otherTarget).process(exchange, completion);
         }
 
-        verify(target).process(exchange, completion);
+        assertEquals(CHANNEL_REQUEST_ID, exchange.getMessage().getHeader(X_CHANNEL_REQUEST_ID));
     }
 
     @Test

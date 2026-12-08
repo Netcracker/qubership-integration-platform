@@ -5,6 +5,7 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.http.HttpHeaders;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeContextPropagation;
+import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +26,7 @@ public class ContextRestoreProcessor implements Processor {
 
     @Override
     public void process(Exchange exchange) throws Exception {
+        ChannelRequestIdSendInterceptor.clear(exchange);
         Map<String, Object> exchangeHeaders = exchange.getMessage().getHeaders();
         Map<String, Object> contextSnapshot = (Map<String, Object>) exchange.getProperty(REQUEST_CONTEXT_PROPAGATION_SNAPSHOT);
         if (contextSnapshot != null) {
