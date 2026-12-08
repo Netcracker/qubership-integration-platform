@@ -1,6 +1,5 @@
 package org.qubership.integration.platform.ai.a2a.transport;
 
-import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import io.quarkus.test.InjectMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.TestProfile;
+import org.qubership.integration.platform.ai.compiler.artifact.TestArtifactBlobStoreProducer;
 import io.restassured.http.ContentType;
 import io.smallrye.mutiny.Multi;
 import jakarta.inject.Inject;
@@ -43,12 +44,14 @@ import org.qubership.integration.platform.ai.productpipeline.create.facade.Creat
 import org.qubership.integration.platform.ai.productpipeline.create.facade.CreateChainPublicArtifactTypes;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.ImplementationBlockedRecovery;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.StartCreateChainCommand;
+import org.qubership.integration.platform.ai.productpipeline.create.UnsupportedCreateRunBindingException;
 
 /**
  * Protocol-level exact approval coverage: pending-action advertisement, success, rejection matrix,
  * free-form bypass denial, and implementation-blocked recovery.
  */
 @QuarkusTest
+@TestProfile(TestArtifactBlobStoreProducer.Profile.class)
 class A2aApprovalTest {
 
   private static final String EXPECTED_TYPE = CreateChainPublicArtifactTypes.INTEGRATION_DESIGN;
@@ -191,7 +194,7 @@ class A2aApprovalTest {
     String taskId = createWaitingTask();
 
     Map<?, ?> body =
-        given()
+        A2aTestAuth.givenAuthorized()
             .urlEncodingEnabled(false)
             .header("A2A-Version", "1.0")
             .when()
@@ -220,7 +223,7 @@ class A2aApprovalTest {
     String taskId = createWaitingTask();
     approveOutcome.set(null);
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -238,12 +241,26 @@ class A2aApprovalTest {
   }
 
   @Test
+  void retiredBindingApprovalReturnsCutoverIdentifier() {
+    String taskId = createWaitingTask();
+    org.mockito.Mockito.doThrow(new UnsupportedCreateRunBindingException())
+        .when(facade).ensureSupportedBinding(taskId);
+
+    var response = post(approveBody(taskId, EXPECTED_TYPE, EXPECTED_HASH, EXPECTED_REVISION));
+
+    assertEquals(400, response.statusCode());
+    assertTrue(response.asString().contains(UnsupportedCreateRunBindingException.ERROR_ID),
+        response.asString());
+    assertEquals(0, approveCalls.get());
+  }
+
+  @Test
   void duplicateApprovalLeavesTaskUnchanged() {
     String taskId = createWaitingTask();
     approveOutcome.set(new ApproveCreateChainOutcome.DuplicateApproval());
     A2aPersistedTask before = taskRepository.findByTaskId(taskId).orElseThrow();
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -274,7 +291,7 @@ class A2aApprovalTest {
             null,
             ""));
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -295,7 +312,7 @@ class A2aApprovalTest {
     A2aPersistedTask before = taskRepository.findByTaskId(taskId).orElseThrow();
     CreateChainExecutionSnapshot beforeSnap = snapshot.get();
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -325,7 +342,7 @@ class A2aApprovalTest {
     A2aPersistedTask before = taskRepository.findByTaskId(taskId).orElseThrow();
 
     String status =
-        given()
+        A2aTestAuth.givenAuthorized()
             .urlEncodingEnabled(false)
             .header("A2A-Version", "1.0")
             .contentType(ContentType.JSON)
@@ -354,7 +371,7 @@ class A2aApprovalTest {
   void approvalTokenTextApprovesWhenExtensionIsNotActivated() {
     String taskId = createWaitingTask();
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -372,7 +389,7 @@ class A2aApprovalTest {
   void approvalTokenTextIsRefusedWhenExtensionIsActivated() {
     String taskId = createWaitingTask();
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .header("A2A-Extensions", A2aProtocolConstants.EXACT_APPROVAL_EXTENSION_URI)
@@ -393,7 +410,7 @@ class A2aApprovalTest {
     String taskId = createWaitingTask();
 
     String status =
-        given()
+        A2aTestAuth.givenAuthorized()
             .urlEncodingEnabled(false)
             .header("A2A-Version", "1.0")
             .contentType(ContentType.JSON)
@@ -410,11 +427,31 @@ class A2aApprovalTest {
   }
 
   @Test
+  void retiredBindingRejectsFreeTextAndCompletedReplay() {
+    String taskId = createWaitingTask();
+    String body = textBody(taskId, "still thinking");
+    var first = post(body);
+    assertEquals(200, first.statusCode(), first.asString());
+
+    org.mockito.Mockito.doThrow(new UnsupportedCreateRunBindingException())
+        .when(facade).ensureSupportedBinding(taskId);
+    var replay = post(body);
+    assertEquals(400, replay.statusCode(), replay.asString());
+    assertTrue(replay.asString().contains(UnsupportedCreateRunBindingException.ERROR_ID), replay.asString());
+    var continuation = post(textBody(taskId, "a different continuation"));
+    assertEquals(400, continuation.statusCode(), continuation.asString());
+    assertTrue(continuation.asString().contains(UnsupportedCreateRunBindingException.ERROR_ID),
+        continuation.asString());
+    assertEquals(0, approveCalls.get());
+    assertEquals(0, continueCalls.get());
+  }
+
+  @Test
   void publicImplementActionIsRejectedWithoutStateChange() {
     String taskId = createWaitingTask();
     A2aPersistedTask before = taskRepository.findByTaskId(taskId).orElseThrow();
 
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -441,7 +478,7 @@ class A2aApprovalTest {
                 7L)));
 
     Map<?, ?> pending =
-        given()
+        A2aTestAuth.givenAuthorized()
             .urlEncodingEnabled(false)
             .header("A2A-Version", "1.0")
             .contentType(ContentType.JSON)
@@ -478,7 +515,7 @@ class A2aApprovalTest {
             ""));
     // Re-seed persisted task pending through a no-op continue is awkward; set outcome for next
     // approve attempt against clarify pending.
-    given()
+    A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -512,7 +549,7 @@ class A2aApprovalTest {
   }
 
   private String createWaitingTask() {
-    return given()
+    return A2aTestAuth.givenAuthorized()
         .urlEncodingEnabled(false)
         .header("A2A-Version", "1.0")
         .contentType(ContentType.JSON)
@@ -546,11 +583,11 @@ class A2aApprovalTest {
         : approveBody(taskId, EXPECTED_TYPE, EXPECTED_HASH, EXPECTED_REVISION);
     try {
       if ("interrupted".equals(delivery)) { crashGate.arm(A2aDispatchCrashGate.Point.AFTER_FIRST_PERSIST); }
-      var first = given().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
+      var first = A2aTestAuth.givenAuthorized().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
           .body(body).post(URI.create("/message:send"));
       assertEquals("interrupted".equals(delivery) ? 500 : 200, first.statusCode(), first.asString());
     } finally { crashGate.clear(); }
-    var replay = given().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
+    var replay = A2aTestAuth.givenAuthorized().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
         .body(body).post(URI.create("/message:send"));
     assertEquals(200, replay.statusCode(), replay.asString());
     assertEquals(taskId, replay.jsonPath().getString("task.id"));
@@ -565,6 +602,14 @@ class A2aApprovalTest {
     assertEquals(422, post(body.replace(taskId, "another-task")).statusCode(), "the receipt cannot move to another task");
     assertEquals(422, post(body.replace(APPROVAL_TOKEN, "0".repeat(APPROVAL_TOKEN.length()))).statusCode(),
         "a changed approval cannot reuse the message id");
+    org.mockito.Mockito.doThrow(new UnsupportedCreateRunBindingException())
+        .when(facade).ensureSupportedBinding(taskId);
+    var retired = post(body);
+    assertEquals(400, retired.statusCode(), retired.asString());
+    assertTrue(retired.asString().contains(UnsupportedCreateRunBindingException.ERROR_ID),
+        retired.asString());
+    assertEquals(1, approveCalls.get());
+    assertTrue(receiptRepository.findCallerReceipt("local", "local-user", messageId).orElseThrow().completed());
   }
 
   @ParameterizedTest
@@ -623,7 +668,7 @@ class A2aApprovalTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"structured", "text"})
-  void terminalApprovalReplayRequiresAppliedCommandEvidence(String format) throws Exception {
+  void terminalApprovalReplayRequiresAppliedEvidenceAndRejectsRetiredBinding(String format) throws Exception {
     String taskId = createWaitingTask();
     String body = "text".equals(format) ? textBody(taskId, "approve " + APPROVAL_TOKEN)
         : approveBody(taskId, EXPECTED_TYPE, EXPECTED_HASH, EXPECTED_REVISION);
@@ -644,10 +689,18 @@ class A2aApprovalTest {
     assertEquals(0, continueCalls.get());
     String messageId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).path("message").path("messageId").asText();
     assertTrue(receiptRepository.findCallerReceipt("local", "local-user", messageId).orElseThrow().incomplete());
+    org.mockito.Mockito.doThrow(new UnsupportedCreateRunBindingException())
+        .when(facade).ensureSupportedBinding(taskId);
+    var rejected = post(body);
+    assertEquals(400, rejected.statusCode(), rejected.asString());
+    assertTrue(rejected.asString().contains(UnsupportedCreateRunBindingException.ERROR_ID),
+        rejected.asString());
+    assertTrue(receiptRepository.findCallerReceipt("local", "local-user", messageId).orElseThrow().incomplete());
+    assertEquals(0, approveCalls.get());
   }
 
   private static io.restassured.response.Response post(String body) {
-    return given().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
+    return A2aTestAuth.givenAuthorized().urlEncodingEnabled(false).header("A2A-Version", "1.0").contentType(ContentType.JSON)
         .body(body).post(URI.create("/message:send"));
   }
 

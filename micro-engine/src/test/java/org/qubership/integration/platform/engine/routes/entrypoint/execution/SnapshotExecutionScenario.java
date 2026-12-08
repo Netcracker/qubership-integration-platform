@@ -29,6 +29,9 @@ public class SnapshotExecutionScenario {
     private final Map<String, Object> expectedProperties;
     private final List<SnapshotFixtureInteraction> interactions;
     private final List<SnapshotScenarioInvocation> invocations;
+    private String expectedBehavior;
+    private SnapshotFailureExpectation expectedStartupFailure;
+    private boolean reuseBroker;
 
     @JsonCreator
     public SnapshotExecutionScenario(
@@ -79,6 +82,23 @@ public class SnapshotExecutionScenario {
 
     public String getId() {
         return id;
+    }
+
+    public String getExpectedBehavior() {
+        return expectedBehavior;
+    }
+
+    @JsonProperty("expectedBehavior")
+    public void setExpectedBehavior(String expectedBehavior) {
+        this.expectedBehavior = optionalNonBlank(expectedBehavior, "expectedBehavior");
+    }
+
+    public boolean isReuseBroker() {
+        return reuseBroker;
+    }
+
+    public void setReuseBroker(boolean reuseBroker) {
+        this.reuseBroker = reuseBroker;
     }
 
     public SnapshotScenarioScope getScope() {
@@ -143,6 +163,16 @@ public class SnapshotExecutionScenario {
 
     public List<SnapshotScenarioInvocation> getInvocations() {
         return invocations;
+    }
+
+    public SnapshotFailureExpectation getExpectedStartupFailure() {
+        return expectedStartupFailure;
+    }
+
+    @JsonProperty("expectedStartupFailure")
+    public void setExpectedStartupFailure(JsonNode expectedStartupFailure) {
+        this.expectedStartupFailure = SnapshotFailureExpectation.parse(expectedStartupFailure,
+                "Snapshot scenario '" + id + "' expectedStartupFailure");
     }
 
     private List<SnapshotScenarioInvocation> resolveInvocations(

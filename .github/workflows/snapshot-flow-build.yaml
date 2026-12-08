@@ -4,13 +4,14 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
+      - '.github/maven-settings.xml'
       - '.github/workflows/snapshot-flow-build.yaml'
       - 'integration-build-pipeline/**'
       - 'runtime-catalog/**'
       - 'micro-engine/**'
       - 'scripts/test-micro-engine-snapshots.sh'
       - 'scripts/wait-for-module-builds.sh'
-      - 'parent/**'
+      - 'parents/**'
       - 'pom.xml'
   # Two pull requests can each pass while together breaking the catalog-to-engine
   # contract; the run on main catches that and saves the cache pull requests restore.
@@ -18,13 +19,14 @@ on:
     branches:
       - main
     paths:
+      - '.github/maven-settings.xml'
       - '.github/workflows/snapshot-flow-build.yaml'
       - 'integration-build-pipeline/**'
       - 'runtime-catalog/**'
       - 'micro-engine/**'
       - 'scripts/test-micro-engine-snapshots.sh'
       - 'scripts/wait-for-module-builds.sh'
-      - 'parent/**'
+      - 'parents/**'
       - 'pom.xml'
 
 concurrency:

@@ -1,6 +1,7 @@
 import type { FrameLocator, Locator, Page } from "@playwright/test";
+import { waitForDialogReady } from "../support/dialog-ready.js";
 
-/** How long `dropFromLibrary` waits for the library item to come fully into view, in ms. */
+/** How long page interactions wait for an opening animation, in ms. */
 const SETTLE_MS = 10_000;
 
 /**
@@ -77,8 +78,11 @@ export class ChainGraphPage {
   }
 
   /** Opens an element's form, which is what a double click on its node does. */
-  async openElement(elementId: string): Promise<Locator> {
+  async openElement(elementId: string, options: { waitForAnimation?: boolean } = {}): Promise<Locator> {
     await this.node(elementId).dblclick();
+    if (options.waitForAnimation !== false) {
+      await waitForDialogReady(this.elementForm);
+    }
     return this.elementForm;
   }
 

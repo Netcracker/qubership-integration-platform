@@ -1,3 +1,4 @@
+import { platformFetch as fetch } from "../../env/platform-http.js";
 /**
  * A deployed chain keeps working after the engine or the catalog restarts.
  *
@@ -39,7 +40,7 @@ import {
   type SeedChain,
 } from "../../support/corpus.js";
 import { callChain } from "../../support/sessions.js";
-import { sleep } from "../../support/poll.js";
+import { samplesUntil, sleep } from "../../support/poll.js";
 import type { Catalog } from "../../support/catalog.js";
 import type { Env, ServiceRole } from "../../env/index.js";
 import { RESTART_TIMEOUT } from "./constants.js";
@@ -145,12 +146,31 @@ function corpusOfEveryFixture(): SeedChain[] {
   return chains;
 }
 
+async function sampleEngineHealth(env: Env) {
+  const at = new Date().toISOString();
+  const response = await fetch(`${env.url("engine")}/actuator/health`, {
+    signal: AbortSignal.timeout(2_000),
+  }).catch(() => null);
+  const health: {
+    status?: string;
+    components?: Record<string, { status?: string }>;
+  } | null | undefined = await response?.json().catch(() => null);
+  return {
+    at,
+    httpStatus: response?.status ?? null,
+    status: health?.status,
+    components: Object.fromEntries(
+      Object.entries(health?.components ?? {}).map(([name, component]) => [name, component.status]),
+    ),
+  };
+}
+
 // The catalog restart reads the deployments the engine restart left, and a failed engine restart
 // makes the second case's reading meaningless rather than red.
 test.describe.configure({ mode: "serial" });
 
 test.describe("restart resilience", { tag: ["@engine", "@infra", "@slow"] }, () => {
-  test("seed chains answer after an engine restart, none redeployed", async ({ catalog, env, request }) => {
+  test("seed chains answer after an engine restart, none redeployed", async ({ catalog, engineKind, env, request }, testInfo) => {
     test.setTimeout(RESTART_TIMEOUT);
     const chains = corpusOfEveryFixture();
 
@@ -163,9 +183,25 @@ test.describe("restart resilience", { tag: ["@engine", "@infra", "@slow"] }, () 
     );
     await waitForRoutes(env, chains);
 
+    const classicK8s = env.name === "k8s" && engineKind === "classic";
+    let restartFinished = false;
+    const health = classicK8s
+      ? samplesUntil(() => sampleEngineHealth(env), () => restartFinished, RESTART_TIMEOUT, 2_000)
+      : undefined;
     const began = Date.now();
-    await env.restart("engine");
-    const healthy = Date.now();
+    let healthy: number;
+    try {
+      await env.restart("engine");
+      healthy = Date.now();
+    } finally {
+      restartFinished = true;
+      if (health) {
+        await testInfo.attach("engine-restart-health", {
+          body: JSON.stringify(await health, null, 2),
+          contentType: "application/json",
+        });
+      }
+    }
     const after = await env.address("engine");
     // Nothing between the restart and this poll deploys anything. That is the assertion: the engine
     // rebuilt its routes from Consul and the catalog on its own.
@@ -204,6 +240,10 @@ test.describe("restart resilience", { tag: ["@engine", "@infra", "@slow"] }, () 
       "the proxy still points at the container the restart replaced, and every /api/ assertion after " +
         "this spec would read a stale address",
     );
+    if (classicK8s) {
+      const { restarts } = await env.processEnvelope("engine");
+      expect(restarts, "Kubernetes restarted the engine container in the replacement pod").toBe(0);
+    }
   });
 
   test("a catalog restart leaves deployments and traffic untouched", { tag: ["@catalog"] }, async ({ catalog, env }) => {

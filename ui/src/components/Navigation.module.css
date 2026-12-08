@@ -20,6 +20,16 @@
   min-width: 40px;
   min-height: 40px;
   height: 40px;
+  font-size: 16px;
+  font-weight: 500;
+  gap: 0;
+
+  :global(.logo-icon) {
+    width: 55px !important;
+    height: 46px !important;
+    position: relative;
+    top: 1px;
+  }
 }
 
 /* Icon-only home: 1em drives SVG size; same for config.icons.logo overrides */

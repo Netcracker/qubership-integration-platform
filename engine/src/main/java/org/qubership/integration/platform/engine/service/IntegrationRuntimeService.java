@@ -34,6 +34,7 @@ import org.codehaus.groovy.control.CompilationFailedException;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
+import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
@@ -255,6 +256,9 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
             chainDeployments.add(deploymentUpdate);
         }
 
+        if (!updatesPerChain.isEmpty()) {
+            propertiesService.refreshRuntimePropertiesForDeployment();
+        }
         for (Entry<String, TreeSet<DeploymentUpdate>> entry : updatesPerChain.entrySet()) {
             TreeSet<DeploymentUpdate> chainDeployments = entry.getValue();
             completableFutures.add(process(chainDeployments, DeploymentOperation.UPDATE, retry));
@@ -563,6 +567,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         String configurationXml
     ) throws Exception {
         SpringCamelContext context = new SpringCamelContext(applicationContext);
+        context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
 
         context.getTypeConverterRegistry().addTypeConverter(
             FormData.class,

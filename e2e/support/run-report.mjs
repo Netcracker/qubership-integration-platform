@@ -11,7 +11,7 @@ import fs from "node:fs";
  * @typedef {{ type: string, description?: string }} Annotation
  * @typedef {{ projectName: string, status: string, expectedStatus?: string, annotations?: Annotation[], results: TestResult[] }} ReportTest
  * @typedef {{ title: string, file: string, line: number, tests: ReportTest[] }} ReportSpec
- * @typedef {{ title: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
+ * @typedef {{ title: string, file?: string, specs?: ReportSpec[], suites?: ReportSuite[] }} ReportSuite
  * @typedef {"product" | "setup" | "suite"} Group
  * @typedef {{ name: string, metadata?: { dependencies?: string[], stack?: boolean, group?: Group } }} ReportProject
  * @typedef {{ target?: string, gitCommit?: { hash?: string, subject?: string } }} ReportMetadata
@@ -25,7 +25,7 @@ import fs from "node:fs";
  * @typedef {{ name: string, skipped: number }} IdleProject
  * @typedef {{ cause: string[], projects: IdleProject[] }} NotRun
  * @typedef {{ ms: number, project: string, location: string, title: string }} TimedTest
- * @typedef {{ name: string, image: string, imageId: string | null }} PublishedImage
+ * @typedef {{ name: string, image: string, imageId: string | null, pinned?: boolean }} PublishedImage
  */
 
 export const ERROR_LINES = 8;
@@ -51,18 +51,19 @@ export const readIfPresent = (file) => (fs.existsSync(file) ? JSON.parse(fs.read
  * titles join the spec's.
  *
  * @param {Report} report
- * @param {(spec: ReportSpec, test: ReportTest, title: string) => void} visit
+ * @param {(spec: ReportSpec, test: ReportTest, title: string, entryFile?: string) => void} visit
  */
 export function eachTest(report, visit) {
   /**
    * @param {ReportSuite} suite
    * @param {string[]} titles
+   * @param {string | undefined} entryFile
    */
-  const walk = (suite, titles) => {
-    for (const spec of suite.specs ?? []) for (const test of spec.tests) visit(spec, test, [...titles, spec.title].join(" › "));
-    for (const child of suite.suites ?? []) walk(child, [...titles, child.title]);
+  const walk = (suite, titles, entryFile) => {
+    for (const spec of suite.specs ?? []) for (const test of spec.tests) visit(spec, test, [...titles, spec.title].join(" › "), entryFile);
+    for (const child of suite.suites ?? []) walk(child, [...titles, child.title], entryFile);
   };
-  for (const suite of report.suites) walk(suite, []);
+  for (const suite of report.suites) walk(suite, [], suite.file);
 }
 
 /**
@@ -267,9 +268,12 @@ export const grepPathPattern = (title) => title.split(" › ").map(grepPattern).
  * @param {string} location the spec's `file:line` under `specs/`
  * @param {string} title the describe path and the case title
  * @param {boolean} [stack] whether the project needs the stack
+ * @param {string} [run] the owner of the saved process snapshot
  */
-export const rerunCommand = (target, project, location, title, stack = true) =>
-  `npm run test:${target} -- --project=${project}${stack ? " --no-deps" : ""} specs/${location} -g "${grepPathPattern(title)}"`;
+export const rerunCommand = (target, project, location, title, stack = true, run) => {
+  const prefix = project === "process-envelope" ? `E2E_RUN='${(run ?? "<run>").replaceAll("'", "'\\''")}' ` : "";
+  return `${prefix}npm run test:${target} -- --project=${project}${stack ? " --no-deps" : ""} specs/${location} -g "${grepPathPattern(title)}"`;
+};
 
 /** @param {string[]} names */
 export const joined = (names) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`);
@@ -320,12 +324,22 @@ export function utcDate(iso) {
   return `${shortDate(iso)}, ${new Date(iso).getUTCFullYear()}, ${shortTime(iso)} UTC`;
 }
 
-/**
- * A published image by its digest, which the tag `latest` does not pin.
- *
- * @param {PublishedImage} each
- */
-export function publishedLabel(each) {
+/** @param {PublishedImage} each */
+function publishedLabel(each) {
   if (each.imageId === null) return `${each.image} (no pod yet)`;
-  return /sha256:[0-9a-f]{64}/.exec(each.imageId)?.[0] ?? each.imageId;
+  const imageId = /sha256:[0-9a-f]{64}/.exec(each.imageId)?.[0] ?? each.imageId;
+  return each.pinned ? `${each.image} (${imageId})` : imageId;
+}
+
+/** @param {readonly PublishedImage[]} images */
+export function publishedImagesLine(images, markdown = false) {
+  if (images.length === 0) return undefined;
+  const pinned = images.some((image) => image.pinned);
+  const heading = pinned ? "prebuilt images" : "from GHCR";
+  const title = markdown ? heading[0].toUpperCase() + heading.slice(1) : heading;
+  const labels = images.map((image) => {
+    const label = publishedLabel(image);
+    return `${image.name} ${markdown ? `\`${label}\`` : label}`;
+  });
+  return `${title}: ${labels.join(", ")}`;
 }

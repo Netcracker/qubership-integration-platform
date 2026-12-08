@@ -63,8 +63,13 @@ import java.util.Map;
       TimeoutException.class,
       WebApplicationException.class
     },
-    abortOn = CatalogNonRetryableResponseException.class)
-@CircuitBreaker(requestVolumeThreshold = 4, failureRatio = 0.5, delay = 2, delayUnit = ChronoUnit.SECONDS)
+    abortOn = {CatalogNonRetryableResponseException.class, NotAuthorizedException.class})
+@CircuitBreaker(
+    requestVolumeThreshold = 4,
+    failureRatio = 0.5,
+    delay = 2,
+    delayUnit = ChronoUnit.SECONDS,
+    skipOn = {CatalogAccessDeniedException.class, NotAuthorizedException.class})
 public interface CatalogRestClient {
 
   // ── Chains ───────────────────────────────────────────────────────────────
@@ -546,7 +551,7 @@ public interface CatalogRestClient {
   record SnapshotDto(String id, String name) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record CreateDeploymentRequest(String domain, String snapshotId) {}
+  record CreateDeploymentRequest(String domain, String snapshotId, String domainType) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   record RuntimeStateDto(String status, String error) {}

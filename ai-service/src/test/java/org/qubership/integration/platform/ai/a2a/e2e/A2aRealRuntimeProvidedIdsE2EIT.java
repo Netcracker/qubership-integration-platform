@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.ai.a2a.e2e;
 
+import org.qubership.integration.platform.ai.a2a.transport.A2aTestAuth;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -7,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.quarkus.test.junit.QuarkusMock;
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.TestProfile;
+import org.qubership.integration.platform.ai.compiler.artifact.TestArtifactBlobStoreProducer;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.util.List;
@@ -26,6 +29,7 @@ import org.qubership.integration.platform.ai.productpipeline.store.RunStatus;
  * {@link CreateChainTestOrchestrator} (deterministic capability adapters; no Mockito facade mock).
  */
 @QuarkusTest
+@TestProfile(TestArtifactBlobStoreProducer.Profile.class)
 class A2aRealRuntimeProvidedIdsE2EIT {
 
   @Inject A2aTaskRepository taskRepository;
@@ -97,7 +101,7 @@ class A2aRealRuntimeProvidedIdsE2EIT {
     assertEquals(1, harness.runStore().loadByConversation(taskId).stream().count());
 
     String getBody =
-        io.restassured.RestAssured.given()
+        A2aTestAuth.givenAuthorized()
             .urlEncodingEnabled(false)
             .header("A2A-Version", "1.0")
             .when()

@@ -39,9 +39,11 @@
  * project by construction: that project is defined as needing no stack.
  */
 import { expect, type APIRequestContext, type APIResponse } from "@playwright/test";
-import { callToken } from "./run.js";
-import { noteSession, noteSessionLookup } from "./diagnostics.js";
+import { callToken } from "./run-token.js";
+import { noteSession, noteSessionLookup } from "./diagnostic-record.js";
 import { noteReached } from "../registry/reached.js";
+import { externalSettings } from "../env/external-settings.js";
+import { assertExternalAuthorized } from "../env/external-auth.js";
 import { serviceUrl } from "../env/containers.js";
 
 /** `CamelConstants.Headers.EXTERNAL_SESSION_CIP_ID` (`CamelConstants.java:53`), copied literally. */
@@ -136,6 +138,8 @@ export interface RecordedSession {
   externalSessionCipId: string | null;
   executionStatus: ExecutionStatus;
   duration: number;
+  /** Time until the main exchange finished, excluding asynchronous branches that continued after it. */
+  syncDuration: number;
   started: string;
   finished: string;
   domain: string;
@@ -412,6 +416,7 @@ export class Sessions {
         .poll(
           async () => {
             last = await this.attemptByExternalId(token);
+            if (externalSettings() && (last.status === 401 || last.status === 403)) return true;
             const session = last.session;
             if (session === null) return false;
             if (wanted > 0) {
@@ -439,6 +444,7 @@ export class Sessions {
       );
     }
 
+    assertExternalAuthorized(last.status, "sessions-management");
     if (!found) throw new Error(`unreachable: the poll passed with no session (${last.status})`);
     noteSession({ id: found.id, chainId: found.chainId ?? undefined, token });
     return found;
@@ -466,7 +472,7 @@ export class Sessions {
     options: Omit<NonNullable<Parameters<APIRequestContext["fetch"]>[1]>, "method"> = {},
   ): Promise<APIResponse> {
     const url = `${this.base}${path}`;
-    noteReached("sessions-management", method, url);
+    noteReached("sessions-management", method, path);
     return await this.api.fetch(url, { method: method.toUpperCase(), ...options });
   }
 
@@ -653,6 +659,25 @@ export class Sessions {
   // -------------------------------------------------------------------------
   // Sessions no correlation header finds
   // -------------------------------------------------------------------------
+
+  /** Returns a fresh settled session, including when a newer session is still being indexed. */
+  async nextOf(chainId: string, elements: number, before: ReadonlySet<string>): Promise<RecordedSession> {
+    let found: RecordedSession | undefined;
+    await expect
+      .poll(async () => {
+        const page = await this.search({}, { chainId });
+        for (const fresh of page.sessions) {
+          if (before.has(fresh.id)) continue;
+          const full = await this.session(fresh.id);
+          if (!hasTrace(full) || trace(full).length < elements || !isSettled(full)) continue;
+          found = full;
+          return true;
+        }
+        return false;
+      }, { timeout: SESSION_TIMEOUT })
+      .toBe(true);
+    return found as RecordedSession;
+  }
 
   /**
    * The one settled session of `chainId` that `filter` keeps, with its trace.

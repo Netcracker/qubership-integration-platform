@@ -1,16 +1,24 @@
 /**
  * @jest-environment jsdom
  */
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { RestApiError } from "../../src/api/apiTypes";
 import type { Chain } from "../../src/api/apiTypes";
 import ChainPage from "../../src/pages/ChainPage";
 
 const mockNavigate = jest.fn();
+let mockChainId = "chain-1";
+let mockChainError: Error | null = null;
 
 jest.mock("react-router", () => ({
-  useParams: () => ({ chainId: "chain-1", sessionId: undefined }),
+  useParams: () => ({ chainId: mockChainId, sessionId: undefined }),
   useNavigate: () => mockNavigate,
   useLocation: () => ({ pathname: "/chains/chain-1/graph" }),
   Outlet: () => <div data-testid="outlet" />,
@@ -48,7 +56,7 @@ jest.mock("../../src/hooks/useChain", () => ({
     updateChain: jest.fn().mockResolvedValue(undefined),
     getChain: mockGetChain,
     isLoading: false,
-    error: null,
+    error: mockChainError,
   }),
 }));
 
@@ -79,11 +87,56 @@ jest.mock("../../src/hooks/useNotificationService", () => ({
 describe("ChainPage", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockChainId = "chain-1";
+    mockChainError = null;
+    document.title = "CIP";
     mockIsVsCode = false;
     mockChain = { ...baseChain, unsavedChanges: false };
     mockGetChain.mockResolvedValue(mockChain);
     mockTestingAvailability.isAvailable = false;
     mockTestingAvailability.isLoading = false;
+  });
+
+  it("should return to the parent folder when opening a nested chain", () => {
+    mockChain = { ...baseChain, parentId: "folder-1" };
+    render(<ChainPage />);
+
+    expect(
+      screen.getByRole("heading", { name: mockChain.name }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to folder" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/chains?folder=folder-1");
+  });
+
+  it("sets the browser title from the loaded chain", async () => {
+    render(<ChainPage />);
+
+    await waitFor(() => expect(document.title).toBe(mockChain.name));
+  });
+
+  it("keeps the chain title when the ID changes but the name stays the same", async () => {
+    const { rerender } = render(<ChainPage />);
+    await waitFor(() => expect(document.title).toBe(mockChain.name));
+
+    document.title = "CIP";
+    mockChainId = "chain-2";
+    rerender(<ChainPage />);
+
+    await waitFor(() => expect(document.title).toBe(mockChain.name));
+  });
+
+  it("uses the default browser title when the chain fails to load", async () => {
+    mockChainError = new Error("offline");
+    render(<ChainPage />);
+
+    await waitFor(() => expect(document.title).toBe("CIP"));
+  });
+
+  it("should return to the chain list when the chain has no parent folder", () => {
+    render(<ChainPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Chains" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/chains");
   });
 
   it("shows Unsaved changes tag in web when unsavedChanges is true", () => {

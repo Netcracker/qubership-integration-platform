@@ -3,23 +3,32 @@
 ## Istio
 
 `global.qip.controlPlane.meshType: Istio` (the default in `values.yaml`) makes the platform generate
-Gateway API and Istio resources. Install Istio 1.31 or later and the Gateway API CRDs, and label
-the target namespace for sidecar injection, before you install the chart. From this directory:
+Gateway API and Istio resources. Install Istio 1.31 or later with the ambient profile and the
+Gateway API CRDs, then enroll the namespace. From this directory:
 
 ```sh
 kubectl apply --server-side --force-conflicts -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
 istioctl install -f istio.yaml
 kubectl create namespace cip
-kubectl label namespace cip istio-injection=enabled
+kubectl label namespace cip --overwrite istio-injection- istio.io/dataplane-mode=ambient istio.io/use-waypoint=waypoint
 ```
 
-`istio.yaml` installs Istio's `minimal` profile with resource requests small enough for a
-single-node local cluster. A cluster installed earlier from the experimental Gateway API channel
-with `PILOT_ENABLE_ALPHA_GATEWAY_API=true` keeps working and needs no reinstall.
+`istio.yaml` installs istiod, istio-cni, and ztunnel with small resource requests and memory limits
+for a local cluster. It disables istiod autoscaling and installs no default ingress or egress gateway.
+The [end-to-end mesh budgets](../../../e2e/k8s/README.md#istio) list the values.
 
-Sidecars are injected when a pod is created, so a namespace labeled after `helm install` leaves the
-running pods without one. Run `kubectl rollout restart deployment -n cip` to recreate them if you get
-the order wrong.
+Enable `gateways.waypoint.enabled` when installing the chart to create the namespace's `waypoint`.
+It defaults to `false` for an existing installation that supplies its own waypoint. A waypoint
+provides L7 processing for Services in the ambient namespace. When converting a sidecar stand,
+restart its Deployments after enrollment to remove their old sidecars:
+
+```sh
+helm upgrade cip . -n cip --reuse-values --set gateways.waypoint.enabled=true
+kubectl rollout status daemonset/istio-cni-node -n istio-system
+kubectl rollout status daemonset/ztunnel -n istio-system
+kubectl wait --for=condition=Programmed gateway/waypoint -n cip --timeout=180s
+kubectl rollout restart deployment -n cip
+```
 
 Egress routes use `backendRefs` with `kind: Hostname`, which `istiod` 1.31.1 programs with no
 feature flag set.
@@ -52,7 +61,7 @@ only once you redeploy every chain.
 ```sh
 helm repo add camel-k https://apache.github.io/camel-k/charts/
 helm install camel-k camel-k/camel-k -n camel-k --create-namespace --set-string operator.global=true
-helm install --create-namespace --namespace cip cip .
+helm install --create-namespace --namespace cip cip . --set gateways.waypoint.enabled=true
 ```
 
 Pass `operator.global` with `--set-string`. The camel-k chart renders its RBAC only when the value
@@ -104,6 +113,14 @@ and an engine that starts before OpenSearch records no session until it restarts
 `cip-runtime-catalog.serviceAliases` lists extra ClusterIP Service names for the catalog's port
 8080, for a caller that addresses the catalog by another name.
 
+`global.consul.adminToken` is the Consul ACL initial management token. The default is the
+development token in `values.yaml`. The engine, the catalog, and sessions management read it from
+a file: the chart puts it under the key `consul_admin_token` in Secrets
+`<release>-engine-pod-secrets`, `<release>-runtime-catalog-pod-secrets`, and
+`<release>-sessions-management-pod-secrets`, mounts each at `/etc/secrets/pod-secrets` in its pod,
+and sets `CONSUL_ADMIN_TOKEN_FILE` to the file. ConfigMap `<release>-env` still carries
+`CONSUL_ADMIN_TOKEN`, which the catalog passes to the micro domains it creates.
+
 `cip-engine.trustedCerts` maps a file name to a PEM certificate. The chart puts the map in Secret
 `<release>-engine-certs` and mounts it at `/app/cert/defaultsslcertificate`, where the engine's
 `development` profile reads the certificates it trusts. From this directory:
@@ -113,7 +130,7 @@ helm install ... --set-file 'cip-engine.trustedCerts.ca\.crt=../../docker/kafka-
 ```
 
 `cip-runtime-catalog.microDomainResources` and `cip-runtime-catalog.microDomainEmptyDirs` become
-`MICRO_DOMAIN_RESOURCES` and `MICRO_DOMAIN_EMPTY_DIRS`: the camel-k mount resources and emptyDir
+`MICRO_ENGINE_RESOURCES` and `MICRO_ENGINE_EMPTY_DIRS`: the camel-k mount resources and emptyDir
 volumes of every micro domain. These two give a micro domain the same certificates, and an emptyDir
 for the truststore it builds from them, because its root file system is read-only:
 
@@ -128,6 +145,17 @@ empty, because a micro pod that mounts a missing Secret stays in `ContainerCreat
 
 `cip-runtime-catalog.microDomainMetrics` (default `false`) sets `CIP_METRICS_ENABLED` in every micro
 domain, which then serves the chain meters on `/metrics`. It creates no ServiceMonitor.
+
+Set `global.qip.monitoring.enabled=true` to register the platform's metrics with Prometheus. Install
+the Prometheus Operator ServiceMonitor CRD first. The monitors scrape `/actuator/prometheus` on
+runtime catalog, sessions management, and the classic engine. The micro-domain monitor scrapes
+`/metrics` on each micro domain and copies the Service's `cip-domain` label to `cip_domain` in
+Prometheus. Each engine monitor follows its corresponding `global.qip.deploy` flag. Enabling
+monitoring also turns on chain metrics for the classic engine and micro domains.
+
+`global.qip.monitoring.serviceMonitorLabels` defaults to `release: kube-prom-stack`. Set the labels
+to match your Prometheus instance's ServiceMonitor selector and configure it to watch the platform
+namespace.
 
 The proxy takes `global.qip.ui.loadBalancerPort` and `global.qip.ui.podAnnotations`, with the same
 meaning as above, and `global.qip.ui.e2eLocations` (default `false`) adds two nginx locations for
@@ -220,6 +248,26 @@ helm install ... --set global.qip.ui.devServer.host=host.minikube.internal
 A name the cluster cannot resolve costs you the UI routes and nothing else — they answer 502 while
 every API route keeps working. Set `global.qip.ui.resolver` as well if your distribution puts
 CoreDNS somewhere other than `10.96.0.10` (k3s and k3d use `10.43.0.10`).
+
+## Upgrade Consul
+
+The Consul pod keeps its data inside the container, so an upgrade that replaces the pod, such as a
+new Consul image, starts Consul empty. Save a snapshot before `helm upgrade` and restore it into the
+new pod. With the default release and namespace, from this directory:
+
+```bash
+TOKEN=<global.consul.adminToken>
+kubectl exec -n cip deploy/cip-consul -- sh -c "consul snapshot save -token=$TOKEN /tmp/consul.snap >/dev/null && cat /tmp/consul.snap" > consul.snap
+helm upgrade cip . -n cip --reset-then-reuse-values
+kubectl rollout status deployment/cip-consul -n cip
+kubectl exec -i -n cip deploy/cip-consul -- sh -c "cat > /tmp/consul.snap && consul snapshot restore -token=$TOKEN /tmp/consul.snap" < consul.snap
+kubectl exec -n cip deploy/cip-consul -- curl -s -X PUT -H "X-Consul-Token: $TOKEN" -d '{"Node":"consul"}' http://127.0.0.1:8500/v1/catalog/deregister
+```
+
+The snapshot also restores the old pod's catalog entry, which holds the node name `consul` under the
+old node ID. The new pod cannot register under that name, and Consul logs `failed to reconcile
+member` every minute. The last command removes the old entry, and the new pod registers itself
+within a minute.
 
 ## Remove namespace data
 

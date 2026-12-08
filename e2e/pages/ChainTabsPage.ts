@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { waitForDialogReady } from "../support/dialog-ready.js";
 import { pickOption } from "../support/pick-option.js";
 
 export type ChainTab = "snapshots" | "deployments" | "sessions" | "logging-settings" | "masking" | "properties";
@@ -39,9 +40,9 @@ export class ChainTabsPage {
     await this.page.goto(`/chains/${chainId}/${tab}`);
   }
 
-  /** A form field by its label, which antd names with a trailing colon and, when required, a leading `* `. */
+  /** A form field by its label, which antd names with a leading `* ` when the field is required. */
   field(role: "textbox" | "combobox", label: string): Locator {
-    return this.page.getByRole(role, { name: new RegExp(`^(\\* )?${label} :$`) });
+    return this.page.getByRole(role, { name: new RegExp(`^(\\* )?${label}$`) });
   }
 
   /** An item of the header's breadcrumb, whose last item is the chain's name. */
@@ -68,7 +69,9 @@ export class ChainTabsPage {
     await row.hover();
     await row.getByTestId("snapshots-row-actions").click();
     await this.page.getByRole("menuitem", { name: "Revert to", exact: true }).click();
-    await this.page.getByRole("dialog", { name: "Revert to Snapshot" }).getByRole("button", { name: "OK" }).click();
+    const confirm = this.page.getByRole("dialog", { name: "Revert to Snapshot" });
+    await waitForDialogReady(confirm);
+    await confirm.getByRole("button", { name: "OK" }).click();
   }
 
   /**

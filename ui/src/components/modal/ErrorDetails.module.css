@@ -53,7 +53,7 @@
 
 .titleMain {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.2px;
 }
 
@@ -69,7 +69,7 @@
 
 .metaLabel {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.8px;
   text-transform: uppercase;
   opacity: 0.55;
@@ -86,7 +86,7 @@
   align-items: center;
   gap: 6px;
   padding: 1px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--chip-bg, transparent);
   border: 1px solid var(--chip-border, currentColor);
   color: var(--chip-fg, inherit);
@@ -104,7 +104,7 @@
   align-items: center;
   gap: 8px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.8px;
   text-transform: uppercase;
   opacity: 0.6;
@@ -193,11 +193,11 @@
   top: 8px;
   right: 10px;
   font-size: 9px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 1.2px;
   text-transform: uppercase;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--console-badge-bg, transparent);
   color: var(--console-badge-fg, inherit);
   pointer-events: none;

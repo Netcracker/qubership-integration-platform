@@ -49,20 +49,44 @@ class OperationSchemaLoaderTest {
             mapper,
             Clock.fixed(Instant.parse("2026-07-30T09:00:00Z"), ZoneOffset.UTC));
     RecordingCatalogRestClient catalog = RecordingCatalogRestClient.withJsonMaps();
-    loader = new CatalogOperationSchemaLoader(catalog, artifacts, mapper);
+    loader = SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, mapper);
   }
 
   @Test
-  void loadCallsSchemasFullOnceAndDoesNotSearch() {
+  void loadCallsSchemasFullAndDoesNotSearch() {
     RecordingCatalogRestClient catalog = RecordingCatalogRestClient.withJsonMaps();
     OperationSchemaLoader localLoader =
-        new CatalogOperationSchemaLoader(catalog, artifacts, new ObjectMapper());
+        SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, new ObjectMapper());
 
     OperationSchemaMaps maps = localLoader.load("op-1");
-    localLoader.load("op-1");
 
     assertTrue(maps.requestByContentType().containsKey("application/json"));
     assertEquals(List.of("getOperationSchemas:op-1:full"), catalog.calls());
+  }
+
+  @Test
+  void freshVerificationReloadsTheCatalog() throws Exception {
+    var mapper = new ObjectMapper();
+    var original = mapper.readTree("""
+        {"type":"object","properties":{"value":{"type":"string"}}}
+        """);
+    var changed = mapper.readTree("""
+        {"type":"object","properties":{"value":{"type":"integer"}}}
+        """);
+    var remote = new java.util.HashMap<String,
+        org.qubership.integration.platform.ai.integration.catalog.client.CatalogRestClient.OperationSchemaMapsDto>();
+    remote.put("operation", new org.qubership.integration.platform.ai.integration.catalog.client.CatalogRestClient
+        .OperationSchemaMapsDto("operation", java.util.Map.of("application/json", original), java.util.Map.of()));
+    var catalog = RecordingCatalogRestClient.withSchemas(remote);
+    var loader = SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, mapper);
+    var first = loader.load("operation");
+    remote.put("operation", new org.qubership.integration.platform.ai.integration.catalog.client.CatalogRestClient
+        .OperationSchemaMapsDto("operation", java.util.Map.of("application/json", changed), java.util.Map.of()));
+    var refreshed = loader.loadFresh("operation");
+    org.junit.jupiter.api.Assertions.assertAll(
+        () -> assertEquals(original, first.requestByContentType().get("application/json")),
+        () -> assertEquals(changed, refreshed.requestByContentType().get("application/json")),
+        () -> assertEquals(List.of("getOperationSchemas:operation:full", "getOperationSchemas:operation:full"), catalog.calls()));
   }
 
   @Test
@@ -114,7 +138,7 @@ class OperationSchemaLoaderTest {
   void flatAsyncResponseStatusLoadsApplicationJson() {
     RecordingCatalogRestClient catalog = RecordingCatalogRestClient.withFlatAsyncResponseSchema();
     OperationSchemaLoader localLoader =
-        new CatalogOperationSchemaLoader(catalog, artifacts, new ObjectMapper());
+        SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, new ObjectMapper());
 
     OperationSchemaMaps maps = localLoader.load("op-1");
 
@@ -127,7 +151,7 @@ class OperationSchemaLoaderTest {
     RecordingCatalogRestClient catalog =
         RecordingCatalogRestClient.withHttpGetDefaultAndWildcardStatuses();
     OperationSchemaLoader localLoader =
-        new CatalogOperationSchemaLoader(catalog, artifacts, new ObjectMapper());
+        SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, new ObjectMapper());
 
     OperationSchemaMaps maps = localLoader.load("op-1");
 
@@ -140,7 +164,7 @@ class OperationSchemaLoaderTest {
   void asyncMessagesWithEmptyRequestBecomeJsonRequestSchema() {
     RecordingCatalogRestClient catalog = RecordingCatalogRestClient.withAsyncMessageSchemas();
     OperationSchemaLoader localLoader =
-        new CatalogOperationSchemaLoader(catalog, artifacts, new ObjectMapper());
+        SchemaLoaderTestSupport.catalogLoader(catalog, artifacts, new ObjectMapper());
 
     OperationSchemaMaps maps = localLoader.load("op-1");
 

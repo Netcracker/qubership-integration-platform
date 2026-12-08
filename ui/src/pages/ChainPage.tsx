@@ -1,5 +1,15 @@
 import "@xyflow/react/dist/style.css";
-import { Breadcrumb, Col, Flex, Row, Result, Button, Tabs, Tag } from "antd";
+import {
+  Breadcrumb,
+  Col,
+  Flex,
+  Row,
+  Result,
+  Button,
+  Tabs,
+  Tag,
+  Typography,
+} from "antd";
 import { ChainHeaderSlotProvider } from "./ChainHeaderActionsContext.tsx";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { useChain } from "../hooks/useChain.tsx";
@@ -21,6 +31,7 @@ import { useNotificationService } from "../hooks/useNotificationService.tsx";
 import { useCatalogRefresh } from "../hooks/useCatalogRefresh.ts";
 import { RestApiError } from "../api/apiTypes.ts";
 import { useTestingServiceAvailability } from "../hooks/useTestingServiceAvailability.ts";
+import { BROWSER_TAB_DEFAULT_TITLE } from "../misc/browserTabTitle.ts";
 
 export type ChainContextData = {
   chain: Chain | undefined;
@@ -67,10 +78,11 @@ const ChainPage = () => {
     useChain(chainId);
 
   useEffect(() => {
-    if (!isVsCode && chain?.name) {
-      document.title = chain.name;
+    if (!isVsCode) {
+      document.title =
+        error || !chain?.name ? BROWSER_TAB_DEFAULT_TITLE : chain.name;
     }
-  }, [chain?.name]);
+  }, [chainId, chain?.name, error]);
 
   const { refresh: refreshChain } = useCatalogRefresh(
     chainId ?? "",
@@ -147,7 +159,7 @@ const ChainPage = () => {
       {
         title: (
           <span className={`${styles.breadcrumbItem} ${styles.breadcrumbHome}`}>
-            {link("/chains", <OverridableIcon name="home" />)}
+            {link("/chains", "Chains")}
           </span>
         ),
       },
@@ -169,8 +181,10 @@ const ChainPage = () => {
     ]);
   }, [chain, chainId, sessionId, navigate]);
 
-  const handleTabChange = (key: string) => {
-    void navigate(`/chains/${chainId}/${key}`);
+  const handleTabClick = (key: string) => {
+    const target = `/chains/${chainId}/${key}`;
+    if (pathname === target) return;
+    void navigate(target);
   };
 
   const tabItems = [
@@ -260,7 +274,9 @@ const ChainPage = () => {
             tabItems={tabItems}
             headerSlotRef={setHeaderSlot}
             pathItems={pathItems}
-            onTabChange={handleTabChange}
+            chainName={chain.name}
+            parentFolderId={chain.parentId}
+            onTabClick={handleTabClick}
             showUnsavedChanges={!isVsCode && chain.unsavedChanges}
           />
           <Flex className={styles.stretched}>
@@ -277,7 +293,9 @@ type ChainPageHeaderProps = {
   tabItems: { key: string; label: string }[];
   headerSlotRef: (slot: HTMLElement | null) => void;
   pathItems: BreadcrumbProps["items"];
-  onTabChange: (key: string) => void;
+  chainName: string;
+  parentFolderId?: string;
+  onTabClick: (key: string) => void;
   showUnsavedChanges: boolean;
 };
 
@@ -286,9 +304,12 @@ const ChainPageHeader: FC<ChainPageHeaderProps> = ({
   tabItems,
   headerSlotRef,
   pathItems,
-  onTabChange,
+  chainName,
+  parentFolderId,
+  onTabClick,
   showUnsavedChanges,
 }) => {
+  const navigate = useNavigate();
   const fullscreenCtx = useChainFullscreenContext();
   if (fullscreenCtx?.fullscreen) return null;
 
@@ -297,7 +318,7 @@ const ChainPageHeader: FC<ChainPageHeaderProps> = ({
       <Tabs
         className={styles.chainPageTabs}
         activeKey={activeKey}
-        onChange={onTabChange}
+        onTabClick={onTabClick}
         items={tabItems}
         style={{ marginBottom: 0 }}
         tabBarExtraContent={
@@ -310,6 +331,7 @@ const ChainPageHeader: FC<ChainPageHeaderProps> = ({
   const tabsBarExtra = (
     <div className={styles.chainTabBarExtra} ref={headerSlotRef} />
   );
+  const backLabel = parentFolderId ? "Back to folder" : "Back to Chains";
 
   return (
     <div className={styles.chainPageHeader}>
@@ -333,10 +355,35 @@ const ChainPageHeader: FC<ChainPageHeaderProps> = ({
           </Col>
         ) : null}
       </Row>
+      <Flex className={styles.chainTitleRow} align="center" gap={8}>
+        <Button
+          type="text"
+          icon={
+            <OverridableIcon
+              name="arrowLeft"
+              style={{
+                color: "var(--vscode-textLink-foreground)",
+                fontSize: 20,
+              }}
+            />
+          }
+          aria-label={backLabel}
+          title={backLabel}
+          data-testid="chain-back"
+          onClick={() =>
+            void navigate(
+              parentFolderId ? `/chains?folder=${parentFolderId}` : "/chains",
+            )
+          }
+        />
+        <Typography.Title level={1} className={styles.chainTitle}>
+          {chainName}
+        </Typography.Title>
+      </Flex>
       <Tabs
         className={styles.chainPageTabs}
         activeKey={activeKey}
-        onChange={onTabChange}
+        onTabClick={onTabClick}
         items={tabItems}
         tabBarExtraContent={tabsBarExtra}
       />

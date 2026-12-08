@@ -20,7 +20,7 @@ When the chain configuration is complete, it should be deployed on at least one 
 <ins>Web UI</ins>
 
 The screen shows a table of chains (marked with icon ![chain](img/chain.svg)) and chain folders (marked with icon ![folder](img/folder.svg)). To see all the chains and folders under a particular folder, click the ![right](img/right.svg) icon next to the folder name. The following control elements are available at the top of the table:
-- **Search field** - search box, provides ability to find respective data in the table. To find a particular chain/folder by a specific feature (case-insensitive) use the search field at the top of the screen with the text "Full text search" and a lens icon ![search](img/search.svg). Full-text search is applicable by the following data:
+- Use **Search** ![Search](img/search.svg) on the right side of the toolbar to find chains and folders. The search matches the following fields without regard to case.
   - Chain fields:
     - Chain name
     - Chain ID
@@ -69,7 +69,7 @@ Each **chain** contains the following parameters in the table:
   - _**Generate DDS**_ - generates integration design document, based on the chain data.
   - _**Cut**_ - cuts the chain. To paste it, click "paste" ![carry-out](img/carry-out.svg) button, available on top of the screen.
   - _**Copy**_ - copies chain (whole object). To paste copied chain, click "paste" ![carry-out](img/carry-out.svg) button, available on top of the screen.
-  - _**Duplicate**_ - duplicates chain. New chain will be duplicated with the  **"- copy"** postfix.
+  - _**Duplicate**_ - creates a copy of the chain in the same folder, as described in [Duplicate Chain](#duplicate-chain).
   - _**Delete**_ - deletes chain.
 
 Each **folder** contains the following parameters in the table:
@@ -147,10 +147,26 @@ To create a chain using VS Code Extension, follow the steps outlined below:
 3. Next to the "Chains" section, click the **"CIP Create a chain in the current directory"** button.
 4. At the top of Visual Studio Code enter the name of the chain and click `Enter`. Next, it opens the CIP Extension UI with the "blueprint-like" environment on the "Graph" tab to design and configure the chain logic.
 
+### Duplicate Chain
+<ins>Web UI</ins>
+
+From the Chains and Folders View, click the action menu ![more](img/more.svg) of the chain and select **Duplicate**.
+
+<ins>VS Code Extension</ins>
+
+Under the "Chains" section, right-click the chain and select **Duplicate Chain**. A notification in the bottom-right corner names the copy. The extension writes the copy to a new `<id>/<id>.chain.cip.yaml` folder beside the folder of the source chain, or under the workspace root when the source chain is stored there. Resource files, such as the `.groovy` files of Script elements, are copied under the new element IDs.
+
+In both clients, the copy:
+
+- stays in the folder of the source chain;
+- is named `<name> (n)`, where `n` is the smallest number that no other chain in that folder uses;
+- gets new IDs for the chain and for each element, and the connections and references between elements point to the new IDs;
+- has no snapshots or deployments.
+
 ### Move Chain or Folder
 **`⛔ Not available via the VS Code extension`**
 
-To move a chain/folder (instead of Cut and Paste), drag and drop it to the target folder. To **move it to the root directory**, drag and drop the chain or folder to ![home](img/home.svg) at the top right above the table.
+To move a chain or folder, drag it onto the target folder. To move it to the root directory, drop it on the **Chains** breadcrumb above the table.
 
 ### Import Chain(s)
 **`⛔ Not available via the VS Code extension`**
@@ -241,6 +257,7 @@ and sub-chains selected as the handler for duplicate idempotency keys on the "Id
 **`⛔ Not available via the VS Code extension`**
 
 To deploy desired chains, mark them via checkboxes (use checkbox in table heading if you need to select all/filtered chains) and click ![send](img/send.svg).
+To deploy chains in a folder, select its checkbox. The UI loads the folder contents and selects chains that match the current search and filters, including chains in nested folders, without requiring you to expand it. The **Deploy selected chains** button becomes available after loading finishes if at least one chain matches.
 If no chains are selected, clicking the button deploys all available chains.
 In both cases, a pop-up opens requesting additional data:
 
@@ -282,11 +299,11 @@ Select two chains using the checkboxes and click ![diff](img/diff.svg) to open t
 - **![caret-up](img/caret-up.svg) (Previous change)** and **![caret-down](img/caret-down.svg) (Next change)** - navigate to the previous or next detected difference. The corresponding element and its changed property are highlighted in the comparison areas, and property details are displayed above the graphs.
 - ![arrows-alt](img/arrows-alt.svg) ![shrink](img/shrink.svg) - opens the dialog in full screen and collapses it back.
 
-> ℹ️ **Note**: The comparison feature is designed for two **similar** chains. It provides little value when comparing two completely different chains.
+> ℹ️ The comparison feature is designed for two **similar** chains. It provides little value when comparing two completely different chains.
 
 You can view the comparison in three modes, switchable at any time:
 
-- **Graph View** - the default view. Each comparison area shows the chain's configuration graph. The following tools are available:
+- **Graph View** - the default view. Each comparison area shows the chain's chain graph. The following tools are available:
   - ![plus](img/plus.svg) ![minus](img/minus.svg) - zoom in/out the graph.
   - ![expand](img/expand.svg) - fit view.
   - ![rotate-right](img/rotate-right.svg) - toggles the graph orientation between vertical and horizontal.
@@ -314,7 +331,7 @@ You can view the comparison in three modes, switchable at any time:
 
 Chain comparison is available from a chain's Git history: use any Visual Studio Code action that opens a diff for a `*.chain.cip.yaml` file (for example, **Open Changes** or **Compare with...** in the Source Control view). By default, the CIP visual diff opens in place of the built-in text diff and shows the same **Graph** and **Table** views described above, with the **Previous change**/**Next change** controls. The **Text** view is not available, since it duplicates the built-in text diff.
 
-> ℹ️ **Note**: To compare `*.chain.cip.yaml` files with the built-in text diff instead, enable the **"Integration Designer: Use Default Diff View"** VS Code setting.
+> ℹ️ To compare `*.chain.cip.yaml` files with the built-in text diff instead, enable the **"Integration Designer: Use Default Diff View"** VS Code setting.
 
 Because the two compared versions are fixed by Git, there is no chain/snapshot selector above the comparison areas. Clicking a chain or element link in either comparison area opens it in a new editor tab within Visual Studio Code instead of a browser tab.
 
@@ -323,7 +340,7 @@ Because the two compared versions are fixed by Git, there is no chain/snapshot s
 ---
 
 - In CIP UI: during the process of chain creation, both chain and its configuration are stored in the CIP Catalog database. The chains are available for export from UI.
-- In CIP VSCode Extension: chains created via CIP VS Code Extension are stored locally under a project folder or workspace directory configured by user on file system of respective machine.
+- In CIP VSCode Extension: chains created via CIP VS Code Extension are stored locally under a project folder or workspace directory configured by user on file system of respective machine. Each chain is a `*.chain.cip.yaml` file, and the extension opens only files with the `.cip.yaml` extension.
 
 ## Configuration
 
@@ -331,6 +348,7 @@ Because the two compared versions are fixed by Git, there is no chain/snapshot s
 
 - When chain is being exported with the marked "**Export related services**" checkbox, system reads environment parameter CIP\_EXPORT\_REMOVE\_UNUSED\_SPECS to decide if it shall export every service's specification or only the ones, that are utilized within the chain and sub-chains.
 - While chain is being exported, system reads environment parameter CIP_EXPORT_LEGACY_FORMAT to decide if it shall export the configuration in new export format _(with revised folder structure)_ or legacy export format.
+- While chains, services, and import instructions are being exported, system reads environment parameter CIP_EXPORT_MINIMIZE_QUOTES (property `cip.export.minimize-quotes`, default `false`) to decide if it shall quote only the strings that need quotes or every string. The setting is read at startup, so a change takes effect after a restart.
 
 ## Constraints
 

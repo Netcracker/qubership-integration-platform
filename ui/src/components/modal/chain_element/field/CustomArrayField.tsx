@@ -1,10 +1,13 @@
 import { type FC, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox, Select, List } from "antd";
+import { AutoComplete, Button, Checkbox, Select, List } from "antd";
 import type { FieldProps, RJSFSchema } from "@rjsf/utils";
 import type { MappingDescription } from "../../../../mapper/model/model.ts";
 import { MappingUtil } from "../../../../mapper/util/mapping.ts";
 import { Mapping } from "../../../mapper/Mapping.tsx";
-import { isHttpProtocol } from "../../../../misc/protocol-utils.ts";
+import {
+  isGraphqlProtocol,
+  isHttpProtocol,
+} from "../../../../misc/protocol-utils.ts";
 import { Script } from "../../../Script.tsx";
 import type { FormContext } from "../ChainElementModificationContext.ts";
 import styles from "./CustomArrayField.module.css";
@@ -133,11 +136,11 @@ const CustomArrayField: FC<
     [name, elementType],
   );
 
+  const protocol = formContext?.integrationOperationProtocolType as string;
+  const allowsCustomCode =
+    !readOnlyMode && (isHttpProtocol(protocol) || isGraphqlProtocol(protocol));
   const [availableCodes, setAvailableCodes] = useState<{ value: string }[]>(
-    readOnlyMode ||
-      !isHttpProtocol(formContext?.integrationOperationProtocolType as string)
-      ? []
-      : defaultCodeOptions,
+    allowsCustomCode ? defaultCodeOptions : [],
   );
 
   const [selectedCode, setSelectedCode] = useState<string | undefined>();
@@ -182,9 +185,14 @@ const CustomArrayField: FC<
             schema: JSON.stringify(schema, null, 2),
           };
         } else {
+          // Legacy UI: successful responses and JSON content only.
+          if (!code.startsWith("2") || schema == null) continue;
           for (const [contentType, validationSchema] of Object.entries(
             schema as Record<string, object>,
           )) {
+            if (!contentType.includes("json") && contentType !== "*/*") {
+              continue;
+            }
             const id = `${code}-${contentType}`;
             schemas[id] = {
               id,
@@ -225,26 +233,38 @@ const CustomArrayField: FC<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [operationId, readOnlyMode, responseSchemas]);
 
-  const handleAdd = () => {
-    if (!selectedCode) return;
-    if (formData.some((f) => f.label === selectedCode)) return;
+  const code = (allowsCustomCode ? selectedCode?.trim() : selectedCode) ?? "";
+  const responseCodeValue = CAMEL_LABEL_TO_CODE[code] ?? code;
+  const isCodePickerDisabled =
+    disabled || readonly || (!allowsCustomCode && availableCodes.length === 0);
+  const canAdd =
+    !isCodePickerDisabled &&
+    code !== "" &&
+    (availableCodes.some((option) => option.value === code) ||
+      (allowsCustomCode && /^[1-5]\d{2}$/.test(code))) &&
+    !formData.some(
+      (item) =>
+        item.label === code ||
+        (!readOnlyMode && item.code === responseCodeValue),
+    );
 
-    const responseCodeValue = CAMEL_LABEL_TO_CODE[selectedCode] || selectedCode;
+  const handleAdd = () => {
+    if (!canAdd) return;
     let newItem: ArrayItem;
     if (readOnlyMode) {
-      const source = validationSchemas[selectedCode];
+      const source = validationSchemas[code];
       if (elementType === "async-api-trigger") {
         newItem = {
           code: source.code,
-          label: selectedCode,
+          label: code,
           schema: source.schema,
         };
       } else {
         const vs = source as ResponseValidation;
         newItem = {
           code: vs.code,
-          id: selectedCode,
-          label: selectedCode,
+          id: code,
+          label: code,
           type: "responseValidation",
           contentType: vs.contentType,
           schema: vs.schema,
@@ -254,23 +274,17 @@ const CustomArrayField: FC<
       newItem = {
         code: responseCodeValue,
         id: responseCodeValue,
-        label: selectedCode,
+        label: code,
         type: "none",
         wildcard: WILDCARD_CODES.has(responseCodeValue),
       };
-    }
-
-    if (responseCodeValue === DEFAULT_CODE) {
-      formContext.updateContext?.({
-        errorThrowing: false,
-      });
     }
 
     const newArray = [...formData, newItem];
     onChange(newArray, fieldPathId.path);
     setSelectedIndex(newArray.length - 1);
     setSelectedCode(undefined);
-    setAvailableCodes(availableCodes.filter((c) => c.value !== selectedCode));
+    setAvailableCodes(availableCodes.filter((c) => c.value !== code));
   };
 
   const handleDelete = (index: number) => {
@@ -282,12 +296,6 @@ const CustomArrayField: FC<
     if (!readOnlyMode) {
       const handler = item as ResponseHandler;
       autoFilledHandlerIdsRef.current.delete(`${handler.id}::${handler.code}`);
-    }
-
-    if (item.code === DEFAULT_CODE) {
-      formContext.updateContext?.({
-        errorThrowing: true,
-      });
     }
 
     const newArray = [...formData];
@@ -358,23 +366,42 @@ const CustomArrayField: FC<
     <div className={styles.container}>
       <div className={styles.leftColumn}>
         <div className={styles.leftToolbar}>
-          <Select
-            value={selectedCode}
-            onChange={setSelectedCode}
-            disabled={disabled || readonly || availableCodes.length === 0}
-            placeholder="Select code"
-            options={availableCodes}
-          />
+          {allowsCustomCode ? (
+            <AutoComplete<string>
+              aria-label="Response code"
+              value={selectedCode ?? ""}
+              onChange={setSelectedCode}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.defaultPrevented &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  handleAdd();
+                }
+              }}
+              disabled={isCodePickerDisabled}
+              placeholder="Select or enter code"
+              options={availableCodes}
+              showSearch={{ filterOption: true }}
+              suffixIcon={<OverridableIcon name="down" />}
+              style={{ flex: 1 }}
+            />
+          ) : (
+            <Select
+              value={selectedCode}
+              onChange={setSelectedCode}
+              disabled={isCodePickerDisabled}
+              placeholder="Select code"
+              options={availableCodes}
+            />
+          )}
           <Button
             type="primary"
             icon={<OverridableIcon name="plus" />}
             onClick={handleAdd}
-            disabled={
-              !selectedCode ||
-              disabled ||
-              readonly ||
-              availableCodes.length === 0
-            }
+            disabled={!canAdd}
           >
             Add
           </Button>

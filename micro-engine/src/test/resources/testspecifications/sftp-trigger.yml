@@ -1,0 +1,1172 @@
+# yaml-language-server: $schema=../testspecifications.schema.json
+subject: base
+deployments:
+- id: base
+  route: sftp-trigger
+- id: buffered
+  route: sftp-trigger-buffered
+- id: unfiltered
+  route: sftp-trigger-unfiltered
+- id: fixed-key
+  route: sftp-trigger-fixed-key
+- id: no-idempotency
+  route: sftp-trigger-no-idempotency
+- id: create-directory
+  route: sftp-trigger-create-directory
+- id: strict-remote-errors
+  route: sftp-trigger-strict-remote-errors
+- id: invalid-cron
+  route: sftp-trigger-invalid-cron
+- id: isolated-buffered
+  route: sftp-trigger-buffered
+- id: isolated-base
+  route: sftp-trigger
+  dependsOn:
+  - isolated-buffered
+fixtures:
+- id: base-server
+  provider: sftp-trigger
+  deployment: base
+  sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+- id: buffered-server
+  provider: sftp-trigger
+  deployment: buffered
+  sourceElementId: 51cb0207-f9c4-5488-83d4-652c3ba05acb
+- id: unfiltered-server
+  provider: sftp-trigger
+  deployment: unfiltered
+  sourceElementId: dac8f987-0e36-51bb-a42a-bb85f14122bc
+- id: fixed-key-server
+  provider: sftp-trigger
+  deployment: fixed-key
+  sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+- id: no-idempotency-server
+  provider: sftp-trigger
+  deployment: no-idempotency
+  sourceElementId: 42b51522-432c-5451-820a-be804fbc0a5e
+- id: create-directory-server
+  provider: sftp-trigger
+  deployment: create-directory
+  sourceElementId: b4416023-ff97-5e21-9eb0-3cb7b2063014
+- id: strict-remote-errors-server
+  provider: sftp-trigger
+  deployment: strict-remote-errors
+  sourceElementId: 9acfbf7d-ad8a-5083-8c40-c0156946a2d0
+- id: invalid-cron-server
+  provider: sftp-trigger
+  deployment: invalid-cron
+  sourceElementId: 4d27e468-bc4d-5a49-8a84-79cc9dbbae79
+- id: isolated-base-server
+  provider: sftp-trigger
+  deployment: isolated-base
+  sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+- id: isolated-buffered-server
+  provider: sftp-trigger
+  deployment: isolated-buffered
+  sourceElementId: 51cb0207-f9c4-5488-83d4-652c3ba05acb
+scenarios:
+- id: consumes-content-metadata-and-selected-files
+  expectedBehavior: >-
+    Consume supported file content and native metadata while excluding files outside the configured selection.
+  scope: Short
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: polls-an-empty-directory-and-consumes-later-files
+    expectedBehavior: >-
+      Poll an empty directory without business work, failed completions, or retained file keys.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 0
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+          expectedFileNames: []
+          expectedRetainedKeyCount: 0
+  - id: consumes-text-json-utf8-and-empty-files
+    expectedBehavior: >-
+      Consume all seven selected files with exact text, UTF-8 and binary bytes, empty content, and native file
+      headers.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: plain.txt
+          body: SFTP text
+        - fileName: order.json.txt
+          body: '{"order":7,"active":true}'
+        - fileName: utf8.txt
+          body: café
+        - fileName: empty.txt
+          body: ''
+        - fileName: binary.txt
+          bodyBase64: AP+ACg1B
+        - fileName: metadata.txt
+          body: metadata-content
+          mtimeSeconds: 1700000000
+        - fileName: order report café.txt
+          body: named-content
+        expectedCompletions: 7
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 7
+      expectedExchanges:
+      - count: 7
+        body: Triggered
+      response:
+        properties:
+          expectedBusinessCount: 7
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - plain.txt
+          - order.json.txt
+          - utf8.txt
+          - empty.txt
+          - binary.txt
+          - metadata.txt
+          - order report café.txt
+          expectedStreamDownload: true
+          verifyFileHeaders: true
+          expectedInputsByFile:
+            plain.txt:
+              body: SFTP text
+            order.json.txt:
+              body: '{"order":7,"active":true}'
+            utf8.txt:
+              body: café
+              bodyLength: 5
+            empty.txt:
+              body: ''
+              bodyLength: 0
+            binary.txt:
+              bodyLength: 6
+              bodySha256: 3e1184bc6a8b6e20e85992c10f7f60cb6b5082dc4099d5dea1b744139fb757e7
+            metadata.txt:
+              body: metadata-content
+            order report café.txt:
+              body: named-content
+  - id: filters-files-with-ant-include
+    expectedBehavior: >-
+      Consume only the file matching the Ant mask and leave excluded remote files untouched.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: selected.txt
+          body: matching-file
+        - fileName: excluded.csv
+          body: excluded-csv
+        - fileName: extensionless
+          body: excluded-name
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - selected.txt
+          expectedRemoteFiles:
+            selected.txt: matching-file
+            excluded.csv: excluded-csv
+            extensionless: excluded-name
+  - id: excludes-files-outside-the-polled-directory
+    expectedBehavior: >-
+      Consume the file in the polling directory without consuming its sibling-directory file.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: inside.txt
+          body: inside-content
+        - fileName: ../sibling/sibling.txt
+          body: outside-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - inside.txt
+          expectedRemoteFiles:
+            ../sibling/sibling.txt: outside-content
+  - id: ignores-subdirectories-with-native-recursion-disabled
+    expectedBehavior: >-
+      Consume the root file while leaving a nested child file untouched when recursion is disabled.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: root-only.txt
+          body: root-content
+        - fileName: nested/child.txt
+          body: nested-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - root-only.txt
+          expectedRemoteFiles:
+            nested/child.txt: nested-content
+  - id: ignores-dot-prefixed-files
+    expectedBehavior: >-
+      Consume the visible file without processing the dot-prefixed file.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: visible.txt
+          body: visible-content
+        - fileName: .hidden.txt
+          body: hidden-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - visible.txt
+          expectedRemoteFiles:
+            .hidden.txt: hidden-content
+  - id: consumes-a-batch-without-assuming-file-order
+    expectedBehavior: >-
+      Complete all three batch files exactly once without requiring a particular polling order.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        files:
+        - fileName: batch-a.txt
+          body: batch-a
+        - fileName: batch-b.txt
+          body: batch-b
+        - fileName: batch-c.txt
+          body: batch-c
+        expectedCompletions: 3
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          expectedBusinessCount: 3
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - batch-a.txt
+          - batch-b.txt
+          - batch-c.txt
+- id: streams-large-files-and-recovers-after-an-interrupted-download
+  expectedBehavior: >-
+    Preserve complete large-file bytes and retry a file after its initial download is interrupted.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: streams-large-files-without-truncation
+    expectedBehavior: >-
+      Stream the large file with its exact byte length and SHA-256 digest, then complete one business
+      invocation.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: large.txt
+        bodyRepeat: 131072
+    body: SFTP-large-block-
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedStreamDownload: true
+          expectedBodyLength: 2228224
+          expectedBodySha256: d3f59b3727139265f52bd0e078a2e746da234900a4fbdb04281e5b0440b01169
+          expectedFileNames:
+          - large.txt
+  - id: retries-after-a-connection-is-lost-during-download
+    expectedBehavior: >-
+      Record one interrupted download, retry the same file, and complete once with the full expected byte
+      length and digest.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: interrupted.txt
+        bodyRepeat: 524288
+        expectedCompletions: 2
+    body: SFTP-large-block-
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 1
+          consumerAction: interrupted-download
+          expectedStreamDownload: true
+          expectedBodyLength: 8912896
+          expectedBodySha256: 1e5abe4326fd2662a66fe0c55fb3afa157ec15f9f36a08a33fcf029a1753bb4f
+          expectedFileNames:
+          - interrupted.txt
+- id: consumes-buffered-files
+  expectedBehavior: >-
+    Preserve text and binary content when stream download is disabled.
+  scope: Short
+  deployment: buffered
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 51cb0207-f9c4-5488-83d4-652c3ba05acb
+  invocations:
+  - id: consumes-files-with-stream-download-disabled
+    expectedBehavior: >-
+      Consume the buffered text file with matching content and native file headers.
+    body: buffered-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: buffered-server
+      expectedRequest:
+        count: 1
+        body: buffered-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedStreamDownload: false
+          verifyFileHeaders: true
+  - id: preserves-buffered-binary-bytes
+    expectedBehavior: >-
+      Preserve all six buffered binary bytes and their SHA-256 digest without stream download.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 51cb0207-f9c4-5488-83d4-652c3ba05acb
+      parameters:
+        fileName: buffered-binary.txt
+        bodyBase64: AP+ACg1B
+    expectedBody: Triggered
+    interactions:
+    - fixture: buffered-server
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedStreamDownload: false
+          expectedBodyLength: 6
+          expectedBodySha256: 3e1184bc6a8b6e20e85992c10f7f60cb6b5082dc4099d5dea1b744139fb757e7
+- id: consumes-visible-files-without-a-mask
+  expectedBehavior: >-
+    Consume visible files with any extension when no Ant include mask is configured.
+  scope: Short
+  deployment: unfiltered
+  driver:
+    provider: sftp-trigger
+    sourceElementId: dac8f987-0e36-51bb-a42a-bb85f14122bc
+  invocations:
+  - id: consumes-files-without-an-ant-mask
+    expectedBehavior: >-
+      Consume all three visible files regardless of extension when no include mask is configured.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: dac8f987-0e36-51bb-a42a-bb85f14122bc
+      parameters:
+        files:
+        - fileName: unfiltered.csv
+          body: csv-content
+        - fileName: unfiltered.bin
+          body: binary-name-content
+        - fileName: unfiltered
+          body: no-extension-content
+        expectedCompletions: 3
+    expectedBody: Triggered
+    interactions:
+    - fixture: unfiltered-server
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          expectedBusinessCount: 3
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - unfiltered.csv
+          - unfiltered.bin
+          - unfiltered
+- id: preserves-native-file-key-semantics
+  expectedBehavior: >-
+    Deduplicate unchanged files, acquire changed native keys, and retain keys across route restart.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: consumes-the-first-file-key
+    expectedBehavior: >-
+      Consume the first file and retain its native idempotency key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: same-name.txt
+        mtimeSeconds: 1700000000
+    body: first-size
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: first-size
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+  - id: suppresses-an-unchanged-file-on-later-polls
+    expectedBehavior: >-
+      Leave the unchanged remote file in place without another completion or business execution.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 0
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+          expectedFileNames: []
+          expectedRemoteFiles:
+            same-name.txt: first-size
+  - id: consumes-the-same-name-after-a-size-change
+    expectedBehavior: >-
+      Consume the same file name with its changed size and retain a second distinct native key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: same-name.txt
+        mtimeSeconds: 1700000000
+    body: second-with-new-size
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: second-with-new-size
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 2
+          verifyFileHeaders: true
+          expectedFileNames:
+          - same-name.txt
+  - id: consumes-the-same-name-after-a-modification-time-change
+    expectedBehavior: >-
+      Consume the same file name after its modification time changes and retain the new key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: same-name.txt
+        mtimeSeconds: 1700000005
+    body: second-with-new-size
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: second-with-new-size
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 3
+          verifyFileHeaders: true
+          expectedFileNames:
+          - same-name.txt
+  - id: retains-file-keys-across-stop-and-start-of-the-same-endpoint
+    expectedBehavior: >-
+      Restart the same endpoint without reprocessing files whose native keys are already retained.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 0
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+          consumerAction: restart-route
+          expectedRetainedKeyCount: 3
+          expectedFileNames: []
+  - id: consumes-a-new-file-after-retaining-earlier-keys
+    expectedBehavior: >-
+      Consume a new file after restart while preserving all previously retained keys.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: new-after-restart.txt
+    body: new-after-restart
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: new-after-restart
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 4
+          expectedFileNames:
+          - new-after-restart.txt
+- id: suppresses-distinct-files-sharing-one-native-key
+  expectedBehavior: >-
+    Process only the first file when distinct file names resolve to the same native idempotency key.
+  scope: Short
+  deployment: fixed-key
+  driver:
+    provider: sftp-trigger
+    sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+  invocations:
+  - id: consumes-the-first-fixed-key-file
+    expectedBehavior: >-
+      Consume the first file and reserve the configured fixed idempotency key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+      parameters:
+        fileName: first-fixed.txt
+    body: first-fixed
+    expectedBody: Triggered
+    interactions:
+    - fixture: fixed-key-server
+      expectedRequest:
+        count: 1
+        body: first-fixed
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+  - id: suppresses-a-different-file-with-a-fixed-key
+    expectedBehavior: >-
+      Leave a second distinct file unprocessed because its configured fixed key is already retained.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+      parameters:
+        fileName: second-fixed.txt
+        expectedCompletions: 0
+    body: second-fixed
+    interactions:
+    - fixture: fixed-key-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+          expectedFileNames: []
+          expectedRemoteFiles:
+            first-fixed.txt: first-fixed
+            second-fixed.txt: second-fixed
+- id: suppresses-same-key-files-within-one-poll
+  expectedBehavior: >-
+    Reserve a shared native key before processing so one polling batch executes business work only once.
+  scope: Short
+  deployment: fixed-key
+  driver:
+    provider: sftp-trigger
+    sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+  invocations:
+  - id: reserves-a-shared-key-before-processing-the-batch
+    expectedBehavior: >-
+      Execute one business invocation for two files sharing one key within the same polling batch.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: bef770aa-5340-5f2b-9921-9a5b2c19a09f
+      parameters:
+        publish: false
+        expectedCompletions: 1
+    expectedBody: Triggered
+    interactions:
+    - fixture: fixed-key-server
+      expectedRequest:
+        count: 1
+        body: shared-key-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+          preloadFiles:
+          - fileName: batch-first.txt
+            body: shared-key-content
+          - fileName: batch-second.txt
+            body: shared-key-content
+          expectedRemoteFiles:
+            batch-first.txt: shared-key-content
+            batch-second.txt: shared-key-content
+- id: repeats-native-consumption-without-idempotency
+  expectedBehavior: >-
+    Consume the same remote file repeatedly when native idempotency is disabled.
+  scope: Short
+  deployment: no-idempotency
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 42b51522-432c-5451-820a-be804fbc0a5e
+  invocations:
+  - id: repeats-consumption-when-native-idempotency-is-disabled
+    expectedBehavior: >-
+      Complete two consumptions of the same remote file while native idempotency is disabled.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 42b51522-432c-5451-820a-be804fbc0a5e
+      parameters:
+        fileName: repeat.txt
+        expectedCompletions: 2
+    body: repeat-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: no-idempotency-server
+      expectedRequest:
+        count: 2
+      response:
+        properties:
+          expectedBusinessCount: 2
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - repeat.txt
+          - repeat.txt
+          stopAfterCompletions: 2
+- id: rolls-back-a-native-file-key-after-processing-failure
+  expectedBehavior: >-
+    Release a failed file key, retry the same file, and retain its key after successful processing.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: retries-a-file-after-an-unhandled-processing-failure
+    expectedBehavior: >-
+      Capture one failed completion, retry the same file successfully, and retain one native key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: retry-once.txt
+        expectedCompletions: 2
+    body: retry-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 2
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 1
+          controlledDownstreamFailures: 1
+          expectedRetainedKeyCount: 1
+          expectedFileNames:
+          - retry-once.txt
+          - retry-once.txt
+      expectedExchanges:
+      - count: 1
+        body: retry-content
+        expectedFailure:
+          type: java.lang.IllegalStateException
+          message: SFTP snapshot failure
+          cause: null
+      - count: 1
+        body: Triggered
+- id: consumes-preexisting-backlog
+  expectedBehavior: >-
+    Consume files already present before the SFTP route starts.
+  scope: Short
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: consumes-backlog-present-before-route-start
+    expectedBehavior: >-
+      Consume both preloaded backlog files after route startup and preserve their remote content.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 2
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 2
+      response:
+        properties:
+          expectedBusinessCount: 2
+          expectedFailureCompletions: 0
+          preloadFiles:
+          - fileName: backlog-a.txt
+            body: backlog-a
+          - fileName: backlog-b.txt
+            body: backlog-b
+          expectedFileNames:
+          - backlog-a.txt
+          - backlog-b.txt
+          expectedRemoteFiles:
+            backlog-a.txt: backlog-a
+            backlog-b.txt: backlog-b
+- id: creates-the-polled-directory
+  expectedBehavior: >-
+    Create the missing remote polling directory when directory creation is enabled, then consume its file.
+  scope: Long
+  deployment: create-directory
+  driver:
+    provider: sftp-trigger
+    sourceElementId: b4416023-ff97-5e21-9eb0-3cb7b2063014
+  invocations:
+  - id: creates-a-missing-directory-when-enabled
+    expectedBehavior: >-
+      Create the absent polling directory and consume the published file once.
+    body: created-directory-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: create-directory-server
+      expectedRequest:
+        count: 1
+        body: created-directory-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          missingDirectory: true
+          verifyCreatedDirectory: true
+          expectedFileNames:
+          - creates-a-missing-directory-when-enabled.txt
+- id: recovers-from-an-ignored-missing-directory
+  expectedBehavior: >-
+    Wait through an ignored missing-directory error and consume after the directory becomes available.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: recovers-when-a-missing-directory-is-created
+    expectedBehavior: >-
+      Consume the file after the missing polling directory is restored, with no failed file completion.
+    body: restored-directory-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: restored-directory-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          missingDirectory: true
+          consumerAction: missing-directory-until-published
+          expectedFileNames:
+          - recovers-when-a-missing-directory-is-created.txt
+- id: reports-remote-directory-errors-and-recovers
+  expectedBehavior: >-
+    Observe strict missing-directory and permission errors, then resume file processing after remote access is
+    restored.
+  scope: Long
+  deployment: strict-remote-errors
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 9acfbf7d-ad8a-5083-8c40-c0156946a2d0
+  invocations:
+  - id: reports-a-missing-directory-before-recovery
+    expectedBehavior: >-
+      Observe the missing-directory poll error, then consume successfully after the directory is restored.
+    body: strict-missing-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: strict-remote-errors-server
+      expectedRequest:
+        count: 1
+        body: strict-missing-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          missingDirectory: true
+          consumerAction: missing-directory-until-published
+          expectedPollFailures: 1
+  - id: reports-permission-denied-and-recovers-after-access-is-restored
+    expectedBehavior: >-
+      Observe a permission-denied poll error, then consume successfully after access is restored.
+    body: strict-permission-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: strict-remote-errors-server
+      expectedRequest:
+        count: 1
+        body: strict-permission-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: deny-access-until-published
+          expectedPollFailures: 1
+- id: recovers-from-remote-access-and-connection-failures
+  expectedBehavior: >-
+    Resume file consumption after permission, password, connection, and server-restart failures.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: ignores-permission-denied-and-recovers-after-access-is-restored
+    expectedBehavior: >-
+      Wait through denied remote access and consume the file after permission is restored.
+    body: restored-access
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: restored-access
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: deny-access-until-published
+  - id: recovers-after-password-authentication-is-restored
+    expectedBehavior: >-
+      Consume successfully after the server accepts the configured password again.
+    body: restored-password
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: restored-password
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: deny-password-until-published
+  - id: recovers-after-a-refused-connection
+    expectedBehavior: >-
+      Reconnect and consume the file after the refused SFTP connection becomes available.
+    body: restored-connection
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: restored-connection
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: refuse-until-published
+  - id: reconnects-after-an-sftp-server-restart
+    expectedBehavior: >-
+      Reconnect after restarting the SFTP server and complete the published file once.
+    body: restarted-server
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: restarted-server
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: restart-server
+- id: preserves-native-consumer-lifecycle
+  expectedBehavior: >-
+    Preserve file-key and completion semantics across route restart, graceful stop, redeployment, and context
+    close.
+  scope: Long
+  deployment: base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: consumes-before-lifecycle-controls
+    expectedBehavior: >-
+      Consume the initial lifecycle file and retain its native key before changing route state.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: lifecycle-before.txt
+    body: before-lifecycle
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: before-lifecycle
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedRetainedKeyCount: 1
+  - id: consumes-backlog-after-route-stop-and-start
+    expectedBehavior: >-
+      Consume the file queued while the route was stopped and retain both lifecycle keys.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: lifecycle-backlog.txt
+    body: stopped-backlog
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: stopped-backlog
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: stop-until-published
+          expectedRetainedKeyCount: 2
+  - id: waits-for-an-inflight-file-during-graceful-stop
+    expectedBehavior: >-
+      Allow the in-flight file to finish during graceful route stop and retain its key.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: lifecycle-inflight.txt
+    body: inflight-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: inflight-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          consumerAction: stop-during-processing
+          expectedRetainedKeyCount: 3
+  - id: closes-the-old-consumer-and-uses-a-fresh-repository-after-redeployment
+    expectedBehavior: >-
+      Replace the old consumer and consume the three existing files with a fresh native key repository.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 3
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          expectedBusinessCount: 3
+          expectedFailureCompletions: 0
+          consumerAction: redeploy
+          expectedRetainedKeyCount: 3
+          expectedFileNames:
+          - lifecycle-before.txt
+          - lifecycle-backlog.txt
+          - lifecycle-inflight.txt
+  - id: stops-polling-and-cleans-up-resources-on-context-close
+    expectedBehavior: >-
+      Complete the final file and stop polling with consumer resources closed when the Camel context closes.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: context-close.txt
+    body: context-close-content
+    expectedBody: Triggered
+    interactions:
+    - fixture: base-server
+      expectedRequest:
+        count: 1
+        body: context-close-content
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          verifyContextClose: true
+          expectedRetainedKeyCount: 4
+- id: isolates-quartz-polling-between-generated-deployments
+  expectedBehavior: >-
+    Keep generated polling schedules independent so stopping one deployment leaves the peer consumer active.
+  scope: Long
+  deployment: isolated-base
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+  invocations:
+  - id: isolates-generated-quartz-triggers-between-deployments
+    expectedBehavior: >-
+      Consume independently in both generated deployments with distinct native Quartz polling triggers.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        fileName: isolated-first.txt
+    body: isolated-first
+    expectedBody: Triggered
+    interactions:
+    - fixture: isolated-base-server
+      expectedRequest:
+        count: 1
+        body: isolated-first
+      response:
+        properties:
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedDistinctFixture: isolated-buffered-server
+          expectedFileNames:
+          - isolated-first.txt
+    - fixture: isolated-buffered-server
+      expectedRequest:
+        count: 1
+        body: peer-first
+      response:
+        properties:
+          publishFiles:
+          - fileName: peer-first.txt
+            body: peer-first
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - peer-first.txt
+          expectedStreamDownload: false
+  - id: keeps-the-peer-schedule-running-after-subject-stop
+    expectedBehavior: >-
+      Stop the subject consumer without preventing the peer deployment from consuming its next file.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 2c238544-21f9-466d-a51f-1098b99a7c12
+      parameters:
+        publish: false
+        expectedCompletions: 0
+    interactions:
+    - fixture: isolated-base-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+          consumerAction: stop
+          expectedFileNames: []
+    - fixture: isolated-buffered-server
+      expectedRequest:
+        count: 1
+        body: peer-after-stop
+      response:
+        properties:
+          publishFiles:
+          - fileName: peer-after-stop.txt
+            body: peer-after-stop
+          expectedBusinessCount: 1
+          expectedFailureCompletions: 0
+          expectedFileNames:
+          - peer-after-stop.txt
+          expectedStreamDownload: false
+- id: rejects-an-invalid-quartz-cron-expression
+  expectedBehavior: >-
+    Fail route startup for an invalid Quartz cron expression before any file is consumed.
+  scope: Short
+  deployment: invalid-cron
+  driver:
+    provider: sftp-trigger
+    sourceElementId: 4d27e468-bc4d-5a49-8a84-79cc9dbbae79
+  invocations:
+  - id: does-not-consume-files-before-invalid-schedule-startup
+    expectedBehavior: >-
+      Reject the invalid schedule during startup with no business work or file consumption.
+    driver:
+      provider: sftp-trigger
+      sourceElementId: 4d27e468-bc4d-5a49-8a84-79cc9dbbae79
+      parameters:
+        publish: false
+        expectedCompletions: 0
+    interactions:
+    - fixture: invalid-cron-server
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          expectedBusinessCount: 0
+          expectedFailureCompletions: 0
+  expectedStartupFailure:
+    type: java.lang.RuntimeException
+    message: "CronExpression 'not-a-quartz-cron' is invalid."
+    cause:
+      type: java.text.ParseException
+      message: "Illegal characters for this position: 'NOT'"
+      cause: null

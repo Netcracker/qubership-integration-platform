@@ -1,8 +1,10 @@
 package org.qubership.integration.platform.ai.productpipeline.create.facade;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -47,8 +49,8 @@ import org.qubership.integration.platform.ai.productpipeline.capability.SkillAct
 import org.qubership.integration.platform.ai.productpipeline.create.CompilerRunPinResolver;
 import org.qubership.integration.platform.ai.productpipeline.create.CreateRunBindingStore;
 import org.qubership.integration.platform.ai.productpipeline.create.CreateRunSelectionService;
+import org.qubership.integration.platform.ai.productpipeline.create.UnsupportedCreateRunBindingException;
 import org.qubership.integration.platform.ai.productpipeline.create.orchestration.CreateChainOrchestrator;
-import org.qubership.integration.platform.ai.productpipeline.create.PlanningCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.RequirementAnalysisCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.RequirementDiscoveryCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.RequirementFactFixtures;
@@ -80,6 +82,36 @@ class CreateChainApplicationFacadeTest {
   @BeforeEach
   void setUp() throws Exception {
     fixture = Fixture.create();
+  }
+
+  @Test
+  void retiredBindingRejectsApprovalAndImplementationCommandsWithoutChangingTheBinding()
+      throws Exception {
+    String taskId = "retired-command-task";
+    String runId = taskId + "-create-chain-1";
+    String key = "product-pipeline-create-bindings/" + taskId + ".json";
+    byte[] original;
+    try (InputStream input = getClass().getResourceAsStream(
+        "/product-pipelines/historical-create-chain-v1-binding.json")) {
+      original = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+          .formatted(taskId, runId, runId)
+          .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+    fixture.blobs.put(key, original);
+    CreateChainApplicationFacade facade = fixture.facade();
+    var command = new ApproveCreateChainArtifactCommand(taskId, "plan", "hash", 1L);
+
+    var actions = java.util.Map.<String, org.junit.jupiter.api.function.Executable>of(
+        "approve", () -> facade.approve(command),
+        "validate approval", () -> facade.validateApprove(command),
+        "stream approval", () -> facade.streamApprove(command),
+        "stream browser approval", () -> facade.streamApproveOnly(command),
+        "replayed approval", () -> facade.approvalAlreadyApplied(command),
+        "pending creation", () -> facade.pendingCreationHash(taskId),
+        "create chain", () -> facade.streamCreateChain(taskId, "hash", 1L));
+    actions.forEach((name, action) ->
+        assertThrows(UnsupportedCreateRunBindingException.class, action, name));
+    assertArrayEquals(original, fixture.blobs.get(key).orElseThrow());
   }
 
   @Test
@@ -198,8 +230,8 @@ class CreateChainApplicationFacadeTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void committedApprovalRetryReachesTheOrchestrator(boolean compound) {
+  @ValueSource(strings = {"compound", "only", "synchronous", "synchronous-invalidated"})
+  void streamingRetriesReplayWhileSynchronousRetriesKeepCommittedApproval(String surface) {
     String taskId = "task-approval-replay";
     Reference target = new Reference(Kind.REQUIREMENT_BRIEF, "brief-1", "brief-hash");
     List<StageSnapshot> stages = List.of(new StageSnapshot("requirement-analysis",
@@ -226,15 +258,67 @@ class CreateChainApplicationFacadeTest {
     var command = new ApproveCreateChainArtifactCommand(taskId,
         CreateChainPublicArtifactTypes.REQUIREMENT_BRIEF, target.contentHash(), 4L, "message-1");
 
-    if (compound) {
+    if ("compound".equals(surface)) {
       facade.streamApprove(command).collect().asList().await().indefinitely();
       facade.streamApprove(command).collect().asList().await().indefinitely();
+    } else if ("only".equals(surface)) {
+      facade.streamApproveOnly(command).collect().asList().await().indefinitely();
+      facade.streamApproveOnly(command).collect().asList().await().indefinitely();
     } else {
-      facade.streamApproveOnly(command).collect().asList().await().indefinitely();
-      facade.streamApproveOnly(command).collect().asList().await().indefinitely();
+      facade.approve(command);
+      if ("synchronous-invalidated".equals(surface)) {
+        var committed = current.get();
+        current.set(new ProductPipelineRunDocument(
+            new RunSnapshot("run-1", taskId, 5L, RunStatus.RUNNING, "design-input",
+                List.of(new StageSnapshot("requirement-analysis", StageStatus.PENDING, List.of(), null)), null, "flow-1"),
+            committed.attempts(), committed.transitions(), "v3"));
+      }
+      facade.approve(command);
     }
 
-    verify(orchestrator, times(2)).approve(any());
+    verify(orchestrator, times(surface.startsWith("synchronous") ? 1 : 2)).approve(any());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"winner", "orphan", "foreign-target", "wrong-revision", "unrelated-brief"})
+  void browserApprovalReplaysOnlyTheSelectedSourceCorrection(String scenario) {
+    String taskId = "task-browser-approval-replay";
+    var target = new Reference(Kind.REQUIREMENT_BRIEF, "brief", "brief-hash");
+    var approval = new Reference(Kind.APPROVAL_RECORD, "approval", "approval-hash");
+    var selected = "orphan".equals(scenario) ? List.of(target) : List.of(target, approval);
+    var stages = List.of(new StageSnapshot("requirement-analysis", StageStatus.SUCCEEDED,
+        selected, target.artifactId(), List.of(target), target, 1));
+    var document = new ProductPipelineRunDocument(new RunSnapshot("run-1", taskId, 5L, RunStatus.RUNNING,
+        "requirement-analysis", stages, null, "flow-1"), List.of(
+            new org.qubership.integration.platform.ai.productpipeline.store.StageAttempt("candidate", "requirement-analysis",
+                4L, StageStatus.WAITING_FOR_APPROVAL, Instant.EPOCH, Instant.EPOCH, List.of(target), null),
+            new org.qubership.integration.platform.ai.productpipeline.store.StageAttempt("approved", "requirement-analysis",
+                5L, StageStatus.SUCCEEDED, Instant.EPOCH, Instant.EPOCH, selected, null)), List.of(
+            new RunTransition(3L, 4L, RunStatus.RUNNING, RunStatus.WAITING_FOR_APPROVAL, "requirement-analysis", Instant.EPOCH, "candidate"),
+            new RunTransition(4L, 5L, RunStatus.WAITING_FOR_APPROVAL, RunStatus.RUNNING, "requirement-analysis", Instant.EPOCH, "approved")), "v2");
+    var store = mock(ProductPipelineRunStore.class);
+    when(store.loadByConversation(taskId)).thenReturn(Optional.of(document));
+    var artifacts = mock(ProductPipelineArtifactStore.class);
+    var revision = mock(CompilationArtifacts.Revision.class);
+    when(artifacts.get("run-1", approval)).thenReturn(Optional.of(revision));
+    var record = new ObjectMapper().findAndRegisterModules().valueToTree(new org.qubership.integration.platform.ai.productpipeline.artifact.ApprovalRecord(
+        "foreign-target".equals(scenario) ? new Reference(Kind.REQUIREMENT_BRIEF, "foreign", "foreign-hash") : target,
+        target.contentHash(), "user", null, Instant.EPOCH));
+    when(artifacts.payload(revision, com.fasterxml.jackson.databind.JsonNode.class)).thenReturn(record);
+    var drafts = mock(RequirementDraftStore.class);
+    when(drafts.hasSourceRestorationCandidate(taskId, target)).thenReturn(!"unrelated-brief".equals(scenario));
+    var orchestrator = mock(CreateChainOrchestrator.class);
+    when(orchestrator.approve(any())).thenReturn(Multi.createFrom().empty());
+    var facade = new CreateChainApplicationFacade(mock(CreateRunSelectionService.class), mock(CreateRunBindingStore.class),
+        orchestrator, store, fixture.catalog(), artifacts, drafts);
+    var command = new ApproveCreateChainArtifactCommand(taskId, CreateChainPublicArtifactTypes.REQUIREMENT_BRIEF,
+        target.contentHash(), "wrong-revision".equals(scenario) ? 3L : 4L, null);
+
+    var result = facade.approve(command);
+
+    if ("winner".equals(scenario)) assertInstanceOf(ApproveCreateChainOutcome.Accepted.class, result);
+    else assertInstanceOf(ApproveCreateChainOutcome.DuplicateApproval.class, result);
+    verify(orchestrator, times("winner".equals(scenario) ? 1 : 0)).approve(any());
   }
 
   @Test
@@ -396,7 +480,7 @@ class CreateChainApplicationFacadeTest {
     facade = fixture.facade();
 
     facade
-        .start(new StartCreateChainCommand(taskId, ""))
+        .start(new StartCreateChainCommand(taskId, "Create a greetings API"))
         .collect()
         .asList()
         .await()
@@ -407,7 +491,7 @@ class CreateChainApplicationFacadeTest {
     String runId = waiting.runId();
 
     facade
-        .continueWithInput(new ContinueCreateChainCommand(taskId, "create greetings API"))
+        .continueWithInput(new ContinueCreateChainCommand(taskId, "Use GET /greetings"))
         .collect()
         .asList()
         .await()
@@ -1176,21 +1260,16 @@ class CreateChainApplicationFacadeTest {
 
     private static Fixture create(boolean needInputFirst, boolean materialize) throws Exception {
       ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
-      ProductPipelineProfile profileV1;
-      ProductPipelineProfile profileV2;
+      ProductPipelineProfile approvalProfile;
       try (InputStream in =
-          Fixture.class.getResourceAsStream("/product-pipelines/profiles/create-chain-v1.yaml")) {
-        profileV1 = ProductPipelineProfileParser.parse(in);
-      }
-      try (InputStream in =
-          Fixture.class.getResourceAsStream("/product-pipelines/profiles/create-chain-v2.yaml")) {
-        profileV2 = ProductPipelineProfileParser.parse(in);
+          Fixture.class.getResourceAsStream("/product-pipelines/profiles/approval-gates.yaml")) {
+        approvalProfile = ProductPipelineProfileParser.parse(in);
       }
       return new Fixture(
           new InMemoryArtifactBlobStore(),
           mapper,
           FakeKnowledgeClient.defaultFixture(),
-          new ProductPipelineProfileCatalog(List.of(profileV1, profileV2)),
+          new ProductPipelineProfileCatalog(List.of(approvalProfile)),
           needInputFirst,
           materialize);
     }
@@ -1247,7 +1326,7 @@ class CreateChainApplicationFacadeTest {
       bindingStore = new CreateRunBindingStore(blobs, mapper);
       selectionService =
           new CreateRunSelectionService(
-              "2026.1", knowledge, bindingStore, catalog, stubPinResolver(), clock, "1");
+              "2026.1", knowledge, bindingStore, catalog, stubPinResolver(), clock, "2");
       CompilationArtifacts artifacts = new CompilationArtifacts(blobs, mapper, clock);
       ProductPipelineArtifactStore storeFacade = new ProductPipelineArtifactStore(artifacts);
       runStore = new ProductPipelineRunStore(blobs, mapper, clock);
@@ -1417,7 +1496,7 @@ class CreateChainApplicationFacadeTest {
       return new StageCapability() {
         @Override
         public String capabilityId() {
-          return PlanningCapability.CAPABILITY_ID;
+          return "test-planning";
         }
 
         @Override

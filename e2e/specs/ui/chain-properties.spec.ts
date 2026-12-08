@@ -9,6 +9,8 @@
  */
 import { test, expect } from "../../support/page-guard.js";
 import { ChainTabsPage } from "../../pages/ChainTabsPage.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
+import { addTag } from "../../support/pick-option.js";
 import { tokenized } from "../../support/run.js";
 
 test.describe("chain properties", () => {
@@ -26,8 +28,7 @@ test.describe("chain properties", () => {
     await name.fill(renamed);
     await tabs.field("textbox", "Description").fill("set in the browser");
     const labels = tabs.field("combobox", "Labels");
-    await labels.fill(label);
-    await labels.press("Enter");
+    await addTag(page, labels, label);
     const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith(`/chains/${chain.id}`));
     await tabs.apply.click();
     expect((await saved).ok()).toBe(true);
@@ -60,7 +61,7 @@ test.describe("chain properties", () => {
     await name.fill(edited);
 
     await tabs.tab("Graph").click();
-    await expect(unsaved).toBeVisible();
+    await waitForDialogReady(unsaved);
     // The dialog asks whether to leave, so "No" stays on the tab and keeps the edit.
     await unsaved.getByRole("button", { name: "No", exact: true }).click();
     await expect(unsaved).toBeHidden();
@@ -68,7 +69,7 @@ test.describe("chain properties", () => {
     await expect(name).toHaveValue(edited);
 
     await tabs.tab("Graph").click();
-    await expect(unsaved).toBeVisible();
+    await waitForDialogReady(unsaved);
     await unsaved.getByRole("button", { name: "Yes", exact: true }).click();
     await expect(unsaved).toBeHidden();
     await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}/graph$`));

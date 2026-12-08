@@ -78,7 +78,7 @@
 }
 
 .ant-layout-sider {
-  background: var(--vscode-editor-background) !important;
+  background: var(--vscode-panel-background) !important;
 }
 
 /* Drawer theming (content bg/text come from Drawer.colorBgElevated/colorText tokens) */
@@ -969,5 +969,11 @@ html
     .ant-modal-root.environment-params-modal.environment-params-modal--expanded
     .ant-modal-content {
     max-height: calc(100dvh - 24px) !important;
+  }
+}
+
+.ant-menu-item-selected {
+  .ant-menu-title-content {
+    font-weight: 500 !important;
   }
 }

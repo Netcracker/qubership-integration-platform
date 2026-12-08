@@ -3,7 +3,6 @@
   max-width: 100vw !important;
   box-sizing: border-box;
   max-height: 100vh;
-  height: 100vh !important;
   top: 0 !important;
 }
 
@@ -88,7 +87,7 @@
   align-items: center;
   padding: 4px 8px;
   border: 1px solid var(--vscode-border, #d9d9d9);
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--vscode-editorWidget-background, rgb(0 0 0 / 2%));
   max-width: 100%;
   overflow: hidden;
@@ -508,7 +507,7 @@
 }
 
 .ai-execution-log__title {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ai-execution-log__count {
@@ -777,7 +776,7 @@ button.ai-activity-inline__row:not(:disabled):hover {
   margin-top: 1px;
   margin-right: 2px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 10px;
   line-height: 16px;
   text-transform: uppercase;

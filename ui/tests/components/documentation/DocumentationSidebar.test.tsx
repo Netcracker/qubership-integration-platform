@@ -31,9 +31,18 @@ jest.mock(
   "../../../src/components/documentation/DocumentationSidebar.module.css",
   () => ({
     __esModule: true,
-    default: { sidebar: "sidebar" },
+    default: { tree: "tree" },
   }),
 );
+
+// The tree ignores expand clicks while the auto-expand on load still animates.
+jest.mock("antd", () => {
+  const antd = jest.requireActual<typeof import("antd")>("antd");
+  const Tree = (props: import("antd").TreeProps) => (
+    <antd.Tree {...props} motion={false} />
+  );
+  return { ...antd, Tree };
+});
 
 import { DocumentationSidebar } from "../../../src/components/documentation/DocumentationSidebar";
 
@@ -202,9 +211,7 @@ describe("DocumentationSidebar", () => {
     expect(screen.queryByText("Service Call")).not.toBeInTheDocument();
   });
 
-  // A custom switcherIcon carries none of antd's own icon classes, so the
-  // arrow has to be turned from React. It used to point right in every state.
-  it("turns the switcher arrow down while a group is expanded", async () => {
+  it("points the switcher up when expanded and down when collapsed", async () => {
     mockPathname = "/doc/01__Chains/service_call";
     await renderAndFlush();
 
@@ -215,7 +222,7 @@ describe("DocumentationSidebar", () => {
       return switcher?.querySelector("svg");
     };
 
-    expect(arrowOf("Chains")).toHaveStyle({ transform: "rotate(90deg)" });
+    expect(arrowOf("Chains")).toHaveAttribute("data-icon", "up");
 
     fireEvent.click(
       Array.from(document.querySelectorAll(".ant-tree-switcher")).find((s) =>
@@ -226,8 +233,6 @@ describe("DocumentationSidebar", () => {
       await flushPromises();
     });
 
-    expect(arrowOf("Chains")?.getAttribute("style") ?? "").not.toContain(
-      "rotate",
-    );
+    expect(arrowOf("Chains")).toHaveAttribute("data-icon", "down");
   });
 });

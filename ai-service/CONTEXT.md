@@ -107,6 +107,25 @@ An artifact proposed to correct a rejected chain-construction result. Replacing 
 plan requires renewed approval; repairing generated properties, scripts, or a graph within those inputs is automatic.
 _Avoid_: silent approval of a replacement brief or plan, in-place edit of an approved plan
 
+**Author constraint** (proposed, ADR 0007):
+Information, a requirement, or an informed decision established by the author's saved sources.
+It includes explicit formulas, exclusions, and element order or type when the author specifies them.
+_Avoid_: treating every value in an accepted draft as an author constraint
+
+**Model interpretation** (proposed, ADR 0007):
+A representation or implementation choice inferred while translating author constraints into a chain.
+Its revision must preserve those constraints; a field name or the model's own origin label does not prove its origin.
+
+**Repair authority** (proposed, ADR 0007):
+Verified evidence that a candidate may revise a particular interpretation while retaining author constraints
+and platform contracts. It belongs to the source generation, base revision, and affected producer.
+_Avoid_: treating a validator pointer, sourceFactId, or a matching quote as sufficient authority by itself
+
+**Complete construction request**:
+A chain-construction request for which all required author facts and decisions are already available.
+It requires no additional business input to construct the requested chain.
+_Avoid_: treating missing generated data as missing author input
+
 **Repair attempt**:
 A bounded invocation of a chain-artifact producer to correct a rejected result after initial generation.
 Targeted correction and clean regeneration are separate strategies for the same logical defect.
@@ -116,6 +135,11 @@ _Avoid_: a new defect for the same rejection after a context reset, original gen
 Resolution of a rejected chain requirement or contract finding while preserving effective requirements
 and previously verified structure. A partially repaired candidate can be the next repair input before it is valid for promotion.
 _Avoid_: a smaller finding count as proof of progress, a newly observed defect as proof of a new regression
+
+**Recovery checkpoint**:
+A chain-construction state where a specific repair has passed the applicable checks and the same run has advanced
+to the next step or an ordinary approval. It confirms that repair, while construction completion confirms the whole chain.
+_Avoid_: a proposed repair as a completed repair, a checkpoint as proof of completed construction
 
 **Recovery allowance**:
 Additional bounded correction credit explicitly granted by the author for an existing construction run.
@@ -198,6 +222,33 @@ declared, or a throwable nothing classified. It halts recoverably like every oth
 card carries the run identifier the author hands to support and offers only End run and keep
 report, because re-entering the stage meets the same defect. Stage IDs stay in technical details.
 _Avoid_: contract failure for a service defect, a Retry that cannot work, terminal FAILED
+
+**Turn bearer**:
+The access token taken from the request that started the work (the chat request that opened the
+current turn, or the A2A request that started a task) and sent on that work's catalog calls. Only a
+token renewal replaces it.
+_Avoid_: the access token currently held in the browser, user token, caller token
+
+**Token renewal**:
+While a chat turn streams, the UI posts each token the host app renews to
+`POST /api/v1/chat/{conversationId}/token`. The turn takes it only when its `sub` matches the turn
+bearer's. The service never waits for a renewal: a call made after the bearer expired is rejected
+locally by the service, which ends the turn with the same session-expired message as a catalog 401.
+The service does not validate bearer signatures or expiry itself, relying on the platform perimeter
+to do so before requests reach it, and renewal only compares the JWT `sub` claim.
+_Avoid_: token refresh (the host app refreshes; the AI service only receives the result)
+
+**Catalog rejection**:
+A catalog HTTP 401 or 403 on a call made with the turn bearer. The chat turn ends at once with fixed
+copy: "Your session has expired. Sign in again to continue." for a 401, "You don't have permission to
+perform this action." for a 403. The UI shows the same copy when the chat request itself gets 401
+or 403.
+_Avoid_: access denied for a 401, a model-written explanation of the failure
+
+**Service identity**:
+The AI service's own catalog credential (`CATALOG_TOKEN`), carrying its service account's
+permissions rather than any person's. Never used for work a caller started while auth is required.
+_Avoid_: system user, technical token, M2M token
 
 **Causal reopen window** (decided):
 Causal reopen runs only before any materializer has written to the catalog. A failure at or after
@@ -317,8 +368,8 @@ _Avoid_: deploy without a Snapshot, prose "yes" to confirm undeploy or redeploy
 
 ## Regression testing
 
-`run-suite.sh` (integration-platform-skills/regression/bin/) drives `/api/v1/harness/skill-run`
-(`SkillHarnessResource`) against a real catalog chain it creates for the run. This harness path is
+The generator regression runner drives `/api/v1/harness/skill-run` (`SkillHarnessResource`) against
+a real catalog chain it creates for the run. This harness path is
 scoped to single-element regression checks for generator skills, deliberately avoids
 `ChainPlanGraph` (README: "Do not use ChainPlanGraph on this path"), and bypasses the chat router
 entirely — it is not a production entry point.
@@ -336,3 +387,12 @@ automatic mechanism -- the catalog refuses one on a chain that fails property ve
 exactly the mid-edit state the semantic validator tolerates, and building one overwrites
 `currentSnapshot`.
 _Avoid_: taking a snapshot around every patch, recreating a deleted element under its old name
+
+**Auth required** (`qip.ai.auth.required`, env `QIP_AI_AUTH_REQUIRED`):
+On by default: every chat turn, A2A invocation, and harness run must carry a turn bearer, and every
+catalog call uses only the turn bearer of its conversation. A call with no conversation bound, or
+with no bearer, fails as unauthenticated; it never falls back to the service identity. Local stacks
+without an identity provider turn it off: work without a bearer is then served with the service
+identity, as before caller tokens were propagated. A bearer that does arrive is always honoured.
+_Avoid_: "local mode" (the flag, not the environment, is what matters)
+

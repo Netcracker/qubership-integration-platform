@@ -1,0 +1,220 @@
+package localwork
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
+)
+
+const nativeFixIssueSkill = ".agents/skills/fix-issue/SKILL.md"
+
+func (d *Driver) nativeAuthorPrompt(evidence string) string {
+	reviewer := d.Config.ReviewProfile
+	reviewAssignment := fmt.Sprintf("Use Codex's native subagents for the review with model %s and %s reasoning effort.", reviewer.Model, reviewer.Effort)
+	hostedVerification := ""
+	draft := ""
+	completion := "End with one line: Outcome: fixed, Outcome: needs-human, or Outcome: blocked."
+	if d.Config.Hosted {
+		completion = "Submit the final result using the local socket instructions below."
+		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
+		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
+
+This runner has no interactive operator. Monitor running checks until they finish. If you need a decision, submit the question and explain what you checked in your report. The controller supplies the reply command. Do not open an interactive input form.
+
+For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Frame the control and the nearby label or state a reviewer needs to recognize it. Capture the element or its container with the same framing before and after. Use the whole viewport when the change affects the page layout. Check that the difference is legible with both images side by side at PR width. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
+
+When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
+
+These hosted rules take precedence over the skill's stop rules for the cases below.
+- If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Submit blocked if the environment still prevents verification of a required criterion.
+- After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
+`
+		draft = `
+If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.
+
+PR title: fix(<module>): <symptom in the reporter's words>
+## Why
+Name the product path, symptom, and relevant before and after evidence.
+## What
+Explain the change in behavior and the reason for the approach.
+## How to verify
+Give steps a maintainer can repeat from a fresh checkout. For a visual change, name the product screen, action, and visible result. If you measured it with a temporary script, report the measurement and the evidence filename.
+Use "Command: " only for commands that work with repository files and documented prerequisites. Start from the repository root and write each command on its own line without Markdown backticks. Use plain text and put its result on the next line. Refer to runner-only files by their artifact names in the evidence description.
+End-to-end decision: Name the regression test, target, command from this section, and observed results before and after the fix. If no end-to-end case is needed, name the reason in AGENTS.md and explain why it applies to this change.
+## For the reviewer
+Name any generated contract change, changed test expectation, or decision the maintainer must review. Leave this section empty if there is nothing to flag.
+`
+	}
+	var requirements strings.Builder
+	for _, criterion := range d.Request.RequiredCriteria {
+		fmt.Fprintf(&requirements, "Required criterion: %s\n", criterion)
+	}
+	for _, consumer := range d.Request.RequiredConsumers {
+		fmt.Fprintf(&requirements, "Required consumer: %s\n", consumer)
+	}
+	for _, pair := range d.Request.RequiredCoverage {
+		fmt.Fprintf(&requirements, "Verify %s for %s.\n", pair.CriterionID, pair.Consumer)
+	}
+	for _, check := range d.Request.RequiredChecks {
+		fmt.Fprintf(&requirements, "Required check: %s (scope: %s).\n", check.ID, check.Scope)
+		for _, recipe := range d.Config.StaticChecks {
+			if recipe.ID == check.ID && recipe.Scope == check.Scope && len(recipe.Command) != 0 {
+				fmt.Fprintf(&requirements, "  Configured command (argv): %q, working directory: %q.\n", recipe.Command, recipe.CWD)
+			}
+		}
+	}
+	for _, scenario := range d.Request.VerificationScenarios {
+		fmt.Fprintf(&requirements, "Scenario %s (%s, %s): %s\n", scenario.ID, scenario.CriterionID, scenario.Consumer, scenario.Description)
+	}
+	return fmt.Sprintf(`Use the repository's fix-issue skill at %s to complete the local assignment in %q. Read the applicable AGENTS.md files and the skill's companion files in this worktree.
+
+The supplied task and worktree replace GitHub intake and worktree creation. Use the allocated product environment. Follow the skill through engineering verification and review. %s Assign focused, read-only review questions. You own the patch, checks, and decisions on findings.
+
+When a patch changes parsing, precedence, import behavior, or reference resolution, give the correctness reviewer this assignment:
+Identify the existing behavior that callers rely on outside the reported case. Read the original implementation, including any library syntax it delegates to. As the reviewer, independently choose at least one supported input variant that the author's tests do not cover and a related input to compare it with. For example, try a default expression with the named value present and absent, or swap the order of two keys whose order should have no effect. Use cases relevant to the actual implementation.
+For this comparison, run the same inputs on the base revision and the candidate through the affected entry point. Reuse recorded results when they cover both versions and inputs. Report the inputs and observed outputs or errors side by side. Trace any difference to a requested change or return it to the author as a regression. If the comparison cannot run, say what evidence is missing. This check applies only when the patch changes one of those behaviors.
+
+%s
+%s
+Keep the patch in this worktree and save useful evidence under %q. This local run ends with a report. Do not commit, push, publish, write to GitHub, or remove the worktree.
+
+Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed when the applicable verification and review are complete.
+%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
+}
+
+const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."
+
+func configureNativeReviewers(command *experimentruntime.Command, reviewer experimentruntime.Profile) {
+	for i := 0; i+1 < len(command.Args); i++ {
+		if command.Args[i] == "--disable" && command.Args[i+1] == "multi_agent" {
+			command.Args[i] = "--enable"
+		}
+	}
+	last := len(command.Args) - 1
+	command.Args = append(command.Args[:last],
+		"--disable", "apps",
+		"-c", "agents.default_subagent_model="+strconv.Quote(reviewer.Model),
+		"-c", "agents.default_subagent_reasoning_effort="+strconv.Quote(reviewer.Effort), "-")
+}
+
+func normalizeAuthorOutcome(text string) string {
+	trimmed := strings.TrimRight(text, " \t\r\n")
+	start := strings.LastIndexByte(trimmed, '\n') + 1
+	inner, bold := strings.CutPrefix(strings.TrimSpace(trimmed[start:]), "**")
+	inner, closed := strings.CutSuffix(inner, "**")
+	if bold && closed && authorReportedStatus(inner) != "author-reported" {
+		return trimmed[:start] + inner
+	}
+	return text
+}
+
+func authorReportedStatus(text string) string {
+	text = strings.TrimSpace(text)
+	outcome := strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
+	switch strings.ToLower(outcome) {
+	case "outcome: fixed":
+		return "author-reported-fixed"
+	case "outcome: needs-human":
+		return "needs-human"
+	case "outcome: blocked":
+		return "blocked"
+	default:
+		return "author-reported"
+	}
+}
+
+func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err error) {
+	report = workcycle.Report{Workflow: "fix-issue", Request: d.Request}
+	defer func() {
+		if err != nil {
+			report.Status = "execution-failed"
+			if ctx.Err() != nil {
+				report.Status = "interrupted"
+			}
+			report.Error = err.Error()
+		}
+		if d.Config.Hosted {
+			report.Error = sanitizeDiagnostic(report.Error)
+			report.Request.Task = sanitizeDiagnostic(report.Request.Task)
+		}
+		if saveErr := d.Save(context.WithoutCancel(ctx), report); saveErr != nil {
+			err = errors.Join(err, saveErr)
+			report.Status = "execution-failed"
+			report.Error = err.Error()
+		}
+	}()
+	if d.Config.Hosted {
+		socket, stop, err := d.startHostedReviewInput(ctx)
+		if err != nil {
+			return report, err
+		}
+		defer stop()
+		d.reviewRefreshSocket = socket
+	}
+	recordSource := func() workcycle.Snapshot {
+		snapshot, snapshotErr := d.Snapshot(ctx)
+		if snapshotErr != nil {
+			report.Warnings = append(report.Warnings, "Could not record the source snapshot. "+snapshotErr.Error())
+		} else {
+			report.Candidate = snapshot
+		}
+		return snapshot
+	}
+	authorTurn := func(before workcycle.Snapshot) (workcycle.Snapshot, error) {
+		input := workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before}
+		var submission *hostedSubmission
+		if d.Config.Hosted {
+			submission = &hostedSubmission{}
+		}
+		result, err := d.author(ctx, input, submission)
+		after := recordSource()
+		if d.Config.Hosted {
+			report.Status, report.Summary = submission.report(result.Text)
+		} else {
+			report.Summary = normalizeAuthorOutcome(result.Text)
+			report.Status = authorReportedStatus(report.Summary)
+		}
+		report.Observations = append(report.Observations, workcycle.Observation{
+			Stage: workcycle.AuthorStage, Before: before, After: after,
+			Declaration: workcycle.Response{CandidateID: before.ID, Narrative: result.Text, Evidence: result.Evidence},
+		})
+		return after, err
+	}
+	after, err := authorTurn(recordSource())
+	if err != nil || !d.Config.Hosted || report.Status != "author-reported" {
+		return report, err
+	}
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	if d.authorSessionID == "" {
+		report.Status = "blocked"
+		report.Summary = "The worker could not resume after a preliminary author response because OpenCode returned no session ID. Inspect the author evidence and any recovery patch before retrying."
+		return report, nil
+	}
+	available, checkErr := d.hostedAuthorSessionAvailable(ctx)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	if checkErr != nil || !available {
+		report.Status = "blocked"
+		report.Summary = "The worker could not confirm the original OpenCode session in the session list. Inspect the author evidence and any recovery patch before retrying."
+		return report, nil
+	}
+	final, err := authorTurn(after)
+	if err == nil && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {
+		report.Status = "blocked"
+		report.Summary = "The reporting turn could not confirm the verified candidate was unchanged. Inspect the author evidence and recovery patch before retrying."
+	}
+	if err == nil && report.Status == "author-reported" {
+		report.Status = "blocked"
+		report.Summary = "The worker stopped after the resumed author response also lacked a valid final outcome. Inspect both author responses and any recovery patch before retrying."
+	}
+	return report, err
+}

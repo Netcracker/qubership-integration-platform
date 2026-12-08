@@ -42,7 +42,6 @@ import org.qubership.integration.platform.ai.productpipeline.create.AutoUploaded
 import org.qubership.integration.platform.ai.productpipeline.create.CompilerRunPinResolver;
 import org.qubership.integration.platform.ai.productpipeline.create.FailureNarrative;
 import org.qubership.integration.platform.ai.productpipeline.create.MappingRepairCaptureValidator;
-import org.qubership.integration.platform.ai.productpipeline.create.PlanningCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.RequirementAnalysisCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.RequirementDiscoveryCapability;
 import org.qubership.integration.platform.ai.productpipeline.create.SpecificationImportCapability;
@@ -83,7 +82,6 @@ public class ProductPipelineRuntimeProducers {
           SpecificationImportCapability.CAPABILITY_ID,
           AutoUploadedSpecImportCapability.CAPABILITY_ID,
           RequirementAnalysisCapability.CAPABILITY_ID,
-          PlanningCapability.CAPABILITY_ID,
           DesignInputCapability.CAPABILITY_ID,
           DesignPlanningCapability.CAPABILITY_ID,
           DesignExecutionCapability.CAPABILITY_ID,
@@ -121,13 +119,17 @@ public class ProductPipelineRuntimeProducers {
   ProductPipelineProfileCatalog profileCatalog(CipKnowledgePackRepository packRepository) {
     ArtifactSchemaRegistry schemas = loadArtifactSchemas(packRepository);
     Map<String, ProductPipelineProfile> merged = new LinkedHashMap<>();
-    for (String fileName : List.of("create-chain-v1.yaml", "create-chain-v2.yaml")) {
+    for (String fileName : List.of("create-chain-v2.yaml")) {
       ProductPipelineProfile bundled = loadBundledProfile(fileName);
       merged.put(profileKey(bundled), bundled);
     }
     for (String relativePath : packRepository.loadProductPipelineProfileResources()) {
       ProductPipelineProfile packProfile = loadPackProfile(packRepository, relativePath);
-      merged.put(profileKey(packProfile), packProfile);
+      String key = profileKey(packProfile);
+      if ("create-chain@1".equals(key)) {
+        continue;
+      }
+      merged.put(key, packProfile);
     }
     CompilerPipelineIndex activeIndex = packRepository.loadCompilerPipelineIndex();
     PipelineCompatibilityReport compatibilityReport =
@@ -162,6 +164,14 @@ public class ProductPipelineRuntimeProducers {
     return new CompilerRunPinResolver(
         packRepository.loadCompilerPipelineIndex(),
         skillId -> {
+          // These stages run in Java; pin their machine definitions rather than placeholder prompts.
+          if (Set.of("cip-design-planner", "cip-design-executor").contains(skillId)) {
+            String hash = packRepository.loadManifest().addonSha256().get(skillId);
+            if (hash == null || hash.isBlank()) {
+              throw new IllegalStateException("Missing Java stage definition: " + skillId);
+            }
+            return hash;
+          }
           CompilerSkillDocument document = skillDocuments.loadByCapabilityId(skillId);
           return sha256Hex(document.markdown());
         });
@@ -190,6 +200,17 @@ public class ProductPipelineRuntimeProducers {
 
   @Produces
   @ApplicationScoped
+  FailureNarrative failureNarrative(FailureNarrativeAgent agent, AppConfig appConfig) {
+    AppConfig.CreateConfig.FailureNarrativeConfig narrativeConfig = appConfig.create().failureNarrative();
+    return new FailureNarrative(
+        agent,
+        narrativeConfig.maxCallsPerRun(),
+        narrativeConfig.timeout(),
+        appConfig.create().runCacheIdleTimeout());
+  }
+
+  @Produces
+  @ApplicationScoped
   ProductPipelineRunSupport runSupport(
       ProductPipelineRunStore runs,
       ProductPipelineArtifactStore artifacts,
@@ -197,7 +218,7 @@ public class ProductPipelineRuntimeProducers {
       ProductPipelineProfileCatalog profileCatalog,
       CompilerRunPinResolver compilerRunPinResolver,
       ApprovalPromptAgent approvalPromptAgent,
-      FailureNarrativeAgent failureNarrativeAgent,
+      FailureNarrative failureNarrative,
       S3Service s3Service,
       AppConfig appConfig,
       RecoveryOutcomeTelemetry recoveryTelemetry,
@@ -208,9 +229,10 @@ public class ProductPipelineRuntimeProducers {
       SchemaResourceLoader schemaResourceLoader,
       SchemaRefResolver schemaRefResolver,
       DeterministicElementSchemaService schemaService,
-      org.qubership.integration.platform.ai.chat.conversation.ConversationService conversations) {
-    AppConfig.CreateConfig.FailureNarrativeConfig narrativeConfig =
-        appConfig.create().failureNarrative();
+      org.qubership.integration.platform.ai.chat.conversation.ConversationService conversations,
+      org.qubership.integration.platform.ai.plan.RequirementDraftStore requirementDrafts,
+      org.qubership.integration.platform.ai.compiler.capture.CaptureAttemptFeedbackStore captureFeedback,
+      org.qubership.integration.platform.ai.productpipeline.recovery.E2eRecoveryTestControl recoveryControl) {
     return new ProductPipelineRunSupport(
         runs,
         artifacts,
@@ -220,11 +242,7 @@ public class ProductPipelineRuntimeProducers {
         Clock.systemUTC(),
         new ApprovalPrompts(approvalPromptAgent),
             s3Service,
-            new FailureNarrative(
-                failureNarrativeAgent,
-                narrativeConfig.maxCallsPerRun(),
-                narrativeConfig.timeout(),
-                appConfig.create().runCacheIdleTimeout()),
+            failureNarrative,
             appConfig.create().runCacheIdleTimeout(),
             appConfig.create().repeatedFailureThreshold(),
             new RecoveryAttemptLedger(
@@ -240,7 +258,9 @@ public class ProductPipelineRuntimeProducers {
             objectMapper,
             schemaResourceLoader,
             schemaRefResolver,
-            schemaService).withConversations(conversations).withLlmBudget(llmRunBudget);
+            schemaService).withConversations(conversations).withLlmBudget(llmRunBudget)
+                .withNativeRequirementCapture(requirementDrafts, captureFeedback)
+                .withRecoveryControl(recoveryControl);
   }
 
   @Produces

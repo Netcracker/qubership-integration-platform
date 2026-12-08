@@ -29,6 +29,30 @@ deployments:
   route: kafka-trigger-idempotency-throw
 - id: idempotency-subchain
   route: kafka-trigger-idempotency-subchain
+- id: maas
+  route: kafka-trigger-maas
+- id: typed-buffer
+  route: kafka-trigger-typed-buffer
+- id: typed-kafka-bytes
+  route: kafka-trigger-typed-kafka-bytes
+- id: typed-short
+  route: kafka-trigger-typed-short
+- id: typed-float
+  route: kafka-trigger-typed-float
+- id: typed-double
+  route: kafka-trigger-typed-double
+- id: typed-uuid
+  route: kafka-trigger-typed-uuid
+- id: typed-void
+  route: kafka-trigger-typed-void
+- id: ssl-only
+  route: kafka-trigger-ssl-only
+- id: scram-256
+  route: kafka-trigger-scram-256
+- id: scram-512
+  route: kafka-trigger-scram-512
+- id: poll-limit
+  route: kafka-trigger-poll-limit
 fixtures:
 - id: kafka-broker
   provider: kafka-trigger
@@ -106,8 +130,59 @@ fixtures:
   provider: idempotency-postgres
   deployment: idempotency-subchain
   sourceElementId: 91681d2d-fd70-5aad-a65f-54b6e7d38e08
+- id: kafka-maas
+  provider: kafka-trigger
+  deployment: maas
+  sourceElementId: db5eca54-5c20-5a4f-8b5f-52e04f01bacc
+- id: kafka-typed-buffer
+  provider: kafka-trigger
+  deployment: typed-buffer
+  sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+- id: kafka-typed-kafka-bytes
+  provider: kafka-trigger
+  deployment: typed-kafka-bytes
+  sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+- id: kafka-typed-short
+  provider: kafka-trigger
+  deployment: typed-short
+  sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+- id: kafka-typed-float
+  provider: kafka-trigger
+  deployment: typed-float
+  sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+- id: kafka-typed-double
+  provider: kafka-trigger
+  deployment: typed-double
+  sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+- id: kafka-typed-uuid
+  provider: kafka-trigger
+  deployment: typed-uuid
+  sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+- id: kafka-typed-void
+  provider: kafka-trigger
+  deployment: typed-void
+  sourceElementId: f8db1192-30fa-515c-83d0-48bf010ea891
+- id: kafka-ssl-only
+  provider: kafka-trigger
+  deployment: ssl-only
+  sourceElementId: 3c9232ec-bd88-5c80-8626-84e3320de4a7
+- id: kafka-scram-256
+  provider: kafka-trigger
+  deployment: scram-256
+  sourceElementId: cb6e1b47-0ed7-5924-b51b-3b1b208add2d
+- id: kafka-scram-512
+  provider: kafka-trigger
+  deployment: scram-512
+  sourceElementId: be4769f5-9ef4-5153-81f5-cfbb814679e0
+- id: kafka-poll-limit
+  provider: kafka-trigger
+  deployment: poll-limit
+  sourceElementId: bc501bcb-65cf-5037-a30d-69499871244d
 scenarios:
 - id: consumes-values-keys-headers-and-isolates-exchanges
+  expectedBehavior: >-
+    Consume text, empty values, tombstones, keys, and headers while keeping each record exchange independent.
+  reuseBroker: true
   scope: Short
   driver:
     provider: kafka-trigger
@@ -117,6 +192,7 @@ scenarios:
       partition: 0
   invocations:
   - id: plain-text
+    expectedBehavior: Consume the plain text value and preserve its Kafka key and content type.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -147,6 +223,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: json-text
+    expectedBehavior: Deliver JSON text unchanged without parsing its fields in the trigger.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -177,6 +254,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: malformed-json-without-schema
+    expectedBehavior: Accept malformed JSON as text when the chain declares no input schema.
     body: '{invalid json'
     expectedBody: Triggered
     expectedHeaders:
@@ -200,6 +278,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: empty-value-and-key
+    expectedBehavior: Preserve an empty Kafka value and an empty key as empty strings.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -230,6 +309,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: tombstone-and-null-key
+    expectedBehavior: Deliver a tombstone as a null body and retain a null key.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -260,6 +340,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: utf8-value-key-and-header
+    expectedBehavior: Preserve UTF-8 characters in the value, Kafka key, and custom header.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -294,6 +375,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: custom-content-type
+    expectedBehavior: Keep the incoming XML content type instead of applying the JSON default.
     body: <order id="3"/>
     headers:
       Content-Type: application/xml; charset=UTF-8
@@ -317,6 +399,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: empty-content-type
+    expectedBehavior: Keep an explicitly empty content type as an empty string.
     body: empty-content-type
     headers:
       Content-Type: ''
@@ -340,6 +423,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: null-content-type
+    expectedBehavior: Apply the configured JSON content type when the incoming content type is null.
     body: null-content-type
     headers:
       Content-Type: null
@@ -363,6 +447,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: repeated-and-empty-headers
+    expectedBehavior: Map repeated and empty custom headers while preserving the declared null-header behavior.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -407,6 +492,8 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: protected-kafka-and-camel-headers
+    expectedBehavior: >-
+      Retain actual Kafka metadata and allowed headers while filtering protected Kafka and Camel header names.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -466,6 +553,7 @@ scenarios:
           - org.apache.camel.snapshot
           - kafka.snapshot
   - id: repeated-key-first
+    expectedBehavior: Deliver the first record with a repeated key and its request-specific header.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -500,6 +588,7 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
   - id: repeated-key-second
+    expectedBehavior: Deliver another record with the same key without inheriting the previous record header.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -534,6 +623,7 @@ scenarios:
           expectedAbsentHeaders:
           - X-Snapshot-Previous
   - id: fresh-exchange-after-custom-headers
+    expectedBehavior: Create a fresh record exchange with none of the preceding custom headers or failure markers.
     body: clean-input
     expectedBody: Triggered
     expectedHeaders:
@@ -572,6 +662,10 @@ scenarios:
           - X-Snapshot-Previous
   deployment: basic
 - id: consumes-beyond-poll-limit-from-two-topics-in-partition-order
+  expectedBehavior: >-
+    Drain records from both subscribed topics beyond a single poll, preserve partition order, and exclude other
+    topics.
+  reuseBroker: true
   scope: Long
   driver:
     provider: kafka-trigger
@@ -581,6 +675,8 @@ scenarios:
       partition: 0
   invocations:
   - id: six-hundred-records-across-both-topics
+    expectedBehavior: >-
+      Consume and commit all 600 queued records from both subscribed topics in their declared partition order.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -653,6 +749,7 @@ scenarios:
             X-Snapshot-Batch: bulk
     timeoutSeconds: 60
   - id: ignores-an-unsubscribed-topic
+    expectedBehavior: Consume the subscribed record while leaving the record on the unsubscribed topic unprocessed.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -690,6 +787,7 @@ scenarios:
           expectedAbsentHeaders:
           - X-Snapshot-Batch
   - id: fresh-record-after-bulk
+    expectedBehavior: Consume and commit a fresh record after the bulk delivery without inheriting batch headers.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -719,6 +817,8 @@ scenarios:
           awaitCommit: true
   deployment: basic
 - id: starts-at-latest-and-skips-existing-records
+  expectedBehavior: Start new group assignments at the log end and consume only records published after assignment.
+  reuseBroker: true
   scope: Short
   driver:
     provider: kafka-trigger
@@ -728,6 +828,7 @@ scenarios:
       partition: 0
   invocations:
   - id: first-record-after-assignment
+    expectedBehavior: Skip records that predate the initial assignment and consume the first new record.
     body: after-initial-assignment
     expectedBody: Triggered
     expectedHeaders:
@@ -774,6 +875,7 @@ scenarios:
             body: before-initial-assignment
             key: old-record
   - id: second-topic-after-assignment
+    expectedBehavior: Consume a fresh record from the second subscribed topic after assignment.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -802,6 +904,8 @@ scenarios:
             internalProperty_elementFailed: null
   deployment: basic
 - id: resumes-from-committed-offsets-after-consumer-restart
+  expectedBehavior: Resume from committed Kafka offsets after restarting the consumer and drain the intervening backlog.
+  reuseBroker: true
   scope: Long
   driver:
     provider: kafka-trigger
@@ -811,6 +915,7 @@ scenarios:
       partition: 0
   invocations:
   - id: commits-before-stop
+    expectedBehavior: Consume and commit a record before stopping the consumer.
     body: committed-before-stop
     expectedBody: Triggered
     expectedHeaders:
@@ -833,6 +938,7 @@ scenarios:
             internalProperty_elementFailed: null
           awaitCommit: true
   - id: consumes-backlog-after-restart
+    expectedBehavior: Restart the consumer and consume the queued backlog from its committed position.
     body: published-while-stopped
     expectedBody: Triggered
     expectedHeaders:
@@ -856,6 +962,7 @@ scenarios:
           consumerAction: stop-until-published
           awaitCommit: true
   - id: consumes-new-record-after-restart
+    expectedBehavior: Consume and commit a newly published record after consumer restart recovery.
     body: published-after-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -879,6 +986,7 @@ scenarios:
           awaitCommit: true
   deployment: basic
 - id: recovers-after-consumer-connection-loss
+  expectedBehavior: Reconnect the running consumer after transport loss and continue from its committed offsets.
   scope: Long
   driver:
     provider: kafka-trigger
@@ -888,6 +996,7 @@ scenarios:
       partition: 0
   invocations:
   - id: commits-before-disconnect
+    expectedBehavior: Consume and commit a record before disconnecting the consumer transport.
     body: before-disconnect
     expectedBody: Triggered
     expectedHeaders:
@@ -910,6 +1019,7 @@ scenarios:
             internalProperty_elementFailed: null
           awaitCommit: true
   - id: consumes-backlog-after-reconnect
+    expectedBehavior: Restore the connection and consume the records queued during the outage.
     body: published-while-disconnected
     expectedBody: Triggered
     expectedHeaders:
@@ -933,6 +1043,7 @@ scenarios:
           consumerAction: disconnect-until-published
           awaitCommit: true
   - id: consumes-new-record-after-reconnect
+    expectedBehavior: Consume and commit a fresh record after reconnecting.
     body: published-after-reconnect
     expectedBody: Triggered
     expectedHeaders:
@@ -956,6 +1067,10 @@ scenarios:
           awaitCommit: true
   deployment: basic
 - id: continues-after-script-failure-and-commits-offsets
+  expectedBehavior: >-
+    Report a script failure, commit the failed delivery, and keep consuming without replaying that committed
+    failure.
+  reuseBroker: true
   scope: Long
   driver:
     provider: kafka-trigger
@@ -965,6 +1080,7 @@ scenarios:
       partition: 0
   invocations:
   - id: valid-before-script-failure
+    expectedBehavior: Consume and commit a valid record before the script failure.
     body: before-script-failure
     expectedBody: Triggered
     expectedHeaders:
@@ -987,6 +1103,7 @@ scenarios:
             internalProperty_elementFailed: null
           awaitCommit: true
   - id: script-failure
+    expectedBehavior: Report the configured script exception and commit the failed record offset.
     body: failed-record
     headers:
       snapshotFail: 'true'
@@ -1016,6 +1133,7 @@ scenarios:
       message: Kafka snapshot failure
       cause: null
   - id: valid-after-script-failure
+    expectedBehavior: Consume the next valid record without retaining script-failure headers.
     body: after-script-failure
     expectedBody: Triggered
     expectedHeaders:
@@ -1042,6 +1160,7 @@ scenarios:
           expectedAbsentHeaders:
           - snapshotFail
   - id: does-not-replay-committed-failure-after-restart
+    expectedBehavior: Restart consumption without replaying the already committed failed record.
     body: after-failure-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -1070,6 +1189,10 @@ scenarios:
           - snapshotFail
   deployment: basic
 - id: continues-and-commits-after-script-failure-in-one-partition-batch
+  expectedBehavior: >-
+    Process valid, failed, and valid records in one partition batch in order and commit progress through the
+    failure.
+  reuseBroker: true
   scope: Long
   deployment: basic
   driver:
@@ -1080,6 +1203,9 @@ scenarios:
       partition: 0
   invocations:
   - id: processes-valid-failed-valid-backlog-in-order
+    expectedBehavior: >-
+      Process the queued valid-failed-valid sequence in order, report the script exception, and commit the batch
+      offsets.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -1162,6 +1288,7 @@ scenarios:
               internalProperty_sessionFailed: null
               internalProperty_elementFailed: null
   - id: does-not-replay-failed-batch-after-restart
+    expectedBehavior: Restart without replaying any record from the committed batch, including its failed record.
     body: after-queued-failure-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -1189,6 +1316,7 @@ scenarios:
             internalProperty_elementFailed: null
           consumerAction: stop-until-published
   - id: consumes-new-record-after-batch-restart
+    expectedBehavior: Consume and commit a fresh record after the batch restart without stale failure headers.
     body: new-after-queued-failure-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -1215,6 +1343,9 @@ scenarios:
             internalProperty_sessionFailed: null
             internalProperty_elementFailed: null
 - id: consumes-existing-records-from-earliest-and-resumes-after-restart
+  expectedBehavior: >-
+    Read initial backlog with earliest offset reset and use committed progress on later consumer restarts.
+  reuseBroker: true
   scope: Long
   deployment: offsets
   driver:
@@ -1225,6 +1356,8 @@ scenarios:
       partition: 0
   invocations:
   - id: consumes-existing-records-from-initial-offsets
+    expectedBehavior: >-
+      Consume the three existing partition records from the earliest offsets and keep the inactive branch unused.
     driver:
       provider: kafka-trigger
       sourceElementId: 0134675f-6446-5dc6-af1b-5dfaa484f56b
@@ -1286,6 +1419,7 @@ scenarios:
     - Triggered
     - Triggered
   - id: consumes-new-record-after-earliest-backlog
+    expectedBehavior: Consume a new record after the earliest backlog without inheriting startup headers.
     body: after-earliest-backlog
     expectedBody: Triggered
     expectedHeaders:
@@ -1316,6 +1450,7 @@ scenarios:
       expectedRequest:
         count: 0
   - id: resumes-earliest-from-committed-offsets
+    expectedBehavior: Restart from committed offsets rather than replaying the earliest backlog.
     body: after-earliest-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -1347,6 +1482,9 @@ scenarios:
       expectedRequest:
         count: 0
 - id: resumes-none-from-existing-committed-offsets
+  expectedBehavior: >-
+    Use existing committed offsets with offset reset set to none and retain those offsets across restart.
+  reuseBroker: true
   scope: Long
   deployment: offsets
   driver:
@@ -1357,6 +1495,7 @@ scenarios:
       partition: 0
   invocations:
   - id: consumes-existing-records-from-initial-offsets
+    expectedBehavior: Consume only the backlog following the pre-existing committed partition offsets.
     driver:
       provider: kafka-trigger
       sourceElementId: baebf805-71c9-5e68-ad3e-944fd2d33f06
@@ -1435,6 +1574,7 @@ scenarios:
     - Triggered
     - Triggered
   - id: consumes-new-record-with-existing-offsets
+    expectedBehavior: Consume a fresh record while retaining the configured none offset-reset policy.
     body: after-none-backlog
     expectedBody: Triggered
     expectedHeaders:
@@ -1465,6 +1605,7 @@ scenarios:
       expectedRequest:
         count: 0
   - id: resumes-none-after-consumer-restart
+    expectedBehavior: Restart with none offset reset and continue from committed progress without replay.
     body: after-none-restart
     expectedBody: Triggered
     expectedHeaders:
@@ -1496,6 +1637,9 @@ scenarios:
       expectedRequest:
         count: 0
 - id: rejects-none-when-the-group-has-no-committed-offsets
+  expectedBehavior: >-
+    Reject none offset reset when group offsets are absent without consuming records or creating committed progress.
+  reuseBroker: true
   scope: Long
   deployment: offsets
   driver:
@@ -1505,6 +1649,7 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: reports-missing-offsets-without-consuming-or-committing
+    expectedBehavior: Report NoOffsetForPartitionException, deliver no records, and leave all group offsets uncommitted.
     expectedFailure:
       type: org.apache.kafka.clients.consumer.NoOffsetForPartitionException
       ignoreMessage: true
@@ -1542,6 +1687,8 @@ scenarios:
       expectedRequest:
         count: 0
 - id: rejects-none-when-only-some-partitions-have-committed-offsets
+  expectedBehavior: Reject missing partition offsets under none reset and preserve the commits that already exist.
+  reuseBroker: true
   scope: Long
   deployment: offsets
   driver:
@@ -1551,6 +1698,8 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: reports-missing-offsets-without-changing-partial-commits
+    expectedBehavior: >-
+      Report missing partition offsets without delivering records or changing the partially committed offsets.
     expectedFailure:
       type: org.apache.kafka.clients.consumer.NoOffsetForPartitionException
       ignoreMessage: true
@@ -1592,6 +1741,8 @@ scenarios:
       expectedRequest:
         count: 0
 - id: rejects-none-when-a-committed-offset-is-beyond-the-log-end
+  expectedBehavior: Reject an out-of-range committed offset under none reset instead of resetting group progress.
+  reuseBroker: true
   scope: Long
   deployment: offsets
   driver:
@@ -1601,6 +1752,8 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: reports-offset-out-of-range-without-resetting-commits
+    expectedBehavior: >-
+      Report OffsetOutOfRangeException without consuming records or replacing the invalid committed offset.
     expectedFailure:
       type: org.apache.kafka.clients.consumer.OffsetOutOfRangeException
       ignoreMessage: true
@@ -1648,6 +1801,7 @@ scenarios:
       expectedRequest:
         count: 0
 - id: reassigns-partitions-between-competing-consumers-without-loss
+  expectedBehavior: Rebalance subscribed partitions when group members leave and rejoin without losing queued records.
   scope: Long
   deployment: group
   driver:
@@ -1657,6 +1811,7 @@ scenarios:
       partition: 0
   invocations:
   - id: consumes-with-three-group-members
+    expectedBehavior: Consume and commit records with all three native consumer group members present.
     body: record
     interactions:
     - fixture: kafka-group
@@ -1685,6 +1840,7 @@ scenarios:
           key: key-2
           messageCount: 2
   - id: remaining-consumers-drain-all-partitions
+    expectedBehavior: Let the two remaining members drain all 90 queued partition records after a peer stops.
     body: record
     interactions:
     - fixture: kafka-group
@@ -1711,6 +1867,7 @@ scenarios:
           partition: 2
           messageCount: 30
   - id: peer-rejoins-the-group
+    expectedBehavior: Rejoin the stopped peer and consume new records with three group members again.
     body: record
     interactions:
     - fixture: kafka-group
@@ -1734,6 +1891,8 @@ scenarios:
         - body: after-rejoin-2
           partition: 2
 - id: rejoins-after-processing-exceeds-max-poll-interval
+  expectedBehavior: >-
+    Recover group membership after slow processing exceeds max.poll.interval and continue committed delivery.
   scope: Long
   deployment: slow
   driver:
@@ -1743,6 +1902,7 @@ scenarios:
       partition: 0
   invocations:
   - id: commits-before-slow-processing
+    expectedBehavior: Consume and commit the baseline record with one group member.
     body: record
     expectedBody: Triggered
     interactions:
@@ -1755,6 +1915,9 @@ scenarios:
           awaitCommit: true
           expectedMembers: 1
   - id: finishes-processing-after-leaving-the-group
+    expectedBehavior: >-
+      Finish the held record after exceeding the poll interval and regain group membership, allowing declared
+      redelivery.
     body: slow-record
     expectedBody: Triggered
     interactions:
@@ -1769,6 +1932,7 @@ scenarios:
           awaitCommit: true
           expectedMembers: 1
   - id: consumes-after-rejoining
+    expectedBehavior: Consume and commit a fresh record after the consumer rejoins its group.
     body: after-slow
     expectedBody: Triggered
     interactions:
@@ -1781,6 +1945,8 @@ scenarios:
           awaitCommit: true
           expectedMembers: 1
 - id: waits-for-in-flight-processing-before-graceful-shutdown
+  expectedBehavior: >-
+    Finish and commit in-flight processing before stopping, then resume without replaying the completed record.
   scope: Long
   deployment: lifecycle
   driver:
@@ -1790,6 +1956,7 @@ scenarios:
       partition: 0
   invocations:
   - id: stops-with-a-record-in-progress
+    expectedBehavior: Wait for the held record to finish and commit before completing graceful consumer stop.
     body: in-flight
     expectedBody: Triggered
     interactions:
@@ -1802,6 +1969,7 @@ scenarios:
           consumerAction: stop-during-processing
           awaitCommit: true
   - id: continues-after-graceful-shutdown
+    expectedBehavior: Consume and commit a new record after graceful shutdown recovery.
     body: after-shutdown
     expectedBody: Triggered
     interactions:
@@ -1813,6 +1981,7 @@ scenarios:
           expectedCompletionBody: Triggered
           awaitCommit: true
   - id: does-not-replay-after-another-restart
+    expectedBehavior: Restart once more without replaying records already committed before shutdown.
     body: after-restart
     expectedBody: Triggered
     interactions:
@@ -1825,6 +1994,7 @@ scenarios:
           consumerAction: stop-until-published
           awaitCommit: true
 - id: resumes-after-the-broker-restarts-with-persistent-offsets
+  expectedBehavior: Reconnect after a broker restart while preserving the group offsets stored by the broker.
   scope: Long
   deployment: lifecycle
   driver:
@@ -1834,6 +2004,7 @@ scenarios:
       partition: 0
   invocations:
   - id: commits-before-broker-restart
+    expectedBehavior: Consume and commit a baseline record before restarting the broker.
     body: before-broker-restart
     expectedBody: Triggered
     interactions:
@@ -1845,6 +2016,7 @@ scenarios:
           expectedCompletionBody: Triggered
           awaitCommit: true
   - id: consumes-after-broker-restart
+    expectedBehavior: Reconnect to the restarted broker and consume from its persistent committed position.
     timeoutSeconds: 60
     body: after-broker-restart
     expectedBody: Triggered
@@ -1858,6 +2030,7 @@ scenarios:
           consumerAction: restart-broker
           awaitCommit: true
   - id: preserves-position-after-route-restart
+    expectedBehavior: Restart the route and retain the position established after broker recovery.
     body: after-route-restart
     expectedBody: Triggered
     interactions:
@@ -1870,6 +2043,7 @@ scenarios:
           consumerAction: stop-until-published
           awaitCommit: true
 - id: recovers-when-the-broker-is-unreachable-at-consumer-start
+  expectedBehavior: Recover the existing consumer after startup connectivity returns and drain the retained backlog.
   scope: Long
   deployment: lifecycle
   driver:
@@ -1879,6 +2053,8 @@ scenarios:
       consumeStartup: true
   invocations:
   - id: consumes-backlog-after-startup-connectivity-returns
+    expectedBehavior: >-
+      Consume all three startup backlog records once broker connectivity becomes available and commit their offsets.
     expectedBody:
     - Triggered
     - Triggered
@@ -1900,6 +2076,7 @@ scenarios:
             partition: 2
           awaitCommit: true
   - id: consumes-new-record-after-startup-recovery
+    expectedBehavior: Consume and commit a fresh record through the consumer that recovered from startup unavailability.
     body: after-startup
     expectedBody: Triggered
     interactions:
@@ -1916,6 +2093,8 @@ scenarios:
       parameters:
         partition: 0
 - id: consumes-exact-binary-types-and-values
+  expectedBehavior: Preserve Kafka byte array values, key types, empty values where applicable, and tombstones.
+  reuseBroker: true
   scope: Short
   deployment: typed-binary
   driver:
@@ -1923,6 +2102,7 @@ scenarios:
     sourceElementId: 75dc9919-4a9c-5d11-96dc-96d7c7259dca
   invocations:
   - id: exact-binary-record
+    expectedBehavior: Consume the exact binary value and key without changing any byte values.
     driver:
       provider: kafka-trigger
       sourceElementId: 75dc9919-4a9c-5d11-96dc-96d7c7259dca
@@ -1949,6 +2129,7 @@ scenarios:
         properties:
           expectedCompletionBody: bytes:AID/wyg=|key:/wB/
   - id: empty-binary-record
+    expectedBehavior: Preserve an empty binary value separately from a null value.
     driver:
       provider: kafka-trigger
       sourceElementId: 75dc9919-4a9c-5d11-96dc-96d7c7259dca
@@ -1967,6 +2148,7 @@ scenarios:
         properties:
           expectedCompletionBody: 'bytes:|key:'
   - id: binary-tombstone
+    expectedBehavior: Deliver a binary tombstone as null and commit its offset.
     driver:
       provider: kafka-trigger
       sourceElementId: 75dc9919-4a9c-5d11-96dc-96d7c7259dca
@@ -1986,6 +2168,8 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: bytes:null|key:null
 - id: consumes-exact-integer-types-and-values
+  expectedBehavior: Preserve Kafka Integer values, key types, empty values where applicable, and tombstones.
+  reuseBroker: true
   scope: Short
   deployment: typed-integer
   driver:
@@ -1993,6 +2177,7 @@ scenarios:
     sourceElementId: cb77ee21-e4a8-5996-86d1-e7afc7b9ad0f
   invocations:
   - id: minimum-integer
+    expectedBehavior: Preserve the minimum Integer value and its declared key type.
     driver:
       provider: kafka-trigger
       sourceElementId: cb77ee21-e4a8-5996-86d1-e7afc7b9ad0f
@@ -2011,6 +2196,7 @@ scenarios:
         properties:
           expectedCompletionBody: java.lang.Integer:-2147483648|key:java.lang.Integer:2147483647
   - id: maximum-integer
+    expectedBehavior: Preserve the maximum Integer value and its declared key type.
     driver:
       provider: kafka-trigger
       sourceElementId: cb77ee21-e4a8-5996-86d1-e7afc7b9ad0f
@@ -2029,6 +2215,7 @@ scenarios:
         properties:
           expectedCompletionBody: java.lang.Integer:2147483647|key:java.lang.Integer:-2147483648
   - id: integer-tombstone
+    expectedBehavior: Deliver an Integer tombstone as null and commit its offset.
     driver:
       provider: kafka-trigger
       sourceElementId: cb77ee21-e4a8-5996-86d1-e7afc7b9ad0f
@@ -2048,6 +2235,8 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: null|key:null
 - id: consumes-exact-long-types-and-values
+  expectedBehavior: Preserve Kafka Long values, key types, empty values where applicable, and tombstones.
+  reuseBroker: true
   scope: Short
   deployment: typed-long
   driver:
@@ -2055,6 +2244,7 @@ scenarios:
     sourceElementId: 8c6852f9-641a-5dcb-88c5-d68ac0682c36
   invocations:
   - id: minimum-long
+    expectedBehavior: Preserve the minimum Long value and its declared key type without numeric narrowing.
     driver:
       provider: kafka-trigger
       sourceElementId: 8c6852f9-641a-5dcb-88c5-d68ac0682c36
@@ -2073,6 +2263,7 @@ scenarios:
         properties:
           expectedCompletionBody: java.lang.Long:-9223372036854775808|key:java.lang.Long:9223372036854775807
   - id: maximum-long
+    expectedBehavior: Preserve the maximum Long value and its declared key type without numeric narrowing.
     driver:
       provider: kafka-trigger
       sourceElementId: 8c6852f9-641a-5dcb-88c5-d68ac0682c36
@@ -2091,6 +2282,7 @@ scenarios:
         properties:
           expectedCompletionBody: java.lang.Long:9223372036854775807|key:java.lang.Long:-9223372036854775808
   - id: long-tombstone
+    expectedBehavior: Deliver a Long tombstone as null and commit its offset.
     driver:
       provider: kafka-trigger
       sourceElementId: 8c6852f9-641a-5dcb-88c5-d68ac0682c36
@@ -2110,6 +2302,8 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: null|key:null
 - id: reports-malformed-integer-value-and-blocks-following-records
+  expectedBehavior: Report malformed integer value deserialization and keep later records blocked at the poison offset.
+  reuseBroker: true
   scope: Long
   deployment: typed-integer
   driver:
@@ -2119,6 +2313,9 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: poison-and-following-valid-record
+    expectedBehavior: >-
+      Report RecordDeserializationException for the poison record and prevent the following valid record from
+      reaching the chain.
     expectedFailure:
       type: org.apache.kafka.common.errors.RecordDeserializationException
       message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.integer-0 at offset 0. If needed,
@@ -2166,6 +2363,7 @@ scenarios:
             partition: 2
             offset: 0
   - id: later-valid-record-stays-blocked
+    expectedBehavior: Keep later valid records blocked by the same poison offset without advancing committed progress.
     expectedFailure:
       type: org.apache.kafka.common.errors.RecordDeserializationException
       message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.integer-0 at offset 0. If needed,
@@ -2196,6 +2394,8 @@ scenarios:
               cause: null
           resetConsumerFailure: true
 - id: reports-malformed-long-key-and-blocks-following-records
+  expectedBehavior: Report malformed long key deserialization and keep later records blocked at the poison offset.
+  reuseBroker: true
   scope: Long
   deployment: typed-long
   driver:
@@ -2205,6 +2405,9 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: poison-and-following-valid-record
+    expectedBehavior: >-
+      Report RecordDeserializationException for the poison record and prevent the following valid record from
+      reaching the chain.
     expectedFailure:
       type: org.apache.kafka.common.errors.RecordDeserializationException
       message: Error deserializing KEY for partition snapshot.kafka.trigger.typed.long-0 at offset 0. If needed,
@@ -2252,6 +2455,7 @@ scenarios:
             partition: 2
             offset: 0
   - id: later-valid-record-stays-blocked
+    expectedBehavior: Keep later valid records blocked by the same poison offset without advancing committed progress.
     expectedFailure:
       type: org.apache.kafka.common.errors.RecordDeserializationException
       message: Error deserializing KEY for partition snapshot.kafka.trigger.typed.long-0 at offset 0. If needed,
@@ -2282,6 +2486,7 @@ scenarios:
               cause: null
           resetConsumerFailure: true
 - id: consumes-authenticated-records-over-sasl-ssl
+  expectedBehavior: Consume records through successful SASL authentication and TLS on the exported consumer.
   scope: Long
   deployment: sasl-ssl
   driver:
@@ -2292,6 +2497,7 @@ scenarios:
       partition: 0
   invocations:
   - id: first-authenticated-record
+    expectedBehavior: Consume the first record and observe successful SASL authentication and TLS.
     body: first authenticated Kafka trigger record
     headers:
       X-Snapshot-Security: first
@@ -2321,6 +2527,7 @@ scenarios:
         partition: 0
         key: first
   - id: second-authenticated-record
+    expectedBehavior: Consume and commit the next record while preserving successful SASL authentication and TLS.
     body: second authenticated Kafka trigger record
     headers:
       X-Snapshot-Security: second
@@ -2351,6 +2558,7 @@ scenarios:
         partition: 0
         key: second
 - id: consumes-authenticated-records-over-sasl-plaintext
+  expectedBehavior: Consume records through successful SASL authentication on the exported consumer.
   scope: Long
   deployment: sasl-plaintext
   driver:
@@ -2361,6 +2569,7 @@ scenarios:
       partition: 0
   invocations:
   - id: first-authenticated-record
+    expectedBehavior: Consume the first record and observe successful SASL authentication.
     body: first authenticated Kafka trigger record
     headers:
       X-Snapshot-Security: first
@@ -2389,6 +2598,7 @@ scenarios:
         partition: 0
         key: first
   - id: second-authenticated-record
+    expectedBehavior: Consume and commit the next record while preserving successful SASL authentication.
     body: second authenticated Kafka trigger record
     headers:
       X-Snapshot-Security: second
@@ -2418,6 +2628,7 @@ scenarios:
         partition: 0
         key: second
 - id: rejects-invalid-consumer-credentials-over-tls
+  expectedBehavior: Reject invalid SASL credentials over TLS before business delivery or committed offset progress.
   scope: Long
   deployment: sasl-ssl-invalid-credentials
   driver:
@@ -2427,6 +2638,9 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: rejects-credentials-before-entering-the-chain
+    expectedBehavior: >-
+      Report SaslAuthenticationException, observe the failed authentication, and consume no records with invalid
+      credentials.
     expectedFailure:
       type: org.apache.kafka.common.errors.SaslAuthenticationException
       message: 'Authentication failed: Invalid username or password'
@@ -2448,6 +2662,9 @@ scenarios:
           minSuccessfulTlsHandshakes: 1
           minFailedAuthentications: 1
 - id: restores-topic-read-access-on-the-running-consumer
+  expectedBehavior: >-
+    Reject denied topic read access, then drain protected backlog after authorization is restored on the same
+    consumer.
   scope: Long
   deployment: sasl-ssl
   driver:
@@ -2457,6 +2674,8 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: rejects-read-access-without-delivery-or-offset-progress
+    expectedBehavior: >-
+      Report TopicAuthorizationException without delivering protected records or advancing committed offsets.
     expectedFailure:
       type: org.apache.kafka.common.errors.TopicAuthorizationException
       ignoreMessage: true
@@ -2498,6 +2717,7 @@ scenarios:
           minSuccessfulTlsHandshakes: 1
           minSuccessfulAuthentications: 1
   - id: consumes-protected-backlog-after-restoring-access
+    expectedBehavior: Restore read access, consume all protected backlog records, and commit their offsets.
     driver:
       provider: kafka-trigger
       sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
@@ -2518,6 +2738,7 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: Triggered
   - id: consumes-new-record-after-access-recovery
+    expectedBehavior: Consume and commit a fresh record after authorization recovery.
     driver:
       provider: kafka-trigger
       sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
@@ -2540,6 +2761,9 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: Triggered
 - id: restores-group-read-access-on-the-running-consumer
+  expectedBehavior: >-
+    Reject denied group read access, then drain protected backlog after authorization is restored on the same
+    consumer.
   scope: Long
   deployment: sasl-ssl
   driver:
@@ -2549,6 +2773,8 @@ scenarios:
       awaitConsumerFailure: true
   invocations:
   - id: rejects-read-access-without-delivery-or-offset-progress
+    expectedBehavior: >-
+      Report GroupAuthorizationException without delivering protected records or advancing committed offsets.
     expectedFailure:
       type: org.apache.kafka.common.errors.GroupAuthorizationException
       ignoreMessage: true
@@ -2590,6 +2816,7 @@ scenarios:
           minSuccessfulTlsHandshakes: 1
           minSuccessfulAuthentications: 1
   - id: consumes-protected-backlog-after-restoring-access
+    expectedBehavior: Restore read access, consume all protected backlog records, and commit their offsets.
     driver:
       provider: kafka-trigger
       sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
@@ -2610,6 +2837,7 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: Triggered
   - id: consumes-new-record-after-access-recovery
+    expectedBehavior: Consume and commit a fresh record after authorization recovery.
     driver:
       provider: kafka-trigger
       sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
@@ -2632,6 +2860,10 @@ scenarios:
           awaitCommit: true
           expectedCompletionBody: Triggered
 - id: deduplicates-kafka-business-keys-with-ignore
+  expectedBehavior: >-
+    Apply business-key idempotency to skip duplicate business work, separate contexts, expire keys, and retain keys
+    across restart.
+  reuseBroker: true
   scope: Long
   deployment: idempotency-ignore
   driver:
@@ -2642,6 +2874,7 @@ scenarios:
       key: transport-original
   invocations:
   - id: first-business-key
+    expectedBehavior: Acquire the first business key and execute the main business branch once.
     body: first-payload
     headers:
       businessContext: orders
@@ -2693,6 +2926,9 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: same-business-key-new-payload-key-and-partition
+    expectedBehavior: >-
+      Recognize the existing business key despite changed payload, Kafka key, and partition, and skip duplicate
+      business work.
     body: changed-payload
     headers:
       businessContext: orders
@@ -2749,6 +2985,9 @@ scenarios:
         partition: 1
         key: transport-changed
   - id: repeated-duplicate-records
+    expectedBehavior: >-
+      Recognize every repeated duplicate record and skip duplicate business work without repeating main business
+      work.
     body: repeated-duplicate
     headers:
       businessContext: orders
@@ -2809,6 +3048,7 @@ scenarios:
         key: transport-batch
         messageCount: 3
   - id: same-key-independent-context
+    expectedBehavior: Acquire the same business key independently in a distinct idempotency context.
     body: independent-context
     headers:
       businessContext: invoices
@@ -2866,6 +3106,7 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: fresh-key-after-duplicates
+    expectedBehavior: Execute main business work for a fresh key after duplicate handling.
     body: fresh-key
     headers:
       businessContext: orders
@@ -2929,6 +3170,7 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: reacquires-expired-business-key
+    expectedBehavior: Reacquire the expired business key and execute main business work again.
     body: expired-key
     headers:
       businessContext: orders
@@ -2995,6 +3237,8 @@ scenarios:
         properties:
           expireKey: orders:order-1
   - id: duplicate-after-consumer-restart
+    expectedBehavior: >-
+      Retain the acquired key across consumer restart and skip duplicate business work for the next duplicate.
     body: after-restart
     headers:
       businessContext: orders
@@ -3058,6 +3302,10 @@ scenarios:
             keyExpiry: 600
             active: true
 - id: deduplicates-kafka-business-keys-with-throw-exception
+  expectedBehavior: >-
+    Apply business-key idempotency to reject duplicate keys with DuplicateException, separate contexts, expire keys,
+    and retain keys across restart.
+  reuseBroker: true
   scope: Long
   deployment: idempotency-throw
   driver:
@@ -3068,6 +3316,7 @@ scenarios:
       key: transport-original
   invocations:
   - id: first-business-key
+    expectedBehavior: Acquire the first business key and execute the main business branch once.
     body: first-payload
     headers:
       businessContext: orders
@@ -3119,6 +3368,9 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: same-business-key-new-payload-key-and-partition
+    expectedBehavior: >-
+      Recognize the existing business key despite changed payload, Kafka key, and partition, and reject duplicate
+      keys with DuplicateException.
     body: changed-payload
     headers:
       businessContext: orders
@@ -3194,6 +3446,9 @@ scenarios:
         partition: 1
         key: transport-changed
   - id: repeated-duplicate-records
+    expectedBehavior: >-
+      Recognize every repeated duplicate record and reject duplicate keys with DuplicateException without repeating
+      main business work.
     body: repeated-duplicate
     headers:
       businessContext: orders
@@ -3273,6 +3528,7 @@ scenarios:
         key: transport-batch
         messageCount: 3
   - id: same-key-independent-context
+    expectedBehavior: Acquire the same business key independently in a distinct idempotency context.
     body: independent-context
     headers:
       businessContext: invoices
@@ -3330,6 +3586,7 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: fresh-key-after-duplicates
+    expectedBehavior: Execute main business work for a fresh key after duplicate handling.
     body: fresh-key
     headers:
       businessContext: orders
@@ -3393,6 +3650,7 @@ scenarios:
             keyExpiry: 600
             active: true
   - id: reacquires-expired-business-key
+    expectedBehavior: Reacquire the expired business key and execute main business work again.
     body: expired-key
     headers:
       businessContext: orders
@@ -3459,6 +3717,9 @@ scenarios:
         properties:
           expireKey: orders:order-1
   - id: duplicate-after-consumer-restart
+    expectedBehavior: >-
+      Retain the acquired key across consumer restart and reject duplicate keys with DuplicateException for the next
+      duplicate.
     body: after-restart
     headers:
       businessContext: orders
@@ -3541,6 +3802,10 @@ scenarios:
       message: Duplicated idempotency key
       cause: null
 - id: deduplicates-kafka-business-keys-with-execute-subchain
+  expectedBehavior: >-
+    Apply business-key idempotency to route duplicate keys to their configured handler, separate contexts, expire
+    keys, and retain keys across restart.
+  reuseBroker: true
   scope: Long
   deployment: idempotency-subchain
   driver:
@@ -3551,6 +3816,7 @@ scenarios:
       key: transport-original
   invocations:
   - id: first-business-key
+    expectedBehavior: Acquire the first business key and execute the main business branch once.
     body: first-payload
     headers:
       businessContext: orders
@@ -3605,6 +3871,9 @@ scenarios:
       expectedRequest:
         count: 0
   - id: same-business-key-new-payload-key-and-partition
+    expectedBehavior: >-
+      Recognize the existing business key despite changed payload, Kafka key, and partition, and route duplicate
+      keys to their configured handler.
     body: changed-payload
     headers:
       businessContext: orders
@@ -3664,6 +3933,9 @@ scenarios:
         partition: 1
         key: transport-changed
   - id: repeated-duplicate-records
+    expectedBehavior: >-
+      Recognize every repeated duplicate record and route duplicate keys to their configured handler without
+      repeating main business work.
     body: repeated-duplicate
     headers:
       businessContext: orders
@@ -3727,6 +3999,7 @@ scenarios:
         key: transport-batch
         messageCount: 3
   - id: same-key-independent-context
+    expectedBehavior: Acquire the same business key independently in a distinct idempotency context.
     body: independent-context
     headers:
       businessContext: invoices
@@ -3787,6 +4060,7 @@ scenarios:
       expectedRequest:
         count: 0
   - id: fresh-key-after-duplicates
+    expectedBehavior: Execute main business work for a fresh key after duplicate handling.
     body: fresh-key
     headers:
       businessContext: orders
@@ -3853,6 +4127,7 @@ scenarios:
       expectedRequest:
         count: 0
   - id: reacquires-expired-business-key
+    expectedBehavior: Reacquire the expired business key and execute main business work again.
     body: expired-key
     headers:
       businessContext: orders
@@ -3922,6 +4197,9 @@ scenarios:
       expectedRequest:
         count: 0
   - id: duplicate-after-consumer-restart
+    expectedBehavior: >-
+      Retain the acquired key across consumer restart and route duplicate keys to their configured handler for the
+      next duplicate.
     body: after-restart
     headers:
       businessContext: orders
@@ -3987,3 +4265,2490 @@ scenarios:
     - fixture: kafka-idempotency-handler-subchain
       expectedRequest:
         count: 1
+- id: recovers-after-live-topic-read-revocation
+  expectedBehavior: >-
+    Reject live topic-read revocation without delivery and drain queued records after restoring authorization.
+  scope: Long
+  deployment: sasl-ssl
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+    parameters:
+      partition: 0
+  invocations:
+  - id: commits-before-live-revocation
+    expectedBehavior: Consume and commit a record before live topic-read permission is revoked.
+    body: before-live-revocation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: before-live-revocation
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: rejects-live-read-revocation
+    expectedBehavior: Report TopicAuthorizationException without delivering records or advancing committed offsets.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.TopicAuthorizationException
+      ignoreMessage: true
+      cause: null
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          consumerAccess: topic-denied
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 0
+            body: protected-after-live-revoke-0
+            key: protected-0
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 1
+            body: protected-after-live-revoke-1
+            key: protected-1
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 2
+            body: protected-after-live-revoke-2
+            key: protected-2
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.TopicAuthorizationException
+            ignoreMessage: true
+            cause: null
+          minSuccessfulAuthentications: 1
+  - id: consumes-queued-records-after-restoring-access
+    expectedBehavior: Restore topic-read permission, consume the three queued records, and commit their offsets.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          consumerAccess: allow
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: commits-new-record-after-access-recovery
+    expectedBehavior: Consume and commit a fresh record after topic authorization recovery.
+    body: after-live-revocation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: after-live-revocation
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+- id: recovers-after-live-group-read-revocation
+  expectedBehavior: >-
+    Preserve committed offsets while group-read permission blocks commits and commit progress once access returns.
+  scope: Long
+  deployment: sasl-ssl
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+    parameters:
+      partition: 0
+  invocations:
+  - id: commits-before-live-revocation
+    expectedBehavior: Consume and commit a record before live group-read permission is revoked.
+    body: before-live-revocation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: before-live-revocation
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: consumes-without-committing-while-group-read-is-revoked
+    expectedBehavior: Process three records while OffsetCommit is denied and preserve the previously committed offsets.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        messages:
+        - topic: snapshot.kafka.trigger.sasl-ssl
+          partition: 0
+          body: protected-after-live-revoke-0
+          key: protected-0
+        - topic: snapshot.kafka.trigger.sasl-ssl
+          partition: 1
+          body: protected-after-live-revoke-1
+          key: protected-1
+        - topic: snapshot.kafka.trigger.sasl-ssl
+          partition: 2
+          body: protected-after-live-revoke-2
+          key: protected-2
+    expectedBody:
+    - Triggered
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          consumerAccess: group-denied
+          expectedCommitAuthorizationFailure: true
+          expectedCompletionBody: Triggered
+          minSuccessfulAuthentications: 1
+  - id: commits-progress-after-restoring-group-access
+    expectedBehavior: Restore group-read permission and commit progress while consuming the next record.
+    body: after-live-revocation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: after-live-revocation
+      response:
+        properties:
+          consumerAccess: allow
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: excludes-committed-records-after-restart
+    expectedBehavior: Restart without replaying records covered by the restored committed offsets.
+    body: after-recovery-restart
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: after-recovery-restart
+      response:
+        properties:
+          consumerAction: stop-until-published
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+- id: rejects-invalid-consumer-tls-and-recovers-on-the-existing-route
+  scope: Long
+  expectedBehavior: >-
+    Reject invalid TLS certificates without consuming records or advancing offsets, then recover on the same route.
+  deployment: sasl-ssl
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+    parameters:
+      partition: 0
+  invocations:
+  - id: consumes-before-certificate-rotation
+    expectedBehavior: Consume and commit the record through a successful TLS connection.
+    body: before-certificate-rotation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: before-certificate-rotation
+      response:
+        properties:
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 1
+  - id: rejects-untrusted-certificate
+    expectedBehavior: >-
+      Reject the untrusted certificate, preserve committed offsets, consume no records, and observe a failed TLS handshake.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.SslAuthenticationException
+      message: SSL handshake failed
+      cause:
+        type: javax.net.ssl.SSLHandshakeException
+        message: '(certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException:
+          unable to find valid certification path to requested target'
+        cause:
+          type: sun.security.validator.ValidatorException
+          message: 'PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException: unable
+            to find valid certification path to requested target'
+          cause:
+            type: sun.security.provider.certpath.SunCertPathBuilderException
+            message: unable to find valid certification path to requested target
+            cause: null
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          tlsCertificate: untrusted
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.SslAuthenticationException
+            message: SSL handshake failed
+            cause:
+              type: javax.net.ssl.SSLHandshakeException
+              message: '(certificate_unknown) PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException:
+                unable to find valid certification path to requested target'
+              cause:
+                type: sun.security.validator.ValidatorException
+                message: 'PKIX path building failed: sun.security.provider.certpath.SunCertPathBuilderException:
+                  unable to find valid certification path to requested target'
+                cause:
+                  type: sun.security.provider.certpath.SunCertPathBuilderException
+                  message: unable to find valid certification path to requested target
+                  cause: null
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 0
+            body: queued-during-untrusted
+            key: untrusted
+          minFailedTlsHandshakes: 1
+  - id: consumes-backlog-after-untrusted
+    expectedBehavior: >-
+      After restoring a trusted certificate, consume and commit the record queued during the TLS failure.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          tlsCertificate: valid
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+          minSuccessfulTlsHandshakes: 2
+  - id: rejects-expired-certificate
+    expectedBehavior: Reject the expired certificate, preserve committed offsets, and consume no records.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.SslAuthenticationException
+      message: SSL handshake failed
+      cause:
+        type: javax.net.ssl.SSLHandshakeException
+        message: '(certificate_expired) PKIX path validation failed: java.security.cert.CertPathValidatorException:
+          validity check failed'
+        cause:
+          type: sun.security.validator.ValidatorException
+          message: 'PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check failed'
+          cause:
+            type: java.security.cert.CertPathValidatorException
+            message: validity check failed
+            cause:
+              type: java.security.cert.CertificateExpiredException
+              message: 'NotAfter: <certificate-expiry:2019-01-01T00:00:00Z>'
+              cause: null
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          tlsCertificate: expired
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.SslAuthenticationException
+            message: SSL handshake failed
+            cause:
+              type: javax.net.ssl.SSLHandshakeException
+              message: '(certificate_expired) PKIX path validation failed: java.security.cert.CertPathValidatorException:
+                validity check failed'
+              cause:
+                type: sun.security.validator.ValidatorException
+                message: 'PKIX path validation failed: java.security.cert.CertPathValidatorException: validity check
+                  failed'
+                cause:
+                  type: java.security.cert.CertPathValidatorException
+                  message: validity check failed
+                  cause:
+                    type: java.security.cert.CertificateExpiredException
+                    message: 'NotAfter: <certificate-expiry:2019-01-01T00:00:00Z>'
+                    cause: null
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 0
+            body: queued-during-expired
+            key: expired
+          minFailedTlsHandshakes: 1
+  - id: consumes-backlog-after-expired
+    expectedBehavior: >-
+      After restoring a trusted certificate, consume and commit the record queued during the TLS failure.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          tlsCertificate: valid
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+          minSuccessfulTlsHandshakes: 2
+  - id: rejects-wrong-hostname-certificate
+    expectedBehavior: >-
+      Reject the certificate with a mismatched hostname, preserve committed offsets, and consume no records.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.SslAuthenticationException
+      message: SSL handshake failed
+      cause:
+        type: javax.net.ssl.SSLHandshakeException
+        message: (certificate_unknown) No subject alternative names matching IP address 127.0.0.1 found
+        cause:
+          type: java.security.cert.CertificateException
+          message: No subject alternative names matching IP address 127.0.0.1 found
+          cause: null
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          tlsCertificate: wrong-hostname
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.SslAuthenticationException
+            message: SSL handshake failed
+            cause:
+              type: javax.net.ssl.SSLHandshakeException
+              message: (certificate_unknown) No subject alternative names matching IP address 127.0.0.1 found
+              cause:
+                type: java.security.cert.CertificateException
+                message: No subject alternative names matching IP address 127.0.0.1 found
+                cause: null
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.sasl-ssl
+            partition: 0
+            body: queued-during-wrong-hostname
+            key: wrong-hostname
+          minFailedTlsHandshakes: 1
+  - id: consumes-backlog-after-wrong-hostname
+    expectedBehavior: >-
+      After restoring a trusted certificate, consume and commit the record queued during the TLS failure.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0ef888ea-3a58-5a72-aa31-61181e7b3634
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          tlsCertificate: valid
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+          minSuccessfulTlsHandshakes: 2
+  - id: consumes-after-trusted-certificate-renewal
+    expectedBehavior: Consume and commit a fresh record after renewing the trusted certificate.
+    body: after-certificate-renewal
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-sasl-ssl
+      expectedRequest:
+        count: 1
+        body: after-certificate-renewal
+      response:
+        properties:
+          tlsCertificate: rotated
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 2
+          expectedCompletionBody: Triggered
+- id: discovers-expanded-partitions-without-losing-existing-partitions
+  expectedBehavior: >-
+    Discover new partitions on both subscribed topics and retain consumption and committed progress on existing
+    partitions.
+  reuseBroker: true
+  scope: Long
+  deployment: basic
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
+    parameters:
+      partition: 0
+  invocations:
+  - id: commits-before-topic-expansion
+    expectedBehavior: Consume and commit the baseline record before expanding the subscribed topics.
+    body: before-expansion
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 1
+        body: before-expansion
+      response:
+        properties:
+          awaitCommit: true
+          metadataRefreshMillis: 1000
+  - id: consumes-from-new-partitions-on-both-topics
+    expectedBehavior: Discover the expanded topics and consume and commit all four records on their new partitions.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
+      parameters:
+        messages:
+        - topic: snapshot.kafka.trigger.one
+          partition: 3
+          body: expanded-3
+          key: partition-3
+        - topic: snapshot.kafka.trigger.one
+          partition: 4
+          body: expanded-4
+          key: partition-4
+        - topic: snapshot.kafka.trigger.two
+          partition: 3
+          body: expanded-3
+          key: partition-3
+        - topic: snapshot.kafka.trigger.two
+          partition: 4
+          body: expanded-4
+          key: partition-4
+    expectedBody:
+    - Triggered
+    - Triggered
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 4
+      response:
+        properties:
+          partitionCount: 5
+          expectedMembers: 1
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: continues-on-existing-partition-after-rebalance
+    expectedBehavior: >-
+      Continue consuming and committing from an existing partition after the metadata refresh and rebalance.
+    body: after-expansion
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 1
+        body: after-expansion
+      response:
+        properties:
+          awaitCommit: true
+          expectedMembers: 1
+- id: handles-real-log-truncation-with-earliest-offset-reset
+  expectedBehavior: Apply earliest offset-reset behavior when real log truncation removes the committed position.
+  scope: Long
+  deployment: offsets
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 0134675f-6446-5dc6-af1b-5dfaa484f56b
+    parameters:
+      topic: snapshot.kafka.trigger.offsets.earliest
+      partition: 0
+  invocations:
+  - id: commits-before-log-truncation
+    expectedBehavior: Establish committed progress before deleting the beginning of the Kafka log.
+    body: before-log-truncation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 1
+        body: before-log-truncation
+      response:
+        properties:
+          awaitCommit: true
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 2
+            offset: 0
+  - id: handles-committed-offset-below-new-log-start
+    expectedBehavior: Reset the truncated committed offset to the new log start and consume both retained records.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 0134675f-6446-5dc6-af1b-5dfaa484f56b
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 2
+      response:
+        properties:
+          consumerAction: truncate-before-restart
+          ignoredRecords:
+          - topic: snapshot.kafka.trigger.offsets.earliest
+            partition: 0
+            body: deleted-prefix-1
+          - topic: snapshot.kafka.trigger.offsets.earliest
+            partition: 0
+            body: deleted-prefix-2
+          truncateBeforeOffsets:
+          - topic: snapshot.kafka.trigger.offsets.earliest
+            partition: 0
+            offset: 3
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.offsets.earliest
+            partition: 0
+            body: retained-earliest-3
+          - topic: snapshot.kafka.trigger.offsets.earliest
+            partition: 0
+            body: retained-earliest-4
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 0
+  - id: consumes-fresh-record-after-log-recovery
+    expectedBehavior: Consume and commit a fresh record after earliest log-truncation recovery.
+    body: after-log-recovery
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 1
+        body: after-log-recovery
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 0
+- id: handles-real-log-truncation-with-latest-offset-reset
+  expectedBehavior: Apply latest offset-reset behavior when real log truncation removes the committed position.
+  scope: Long
+  deployment: basic
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
+    parameters:
+      topic: snapshot.kafka.trigger.one
+      partition: 0
+  invocations:
+  - id: commits-before-log-truncation
+    expectedBehavior: Establish committed progress before deleting the beginning of the Kafka log.
+    body: before-log-truncation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 1
+        body: before-log-truncation
+      response:
+        properties:
+          awaitCommit: true
+  - id: handles-committed-offset-below-new-log-start
+    expectedBehavior: Reset the truncated committed offset to the log end and consume only the new sentinel record.
+    body: fresh-after-latest-reset
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 1
+        body: fresh-after-latest-reset
+      response:
+        properties:
+          consumerAction: truncate-before-restart
+          ignoredRecords:
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            body: deleted-prefix-1
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            body: deleted-prefix-2
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            body: retained-but-skipped-3
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            body: retained-but-skipped-4
+          truncateBeforeOffsets:
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            offset: 3
+          expectedFetchOffsets:
+          - topic: snapshot.kafka.trigger.one
+            partition: 0
+            offset: 5
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: consumes-fresh-record-after-log-recovery
+    expectedBehavior: Consume and commit a fresh record after latest log-truncation recovery.
+    body: after-log-recovery
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-broker
+      expectedRequest:
+        count: 1
+        body: after-log-recovery
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+- id: handles-real-log-truncation-with-none-offset-reset
+  expectedBehavior: Apply none offset-reset behavior when real log truncation removes the committed position.
+  scope: Long
+  deployment: offsets
+  driver:
+    provider: kafka-trigger
+    sourceElementId: baebf805-71c9-5e68-ad3e-944fd2d33f06
+    parameters:
+      topic: snapshot.kafka.trigger.offsets.none
+      partition: 0
+  invocations:
+  - id: commits-before-log-truncation
+    expectedBehavior: Establish committed progress before deleting the beginning of the Kafka log.
+    body: before-log-truncation
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 1
+        body: before-log-truncation
+      response:
+        properties:
+          awaitCommit: true
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 2
+            offset: 0
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 0
+  - id: handles-committed-offset-below-new-log-start
+    expectedBehavior: >-
+      Report OffsetOutOfRangeException without consuming retained records or resetting the committed offset.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: baebf805-71c9-5e68-ad3e-944fd2d33f06
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.clients.consumer.OffsetOutOfRangeException
+      ignoreMessage: true
+      cause: null
+    interactions:
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          consumerAction: truncate-before-restart
+          ignoredRecords:
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            body: deleted-prefix-1
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            body: deleted-prefix-2
+          truncateBeforeOffsets:
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            offset: 3
+          expectedConsumerFailure:
+            type: org.apache.kafka.clients.consumer.OffsetOutOfRangeException
+            ignoreMessage: true
+            cause: null
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 0
+  - id: consumes-fresh-record-after-log-recovery
+    expectedBehavior: Repair the committed position explicitly, restart, and consume and commit a fresh record.
+    body: after-log-recovery
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-offsets-none
+      expectedRequest:
+        count: 1
+        body: after-log-recovery
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+          consumerAction: reset-committed-before-restart
+          resetCommittedOffsets:
+          - topic: snapshot.kafka.trigger.offsets.none
+            partition: 0
+            offset: 3
+    - fixture: kafka-offsets-earliest
+      expectedRequest:
+        count: 0
+- id: rejects-a-missing-maas-topic-before-starting-the-consumer
+  expectedBehavior: Fail deployment when MaaS cannot resolve the requested topic and start no business consumer.
+  scope: Short
+  deployment: maas
+  driver:
+    provider: kafka-trigger
+    sourceElementId: db5eca54-5c20-5a4f-8b5f-52e04f01bacc
+    parameters:
+      partition: 0
+  expectedStartupFailure:
+    type: org.qubership.integration.platform.engine.maas.MaasException
+    message: 'Failed to get classifier snapshot-trigger-classifier from MaaS. '
+    cause:
+      type: org.qubership.integration.platform.engine.maas.TopicNotFoundException
+      message: 'Failed to get classifier snapshot-trigger-classifier from MaaS. '
+      cause: null
+  invocations:
+  - id: missing-classifier-resolution
+    expectedBehavior: Report the missing MaaS topic resolution at startup without delivering any records.
+    body: must-not-be-published
+    interactions:
+    - fixture: kafka-maas
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          maasClassifier: snapshot-trigger-classifier
+          maasNamespace: snapshot-maas
+          maasTopic: snapshot.kafka.trigger.maas
+          maasMissingTopic: true
+- id: resolves-maas-topic-and-consumes-after-successful-deployment
+  expectedBehavior: >-
+    Resolve the MaaS topic and broker settings at deployment and consume and commit records through the generated
+    endpoint.
+  scope: Short
+  deployment: maas
+  driver:
+    provider: kafka-trigger
+    sourceElementId: db5eca54-5c20-5a4f-8b5f-52e04f01bacc
+    parameters:
+      partition: 0
+  invocations:
+  - id: consumes-from-resolved-topic
+    expectedBehavior: Resolve the configured MaaS classifier and consume and commit a record from the resolved topic.
+    body: maas-resolved
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-maas
+      expectedRequest:
+        count: 1
+        body: maas-resolved
+      response:
+        properties:
+          maasClassifier: snapshot-trigger-classifier
+          maasNamespace: snapshot-maas
+          maasTopic: snapshot.kafka.trigger.maas
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: continues-after-maas-bootstrap
+    expectedBehavior: Continue consuming and committing fresh records after the MaaS-backed consumer starts.
+    body: maas-following
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-maas
+      expectedRequest:
+        count: 1
+        body: maas-following
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+- id: filters-versioned-records-through-sibling-promotion-and-rollback
+  expectedBehavior: >-
+    Apply version filtering as the active deployment becomes legacy and returns to active during rollback.
+  scope: Long
+  deployment: lifecycle
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+    parameters:
+      partition: 0
+  invocations:
+  - id: active-rejects-candidate-version
+    expectedBehavior: Accept active-version and unversioned work while excluding the sibling candidate version.
+    body: active-rejects-candidate-version
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: active-rejects-candidate-version
+      response:
+        properties:
+          initialBlueGreenState:
+            state: ACTIVE
+            version: 1
+            siblingState: CANDIDATE
+            siblingVersion: 2
+            updateSeconds: 1
+          filteredRecords:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: candidate-version-not-for-active
+            headers:
+              X-Version: v2
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    headers:
+      X-Version: v1
+  - id: legacy-retains-only-its-own-version
+    expectedBehavior: >-
+      After sibling promotion, accept only the legacy deployment version and exclude active or unversioned work.
+    body: legacy-retains-only-its-own-version
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: legacy-retains-only-its-own-version
+      response:
+        properties:
+          blueGreenState:
+            state: LEGACY
+            version: 1
+            siblingState: ACTIVE
+            siblingVersion: 2
+            updateSeconds: 2
+          filteredRecords:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: promoted-sibling-version
+            headers:
+              X-Version: v2
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: unversioned-not-for-legacy
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    headers:
+      X-Version: v1
+  - id: rollback-restores-unversioned-active-delivery
+    expectedBehavior: After rollback, accept unversioned work again while excluding the old sibling version.
+    body: rollback-restores-unversioned-active-delivery
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: rollback-restores-unversioned-active-delivery
+      response:
+        properties:
+          blueGreenState:
+            state: ACTIVE
+            version: 1
+            siblingState: LEGACY
+            siblingVersion: 2
+            updateSeconds: 3
+          filteredRecords:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: old-sibling-after-rollback
+            headers:
+              X-Version: v2
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+- id: promotes-a-candidate-with-real-versioned-group-offsets
+  expectedBehavior: >-
+    Filter candidate-version records and restore active delivery after promotion using native versioned group
+    offsets.
+  scope: Long
+  deployment: lifecycle
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+    parameters:
+      partition: 0
+  invocations:
+  - id: candidate-accepts-only-candidate-version
+    expectedBehavior: >-
+      Consume only candidate-version records and exclude active-version and unversioned records before promotion.
+    body: candidate-accepts-only-candidate-version
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: candidate-accepts-only-candidate-version
+      response:
+        properties:
+          initialBlueGreenState:
+            state: CANDIDATE
+            version: 2
+            siblingState: ACTIVE
+            siblingVersion: 1
+            updateSeconds: 1
+          filteredRecords:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: active-version-not-for-candidate
+            headers:
+              X-Version: v1
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: unversioned-not-for-candidate
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    headers:
+      X-Version: v2
+  - id: promoted-candidate-accepts-unversioned-records
+    expectedBehavior: Promote the candidate, consume unversioned work, and exclude the now-legacy sibling version.
+    body: promoted-candidate-accepts-unversioned-records
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: promoted-candidate-accepts-unversioned-records
+      response:
+        properties:
+          blueGreenState:
+            state: ACTIVE
+            version: 2
+            siblingState: LEGACY
+            siblingVersion: 1
+            updateSeconds: 2
+          filteredRecords:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            body: legacy-version-not-for-promoted-active
+            headers:
+              X-Version: v1
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+  - id: promoted-active-retains-versioned-delivery
+    expectedBehavior: Continue consuming and committing records for the promoted deployment version.
+    body: promoted-active-retains-versioned-delivery
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+        body: promoted-active-retains-versioned-delivery
+      response:
+        properties:
+          awaitCommit: true
+          expectedCompletionBody: Triggered
+    headers:
+      X-Version: v2
+- id: consumes-exact-buffer-types-and-values
+  expectedBehavior: Preserve native ByteBuffer value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-buffer
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+    parameters:
+      topic: snapshot.kafka.trigger.typed.buffer
+      partition: 0
+      valueEncoding: buffer
+      keyEncoding: buffer
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Preserve the exact ByteBuffer body [0, 127, 128, 255] and key null, including their native types.
+    body:
+    - 0
+    - 127
+    - 128
+    - 255
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+      parameters:
+        topic: snapshot.kafka.trigger.typed.buffer
+        partition: 0
+        valueEncoding: buffer
+        keyEncoding: buffer
+        key: null
+    expectedBody: java.nio.ByteBuffer:0,127,128,255|key:null
+    interactions:
+    - fixture: kafka-typed-buffer
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Preserve the exact ByteBuffer body empty and key [1, 2, 3], including their native types.
+    body: []
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+      parameters:
+        topic: snapshot.kafka.trigger.typed.buffer
+        partition: 1
+        valueEncoding: buffer
+        keyEncoding: buffer
+        key:
+        - 1
+        - 2
+        - 3
+    expectedBody: java.nio.ByteBuffer:|key:java.nio.ByteBuffer:1,2,3
+    interactions:
+    - fixture: kafka-typed-buffer
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: Preserve the exact ByteBuffer body [1, 2, 3] and key empty, including their native types.
+    body:
+    - 1
+    - 2
+    - 3
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+      parameters:
+        topic: snapshot.kafka.trigger.typed.buffer
+        partition: 2
+        valueEncoding: buffer
+        keyEncoding: buffer
+        key: []
+    expectedBody: 'java.nio.ByteBuffer:1,2,3|key:java.nio.ByteBuffer:'
+    interactions:
+    - fixture: kafka-typed-buffer
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-4
+    expectedBehavior: Preserve the exact ByteBuffer body null and key [0, 127, 128, 255], including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 89d0bf77-9604-5ad5-8d98-b22afb83683d
+      parameters:
+        topic: snapshot.kafka.trigger.typed.buffer
+        partition: 0
+        valueEncoding: buffer
+        keyEncoding: buffer
+        key:
+        - 0
+        - 127
+        - 128
+        - 255
+    expectedBody: null|key:java.nio.ByteBuffer:0,127,128,255
+    interactions:
+    - fixture: kafka-typed-buffer
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: consumes-exact-kafka-bytes-types-and-values
+  expectedBehavior: Preserve native Kafka Bytes value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-kafka-bytes
+  driver:
+    provider: kafka-trigger
+    sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+    parameters:
+      topic: snapshot.kafka.trigger.typed.kafka-bytes
+      partition: 0
+      valueEncoding: kafka-bytes
+      keyEncoding: kafka-bytes
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Preserve the exact Kafka Bytes body [0, 127, 128, 255] and key null, including their native types.
+    body:
+    - 0
+    - 127
+    - 128
+    - 255
+    driver:
+      provider: kafka-trigger
+      sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+      parameters:
+        topic: snapshot.kafka.trigger.typed.kafka-bytes
+        partition: 0
+        valueEncoding: kafka-bytes
+        keyEncoding: kafka-bytes
+        key: null
+    expectedBody: org.apache.kafka.common.utils.Bytes:0,127,128,255|key:null
+    interactions:
+    - fixture: kafka-typed-kafka-bytes
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Preserve the exact Kafka Bytes body empty and key [1, 2, 3], including their native types.
+    body: []
+    driver:
+      provider: kafka-trigger
+      sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+      parameters:
+        topic: snapshot.kafka.trigger.typed.kafka-bytes
+        partition: 1
+        valueEncoding: kafka-bytes
+        keyEncoding: kafka-bytes
+        key:
+        - 1
+        - 2
+        - 3
+    expectedBody: org.apache.kafka.common.utils.Bytes:|key:org.apache.kafka.common.utils.Bytes:1,2,3
+    interactions:
+    - fixture: kafka-typed-kafka-bytes
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: Preserve the exact Kafka Bytes body [1, 2, 3] and key empty, including their native types.
+    body:
+    - 1
+    - 2
+    - 3
+    driver:
+      provider: kafka-trigger
+      sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+      parameters:
+        topic: snapshot.kafka.trigger.typed.kafka-bytes
+        partition: 2
+        valueEncoding: kafka-bytes
+        keyEncoding: kafka-bytes
+        key: []
+    expectedBody: 'org.apache.kafka.common.utils.Bytes:1,2,3|key:org.apache.kafka.common.utils.Bytes:'
+    interactions:
+    - fixture: kafka-typed-kafka-bytes
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-4
+    expectedBehavior: Preserve the exact Kafka Bytes body null and key [0, 127, 128, 255], including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: efac1410-5244-59b3-9f9c-b54677a7ed45
+      parameters:
+        topic: snapshot.kafka.trigger.typed.kafka-bytes
+        partition: 0
+        valueEncoding: kafka-bytes
+        keyEncoding: kafka-bytes
+        key:
+        - 0
+        - 127
+        - 128
+        - 255
+    expectedBody: null|key:org.apache.kafka.common.utils.Bytes:0,127,128,255
+    interactions:
+    - fixture: kafka-typed-kafka-bytes
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: consumes-exact-short-types-and-values
+  expectedBehavior: Preserve native Short value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-short
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+    parameters:
+      topic: snapshot.kafka.trigger.typed.short
+      partition: 0
+      valueEncoding: short
+      keyEncoding: short
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Preserve the exact Short body -32768 and key null, including their native types.
+    body: -32768
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+      parameters:
+        topic: snapshot.kafka.trigger.typed.short
+        partition: 0
+        valueEncoding: short
+        keyEncoding: short
+        key: null
+    expectedBody: java.lang.Short:-32768|key:null
+    interactions:
+    - fixture: kafka-typed-short
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Preserve the exact Short body 32767 and key 0, including their native types.
+    body: 32767
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+      parameters:
+        topic: snapshot.kafka.trigger.typed.short
+        partition: 1
+        valueEncoding: short
+        keyEncoding: short
+        key: 0
+    expectedBody: java.lang.Short:32767|key:java.lang.Short:0
+    interactions:
+    - fixture: kafka-typed-short
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: Preserve the exact Short body 0 and key 32767, including their native types.
+    body: 0
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+      parameters:
+        topic: snapshot.kafka.trigger.typed.short
+        partition: 2
+        valueEncoding: short
+        keyEncoding: short
+        key: 32767
+    expectedBody: java.lang.Short:0|key:java.lang.Short:32767
+    interactions:
+    - fixture: kafka-typed-short
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-4
+    expectedBehavior: Preserve the exact Short body null and key -32768, including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+      parameters:
+        topic: snapshot.kafka.trigger.typed.short
+        partition: 0
+        valueEncoding: short
+        keyEncoding: short
+        key: -32768
+    expectedBody: null|key:java.lang.Short:-32768
+    interactions:
+    - fixture: kafka-typed-short
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: rejects-malformed-short-without-advancing-offsets
+  expectedBehavior: >-
+    Reject a malformed short payload at the consumer boundary without delivering records or advancing committed
+    offsets.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-short
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 7b4ff18a-285b-5995-973a-58ea36d44a6c
+    parameters:
+      awaitConsumerFailure: true
+  invocations:
+  - id: blocks-on-invalid-value
+    expectedBehavior: >-
+      Report RecordDeserializationException for the malformed short value and keep subsequent records blocked at the
+      same offset.
+    expectedFailure:
+      type: org.apache.kafka.common.errors.RecordDeserializationException
+      message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.short-0 at offset 0. If needed,
+        please seek past the record to continue consumption.
+      cause:
+        type: org.apache.kafka.common.errors.SerializationException
+        message: Size of data received by ShortDeserializer is not 2
+        cause: null
+    interactions:
+    - fixture: kafka-typed-short
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.typed.short
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.short
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.short
+            partition: 2
+            offset: 0
+          ignoredRecords:
+          - partition: 0
+            body:
+            - 0
+            valueEncoding: bytes
+          - partition: 0
+            body: -32768
+            valueEncoding: short
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.RecordDeserializationException
+            message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.short-0 at offset 0. If
+              needed, please seek past the record to continue consumption.
+            cause:
+              type: org.apache.kafka.common.errors.SerializationException
+              message: Size of data received by ShortDeserializer is not 2
+              cause: null
+- id: consumes-exact-float-types-and-values
+  expectedBehavior: Preserve native Float value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-float
+  driver:
+    provider: kafka-trigger
+    sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+    parameters:
+      topic: snapshot.kafka.trigger.typed.float
+      partition: 0
+      valueEncoding: float
+      keyEncoding: float
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Preserve the exact Float body 3.4028235E38 and key null, including their native types.
+    body: 3.4028235E38
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 0
+        valueEncoding: float
+        keyEncoding: float
+        key: null
+    expectedBody: java.lang.Float:3.4028235E38|key:null
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Preserve the exact Float body 1.4E-45 and key -Infinity, including their native types.
+    body: '1.4E-45'
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 1
+        valueEncoding: float
+        keyEncoding: float
+        key: -Infinity
+    expectedBody: java.lang.Float:1.4E-45|key:java.lang.Float:-Infinity
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: Preserve the exact Float body -0.0 and key Infinity, including their native types.
+    body: '-0.0'
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 2
+        valueEncoding: float
+        keyEncoding: float
+        key: Infinity
+    expectedBody: java.lang.Float:-0.0|key:java.lang.Float:Infinity
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-4
+    expectedBehavior: Preserve the exact Float body NaN and key NaN, including their native types.
+    body: NaN
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 0
+        valueEncoding: float
+        keyEncoding: float
+        key: NaN
+    expectedBody: java.lang.Float:NaN|key:java.lang.Float:NaN
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-5
+    expectedBehavior: Preserve the exact Float body Infinity and key -0.0, including their native types.
+    body: Infinity
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 1
+        valueEncoding: float
+        keyEncoding: float
+        key: '-0.0'
+    expectedBody: java.lang.Float:Infinity|key:java.lang.Float:-0.0
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-6
+    expectedBehavior: Preserve the exact Float body -Infinity and key 1.4E-45, including their native types.
+    body: -Infinity
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 2
+        valueEncoding: float
+        keyEncoding: float
+        key: '1.4E-45'
+    expectedBody: java.lang.Float:-Infinity|key:java.lang.Float:1.4E-45
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-7
+    expectedBehavior: Preserve the exact Float body null and key 3.4028235E38, including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.float
+        partition: 0
+        valueEncoding: float
+        keyEncoding: float
+        key: 3.4028235E38
+    expectedBody: null|key:java.lang.Float:3.4028235E38
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: rejects-malformed-float-without-advancing-offsets
+  expectedBehavior: >-
+    Reject a malformed float payload at the consumer boundary without delivering records or advancing committed
+    offsets.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-float
+  driver:
+    provider: kafka-trigger
+    sourceElementId: c803a573-ce0f-52f6-ac02-623f053d39eb
+    parameters:
+      awaitConsumerFailure: true
+  invocations:
+  - id: blocks-on-invalid-value
+    expectedBehavior: >-
+      Report RecordDeserializationException for the malformed float value and keep subsequent records blocked at the
+      same offset.
+    expectedFailure:
+      type: org.apache.kafka.common.errors.RecordDeserializationException
+      message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.float-0 at offset 0. If needed,
+        please seek past the record to continue consumption.
+      cause:
+        type: org.apache.kafka.common.errors.SerializationException
+        message: Size of data received by Deserializer is not 4
+        cause: null
+    interactions:
+    - fixture: kafka-typed-float
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.typed.float
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.float
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.float
+            partition: 2
+            offset: 0
+          ignoredRecords:
+          - partition: 0
+            body:
+            - 0
+            valueEncoding: bytes
+          - partition: 0
+            body: 3.4028235E38
+            valueEncoding: float
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.RecordDeserializationException
+            message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.float-0 at offset 0. If
+              needed, please seek past the record to continue consumption.
+            cause:
+              type: org.apache.kafka.common.errors.SerializationException
+              message: Size of data received by Deserializer is not 4
+              cause: null
+- id: consumes-exact-double-types-and-values
+  expectedBehavior: Preserve native Double value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-double
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+    parameters:
+      topic: snapshot.kafka.trigger.typed.double
+      partition: 0
+      valueEncoding: double
+      keyEncoding: double
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Preserve the exact Double body 1.7976931348623157E308 and key null, including their native types.
+    body: 1.7976931348623157E308
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 0
+        valueEncoding: double
+        keyEncoding: double
+        key: null
+    expectedBody: java.lang.Double:1.7976931348623157E308|key:null
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Preserve the exact Double body 4.9E-324 and key -Infinity, including their native types.
+    body: '4.9E-324'
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 1
+        valueEncoding: double
+        keyEncoding: double
+        key: -Infinity
+    expectedBody: java.lang.Double:4.9E-324|key:java.lang.Double:-Infinity
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: Preserve the exact Double body -0.0 and key Infinity, including their native types.
+    body: '-0.0'
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 2
+        valueEncoding: double
+        keyEncoding: double
+        key: Infinity
+    expectedBody: java.lang.Double:-0.0|key:java.lang.Double:Infinity
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-4
+    expectedBehavior: Preserve the exact Double body NaN and key NaN, including their native types.
+    body: NaN
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 0
+        valueEncoding: double
+        keyEncoding: double
+        key: NaN
+    expectedBody: java.lang.Double:NaN|key:java.lang.Double:NaN
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-5
+    expectedBehavior: Preserve the exact Double body Infinity and key -0.0, including their native types.
+    body: Infinity
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 1
+        valueEncoding: double
+        keyEncoding: double
+        key: '-0.0'
+    expectedBody: java.lang.Double:Infinity|key:java.lang.Double:-0.0
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-6
+    expectedBehavior: Preserve the exact Double body -Infinity and key 4.9E-324, including their native types.
+    body: -Infinity
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 2
+        valueEncoding: double
+        keyEncoding: double
+        key: '4.9E-324'
+    expectedBody: java.lang.Double:-Infinity|key:java.lang.Double:4.9E-324
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-7
+    expectedBehavior: Preserve the exact Double body null and key 1.7976931348623157E308, including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+      parameters:
+        topic: snapshot.kafka.trigger.typed.double
+        partition: 0
+        valueEncoding: double
+        keyEncoding: double
+        key: 1.7976931348623157E308
+    expectedBody: null|key:java.lang.Double:1.7976931348623157E308
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: rejects-malformed-double-without-advancing-offsets
+  expectedBehavior: >-
+    Reject a malformed double payload at the consumer boundary without delivering records or advancing committed
+    offsets.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-double
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 80f5c8d3-a734-508e-97d9-c65ce6fc82cb
+    parameters:
+      awaitConsumerFailure: true
+  invocations:
+  - id: blocks-on-invalid-value
+    expectedBehavior: >-
+      Report RecordDeserializationException for the malformed double value and keep subsequent records blocked at
+      the same offset.
+    expectedFailure:
+      type: org.apache.kafka.common.errors.RecordDeserializationException
+      message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.double-0 at offset 0. If needed,
+        please seek past the record to continue consumption.
+      cause:
+        type: org.apache.kafka.common.errors.SerializationException
+        message: Size of data received by DoubleDeserializer is not 8
+        cause: null
+    interactions:
+    - fixture: kafka-typed-double
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.typed.double
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.double
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.double
+            partition: 2
+            offset: 0
+          ignoredRecords:
+          - partition: 0
+            body:
+            - 0
+            valueEncoding: bytes
+          - partition: 0
+            body: 1.7976931348623157E308
+            valueEncoding: double
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.RecordDeserializationException
+            message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.double-0 at offset 0.
+              If needed, please seek past the record to continue consumption.
+            cause:
+              type: org.apache.kafka.common.errors.SerializationException
+              message: Size of data received by DoubleDeserializer is not 8
+              cause: null
+- id: consumes-exact-uuid-types-and-values
+  expectedBehavior: Preserve native UUID value and key types, boundary values, and nulls during Kafka delivery.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-uuid
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+    parameters:
+      topic: snapshot.kafka.trigger.typed.uuid
+      partition: 0
+      valueEncoding: uuid
+      keyEncoding: uuid
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: >-
+      Preserve the exact UUID body 00000000-0000-0000-0000-000000000000 and key null, including their native types.
+    body: 00000000-0000-0000-0000-000000000000
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+      parameters:
+        topic: snapshot.kafka.trigger.typed.uuid
+        partition: 0
+        valueEncoding: uuid
+        keyEncoding: uuid
+        key: null
+    expectedBody: java.util.UUID:00000000-0000-0000-0000-000000000000|key:null
+    interactions:
+    - fixture: kafka-typed-uuid
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: >-
+      Preserve the exact UUID body ffffffff-ffff-ffff-ffff-ffffffffffff and key ffffffff-ffff-ffff-ffff-
+      ffffffffffff, including their native types.
+    body: ffffffff-ffff-ffff-ffff-ffffffffffff
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+      parameters:
+        topic: snapshot.kafka.trigger.typed.uuid
+        partition: 1
+        valueEncoding: uuid
+        keyEncoding: uuid
+        key: ffffffff-ffff-ffff-ffff-ffffffffffff
+    expectedBody: java.util.UUID:ffffffff-ffff-ffff-ffff-ffffffffffff|key:java.util.UUID:ffffffff-ffff-ffff-ffff-ffffffffffff
+    interactions:
+    - fixture: kafka-typed-uuid
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-3
+    expectedBehavior: >-
+      Preserve the exact UUID body null and key 00000000-0000-0000-0000-000000000000, including their native types.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+      parameters:
+        topic: snapshot.kafka.trigger.typed.uuid
+        partition: 2
+        valueEncoding: uuid
+        keyEncoding: uuid
+        key: 00000000-0000-0000-0000-000000000000
+    expectedBody: null|key:java.util.UUID:00000000-0000-0000-0000-000000000000
+    interactions:
+    - fixture: kafka-typed-uuid
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: rejects-malformed-uuid-without-advancing-offsets
+  expectedBehavior: >-
+    Reject a malformed uuid payload at the consumer boundary without delivering records or advancing committed
+    offsets.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-uuid
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 5e70aaa7-aab6-5ef7-844c-436652cc1b5e
+    parameters:
+      awaitConsumerFailure: true
+  invocations:
+  - id: blocks-on-invalid-value
+    expectedBehavior: >-
+      Report RecordDeserializationException for the malformed uuid value and keep subsequent records blocked at the
+      same offset.
+    expectedFailure:
+      type: org.apache.kafka.common.errors.RecordDeserializationException
+      message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.uuid-0 at offset 0. If needed,
+        please seek past the record to continue consumption.
+      cause:
+        type: org.apache.kafka.common.errors.SerializationException
+        message: Error parsing data into UUID
+        cause:
+          type: java.lang.IllegalArgumentException
+          message: 'Invalid UUID string: invalid-uuid'
+          cause: null
+    interactions:
+    - fixture: kafka-typed-uuid
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.typed.uuid
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.uuid
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.uuid
+            partition: 2
+            offset: 0
+          ignoredRecords:
+          - partition: 0
+            body: invalid-uuid
+            valueEncoding: string
+          - partition: 0
+            body: 00000000-0000-0000-0000-000000000000
+            valueEncoding: uuid
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.RecordDeserializationException
+            message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.uuid-0 at offset 0. If
+              needed, please seek past the record to continue consumption.
+            cause:
+              type: org.apache.kafka.common.errors.SerializationException
+              message: Error parsing data into UUID
+              cause:
+                type: java.lang.IllegalArgumentException
+                message: 'Invalid UUID string: invalid-uuid'
+                cause: null
+- id: consumes-exact-void-types-and-values
+  expectedBehavior: Deliver Void-deserialized Kafka records as null bodies and null keys.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-void
+  driver:
+    provider: kafka-trigger
+    sourceElementId: f8db1192-30fa-515c-83d0-48bf010ea891
+    parameters:
+      topic: snapshot.kafka.trigger.typed.void
+      partition: 0
+      valueEncoding: void
+      keyEncoding: void
+  invocations:
+  - id: typed-value-1
+    expectedBehavior: Deliver the record on partition zero with a null body and null key through the Void deserializers.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: f8db1192-30fa-515c-83d0-48bf010ea891
+      parameters:
+        topic: snapshot.kafka.trigger.typed.void
+        partition: 0
+        valueEncoding: void
+        keyEncoding: void
+        key: null
+    expectedBody: null|key:null
+    interactions:
+    - fixture: kafka-typed-void
+      expectedRequest:
+        count: 1
+      response:
+        properties: {}
+  - id: typed-value-2
+    expectedBehavior: Deliver and commit the record on partition one with a null body and null key.
+    body: null
+    driver:
+      provider: kafka-trigger
+      sourceElementId: f8db1192-30fa-515c-83d0-48bf010ea891
+      parameters:
+        topic: snapshot.kafka.trigger.typed.void
+        partition: 1
+        valueEncoding: void
+        keyEncoding: void
+        key: null
+    expectedBody: null|key:null
+    interactions:
+    - fixture: kafka-typed-void
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- id: rejects-malformed-void-without-advancing-offsets
+  expectedBehavior: >-
+    Reject a malformed void payload at the consumer boundary without delivering records or advancing committed
+    offsets.
+  reuseBroker: true
+  scope: Long
+  deployment: typed-void
+  driver:
+    provider: kafka-trigger
+    sourceElementId: f8db1192-30fa-515c-83d0-48bf010ea891
+    parameters:
+      awaitConsumerFailure: true
+  invocations:
+  - id: blocks-on-invalid-value
+    expectedBehavior: >-
+      Report RecordDeserializationException for the malformed void value and keep subsequent records blocked at the
+      same offset.
+    expectedFailure:
+      type: org.apache.kafka.common.errors.RecordDeserializationException
+      message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.void-0 at offset 0. If needed,
+        please seek past the record to continue consumption.
+      cause:
+        type: java.lang.IllegalArgumentException
+        message: Data should be null for a VoidDeserializer.
+        cause: null
+    interactions:
+    - fixture: kafka-typed-void
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          committedOffsets:
+          - topic: snapshot.kafka.trigger.typed.void
+            partition: 0
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.void
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.typed.void
+            partition: 2
+            offset: 0
+          ignoredRecords:
+          - partition: 0
+            body:
+            - 0
+            valueEncoding: bytes
+          - partition: 0
+            body: null
+            valueEncoding: void
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.RecordDeserializationException
+            message: Error deserializing VALUE for partition snapshot.kafka.trigger.typed.void-0 at offset 0. If
+              needed, please seek past the record to continue consumption.
+            cause:
+              type: java.lang.IllegalArgumentException
+              message: Data should be null for a VoidDeserializer.
+              cause: null
+- id: authenticates-and-recovers-over-ssl-only
+  expectedBehavior: Consume through SSL without SASL and recover the same consumer after a transport outage.
+  scope: Long
+  deployment: ssl-only
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 3c9232ec-bd88-5c80-8626-84e3320de4a7
+    parameters:
+      topic: snapshot.kafka.trigger.ssl-only
+      partition: 0
+  invocations:
+  - id: initial-secure-record
+    expectedBehavior: Consume and commit a record through a successful SSL handshake without SASL authentication.
+    body: initial-secure-record
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-ssl-only
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 1
+  - id: backlog-during-connection-outage
+    expectedBehavior: Reconnect through SSL and consume and commit the record queued during the connection outage.
+    body: after-ssl-disconnect
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-ssl-only
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          consumerAction: disconnect-until-published
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 2
+- id: authenticates-and-recovers-over-scram-256
+  expectedBehavior: >-
+    Authenticate with SCRAM-SHA-256, reject a revoked credential, and recover after the credential is restored.
+  scope: Long
+  deployment: scram-256
+  driver:
+    provider: kafka-trigger
+    sourceElementId: cb6e1b47-0ed7-5924-b51b-3b1b208add2d
+    parameters:
+      topic: snapshot.kafka.trigger.scram-256
+      partition: 0
+  invocations:
+  - id: initial-secure-record
+    expectedBehavior: Consume and commit the initial record over TLS with SCRAM-SHA-256 authentication.
+    body: initial-secure-record
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-scram-256
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 1
+  - id: denies-revoked-scram-credential
+    expectedBehavior: >-
+      Reject the revoked SCRAM-SHA-256 credential without business delivery or committed offset progress.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: cb6e1b47-0ed7-5924-b51b-3b1b208add2d
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.SaslAuthenticationException
+      message: Authentication failed during authentication due to invalid credentials with SASL mechanism SCRAM-SHA-256
+      cause: null
+    interactions:
+    - fixture: kafka-scram-256
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          scramPassword: reader-revoked-password
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.scram-256
+            partition: 0
+            body: scram-backlog
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.SaslAuthenticationException
+            message: Authentication failed during authentication due to invalid credentials with SASL mechanism
+              SCRAM-SHA-256
+            cause: null
+          minFailedAuthentications: 1
+  - id: consumes-backlog-after-restoring-scram-credential
+    expectedBehavior: Restore the SCRAM-SHA-256 credential, reauthenticate, and consume and commit the queued record.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: cb6e1b47-0ed7-5924-b51b-3b1b208add2d
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    interactions:
+    - fixture: kafka-scram-256
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          scramPassword: reader-password
+          awaitCommit: true
+          minSuccessfulAuthentications: 2
+- id: authenticates-and-recovers-over-scram-512
+  expectedBehavior: >-
+    Authenticate with SCRAM-SHA-512, reject a revoked credential, and recover after the credential is restored.
+  scope: Long
+  deployment: scram-512
+  driver:
+    provider: kafka-trigger
+    sourceElementId: be4769f5-9ef4-5153-81f5-cfbb814679e0
+    parameters:
+      topic: snapshot.kafka.trigger.scram-512
+      partition: 0
+  invocations:
+  - id: initial-secure-record
+    expectedBehavior: Consume and commit the initial record over TLS with SCRAM-SHA-512 authentication.
+    body: initial-secure-record
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-scram-512
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+          minSuccessfulTlsHandshakes: 1
+  - id: denies-revoked-scram-credential
+    expectedBehavior: >-
+      Reject the revoked SCRAM-SHA-512 credential without business delivery or committed offset progress.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: be4769f5-9ef4-5153-81f5-cfbb814679e0
+      parameters:
+        awaitConsumerFailure: true
+    expectedFailure:
+      type: org.apache.kafka.common.errors.SaslAuthenticationException
+      message: Authentication failed during authentication due to invalid credentials with SASL mechanism SCRAM-SHA-512
+      cause: null
+    interactions:
+    - fixture: kafka-scram-512
+      expectedRequest:
+        count: 0
+      response:
+        properties:
+          scramPassword: reader-revoked-password
+          backlogRecords:
+          - topic: snapshot.kafka.trigger.scram-512
+            partition: 0
+            body: scram-backlog
+          expectedConsumerFailure:
+            type: org.apache.kafka.common.errors.SaslAuthenticationException
+            message: Authentication failed during authentication due to invalid credentials with SASL mechanism
+              SCRAM-SHA-512
+            cause: null
+          minFailedAuthentications: 1
+  - id: consumes-backlog-after-restoring-scram-credential
+    expectedBehavior: Restore the SCRAM-SHA-512 credential, reauthenticate, and consume and commit the queued record.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: be4769f5-9ef4-5153-81f5-cfbb814679e0
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    interactions:
+    - fixture: kafka-scram-512
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          scramPassword: reader-password
+          awaitCommit: true
+          minSuccessfulAuthentications: 2
+- id: limits-each-native-poll-to-exported-max-poll-records
+  expectedBehavior: >-
+    Drain all queued records while each native poll respects the max.poll.records value exported in the chain.
+  reuseBroker: true
+  scope: Long
+  deployment: poll-limit
+  driver:
+    provider: kafka-trigger
+    sourceElementId: bc501bcb-65cf-5037-a30d-69499871244d
+    parameters:
+      consumeStartup: true
+  invocations:
+  - id: drains-seven-records-in-bounded-batches
+    expectedBehavior: >-
+      Consume and commit all seven queued records while every observed native poll stays within the configured
+      limit.
+    expectedBody:
+    - Triggered
+    - Triggered
+    - Triggered
+    - Triggered
+    - Triggered
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-poll-limit
+      expectedRequest:
+        count: 7
+      response:
+        properties:
+          expectedStartupRecords:
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-0
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-1
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-2
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-3
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-4
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-5
+          - topic: snapshot.kafka.trigger.poll-limit
+            partition: 0
+            body: poll-limit-6
+          expectedMaxPollRecords: 2
+          awaitCommit: true
+- scope: Long
+  deployment: lifecycle
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+    parameters:
+      partition: 0
+  id: promotes-a-candidate-with-divergent-offsets-and-unread-backlog
+  expectedBehavior: >-
+    Promote a candidate with divergent offsets using active progress and replay the retained unread suffix.
+  invocations:
+  - id: candidate-progress-ahead-of-active
+    expectedBehavior: >-
+      Establish candidate progress ahead of the active group while retaining unread records for the transition.
+    body: candidate-already-processed
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          initialBlueGreenState:
+            state: CANDIDATE
+            version: 2
+            siblingState: ACTIVE
+            siblingVersion: 1
+            updateSeconds: 1
+          filteredRecords:
+          - partition: 0
+            body: active-processed-prefix
+            headers:
+              X-Version: v1
+          - partition: 0
+            body: unread-unversioned-backlog
+          awaitCommit: true
+          siblingOffsets:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            offset: 1
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 2
+            offset: 0
+    headers:
+      X-Version: v2
+  - id: promotes-from-active-offset-and-replays-retained-suffix
+    expectedBehavior: >-
+      Promote from the active group offset and process the declared replay records and retained unread backlog.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 3
+      response:
+        properties:
+          consumerAction: transition-with-backlog
+          blueGreenState:
+            state: ACTIVE
+            version: 2
+            siblingState: LEGACY
+            siblingVersion: 1
+            updateSeconds: 2
+          expectedReplayRecords:
+          - partition: 0
+            offset: 1
+          - partition: 0
+            offset: 2
+          backlogRecords:
+          - partition: 0
+            body: new-record-published-during-transition
+          awaitCommit: true
+  - id: new-record-after-promotion
+    expectedBehavior: Consume and commit a fresh record after promotion without stale transition state.
+    body: after-promotion
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- scope: Long
+  deployment: lifecycle
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+    parameters:
+      partition: 0
+  id: rolls-back-with-divergent-offsets-and-unread-backlog
+  expectedBehavior: >-
+    Restore the legacy deployment as active using current active offsets and consume the retained unread suffix.
+  invocations:
+  - id: legacy-progress-ahead-of-active
+    expectedBehavior: Establish legacy progress ahead of the active group while excluding records for the other version.
+    body: legacy-already-processed
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          initialBlueGreenState:
+            state: LEGACY
+            version: 1
+            siblingState: ACTIVE
+            siblingVersion: 2
+            updateSeconds: 1
+          filteredRecords:
+          - partition: 0
+            body: active-processed-prefix
+          - partition: 0
+            body: new-version-not-for-legacy
+            headers:
+              X-Version: v2
+          awaitCommit: true
+          siblingOffsets:
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 0
+            offset: 1
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 1
+            offset: 0
+          - topic: snapshot.kafka.trigger.lifecycle
+            partition: 2
+            offset: 0
+    headers:
+      X-Version: v1
+  - id: rollback-inherits-active-offset-and-processes-unread-suffix
+    expectedBehavior: Roll back to the active group offset and process the declared replay record and unread suffix.
+    driver:
+      provider: kafka-trigger
+      sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+      parameters:
+        consumeStartup: true
+    expectedBody:
+    - Triggered
+    - Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 2
+      response:
+        properties:
+          consumerAction: transition-with-backlog
+          blueGreenState:
+            state: ACTIVE
+            version: 1
+            siblingState: LEGACY
+            siblingVersion: 2
+            updateSeconds: 2
+          expectedReplayRecords:
+          - partition: 0
+            offset: 2
+          backlogRecords:
+          - partition: 0
+            body: unversioned-backlog-after-rollback
+          awaitCommit: true
+  - id: new-record-after-rollback
+    expectedBehavior: Consume and commit a fresh record after rollback without stale transition state.
+    body: after-rollback
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+- scope: Long
+  deployment: lifecycle
+  driver:
+    provider: kafka-trigger
+    sourceElementId: 1f4eeefa-b208-59d6-b0ba-d7ce727868d7
+    parameters:
+      partition: 0
+  id: preserves-in-flight-record-and-commits-after-broker-process-loss
+  expectedBehavior: >-
+    Finish in-flight work through broker process loss, recover commits, and avoid replay after consumer restart.
+  invocations:
+  - id: establishes-committed-progress
+    expectedBehavior: Consume and commit the baseline record before losing the broker process.
+    body: before-crash
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          awaitCommit: true
+  - id: kills-broker-before-processing-completes
+    expectedBehavior: >-
+      Finish held processing through broker loss and recover its commit, allowing the declared redelivery.
+    body: held-during-crash
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          consumerAction: lose-broker-during-processing
+          awaitCommit: true
+          allowRedelivery: true
+    timeoutSeconds: 180
+  - id: excludes-committed-record-after-consumer-restart
+    expectedBehavior: Restart the consumer without replaying the record whose commit completed after broker recovery.
+    body: after-crash-restart
+    expectedBody: Triggered
+    interactions:
+    - fixture: kafka-lifecycle
+      expectedRequest:
+        count: 1
+      response:
+        properties:
+          consumerAction: stop-until-published
+          awaitCommit: true

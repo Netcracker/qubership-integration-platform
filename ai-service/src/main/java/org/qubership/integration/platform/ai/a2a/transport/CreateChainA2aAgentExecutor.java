@@ -21,6 +21,7 @@ import org.a2aproject.sdk.spec.Task;
 import org.a2aproject.sdk.spec.TaskNotCancelableError;
 import org.a2aproject.sdk.spec.TaskStatus;
 import org.a2aproject.sdk.spec.TextPart;
+import org.a2aproject.sdk.spec.UnsupportedOperationError;
 import org.qubership.integration.platform.ai.a2a.A2aFeatureDisabledException;
 import org.qubership.integration.platform.ai.a2a.A2aFeatureGate;
 import org.qubership.integration.platform.ai.a2a.access.CallerContext;
@@ -30,7 +31,9 @@ import org.qubership.integration.platform.ai.a2a.access.TaskAccessPolicy;
 import org.qubership.integration.platform.ai.a2a.access.TaskIdentity;
 import org.qubership.integration.platform.ai.a2a.access.TaskOperation;
 import org.qubership.integration.platform.ai.a2a.artifacts.CreateChainPublicArtifact;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import org.qubership.integration.platform.ai.a2a.persistence.A2aCallerMessageClaimResult;
+import org.qubership.integration.platform.ai.a2a.persistence.A2aCallerMessageReceipt;
 import org.qubership.integration.platform.ai.a2a.persistence.A2aDispatchAcquisition;
 import org.qubership.integration.platform.ai.a2a.persistence.A2aMessageReceiptRepository;
 import org.qubership.integration.platform.ai.a2a.persistence.A2aTaskCreate;
@@ -41,12 +44,21 @@ import org.qubership.integration.platform.ai.a2a.transport.A2aTaskSnapshotPersis
 import org.qubership.integration.platform.ai.a2a.transport.CreateChainA2aStateMapper.ProjectedTask;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.ApproveCreateChainArtifactCommand;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.ApproveCreateChainOutcome;
+import org.qubership.integration.platform.ai.productpipeline.clarification.ClarificationTransition;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.ContinueCreateChainCommand;
+import org.qubership.integration.platform.ai.productpipeline.runtime.InputOrigin;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.CreateChainApplicationFacade;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.CreateChainEvent;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.CreateChainExecutionSnapshot;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.CreateChainPendingAction;
+import org.qubership.integration.platform.ai.chat.AuthPolicy;
+import org.qubership.integration.platform.ai.chat.ToolSession;
+import org.qubership.integration.platform.ai.chat.UserTokenStore;
+import org.qubership.integration.platform.ai.chat.conversation.ConversationArchive;
+import org.qubership.integration.platform.ai.chat.decision.PolicyChoiceSelection;
+import org.qubership.integration.platform.ai.chat.service.ChatDecisionService;
 import org.qubership.integration.platform.ai.productpipeline.create.facade.StartCreateChainCommand;
+import org.qubership.integration.platform.ai.productpipeline.create.UnsupportedCreateRunBindingException;
 
 /**
  * A2A {@link AgentExecutor} for create-chain@2. Calls only {@link CreateChainApplicationFacade}.
@@ -67,6 +79,8 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
   private final A2aFeatureGate featureGate;
   private final A2aDispatchCrashGate crashGate;
   private final DispatchLeaseHeartbeat leaseHeartbeat;
+  private final ConversationArchive archive;
+  private final ChatDecisionService decisionService;
   private final AtomicInteger facadeInvocations = new AtomicInteger();
   private final java.util.concurrent.ConcurrentHashMap<java.util.UUID, ActiveExecution>
       activeExecutions = new java.util.concurrent.ConcurrentHashMap<>();
@@ -132,6 +146,52 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
       A2aFeatureGate featureGate,
       A2aDispatchCrashGate crashGate,
       DispatchLeaseHeartbeat leaseHeartbeat) {
+    this(
+        facade,
+        persister,
+        receiptRepository,
+        callerContextProvider,
+        accessPolicy,
+        featureGate,
+        crashGate,
+        leaseHeartbeat,
+        null);
+  }
+
+  public CreateChainA2aAgentExecutor(
+      CreateChainApplicationFacade facade,
+      A2aTaskSnapshotPersister persister,
+      A2aMessageReceiptRepository receiptRepository,
+      CallerContextProvider callerContextProvider,
+      TaskAccessPolicy accessPolicy,
+      A2aFeatureGate featureGate,
+      A2aDispatchCrashGate crashGate,
+      DispatchLeaseHeartbeat leaseHeartbeat,
+      ConversationArchive archive) {
+    this(
+        facade,
+        persister,
+        receiptRepository,
+        callerContextProvider,
+        accessPolicy,
+        featureGate,
+        crashGate,
+        leaseHeartbeat,
+        archive,
+        null);
+  }
+
+  public CreateChainA2aAgentExecutor(
+      CreateChainApplicationFacade facade,
+      A2aTaskSnapshotPersister persister,
+      A2aMessageReceiptRepository receiptRepository,
+      CallerContextProvider callerContextProvider,
+      TaskAccessPolicy accessPolicy,
+      A2aFeatureGate featureGate,
+      A2aDispatchCrashGate crashGate,
+      DispatchLeaseHeartbeat leaseHeartbeat,
+      ConversationArchive archive,
+      ChatDecisionService decisionService) {
     this.facade = Objects.requireNonNull(facade, "facade");
     this.persister = Objects.requireNonNull(persister, "persister");
     this.receiptRepository = Objects.requireNonNull(receiptRepository, "receiptRepository");
@@ -140,6 +200,8 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
     this.featureGate = featureGate;
     this.crashGate = crashGate;
     this.leaseHeartbeat = leaseHeartbeat;
+    this.archive = archive;
+    this.decisionService = decisionService;
   }
 
   /** Test seam: counts facade command invocations after idempotent receipt acceptance. */
@@ -207,6 +269,42 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
     Objects.requireNonNull(emitter, "emitter");
     requireFeatureEnabled();
 
+    String callerBearer = A2aInboundBearerBinding.bearerFrom(context);
+    if (callerBearer == null && AuthPolicy.required()) {
+      CipAssistA2aAgentExecutor.emitRejection(
+          emitter,
+          context.getTaskId(),
+          context.getContextId(),
+          CipAssistA2aAgentExecutor.UNAUTHORIZED_STATUS);
+      return;
+    }
+    AtomicReference<String> tokenKey = new AtomicReference<>(context.getTaskId());
+    AtomicReference<UserTokenStore.Hold> tokenHold = new AtomicReference<>();
+    if (callerBearer != null) {
+      try {
+        tokenHold.set(UserTokenStore.acquire(tokenKey.get(), callerBearer));
+      } catch (UserTokenStore.ConversationBusyException busy) {
+        CipAssistA2aAgentExecutor.emitFailure(
+            emitter, context.getTaskId(), context.getContextId(), busy.getMessage());
+        return;
+      }
+    }
+    try (ToolSession.Handle ignored =
+        callerBearer == null ? null : ToolSession.open(tokenKey.get())) {
+      executeDispatched(context, emitter, callerBearer, tokenKey, tokenHold);
+    } finally {
+      if (tokenHold.get() != null) {
+        tokenHold.get().release();
+      }
+    }
+  }
+
+  private void executeDispatched(
+      RequestContext context,
+      AgentEmitter emitter,
+      String callerBearer,
+      AtomicReference<String> tokenKey,
+      AtomicReference<UserTokenStore.Hold> tokenHold) {
     CallerContext caller = callerContextProvider.current();
     String taskId = context.getTaskId();
     String contextId = context.getContextId();
@@ -245,6 +343,7 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
     if (!activateExactApproval(context)) {
       command = resolveTextApproval(command, priorSnapshot);
     }
+    command = bindClarificationOffer(command, message, savedReceipt, isNew, taskId);
     if (command instanceof InboundCommand.Approve && operation != TaskOperation.APPROVE && !isNew) {
       try {
         accessPolicy.check(caller, TaskOperation.APPROVE, new TaskIdentity(taskId, contextId));
@@ -252,7 +351,21 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
         throw A2aProtocolErrorMapper.fromAccessDenied(denied);
       }
     }
-
+    if (!isNew) {
+      try {
+        facade.ensureSupportedBinding(taskId);
+      } catch (UnsupportedCreateRunBindingException unsupported) {
+        throw new UnsupportedOperationError(null, unsupported.sseMessage(), null);
+      }
+    }
+    if (!isNew
+        && command instanceof InboundCommand.ClarifyText clarify
+        && clarify.clarificationOfferId().isBlank()
+        && withholdsRequirementOffer(taskId)
+        && policyCardOpen(taskId)) {
+      emitDurableSnapshot(taskId, contextId, emitter, isNew);
+      return;
+    }
     A2aClientCorrelationCarrier.Holder clientIds =
         A2aClientCorrelationCarrier.lookup(requestCorrelationId(context));
     String requestCorrelationId = requestCorrelationId(context);
@@ -306,8 +419,29 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
       // transport never infers application from Task status, revision, or pending action.
       if (claim instanceof A2aCallerMessageClaimResult.Incomplete incomplete) {
         taskId = incomplete.taskId();
+        if (callerBearer != null && !taskId.equals(tokenKey.get())) {
+          if (tokenHold.get() != null) {
+            tokenHold.get().release();
+          }
+          try {
+            tokenHold.set(UserTokenStore.acquire(taskId, callerBearer));
+          } catch (UserTokenStore.ConversationBusyException busy) {
+            CipAssistA2aAgentExecutor.emitFailure(emitter, taskId, contextId, busy.getMessage());
+            return;
+          }
+          // The handle opened in execute restores the caller's binding on close.
+          ToolSession.bind(taskId);
+          tokenKey.set(taskId);
+        }
         isNew =
             facade.snapshot(taskId).isEmpty() && command instanceof InboundCommand.ClarifyText;
+      }
+      if (!isNew) {
+        archiveClarificationAnswer(taskId, command);
+      }
+      if (isNew && archive != null && command instanceof InboundCommand.ClarifyText clarify) {
+        var input = archive.beginInput(taskId, commandId, clarify.text(), null);
+        archive.resolveInput(taskId, input, clarify.text());
       }
 
       checkCrash(A2aDispatchCrashGate.Point.AFTER_CLAIM);
@@ -372,6 +506,9 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
               caller.subjectId(),
               message.messageId(),
               acquisition.ownerToken());
+        }
+        if (ex instanceof UnsupportedCreateRunBindingException unsupported) {
+          throw new UnsupportedOperationError(null, unsupported.sseMessage(), null);
         }
         if (ex instanceof A2AError a2aError) {
           throw a2aError;
@@ -599,6 +736,23 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
       throws A2AError {
     facadeInvocations.incrementAndGet();
 
+    if (command instanceof InboundCommand.PolicyChoice choice) {
+      var continuation = decisionService == null ? Optional.<ContinueCreateChainCommand>empty()
+          : decisionService.policyChoiceContinuation(taskId, choice.decision(), commandId);
+      if (continuation.isEmpty()) {
+        var before = facade.snapshot(taskId).orElseThrow(A2aProtocolErrorMapper::taskNotFound);
+        ensureOwnership(ownershipLost);
+        var projected = CreateChainA2aStateMapper.project(before, List.of());
+        var persisted = persister.persistAndBuildSdkTask(taskId, contextId, caller, projected, history);
+        emitProjected(emitter, persisted, projected, false, true);
+        return persisted;
+      }
+      renewLease(caller, messageId, ownerToken);
+      ensureOwnership(ownershipLost);
+      return consumeFacadeEvents(taskId, contextId, caller, false, history, emitter,
+          facade.continueWithInput(continuation.get()), messageId, ownerToken, ownershipLost, facadeSubscription);
+    }
+
     if (command instanceof InboundCommand.Approve approve) {
       CreateChainExecutionSnapshot before =
           facade
@@ -717,7 +871,8 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
           history,
           emitter,
           facade.continueWithInput(
-              new ContinueCreateChainCommand(taskId, clarify.text(), commandId)),
+              new ContinueCreateChainCommand(
+                  taskId, clarify.text(), commandId, InputOrigin.ABSENT, clarify.clarificationOfferId())),
           messageId,
           ownerToken,
           ownershipLost,
@@ -1002,6 +1157,79 @@ public final class CreateChainA2aAgentExecutor implements AgentExecutor {
     }
     callContext.activateExtension(A2aProtocolConstants.EXACT_APPROVAL_EXTENSION_URI);
     return true;
+  }
+
+  /**
+   * Pins the offer a continuation answers before the fingerprint and the receipt claim.
+   *
+   * <p>A saved receipt payload wins, then an explicit inbound offer, then the current durable
+   * offer on a first claim that has a stable message id. A continuation with neither an offer nor
+   * a stable message id is rejected before a receipt claim or an author turn.
+   */
+  private InboundCommand bindClarificationOffer(
+      InboundCommand command,
+      Message message,
+      Optional<A2aCallerMessageReceipt> savedReceipt,
+      boolean isNew,
+      String taskId) throws A2AError {
+    if (isNew || !(command instanceof InboundCommand.ClarifyText clarify)) {
+      return command;
+    }
+    boolean restored = savedReceipt
+        .filter(receipt -> receipt.commandPayloadJson() != null)
+        .filter(receipt -> A2aInboundMessageParser.KIND_CONTINUE_CLARIFY.equals(receipt.commandKind())
+            || A2aInboundMessageParser.KIND_INITIAL_CLARIFY.equals(receipt.commandKind()))
+        .isPresent();
+    if (!restored
+        && clarify.clarificationOfferId().isBlank()
+        && stableMessageId(message)
+        && savedReceipt.isEmpty()
+        && !withholdsRequirementOffer(taskId)) {
+      String durable = facade.activeClarificationOffer(taskId)
+          .map(ClarificationTransition.Offer::offerId)
+          .orElse("");
+      if (!durable.isBlank()) {
+        clarify = new InboundCommand.ClarifyText(clarify.text(), durable);
+        command = clarify;
+      }
+    }
+    if (clarify.clarificationOfferId().isBlank() && !stableMessageId(message)) {
+      throw A2aProtocolErrorMapper.malformedStructuredData(
+          "A clarification answer needs an offer id or a stable message id");
+    }
+    return command;
+  }
+
+  private static boolean stableMessageId(Message message) {
+    return message.messageId() != null && !message.messageId().isBlank();
+  }
+
+  private boolean withholdsRequirementOffer(String taskId) {
+    return decisionService != null && decisionService.withholdsRequirementOffer(taskId);
+  }
+
+  /** True when the visible card is the policy choice, which free text cannot answer. */
+  private boolean policyCardOpen(String taskId) {
+    return decisionService != null
+        && decisionService.openDecision(taskId)
+            .filter(decision -> PolicyChoiceSelection.ARTIFACT_TYPE.equals(decision.artifactType()))
+            .isPresent();
+  }
+
+  private void archiveClarificationAnswer(String taskId, InboundCommand command) {
+    if (archive == null || !(command instanceof InboundCommand.ClarifyText clarify)
+        || clarify.clarificationOfferId().isBlank()) {
+      return;
+    }
+    var metadata = JsonNodeFactory.instance.objectNode();
+    metadata.put("clarificationOfferId", clarify.clarificationOfferId());
+    var input = archive.beginInput(
+        taskId,
+        ConversationArchive.deterministicAnswerTurnId(
+            clarify.clarificationOfferId(), clarify.text()),
+        clarify.text(),
+        metadata);
+    archive.resolveInput(taskId, input, clarify.text());
   }
 
   /**

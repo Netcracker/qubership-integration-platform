@@ -35,6 +35,8 @@
  */
 import type { APIRequestContext, APIResponse } from "@playwright/test";
 import { noteReached } from "../registry/reached.js";
+import { assertExternalAuthorized } from "../env/external-auth.js";
+import type { ServiceRole } from "../env/index.js";
 import { serviceUrl } from "../env/containers.js";
 import { sleep } from "./poll.js";
 
@@ -69,7 +71,6 @@ import type {
   ChainsOfSpecificationGroup,
   ContextSystemFilter,
   ContextSystemView,
-  CustomResourceMode,
   DeleteInstructionsRequest,
   DependencyView,
   DeploymentView,
@@ -81,6 +82,7 @@ import type {
   DiagramMode,
   DiscoveredServiceView,
   DiscoveryResult,
+  DomainType,
   ElementWithChainName,
   EngineDeploymentView,
   EngineDomainView,
@@ -160,7 +162,10 @@ export interface RequestTimeout {
 }
 
 /** Throws naming the call and the start of the answer. The engine client throws the same way. */
-export async function fail(response: APIResponse, method: string, url: string): Promise<never> {
+export async function fail(
+  response: APIResponse, method: string, url: string, service: ServiceRole = "runtime-catalog",
+): Promise<never> {
+  assertExternalAuthorized(response.status(), service);
   const body = await response.text().catch(() => "<unreadable>");
   throw new Error(`${method} ${url} answered ${response.status()}: ${body.slice(0, 800)}`);
 }
@@ -196,7 +201,7 @@ export class Catalog {
     options: Omit<NonNullable<Parameters<APIRequestContext["fetch"]>[1]>, "method"> = {},
   ): Promise<APIResponse> {
     const url = `${this.base}${path}`;
-    noteReached("catalog", method, url);
+    noteReached("catalog", method, path);
     return await this.api.fetch(url, { method: method.toUpperCase(), ...options });
   }
 
@@ -598,14 +603,18 @@ export class Catalog {
   // -------------------------------------------------------------------------
 
   /**
-   * Compiles the chain's current state into a snapshot, named `V1`, `V2`, … per chain.
+   * Compiles the chain's current state into a snapshot. With no `name` in `request`, the catalog
+   * names it `V1`, `V2`, … per chain.
    *
    * The build response carries no `xmlDefinition` — the controller nulls it before answering, the
    * serializer then drops the key, and the listing and a `light` read behave the same way. Only a
    * full `getSnapshot` has the XML.
    */
-  createSnapshot(chainId: string): Promise<SnapshotView> {
-    return this.call("post", `/v1/catalog/chains/${chainId}/snapshots`);
+  createSnapshot(
+    chainId: string,
+    request?: { name?: string; labels?: Array<{ name: string; technical: boolean }> },
+  ): Promise<SnapshotView> {
+    return this.call("post", `/v1/catalog/chains/${chainId}/snapshots`, request);
   }
 
   listSnapshots(chainId: string): Promise<SnapshotView[]> {
@@ -652,6 +661,7 @@ export class Catalog {
     chainId: string,
     snapshotId: string,
     domain: string = DEFAULT_DOMAIN,
+    domainType?: DomainType,
   ): Promise<DeploymentView> {
     if (!snapshotId) {
       throw new Error(
@@ -660,7 +670,7 @@ export class Catalog {
           `500 "The given id must not be null".`,
       );
     }
-    return this.call("post", `/v1/catalog/chains/${chainId}/deployments`, { snapshotId, domain });
+    return this.call("post", `/v1/catalog/chains/${chainId}/deployments`, { snapshotId, domain, domainType });
   }
 
   /** The chain's deployment rows, each carrying the engine-reported `runtime.states` per host. */
@@ -762,48 +772,20 @@ export class Catalog {
    * Snapshots the chains and deploys them to every listed domain as one camel-k Integration per
    * micro domain.
    *
-   * A domain name the catalog does not list is taken as a new micro domain. A micro deployment
-   * writes no row to `catalog.deployments`, so the answer is the only record of it, and an unknown
-   * chain id is dropped from it with no error: a caller compares the rows with the ids it sent.
+   * Every listed name is declared as a micro domain, so a name the catalog does not list is created
+   * as one. A micro deployment writes no row to `catalog.deployments`, so the answer is the only
+   * record of it, and an unknown chain id is dropped from it with no error: a caller compares the
+   * rows with the ids it sent.
    */
   async deployChains(chainIds: string[], domains: string[], options: RequestTimeout = {}): Promise<BulkDeploymentRow[]> {
-    const response = await this.raw("post", "/v1/cr/deploy-chains", { chainIds, domains }, options);
-    if (!response.ok()) await fail(response, "POST", `${this.base}/v1/cr/deploy-chains`);
+    const response = await this.raw("post", "/v2/catalog/chains/deployments/bulk", { chainIds, domains }, options);
+    if (!response.ok()) await fail(response, "POST", `${this.base}/v2/catalog/chains/deployments/bulk`);
     return (await response.json()) as BulkDeploymentRow[];
   }
 
   /** Deletes a micro domain: its Integration, Service, ConfigMaps, and HTTPRoutes. */
   async deleteCustomResource(name: string): Promise<void> {
-    await this.call("delete", `/v1/cr/${encodeURIComponent(name)}`);
-  }
-
-  /**
-   * The Kubernetes resources a micro domain `name` would run the snapshots in, as multi-document
-   * YAML. Nothing is written to the cluster. The build takes only the options sent, so the
-   * Integration's image is empty, where a deploy fills it from the catalog's configuration.
-   */
-  async buildCustomResources(name: string, snapshotIds: string[]): Promise<string> {
-    const path = "/v1/cr";
-    const response = await this.send("post", path, { data: { options: { name }, snapshotIds } });
-    if (!response.ok()) await fail(response, "POST", `${this.base}${path}`);
-    return await response.text();
-  }
-
-  /** Deploys the snapshots to micro domain `name`, creating the domain when it does not exist. */
-  async deployCustomResource(
-    name: string,
-    snapshotIds: string[],
-    mode: CustomResourceMode = "REWRITE",
-  ): Promise<void> {
-    await this.call("post", "/v1/cr/deploy", { name, snapshotIds, mode });
-  }
-
-  /** Removes one chain snapshot from micro domain `name`, which keeps running the others. */
-  async deleteSnapshotFromCustomResource(name: string, snapshotId: string): Promise<void> {
-    await this.call(
-      "delete",
-      `/v1/cr/${encodeURIComponent(name)}/${encodeURIComponent(snapshotId)}`,
-    );
+    await this.call("delete", `/v1/catalog/domains/${encodeURIComponent(name)}`);
   }
 
   // -------------------------------------------------------------------------
@@ -1130,9 +1112,14 @@ export class Catalog {
   }
 
   /** `path` is the import endpoint, because services and chains do not share one. */
-  async importArchive(path: string, archive: Buffer, name = "fixture.zip", options: RequestTimeout = {}): Promise<APIResponse> {
+  async importArchive(
+    path: string,
+    archive: Buffer,
+    name = "fixture.zip",
+    options: RequestTimeout & { fields?: Record<string, string> } = {},
+  ): Promise<APIResponse> {
     return await this.send("post", path, {
-      multipart: { file: { name, mimeType: "application/zip", buffer: archive } },
+      multipart: { file: { name, mimeType: "application/zip", buffer: archive }, ...options.fields },
       ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
     });
   }
@@ -1143,9 +1130,18 @@ export class Catalog {
    * 200 while every row succeeded, **207** as soon as one carries `ERROR` — and 200 with an empty
    * `chains` array for an archive whose entries sit at the zip root, which is the quiet way an
    * import that imported nothing reports success.
+   *
+   * `chainCommitRequests` selects the chains to import: an empty list imports none, and leaving it
+   * out imports every chain.
    */
-  importChains(archive: Buffer, name = "chains.zip", options: RequestTimeout = {}): Promise<APIResponse> {
-    return this.importArchive("/v1/catalog/import", archive, name, options);
+  importChains(
+    archive: Buffer,
+    name = "chains.zip",
+    options: RequestTimeout & { chainCommitRequests?: unknown } = {},
+  ): Promise<APIResponse> {
+    const { chainCommitRequests, ...timeout } = options;
+    const fields = chainCommitRequests === undefined ? undefined : { chainCommitRequests: JSON.stringify(chainCommitRequests) };
+    return this.importArchive("/v1/catalog/import", archive, name, { ...timeout, fields });
   }
 
   /** What an import would write. Reads the archive and touches nothing. */
@@ -2241,10 +2237,15 @@ export class Catalog {
   // Import, `/v2` — deprecated since 2023.4
   // -------------------------------------------------------------------------
 
-  /** 202 with `{importId, href}`, a `Location` header and `Retry-After: 60`. */
-  importChainsV2(archive: Buffer, name = "chains.zip"): Promise<APIResponse> {
+  /**
+   * 202 with `{importId, href}`, a `Location` header and `Retry-After: 60`. `chainCommitRequests`
+   * selects as it does for `importChains`.
+   */
+  importChainsV2(archive: Buffer, name = "chains.zip", options: { chainCommitRequests?: unknown } = {}): Promise<APIResponse> {
+    const fields: Record<string, string> =
+      options.chainCommitRequests === undefined ? {} : { chainCommitRequests: JSON.stringify(options.chainCommitRequests) };
     return this.upload("post", "/v2/import", {
-      multipart: { file: { name, mimeType: "application/zip", buffer: archive } },
+      multipart: { file: { name, mimeType: "application/zip", buffer: archive }, ...fields },
     });
   }
 
@@ -2286,8 +2287,8 @@ export class Catalog {
    * Starts an import and answers **202** with the id to poll.
    *
    * `importRequest` selects what is committed: a `chainCommitRequests` list naming one chain of an
-   * archive holding two imports that one and leaves the other out of the result entirely. Omitting
-   * it commits everything.
+   * archive holding two imports that one and leaves the other out of the result entirely. An empty
+   * list commits no chain. Omitting the list, or the whole `importRequest`, commits every chain.
    */
   importV3(archive: Buffer, options: { importRequest?: unknown } = {}): Promise<APIResponse> {
     const multipart: Record<string, string | { name: string; mimeType: string; buffer: Buffer }> = {
