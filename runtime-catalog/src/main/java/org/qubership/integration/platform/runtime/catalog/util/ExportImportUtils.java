@@ -254,14 +254,6 @@ public class ExportImportUtils {
         return SOURCE_YAML_NAME_PREFIX + archiveNameForId(id);
     }
 
-    public static String generateApiFileExportName(String id) {
-        return ServiceFileUtil.generateApiFileExportName(id);
-    }
-
-    public static String generateApiGroupFileExportName(String id) {
-        return ServiceFileUtil.generateApiGroupFileExportName(id);
-    }
-
     public static String generateSpecificationGroupFileExportName(String id, boolean isLegacyExport) {
         return ServiceFileUtil.generateSpecificationGroupFileExportName(id, isLegacyExport);
     }

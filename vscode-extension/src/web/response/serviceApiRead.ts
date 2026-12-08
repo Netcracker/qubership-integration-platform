@@ -15,7 +15,7 @@ import * as vscode from "vscode";
 import { fileApi } from "./file/fileApiProvider";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
+import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
 import { deriveMethodPath, isTypedOperation } from "../api-services/parsers/deriveTypedMethodPath";
 import { GraphQLSpecificationParser } from "../api-services/parsers/GraphQLSpecificationParser";
 import { ProtoSpecificationParser, protoRpcName } from "../api-services/parsers/ProtoSpecificationParser";
@@ -344,7 +344,7 @@ async function readGroupSpecifications(
     try {
       createdWhen = await fileApi.getFileCreatedWhen(uri);
     } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "FileNotFound") {
+      if (isFileNotFound(error)) {
         return undefined;
       }
       throw error;

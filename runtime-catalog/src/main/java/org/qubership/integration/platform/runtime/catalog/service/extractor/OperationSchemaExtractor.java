@@ -114,7 +114,7 @@ public class OperationSchemaExtractor {
                     .map(operation -> readOperations(model, operation, false))
                     .orElseGet(List::of);
         } catch (SpecificationImportException exception) {
-            if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.HTTP) {
+            if (model.protocol() != OperationProtocol.HTTP) {
                 throw exception;
             }
             return resolveOperations(model, this::resolve);
@@ -149,7 +149,7 @@ public class OperationSchemaExtractor {
         if (!model.isApi() && sources.isEmpty()) {
             return List.of();
         }
-        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        OperationProtocol protocol = model.protocol();
         if (!model.isApi() && (protocol == null || protocol == OperationProtocol.METAMODEL)) {
             return List.of();
         }
@@ -203,7 +203,7 @@ public class OperationSchemaExtractor {
         if (specification == null || specification.isNull()) {
             return true;
         }
-        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        OperationProtocol protocol = model.protocol();
         return protocol == OperationProtocol.HTTP || isMetadataStub(model, specification);
     }
 
@@ -211,7 +211,7 @@ public class OperationSchemaExtractor {
         if (model == null || !model.isApi() || specification == null || specification.isNull()) {
             return false;
         }
-        OperationProtocol protocol = model.getSpecificationGroup().getSystem().getProtocol();
+        OperationProtocol protocol = model.protocol();
         if (protocol == null) {
             return false;
         }
@@ -241,7 +241,7 @@ public class OperationSchemaExtractor {
     private boolean matchesHistoricalGraphqlOperation(
             Operation operation, SystemModel model, GraphqlSpecificationParser.HistoricalFields fields) {
         // Older imports saved fields from conventionally named types even when the schema used other roots.
-        if (model.getSpecificationGroup().getSystem().getProtocol() != OperationProtocol.GRAPHQL) {
+        if (model.protocol() != OperationProtocol.GRAPHQL) {
             return false;
         }
         String sdl = savedGraphqlField(operation);
@@ -253,7 +253,7 @@ public class OperationSchemaExtractor {
     }
 
     private GraphqlSpecificationParser.HistoricalFields historicalGraphqlFields(SystemModel model) {
-        if (model.isApi() && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.GRAPHQL
+        if (model.isApi() && model.protocol() == OperationProtocol.GRAPHQL
                 && !model.getSpecificationSources().isEmpty()
                 && parsers.get(OperationProtocol.GRAPHQL.getType()) instanceof GraphqlSpecificationParser parser) {
             return parser.historicalFields(toParserSources(model.getSpecificationSources()));
@@ -309,7 +309,7 @@ public class OperationSchemaExtractor {
         }
         List<ParsedOperation> candidates = parsed.candidates(operation.getPath(), operation.getMethod());
         JsonNode specification = operation.getSpecification();
-        OperationProtocol protocol = operation.getSystemModel().getSpecificationGroup().getSystem().getProtocol();
+        OperationProtocol protocol = operation.getSystemModel().protocol();
         if (protocol == OperationProtocol.GRPC) {
             return matchProtobuf(operation, parsed, candidates);
         }

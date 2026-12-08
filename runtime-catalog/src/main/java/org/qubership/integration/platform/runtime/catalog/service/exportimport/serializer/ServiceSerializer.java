@@ -143,7 +143,7 @@ public class ServiceSerializer {
             throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
                     "Missing API source files", RESTORE_SOURCE);
         }
-        if (!legacy && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.SOAP
+        if (!legacy && model.protocol() == OperationProtocol.SOAP
                 && hasSources(model)) {
             if (model.getSpecificationSources().stream().filter(SpecificationSource::isMainSource).count() > 1) {
                 SpecificationGroup group = model.getSpecificationGroup();
@@ -342,7 +342,7 @@ public class ServiceSerializer {
         } catch (SpecificationImportException e) {
             throw legacySchemaFailure(model, e.getMessage(), e);
         }
-        boolean openApi = model.isApi() && model.getSpecificationGroup().getSystem().getProtocol() == OperationProtocol.HTTP;
+        boolean openApi = model.isApi() && model.protocol() == OperationProtocol.HTTP;
         for (JsonNode operation : operations) {
             String operationId = operation.path(ID).asText();
             OperationSchemaExtractor.Schemas extracted = schemas.get(operationId);

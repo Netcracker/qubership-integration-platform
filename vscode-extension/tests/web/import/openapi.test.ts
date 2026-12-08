@@ -249,4 +249,48 @@ describe("the OpenAPI import", () => {
 
     expect(frozen.issued).toHaveLength(3);
   });
+
+  test("includes Path Item parameters in the derived request schema", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const spec = yaml.stringify({
+      openapi: "3.0.3",
+      info: { title: "Orders API", version: "1.0.0" },
+      paths: {
+        "/orders/{orderId}": {
+          parameters: [
+            { name: "orderId", in: "path", required: true, schema: { type: "string" } },
+            { name: "X-Trace-Id", in: "header", schema: { type: "string" } },
+          ],
+          get: {
+            operationId: "getOrder",
+            parameters: [
+              { name: "expand", in: "query", schema: { type: "boolean" } },
+            ],
+            responses: { "200": { description: "OK" } },
+          },
+        },
+      },
+    });
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile("orders.yaml", spec)],
+    });
+    expect(result.warningMessage).toBeUndefined();
+
+    const apiId = `${GROUP_ID}-1.0.0`;
+    const [operation] = await getApiResponse({
+      type: "getOperations", requestId: "ops", payload: apiId,
+    }, serviceFile);
+    const operationInfo = await getApiResponse({
+      type: "getOperationInfo", requestId: "info", payload: operation.id,
+    }, serviceFile);
+
+    expect(operationInfo.requestSchema.parameters.map((param: any) => param.name)).toEqual([
+      "expand",
+      "orderId",
+      "X-Trace-Id",
+    ]);
+  });
 });

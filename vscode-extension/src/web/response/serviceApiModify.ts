@@ -24,7 +24,7 @@ import { extractFilename, FILE_EXTENSIONS, hasFileExtension } from "./file/fileE
 import { fileApi } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { apiSources, getServiceType, isApiFile, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
+import { apiSources, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
 import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
@@ -474,7 +474,7 @@ async function removeSource(service: Uri, uri: Uri, remove: (uri: Uri) => Promis
     await fileApi.validateServiceResource?.(service, uri, "file");
     await remove(uri);
   } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "FileNotFound")) {
+    if (!isFileNotFound(error)) {
       throw error;
     }
   }
@@ -498,8 +498,7 @@ async function pruneSourceDirectories(service: Uri, files: Uri[]): Promise<void>
       await fileApi.validateServiceResource?.(service, directory, "directory");
       await fileApi.deleteFile(directory);
     } catch (error) {
-      if (!(error instanceof Error && (error.message.includes("not empty") ||
-          "code" in error && error.code === "FileNotFound"))) {
+      if (!(isFileNotFound(error) || (error instanceof Error && error.message.includes("not empty")))) {
         console.error(`Cannot remove source directory "${path}"`, error);
       }
     }

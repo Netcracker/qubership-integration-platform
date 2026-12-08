@@ -64,6 +64,12 @@ public class ApplicationJsonSchemaProperties {
         if (isApiGroup(schema)) {
             return API_GROUP;
         }
+        if (isSpecification(schema)) {
+            return URI_PREFIX + "specification";
+        }
+        if (isSpecificationGroup(schema)) {
+            return URI_PREFIX + "specification-group";
+        }
         String typedService = canonicalTypedServiceSchema(schema);
         return typedService != null ? typedService : schema;
     }

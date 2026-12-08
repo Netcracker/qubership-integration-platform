@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { FILE_EXTENSIONS, hasFileExtension } from "./fileExtensions";
-import { isApiFile, readServiceFiles } from "./serviceFiles";
+import { isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
 
 const ownershipExtensions = [
   FILE_EXTENSIONS.service,
@@ -81,10 +81,7 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     try {
       files = await readServiceFiles(uri);
     } catch (error) {
-      if (
-        error instanceof vscode.FileSystemError &&
-        error.code === "FileNotFound"
-      ) {
+      if (isFileNotFound(error)) {
         return [];
       }
       const reason = error instanceof Error ? error.message : String(error);

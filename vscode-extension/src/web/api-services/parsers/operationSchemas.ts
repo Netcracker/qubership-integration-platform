@@ -7,6 +7,7 @@ import {
   apiRootSource,
   apiSources,
   isApiFile,
+  isFileNotFound,
   resourceUri,
   ServiceFile,
 } from "../../response/file/serviceFiles";
@@ -67,7 +68,7 @@ export async function extractOperationSchemas(
       }
       return new File([await fileApi.readFileContent(uri)], name);
     } catch (error) {
-      if (allowMissing && error instanceof Error && "code" in error && error.code === "FileNotFound") {
+      if (allowMissing && isFileNotFound(error)) {
         return undefined;
       }
       throw new Error(

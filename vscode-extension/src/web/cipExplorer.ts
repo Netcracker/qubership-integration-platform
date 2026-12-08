@@ -212,12 +212,9 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       ["MCP", "MCP"],
       ["", "Unspecified"],
     ];
-    const knownTypes = new Set<string>(categories.map(([type]) => type));
     return categories.flatMap(([type, label]) => {
       const children = services.filter((service) =>
-        type === ""
-          ? !service.serviceType || !knownTypes.has(service.serviceType)
-          : service.serviceType === type,
+        type === "" ? !service.serviceType : service.serviceType === type,
       );
       return children.length ? [{
         id: `services-category-${type}`,

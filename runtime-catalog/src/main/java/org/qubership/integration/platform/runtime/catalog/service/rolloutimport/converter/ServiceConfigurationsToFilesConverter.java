@@ -27,13 +27,13 @@ import static org.qubership.integration.platform.io.model.exportimport.ExportImp
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SCHEMA;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.ImportFileMigration.IMPORT_MIGRATIONS_FIELD;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.archiveNameForId;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateApiFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateApiGroupFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.archiveNameForId;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateApiFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateApiGroupFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateMainSystemFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateSpecificationFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateSpecificationGroupFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainContextServiceFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainSystemFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationGroupFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.resolveServiceArchivePath;
 
 @Slf4j

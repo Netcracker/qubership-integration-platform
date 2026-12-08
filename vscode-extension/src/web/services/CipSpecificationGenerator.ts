@@ -160,6 +160,7 @@ export class CipSpecificationGenerator {
         (override: any) => override.in === parameter.in && override.name === parameter.name,
       ),
     )];
+    const effectiveOperation = parameters.length ? { ...operation, parameters } : operation;
 
     return {
       id: `${specificationId}-${operationId}`,
@@ -168,8 +169,8 @@ export class CipSpecificationGenerator {
       isDeprecated: operation.deprecated,
       method: method,
       path: path,
-      specification: this.reorderSpecificationFields(parameters.length ? { ...operation, parameters } : operation),
-      requestSchema: this.createRequestSchema(operation, openApiSpec),
+      specification: this.reorderSpecificationFields(effectiveOperation),
+      requestSchema: this.createRequestSchema(effectiveOperation, openApiSpec),
       responseSchemas: this.createResponseSchemas(operation, openApiSpec),
     };
   }
