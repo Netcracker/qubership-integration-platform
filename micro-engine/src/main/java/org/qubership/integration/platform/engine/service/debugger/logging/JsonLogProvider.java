@@ -12,10 +12,13 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.util.Map;
 
+import static com.netcracker.cloud.framework.contexts.strategies.AbstractXChannelRequestIdStrategy.MDC_CHANNEL_REQUEST_ID_KEY;
+
 @Singleton
 public class JsonLogProvider implements JsonProvider {
     static final Map<String, String> MDC_MAPPING = Map.ofEntries(
             Map.entry("requestId", "request_id"),
+            Map.entry(MDC_CHANNEL_REQUEST_ID_KEY, "x_channel_request_id"),
             Map.entry("tenantId", "tenant_id"),
             Map.entry("trace_id", "traceId"),
             Map.entry("span_id", "spanId"),
