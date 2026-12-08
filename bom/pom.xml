@@ -39,7 +39,7 @@
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-micro-engine</artifactId>
-        <version>1.8.0-SNAPSHOT</version>
+        <version>1.8.0${changelist}</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
@@ -59,7 +59,7 @@
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-runtime-catalog</artifactId>
-        <version>1.8.0-SNAPSHOT</version>
+        <version>1.8.0${changelist}</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
