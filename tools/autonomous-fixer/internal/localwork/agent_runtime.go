@@ -87,10 +87,10 @@ func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest,
 	text, err := d.runAgent(ctx, "author", dir, home, prompt, d.Config.Profile, priorSession, false, nil)
 	if stop != nil {
 		stop()
+		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
+			err = nil
+		}
 		if submission.Outcome != "" {
-			if err == experimentruntime.ErrNoAssistantText && (submission.Outcome == "needs-human" || submission.Outcome == "blocked") {
-				err = nil
-			}
 			receipt := map[string]string{"outcome": submission.Outcome}
 			if priorSession != "" && priorArchive != "" {
 				receipt["evidence_step"] = filepath.Base(priorArchive)

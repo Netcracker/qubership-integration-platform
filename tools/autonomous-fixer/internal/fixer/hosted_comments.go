@@ -62,7 +62,9 @@ func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, er
 		answer := "Answer with `" + answerCommand(a.state, i) + "`. Your answer can start on the next line."
 		lines := []string{"## Agent needs input", ""}
 		question, details := operatorQuestion(decision.Question)
-		if question != "" {
+		if decision.workerBlocked() {
+			lines = []string{"## Agent blocked", "", formatHostedReport(decision.Question), "", retryWorker}
+		} else if question != "" {
 			lines = append(lines, formatHostedReport(question), "", answer)
 			if details != "" {
 				lines = append(lines, "", formatHostedReport(details))
@@ -165,11 +167,6 @@ func (a *GitHubAdapter) repairHostedReport(ctx context.Context, run RunIdentity)
 }
 
 func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *State) error {
-	marker := fmt.Sprintf("<!-- qip-agent-status:v1 %d -->", event.Source.ID)
-	existing, err := a.findAgentComment(ctx, nil, marker)
-	if err != nil || existing != nil {
-		return err
-	}
 	status := "The agent has not started work on this issue."
 	if state != nil {
 		status = fmt.Sprintf("The current phase is **%s**.", state.Phase)
@@ -182,17 +179,15 @@ func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *S
 			status += fmt.Sprintf(" Pull request #%d.", pr.Number)
 		}
 	}
-	body := fmt.Sprintf("@%s, in reply to [your status request](#issuecomment-%d): %s\n\n%s", event.Actor, event.Source.ID, status, marker)
-	return a.Client.CreateIssueComment(ctx, a.Task.IssueNumber, a.Store.authors.Writer(), body, nil)
+	return a.replyToCommand(ctx, event, "status request", status)
 }
 
-func (a *GitHubAdapter) replyToAnswer(ctx context.Context, event Event, result Result) error {
-	marker := fmt.Sprintf("<!-- qip-agent-answer:v1 %d -->", event.Source.ID)
+func (a *GitHubAdapter) replyToCommand(ctx context.Context, event Event, label, message string) error {
+	marker := fmt.Sprintf("<!-- qip-agent-%s:v1 %d -->", event.Type, event.Source.ID)
 	if existing, err := a.findAgentComment(ctx, nil, marker); err != nil || existing != nil {
 		return err
 	}
-	message := answerReply(event, result)
-	body := fmt.Sprintf("@%s, in reply to [your answer](#issuecomment-%d): %s\n\n%s", event.Actor, event.Source.ID, message, marker)
+	body := fmt.Sprintf("@%s, in reply to [your %s](#issuecomment-%d): %s\n\n%s", event.Actor, label, event.Source.ID, message, marker)
 	return a.Client.CreateIssueComment(ctx, a.Task.IssueNumber, a.Store.authors.Writer(), body, nil)
 }
 
@@ -213,6 +208,10 @@ func answerReply(event Event, result Result) string {
 		message = "Please choose which question to answer."
 	}
 	for _, i := range open {
+		if result.State.Decisions[i].workerBlocked() {
+			message += "\n\n" + questionPreview(result.State.Decisions[i]) + "\n\n" + retryWorker
+			continue
+		}
 		message += fmt.Sprintf("\n\nQuestion %d: %s\n\nReply with `%s`.", i+1, questionPreview(result.State.Decisions[i]), answerCommand(result.State, i))
 	}
 	return message

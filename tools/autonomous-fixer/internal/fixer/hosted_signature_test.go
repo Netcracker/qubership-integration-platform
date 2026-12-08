@@ -176,6 +176,20 @@ func TestHostedIssueSignaturesPersistAcrossDecisionsAndCallbackRetries(t *testin
 	if count != 2 {
 		t.Fatalf("expected one issue result per stopped run, got %d", count)
 	}
+	for _, comment := range api.Comments {
+		if strings.Contains(comment.Body, "preview no longer serves") && (!strings.Contains(comment.Body, "/agent retry") || strings.Contains(comment.Body, "/agent answer")) {
+			t.Fatalf("blocked report should explain recovery: %s", comment.Body)
+		}
+	}
+	before := len(api.Runs)
+	actionCall(t, "control", actionComment(api, cfg, 30, "bob", "/agent retry"))
+	if len(api.Runs) != before+1 {
+		t.Fatal("retry did not start a worker after the verification blocker")
+	}
+	if got := hostedAnswers(actionReadState(t, api)); len(got) != 1 {
+		t.Fatalf("technical retry entered product answer history: %+v", got)
+	}
+
 }
 
 func TestHostedFixedSignatureBindsArtifactAuthorizationAndDraftReceipt(t *testing.T) {

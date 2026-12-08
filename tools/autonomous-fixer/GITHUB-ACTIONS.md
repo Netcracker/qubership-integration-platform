@@ -20,10 +20,12 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `QIP_AGENT_REVIEW_EFFORT` (default) | `xhigh` |
 | `AGENT_USE_ORG_BOT` | Set to `true` to publish from the organization account. |
 | `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. The fixer skips commands, issue events and submitted reviews from this login before allocating a runner. |
+| `AGENT_DOCS_PROJECT_NUMBER` | Optional. Project number under the repository owner. Defaults to `12`. Engineering and documentation use the same board. |
 | `AGENT_AUTO_PUBLISH` | Set to `true` to publish a verified candidate automatically. Leave unset for manual publication of the selected worker run and attempt. |
 
 | Repository secret | Where it is used |
 | --- | --- |
+| `AGENT_DOCS_GITHUB_TOKEN` | Optional for engineering. Grant write access to the selected project to move existing issue cards on admission and PR publication. Without it, engineering runs skip board updates. |
 | `OPENROUTER_API_KEY` | Model calls in the worker. A dedicated key lets you track its usage and revoke it independently. |
 | `AGENT_PUBLICATION_TOKEN` | Required for trusted engineering jobs when `AGENT_USE_ORG_BOT` is unset or disabled. Grant Variables read, Contents and Pull requests write, and Issues read on this repository. The publisher creates a branch and PR and reads the issue to confirm eligibility. |
 
@@ -36,7 +38,7 @@ The worker prepares its checkpoint on the runner that consumes it.
 
 Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
-When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt.
+When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.

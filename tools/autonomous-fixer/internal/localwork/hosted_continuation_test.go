@@ -243,6 +243,14 @@ func TestHostedQuestionDoesNotMaskRuntimeErrors(t *testing.T) {
 	}
 }
 
+func TestHostedEmptyTurnRequestsMissingSubmissionOnce(t *testing.T) {
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession}, hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"blocked","reason":"Preview is offline."}`})
+	r, err := Execute(t.Context(), cfg)
+	if err != nil || r.Status != "blocked" || r.Summary != "Preview is offline." || len(r.Observations) != 2 {
+		t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+	}
+}
+
 func TestHostedIncompleteAuthorReportPreservesRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name, firstSession, reason string

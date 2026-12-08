@@ -292,11 +292,15 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		}
 		for _, i := range openQuestions(s) {
 			d := &s.Decisions[i]
-			if d.Kind != "authorization" {
+			switch {
+			case event.Type == "retry" && d.workerBlocked():
+				d.Status = "superseded"
+			case d.Kind == "authorization":
+				d.Status = "answered"
+				d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
+			default:
 				return reject("Answer the open questions first.")
 			}
-			d.Status = "answered"
-			d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
 			for j := range s.StopEpisodes {
 				if s.StopEpisodes[j].DecisionID == d.ID {
 					s.StopEpisodes[j].Status = "resolved"

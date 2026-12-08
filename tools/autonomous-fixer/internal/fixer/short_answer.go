@@ -8,8 +8,28 @@ import (
 	"time"
 )
 
-var shortAnswer = regexp.MustCompile(`(?s)^/agent answer([ \t]+|\r?\n)(.+)$`)
+var shortAnswer = regexp.MustCompile(`(?s)^/agent answer([ \t]*\r?\n|[ \t]+)(.+)$`)
 var numberedAnswer = regexp.MustCompile(`(?s)^([1-9][0-9]*)[ \t\r\n]+(.+)$`)
+
+var taskQuestionID = regexp.MustCompile(`^qip-[1-9][0-9]*/`)
+
+func versionedQuestionID(s *State, id string) bool {
+	if strings.HasPrefix(id, s.TaskID+"/") || taskQuestionID.MatchString(id) {
+		return true
+	}
+	for _, d := range s.Decisions {
+		if d.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (d Decision) workerBlocked() bool {
+	return strings.Contains(d.ID, "/checkpoint/") && (d.Reason == "verification-blocked" || d.Reason == "environment-blocked")
+}
+
+const retryWorker = "After resolving the blocker, use `/agent retry` to start another run."
 
 func bindShortAnswer(event *Event, body string, state *State) *Event {
 	match := shortAnswer.FindStringSubmatch(body)

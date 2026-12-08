@@ -88,7 +88,7 @@ Paths may be absolute or relative to `task_directory`; both must resolve to sele
 
 Document the check procedures in `task.md`. For prose verified against source, no product startup or A/B dataset is required. Execute commands or capture the product when the changed claim actually needs that evidence. Existing broken links or unrelated baseline lint problems must be distinguished from new problems rather than silently repaired or reported as new regressions.
 
-The GitHub publisher adds `Related #N` to the PR body when the draft does not already contain that issue reference on its own line. Issue-closing keywords are prohibited because the documentation workflow completes the issue after merge.
+The GitHub publisher removes standalone `Related #N` lines for the source issue from the draft and adds one footer before the publication marker. It preserves references in prose and fenced examples. Issue-closing keywords are prohibited because the documentation workflow completes the issue after merge.
 
 ## Repeat only final verification
 

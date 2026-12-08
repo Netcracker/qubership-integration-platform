@@ -61,6 +61,10 @@ func EncodeStateComment(state *State) (string, error) {
 				break
 			}
 		}
+		if q.workerBlocked() {
+			lines = append(lines, "", "Worker blocked", question, "", retryWorker)
+			continue
+		}
 		lines = append(lines, "", fmt.Sprintf("Question %d", i+1), question, "", "Resume condition: "+escapeComment(q.ResumeCondition), "", "Answer with `"+answerCommand(state, i)+"`.")
 		if q.Kind == "no-change" {
 			lines = append(lines, "Replace the answer placeholder with `confirm` to accept no change, or `continue` to request more work.")

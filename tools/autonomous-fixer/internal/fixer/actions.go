@@ -534,7 +534,7 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			}
 			result, err = controller.Handle(ctx, *event)
 			if event.Type == "answer" && err == nil && result.State != nil && result.Disposition != "recovery-required" && result.Reason != actorNotAllowed {
-				err = session.adapter.replyToAnswer(ctx, *event, result)
+				err = session.adapter.replyToCommand(ctx, *event, "answer", answerReply(*event, result))
 			}
 			if event.Type == "status" {
 				output.Result = &result
