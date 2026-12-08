@@ -892,13 +892,12 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
           return imported.operations;
         });
         const parameter = { in: "query", name: "limit", required: true, schema: { type: "integer", minimum: 5 } };
+        const parameters = [parameter, { in: "query", name: "region", required: true, schema: { type: "string" } }];
         const expected = await test.step("Read query parameters declared on the operation and the path", async () => {
           const infos = await Promise.all(operations.map(({ id }) => catalog.operationInfo(id)));
           for (const info of infos) {
-            expect(info.specification).toMatchObject({
-              parameters: [parameter, { in: "query", name: "region", required: true, schema: { type: "string" } }],
-            });
-            expect(info.requestSchema).toMatchObject({ parameters: [parameter] });
+            expect(info.specification).toMatchObject({ parameters });
+            expect(info.requestSchema).toMatchObject({ parameters });
           }
           return infos;
         });

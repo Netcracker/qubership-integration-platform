@@ -20,6 +20,16 @@
         },
         "style": "form",
         "explode": true
+      },
+      {
+        "in": "query",
+        "name": "region",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "style": "form",
+        "explode": true
       }
     ]
   },

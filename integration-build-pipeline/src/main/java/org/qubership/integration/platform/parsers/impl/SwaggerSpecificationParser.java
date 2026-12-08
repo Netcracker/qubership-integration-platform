@@ -316,13 +316,13 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                     io.swagger.v3.oas.models.Operation operation = method.getValue();
                     ObjectNode specification = (ObjectNode) specMapper.readTree(specMapper.writeValueAsString(operation));
                     List<Parameter> operationParams = OpenApiSourceFiles.resolveParameters(operation.getParameters(), importedComponents);
-                    if (!operationParams.isEmpty() || !pathItemParams.isEmpty()) {
-                        List<Parameter> allParams = new ArrayList<>(operationParams);
-                        pathItemParams.stream()
-                                .filter(parameter -> operationParams.stream().noneMatch(override ->
-                                        Objects.equals(override.getName(), parameter.getName())
-                                                && Objects.equals(override.getIn(), parameter.getIn())))
-                                .forEach(allParams::add);
+                    List<Parameter> allParams = new ArrayList<>(operationParams);
+                    pathItemParams.stream()
+                            .filter(parameter -> operationParams.stream().noneMatch(override ->
+                                    Objects.equals(override.getName(), parameter.getName())
+                                            && Objects.equals(override.getIn(), parameter.getIn())))
+                            .forEach(allParams::add);
+                    if (!allParams.isEmpty()) {
                         specification.set(PARAMETERS_NODE, specMapper.valueToTree(allParams));
                     }
                     ParsedOperation resultOperation = ParsedOperationImpl.builder()
@@ -330,7 +330,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                             .name(operation.getOperationId())
                             .method(method.getKey().name())
                             .specification(specification)
-                            .requestSchema(generateRequest(operation, operationParams, importedComponents, importedComponentsString, specMapper))
+                            .requestSchema(generateRequest(operation, allParams, importedComponents, importedComponentsString, specMapper))
                             .responseSchemas(generateResponsesMap(operation, importedComponents, importedComponentsString, specMapper))
                             .build();
 

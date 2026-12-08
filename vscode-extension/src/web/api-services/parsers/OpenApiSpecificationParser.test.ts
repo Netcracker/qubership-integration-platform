@@ -560,7 +560,10 @@ components:
       { name: "limit", schema: { maximum: 10 } },
       { name: "region" },
     ]);
-    expect(local.requestSchema.parameters).toMatchObject([{ name: "limit", schema: { maximum: 10 } }]);
+    expect(local.requestSchema.parameters).toMatchObject([
+      { name: "limit", schema: { maximum: 10 } },
+      { name: "region" },
+    ]);
   });
 
   it("resolves shared external parameters, request bodies and responses", async () => {
