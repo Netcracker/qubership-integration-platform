@@ -90,6 +90,7 @@ jest.mock("../../src/web/api-services/EnvironmentDefaultProperties", () => ({
 }));
 jest.mock("../../src/web/services/ProtocolDetectorService", () => ({
   ProtocolDetectorService: {
+    isZip: jest.requireActual("../../src/web/services/ProtocolDetectorService").ProtocolDetectorService.isZip,
     extractArchives: jest.fn((files: File[]) => Promise.resolve(files)),
   },
 }));

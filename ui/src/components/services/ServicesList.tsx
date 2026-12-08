@@ -129,7 +129,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
         setSpecGroupsByService((prev) => ({ ...prev, [record.id]: groups }));
       } catch (e: unknown) {
         notificationService.requestFailed(
-          getErrorMessage(e, "Specifications load error"),
+          getErrorMessage(e, "Failed to load API versions"),
           e,
         );
       } finally {
@@ -188,7 +188,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
           }));
         } catch (e: unknown) {
           notificationService.requestFailed(
-            getErrorMessage(e, "Error loading specifications groups"),
+            getErrorMessage(e, "Error loading API groups"),
             e,
           );
           return [];

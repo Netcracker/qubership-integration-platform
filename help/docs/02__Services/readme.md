@@ -23,8 +23,8 @@ There are next possible service types, supported by the system:
 ![Services data model](img/class_diagram.svg)
 
 Services consist of next entities:
-- **API Specification group** - services may have different groups of specifications, differentiated per business or technical logic. For example, one group may contain specifications, required for customer managements and another - for order managements. Not available for Context and MCP services.
-- **API Specification** - contains standardized description of available operations. Not available for Context and MCP services.
+- **API group** - services may have different groups of specifications, differentiated per business or technical logic. For example, one group may contain specifications, required for customer managements and another - for order managements. Not available for Context and MCP services.
+- **API version** - contains standardized description of available operations. Not available for Context and MCP services.
 - **Operation** - describes exact endpoint, related to particular business operation. Not available for Context and MCP services.
 - **Environment** - Each Dev, QA or Production environment must have specific address by which service will be available for API calling. Depending on its type, service may have specific limitations for quantity of the environments:
   - **one** environment: for **Inner Cloud** and **Implemented services**.
@@ -33,14 +33,14 @@ Services consist of next entities:
 
 > ℹ️ Environment's address field for **http**-based services may be inactive, which means that route registration on Egress is globally disabled on environment level. In this case, registration must be performed manually.
 
-### API Specification Status Lifecycle
-![API Specification Status Lifecycle](img/spec_lc.svg)
+### API Version Status Lifecycle
+![API Version Status Lifecycle](img/spec_lc.svg)
 
-API Specification statuses details:
+API version statuses details:
 
 🔵 **New** - initial state of API specification, uploaded manually or imported by service discovery.
 
-🟢 **In Use** - status indicates that API Specification is utilized within at least one chain.
+🟢 **In Use** - status indicates that the API version is used within at least one chain.
 
 🔴 **Deprecated** - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 
@@ -61,7 +61,7 @@ the specification. The import card confirms the files and their service types. T
 specifications without creating a chain.
 
 Rocky reuses an existing specification when its parsed content matches the attachment, excluding
-`info.title`. Changing only the title does not create another service, specification group, or
+`info.title`. Changing only the title does not create another service, API group, or
 specification version. A changed version or API definition is handled as a different specification.
 
 When several files are submitted, the result identifies each imported, reused, or failed file.
@@ -119,12 +119,16 @@ group's `content.apis` list within the service folder. Each API's top-level `id`
 OpenAPI and AsyncAPI use `info.version` when it is present, taking precedence over any version in the filename. For
 example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
 
-WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`. For
-an unversioned filename, the catalog assigns the next automatic version in the group, while VS Code uses `1.0.0`.
+WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`.
+For an unversioned filename, the catalog assigns the next automatic version in the group. VS Code assigns the next
+version for a ZIP upload and uses `1.0.0` for individual files.
 
-WSDL uploads to the catalog must include the WSDL and XSD files they reference so operation schemas can be derived from
-the stored sources.
+### Uploading API definitions as a ZIP
 
-The catalog treats a Protobuf ZIP as one API version and uses its selected root source. In VS Code, a `.proto` file
-that declares RPC methods supplies a version unless another such file imports it directly or indirectly. Files with the
-same filename version form one API version with their dependencies.
+The web UI and VS Code accept a ZIP when you create an API group or add a version. Keep the relative paths of the
+API definition and its dependencies in the archive. Include the WSDL and XSD files referenced by a WSDL definition.
+Both importers treat a Protobuf ZIP as one API version.
+
+When you select individual files in VS Code, a `.proto` file that declares RPC methods supplies a version unless
+another such file imports it directly or indirectly. Files with the same filename version form one API version
+with their dependencies.

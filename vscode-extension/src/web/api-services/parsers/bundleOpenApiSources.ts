@@ -563,7 +563,7 @@ function promoteComponentSchemas(
       return undefined;
     }
     let name = baseName;
-    for (let i = 2; Object.prototype.hasOwnProperty.call(schemas, name); i++) {
+    for (let i = 1; Object.prototype.hasOwnProperty.call(schemas, name); i++) {
       name = `${baseName}_${i}`;
     }
     schemas[name] = target.node;

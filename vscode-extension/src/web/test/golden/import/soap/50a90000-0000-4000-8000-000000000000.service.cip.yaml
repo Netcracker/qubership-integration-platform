@@ -11,7 +11,7 @@ content:
     - id: 50a9da7a-0000-4000-8000-000000000004
       name: OrdersPort
       address: http://orders.qip.test:8080/orders
-      description: Environment created for orders specification group
+      description: Environment for API group orders
       sourceType: MANUAL
       systemId: 50a90000-0000-4000-8000-000000000000
       properties:

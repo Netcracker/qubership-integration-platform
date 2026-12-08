@@ -96,8 +96,8 @@ const ENTITY_DISPLAY: Record<InstructionEntityType, string> = {
 const UPLOAD_RESULT_ENTITY_DISPLAY: Record<ImportEntityType, string> = {
   [ImportEntityType.CHAIN]: "Chains",
   [ImportEntityType.SERVICE]: "Services",
-  [ImportEntityType.SPECIFICATION_GROUP]: "Specification Groups",
-  [ImportEntityType.SPECIFICATION]: "Specifications",
+  [ImportEntityType.SPECIFICATION_GROUP]: "API Groups",
+  [ImportEntityType.SPECIFICATION]: "API Versions",
   [ImportEntityType.COMMON_VARIABLE]: "Common Variables",
 };
 
@@ -143,9 +143,7 @@ function stopInlineEditActivation(
   }
 }
 
-function renderOverriddenByViewer(
-  row: InstructionRow,
-): React.ReactNode {
+function renderOverriddenByViewer(row: InstructionRow): React.ReactNode {
   const value = row.overriddenByName ?? row.overriddenById ?? PLACEHOLDER;
   const href = getOverriddenByHref(row);
 

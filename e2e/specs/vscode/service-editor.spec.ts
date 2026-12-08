@@ -1,5 +1,5 @@
 /**
- * The service editor in VS Code: the Parameters, API Specifications, and Environments tabs of a
+ * The service editor in VS Code: the Parameters, API Groups, and Environments tabs of a
  * service file, and what each edit writes to the service's files.
  *
  * The tables are read again from the extension after every edit, so a row that changes shows the
@@ -38,10 +38,9 @@
  * Shown failing: returning empty response schemas for typed APIs in `getOperationInfo` left the
  * Response schemas tab without the exported operation's `id` property.
  */
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
+import { zipOf } from "../../support/zip.js";
 import { test, expect, extensionHostErrors, withAnyStack } from "../../support/vscode-guard.js";
 import { ChainGraphPage } from "../../pages/ChainGraphPage.js";
 import { TableView } from "../../pages/TableView.js";
@@ -128,7 +127,7 @@ test.describe("service editor", () => {
     const table = new TableView(webview);
     await expect(webview.getByRole("textbox", { name: "* Name" })).toHaveValue("e2e-service-roundtrip-internal");
 
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
     await table.row("orders").getByText("orders", { exact: true }).click();
     await table.row("1.0.0").getByText("1.0.0", { exact: true }).click();
     const operation = table.row("createOrder");
@@ -136,7 +135,7 @@ test.describe("service editor", () => {
 
     await operation.getByText("createOrder", { exact: true }).click();
     const details = webview.getByRole("dialog", { name: "Operation info" });
-    await expect(details.getByRole("tabpanel", { name: "Specification" })).toContainText('"operationId": "createOrder"');
+    await expect(details.getByRole("tabpanel", { name: "Operation definition" })).toContainText('"operationId": "createOrder"');
     await details.getByRole("tab", { name: "Request schema" }).click();
     await expect(details.getByRole("tabpanel", { name: "Request schema" })).toContainText('"quantity"');
     expect(messages.answered()).toEqual(expect.arrayContaining(["getService", "getApiSpecifications", "getSpecificationModel", "getOperationInfo"]));
@@ -205,10 +204,10 @@ test.describe("service editor", () => {
     await vscode.openFile(EXTERNAL);
     const { webview } = vscode;
     const table = new TableView(webview);
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
 
     await webview.getByTestId("api-specs-add-group").click();
-    const groupImport = webview.getByRole("dialog", { name: "Add Specification Group" });
+    const groupImport = webview.getByRole("dialog", { name: "Add API Group" });
     // The contract list filters by the start of a name, and Enter picks the one option left.
     const contract = groupImport.getByRole("combobox");
     await contract.fill("vsc-fixture-widgets");
@@ -222,9 +221,9 @@ test.describe("service editor", () => {
     await expect(table.rows).toHaveCount(3);
     for (const operation of ["listWidgets", "createWidget", "getWidget"]) await expect(table.row(operation)).toBeVisible();
 
-    await webview.getByRole("button", { name: "To Specifications" }).click();
+    await webview.getByRole("button", { name: "To API Versions" }).click();
     await webview.getByTestId("api-specs-add-specification").click();
-    const fileImport = webview.getByRole("dialog", { name: "Add Specification" });
+    const fileImport = webview.getByRole("dialog", { name: "Add API Version" });
     await fileImport.locator("input[type=file]").setInputFiles(WIDGETS_V2);
     await fileImport.getByRole("button", { name: "Add", exact: true }).click();
     await expect(fileImport).toBeHidden();
@@ -258,9 +257,9 @@ test.describe("service editor", () => {
     await vscode.openFile(EXTERNAL);
     const { webview } = vscode;
     const table = new TableView(webview);
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
     await webview.getByTestId("api-specs-add-group").click();
-    const dialog = webview.getByRole("dialog", { name: "Add Specification Group" });
+    const dialog = webview.getByRole("dialog", { name: "Add API Group" });
     await dialog.getByRole("tab", { name: "From File" }).click();
     const input = dialog.locator("input[type=file]");
     await input.setInputFiles([openapi, graphql]);
@@ -273,7 +272,11 @@ test.describe("service editor", () => {
     await expect(name).toHaveValue(group);
     await expect(table.row(group)).toHaveCount(0);
 
-    await input.setInputFiles(openapi);
+    await input.setInputFiles({
+      name: "widgets.zip",
+      mimeType: "application/zip",
+      buffer: await zipOf([[openapi.name, openapi.buffer.toString()]]),
+    });
     await add.click();
     await expect(dialog).toBeHidden();
     await expect(webview.getByText("Import completed with warnings", { exact: true })).toBeVisible();
@@ -283,10 +286,9 @@ test.describe("service editor", () => {
     await expect(table.row("listWidgets")).toBeVisible();
   });
 
-  test("an OpenAPI folder resolves same-named nested schemas", async ({ vscode }, testInfo) => {
-    const folder = testInfo.outputPath("order-api");
+  test("an OpenAPI ZIP resolves same-named schemas by path", async ({ vscode }) => {
     const version = "3.0.0";
-    const operation = "createOrderFromFolder";
+    const operation = "createOrderFromZip";
     const api = `openapi: 3.0.3
 info:
   title: Order API
@@ -302,57 +304,58 @@ paths:
               type: object
               properties:
                 quantity:
-                  $ref: ./types/code.yaml
+                  $ref: ./quantity/value.yaml
                 status:
-                  $ref: ./alternatives/code.yaml
+                  $ref: ./status/value.yaml
       responses:
         "201":
           description: Order created
 `;
 
-    try {
-      await mkdir(join(folder, "types"), { recursive: true });
-      await mkdir(join(folder, "alternatives"), { recursive: true });
-      await Promise.all([
-        writeFile(join(folder, "orders.openapi.yaml"), api),
-        writeFile(join(folder, "types", "code.yaml"), "type: integer\n"),
-        writeFile(join(folder, "alternatives", "code.yaml"), "type: string\n"),
-      ]);
-      await vscode.open();
-      await vscode.openFile(INTERNAL);
-      const { webview } = vscode;
-      const table = new TableView(webview);
-      await webview.getByRole("tab", { name: "API Specifications" }).click();
-      await table.row("orders").getByText("orders", { exact: true }).click();
-      await webview.getByTestId("api-specs-add-specification").click();
+    await vscode.open();
+    await vscode.openFile(INTERNAL);
+    const { webview } = vscode;
+    const table = new TableView(webview);
+    await webview.getByRole("tab", { name: "API Groups" }).click();
+    await table.row("orders").getByText("orders", { exact: true }).click();
+    await webview.getByTestId("api-specs-add-specification").click();
 
-      const dialog = webview.getByRole("dialog", { name: "Add Specification" });
-      const [chooser] = await Promise.all([
-        vscode.page.waitForEvent("filechooser"),
-        dialog.getByRole("button", { name: "Choose folder" }).click(),
-      ]);
-      await chooser.setFiles(folder);
-      await dialog.getByRole("button", { name: "Add", exact: true }).click();
-      await expect(dialog).toBeHidden();
-      await table.row(version).getByText(version, { exact: true }).click();
-      await table.row(operation).getByText(operation, { exact: true }).click();
-      const details = webview.getByRole("dialog", { name: /Operation info/ });
-      await details.getByRole("tab", { name: "Request schema" }).click();
-      const rendered = details.getByRole("tabpanel", { name: "Request schema" }).locator("pre");
-      await expect(rendered).toContainText('"quantity"');
+    const dialog = webview.getByRole("dialog", { name: "Add API Version" });
+    await expect(dialog.getByRole("button", { name: "Choose folder" })).toHaveCount(0);
+    await dialog.locator("input[type=file]").setInputFiles({
+      name: "orders.zip",
+      mimeType: "application/zip",
+      buffer: await zipOf([
+        ["orders.openapi.yaml", api],
+        ["quantity/value.yaml", "type: integer"],
+        ["status/value.yaml", "type: string"],
+      ]),
+    });
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await table.row(version).getByText(version, { exact: true }).click();
+    await table.row(operation).getByText(operation, { exact: true }).click();
+    const details = webview.getByRole("dialog", { name: /Operation info/ });
+    const definition = details.getByRole("tabpanel", { name: "Operation definition" }).locator("pre");
+    await expect(definition).toContainText('"requestBody"');
+    const body = JSON.parse(await definition.innerText()).requestBody.content["application/json"];
+    expect(body.schema.properties).toEqual({
+      quantity: { $ref: "#/components/schemas/value" },
+      status: { $ref: "#/components/schemas/value_1" },
+    });
+    await details.getByRole("tab", { name: "Request schema" }).click();
+    const rendered = details.getByRole("tabpanel", { name: "Request schema" }).locator("pre");
+    await expect(rendered).toContainText('"quantity"');
 
-      const schema = JSON.parse((await rendered.innerText()).trim())["application/json"];
-      const typeOf = (property: string) => {
-        const field = schema.properties[property];
-        return field.$ref ? schema.definitions[field.$ref.split("/").at(-1)].type : field.type;
-      };
-      expect({ quantity: typeOf("quantity"), status: typeOf("status") }).toEqual({
-        quantity: "integer",
-        status: "string",
-      });
-    } finally {
-      await rm(folder, { recursive: true, force: true });
-    }
+    const schema = JSON.parse((await rendered.innerText()).trim())["application/json"];
+    const typeOf = (property: string) => {
+      const field = schema.properties[property];
+      return field.$ref ? schema.definitions[field.$ref.split("/").at(-1)].type : field.type;
+    };
+    expect({ quantity: typeOf("quantity"), status: typeOf("status") }).toEqual({
+      quantity: "integer",
+      status: "string",
+    });
   });
 
   test("a legacy group keeps the chain selection after API import", async ({ vscode }) => {
@@ -366,10 +369,10 @@ paths:
     const table = new TableView(webview);
 
     await test.step("Import the new version and inspect its operation", async () => {
-      await webview.getByRole("tab", { name: "API Specifications" }).click();
+      await webview.getByRole("tab", { name: "API Groups" }).click();
       await table.row("orders").getByText("orders", { exact: true }).click();
       await webview.getByTestId("api-specs-add-specification").click();
-      const dialog = webview.getByRole("dialog", { name: "Add Specification" });
+      const dialog = webview.getByRole("dialog", { name: "Add API Version" });
       await dialog.locator("input[type=file]").setInputFiles({
         name: "orders-1.1.openapi.yaml",
         mimeType: "application/yaml",
@@ -428,7 +431,7 @@ paths:
   test("Problems reports a saved orphan when the workspace opens", async ({ vscode }) => {
     await vscode.open();
     await vscode.openFile(serviceFile("fae20000-0000-4000-8000-000000000000"));
-    await vscode.webview.getByRole("tab", { name: "API Specifications" }).click();
+    await vscode.webview.getByRole("tab", { name: "API Groups" }).click();
     await vscode.page.keyboard.press("Control+Shift+M");
     await expect(vscode.page.getByText("API status-orphan does not belong to a group.", { exact: true })).toBeVisible();
   });
@@ -442,7 +445,7 @@ paths:
       await vscode.openFile(service);
       const view = vscode.webview;
       const table = new TableView(view);
-      await view.getByRole("tab", { name: "API Specifications" }).click();
+      await view.getByRole("tab", { name: "API Groups" }).click();
       await table.row("Payments").getByText("Payments", { exact: true }).click();
       for (const [name, field] of [["Payments v1", "id"], ["1.1", "customerCode"]]) {
         const model = table.row(name).getByText(name, { exact: true });
@@ -455,7 +458,7 @@ paths:
         await expect(schemas).toContainText(`"${field}"`);
         await details.getByRole("button", { name: "Close" }).click();
         await expect(details).toBeHidden();
-        await view.getByRole("button", { name: "To Specifications" }).click();
+        await view.getByRole("button", { name: "To API Versions" }).click();
         await expect(operation).toBeHidden();
       }
     });
@@ -474,7 +477,7 @@ paths:
     await vscode.openFile(INTERNAL);
     const { webview } = vscode;
     const table = new TableView(webview);
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
 
     await addLabel(vscode, await table.cell(table.row("orders"), "Labels"), "e2e-group");
     await table.row("orders").getByText("orders", { exact: true }).click();
@@ -484,7 +487,7 @@ paths:
     await expect(spec).toBeVisible();
     await addLabel(vscode, await table.cell(spec, "Labels"), "e2e-spec");
     await expect(await table.cell(spec, "Status")).toHaveText("In use");
-    await runRowAction(vscode, spec, "Deprecate", "Deprecate this specification?");
+    await runRowAction(vscode, spec, "Deprecate", "Deprecate this API version?");
     await expect(await table.cell(spec, "Status")).toHaveText("Deprecated");
 
     const group = await readYaml<SpecificationFile>(vscode, GROUP_FILE, (each) => each.content.labels !== undefined);
@@ -503,8 +506,8 @@ paths:
     const reason = (target: string) =>
       `${target} is used by chain "${chainName}" (ID ${SERVICES_CHAIN_ID}). Remove that reference from the chain before deleting the API.`;
     for (const [prefix, notification, target] of [
-      ["[deleteSpecificationModel] Error:", "Failed to delete specification", `API version "${groupId}-1.0.0"`],
-      ["deleteSpecificationGroup: Error:", "Failed to delete specification group", `API group "${groupId}"`],
+      ["[deleteSpecificationModel] Error:", "Failed to delete API version", `API version "${groupId}-1.0.0"`],
+      ["deleteSpecificationGroup: Error:", "Failed to delete API group", `API group "${groupId}"`],
     ] as const) {
       expectConsoleError(`${notification}: Error: ${reason(target)}`);
       for (const message of [
@@ -519,19 +522,19 @@ paths:
     await vscode.openFile(INTERNAL);
     const { webview } = vscode;
     const table = new TableView(webview);
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
     await table.row("orders").getByText("orders", { exact: true }).click();
 
     const spec = table.row("1.0.0");
-    await runRowAction(vscode, spec, "Deprecate", "Deprecate this specification?");
+    await runRowAction(vscode, spec, "Deprecate", "Deprecate this API version?");
     await expect(await table.cell(spec, "Status")).toHaveText("Deprecated");
-    await runRowAction(vscode, spec, "Delete", "Delete this specification?");
+    await runRowAction(vscode, spec, "Delete", "Delete this API version?");
     await expect(vscode.notifications).toContainText(reason(`API version "${groupId}-1.0.0"`));
     await expect(spec).toBeVisible();
 
-    await webview.getByRole("button", { name: "To Specification Groups" }).click();
+    await webview.getByRole("button", { name: "To API Groups" }).click();
     const group = table.row("orders");
-    await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this specification group?");
+    await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this API group?");
     await expect(vscode.notifications).toContainText(reason(`API group "${groupId}"`));
     await expect(group).toBeVisible();
     await vscode.openFile(chain);
@@ -545,9 +548,9 @@ paths:
     await vscode.openFile(EXTERNAL);
     const { webview } = vscode;
     const table = new TableView(webview);
-    await webview.getByRole("tab", { name: "API Specifications" }).click();
+    await webview.getByRole("tab", { name: "API Groups" }).click();
     await webview.getByTestId("api-specs-add-group").click();
-    const dialog = webview.getByRole("dialog", { name: "Add Specification Group" });
+    const dialog = webview.getByRole("dialog", { name: "Add API Group" });
     const contract = dialog.getByRole("combobox");
     await contract.fill("vsc-fixture-widgets");
     await contract.press("Enter");
@@ -558,13 +561,13 @@ paths:
 
     await table.row(groupName).getByText(groupName, { exact: true }).click();
     const version = table.row("1.0.0");
-    await runRowAction(vscode, version, "Deprecate", "Deprecate this specification?");
+    await runRowAction(vscode, version, "Deprecate", "Deprecate this API version?");
     await expect(await table.cell(version, "Status")).toHaveText("Deprecated");
-    await runRowAction(vscode, version, "Delete", "Delete this specification?");
+    await runRowAction(vscode, version, "Delete", "Delete this API version?");
     await expect(version).toHaveCount(0);
-    await webview.getByRole("button", { name: "To Specification Groups" }).click();
+    await webview.getByRole("button", { name: "To API Groups" }).click();
     const group = table.row(groupName);
-    await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this specification group?");
+    await runRowAction(vscode, group, "Delete", "Are you sure you want to permanently delete this API group?");
     await expect(group).toHaveCount(0);
     expect(messages.answered()).toEqual(expect.arrayContaining(["deleteSpecificationModel", "deleteSpecificationGroup"]));
   });

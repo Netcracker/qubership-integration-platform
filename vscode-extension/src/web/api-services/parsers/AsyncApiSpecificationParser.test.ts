@@ -45,6 +45,20 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       ]);
     });
 
+    it("allocates AMQP IDs across channels after stripping brackets", async () => {
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Orders", version: "1.0.0", "x-protocol": "amqp" },
+        channels: { "orders-1": {}, "[orders]": { publish: {}, subscribe: {} } },
+      }));
+      const operations = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "api");
+      expect(operations.map(({ name, id }) => [name, id])).toEqual([
+        ["orders-1", "api-orders-1"],
+        ["[orders]", "api-orders"],
+        ["[orders]", "api-orders-2"],
+      ]);
+    });
+
     it("AMQP: inverts publish/subscribe, emits binding specification, resolves $ref/oneOf messages", async () => {
       const operations = await operationsFor("v2/amqp-v2-with-messages.yaml");
 
@@ -57,6 +71,10 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
         true,
       );
       // AMQP inverts: the channel's `publish` op is mapped to method "subscribe".
+      expect(notificationOps.map(({ method, id }) => [method, id])).toEqual([
+        ["subscribe", "spec-1-notifications"],
+        ["publish", "spec-1-notifications-1"],
+      ]);
       const methods = notificationOps.map((o) => o.method).sort();
       expect(methods).toEqual(["publish", "subscribe"]);
 
@@ -163,6 +181,10 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       const email = operations.find(
         (o) => o.path === "notifications.email" && o.method === "send",
       );
+      expect(operations.filter((op) => op.path === "notifications.email").map(({ method, id }) => [method, id])).toEqual([
+        ["send", "spec-1-notifications.email"],
+        ["receive", "spec-1-notifications.email-1"],
+      ]);
       expect(email).toBeDefined();
       expect(email.specification).toEqual({
         username: "notification-svc",

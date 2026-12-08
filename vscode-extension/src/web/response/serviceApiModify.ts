@@ -313,7 +313,7 @@ export async function updateApiSpecificationGroup(
   } catch (error) {
     console.error("updateApiSpecificationGroup: Error:", error);
     vscode.window.showErrorMessage(
-      `Failed to update specification group: ${error}`,
+      `Failed to update API group: ${error}`,
     );
     throw error;
   }
@@ -361,7 +361,7 @@ export async function updateSpecificationModel(
     } as unknown as Specification;
   } catch (error) {
     console.error("updateSpecificationModel: Error:", error);
-    vscode.window.showErrorMessage(`Failed to update specification: ${error}`);
+    vscode.window.showErrorMessage(`Failed to update API version: ${error}`);
     throw error;
   }
 }
@@ -381,14 +381,14 @@ export async function deprecateModel(
     });
 
     vscode.window.showInformationMessage(
-      `Specification "${specificationInfo?.name}" has been deprecated successfully!`,
+      `API version "${specificationInfo?.name}" has been deprecated successfully!`,
     );
 
     return specificationInfo as unknown as Specification;
   } catch (error) {
     console.error("[deprecateModel] Error:", error);
     vscode.window.showErrorMessage(
-      `Failed to deprecate specification: ${error}`,
+      `Failed to deprecate API version: ${error}`,
     );
     throw error;
   }
@@ -409,7 +409,7 @@ async function getSpecificationFilesByGroup(
   const files = await readServiceFiles(serviceFileUri);
   const group = files.groups.find(({ document }) => document.id === groupId);
   if (!group) {
-    throw new Error(`Specification group with id ${groupId} not found`);
+    throw new Error(`API group with id ${groupId} not found`);
   }
   return {
     files,
@@ -429,7 +429,7 @@ async function findSpecificationFileById(
   const files = await readServiceFiles(serviceFileUri);
   const api = files.apis.find(({ document }) => document.id === modelId);
   if (!api) {
-    throw new Error(`Specification with id ${modelId} not found`);
+    throw new Error(`API version with id ${modelId} not found`);
   }
   return { specificationFile: extractFilename(api.uri), specificationInfo: api.document, version: api.version };
 }
@@ -546,7 +546,7 @@ export async function deleteSpecificationByUri(
 
         if (!groupId) {
           throw new Error(
-            `Specification ${specificationInfo.id} does not contain a parent group id`,
+            `API version ${specificationInfo.id} does not contain a parent group id`,
           );
         }
 
@@ -568,7 +568,7 @@ export async function deleteSpecificationByUri(
 
         if (!serviceId) {
           throw new Error(
-            `Specification group ${groupId} does not contain a parent service id`,
+            `API group ${groupId} does not contain a parent service id`,
           );
         }
 
@@ -659,14 +659,14 @@ async function deleteSpecificationGroupInService(
 
     if (!silent) {
       vscode.window.showInformationMessage(
-        `Specification group "${groupInfo.name}" has been deleted successfully!`,
+        `API group "${groupInfo.name}" has been deleted successfully!`,
       );
     }
   } catch (error) {
     console.error("deleteSpecificationGroup: Error:", error);
     if (!silent) {
       vscode.window.showErrorMessage(
-        `Failed to delete specification group: ${error}`,
+        `Failed to delete API group: ${error}`,
       );
     }
     throw error;
@@ -687,7 +687,7 @@ export async function deleteSpecificationGroupByUri(
 
     if (!groupInfo?.id) {
       throw new Error(
-        `Specification group file ${specificationGroupFileUri.path} does not contain an id`,
+        `API group file ${specificationGroupFileUri.path} does not contain an id`,
       );
     }
 
@@ -696,7 +696,7 @@ export async function deleteSpecificationGroupByUri(
 
     if (!serviceId) {
       throw new Error(
-        `Specification group file ${specificationGroupFileUri.path} does not contain a parent service id`,
+        `API group file ${specificationGroupFileUri.path} does not contain a parent service id`,
       );
     }
 
@@ -729,7 +729,7 @@ async function deleteSpecificationModelInService(
     requireReadableOwnership(files, `delete API version "${modelId}"`);
     const match = files.apis.find(({ document }) => document.id === modelId);
     if (!match) {
-      throw new Error(`Specification with id ${modelId} not found`);
+      throw new Error(`API version with id ${modelId} not found`);
     }
     const { document: specificationInfo, uri: specificationFileUri } = match;
     const retained = retainedSourcePaths(files, [extractFilename(specificationFileUri)]);
@@ -746,14 +746,14 @@ async function deleteSpecificationModelInService(
 
     if (!silent) {
       vscode.window.showInformationMessage(
-        `Specification "${specificationInfo.name}" has been deleted successfully!`,
+        `API version "${specificationInfo.name}" has been deleted successfully!`,
       );
     }
   } catch (error) {
     console.error("[deleteSpecificationModel] Error:", error);
     if (!silent) {
       vscode.window.showErrorMessage(
-        `Failed to delete specification: ${error}`,
+        `Failed to delete API version: ${error}`,
       );
     }
     throw error;

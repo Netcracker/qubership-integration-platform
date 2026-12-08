@@ -154,8 +154,12 @@ describe("the OpenAPI import", () => {
         type: "getOperationInfo", requestId: version, payload: operation.id,
       }, serviceFile);
       const schema = operationInfo.requestSchema["application/json"];
+      const properties = operationInfo.specification.requestBody.content["application/json"].schema.properties;
+      expect(properties.quantity.$ref).toBe("#/components/schemas/code");
+      expect(properties.status.$ref).toBe("#/components/schemas/code_1");
       const typeFor = (property: string) => {
         const definition = schema.properties[property].$ref.split("/").at(-1);
+        expect(properties[property].$ref).toBe(`#/components/schemas/${definition}`);
         return schema.definitions[definition].type;
       };
       return { quantity: typeFor("quantity"), status: typeFor("status") };

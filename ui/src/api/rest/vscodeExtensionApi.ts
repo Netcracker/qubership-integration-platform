@@ -98,15 +98,9 @@ export const COMPARED_DOCUMENTS_REQUEST_EVENT = "comparedDocumentsRequest";
 export const isVsCode = isVsCodeWebview();
 
 function serializeSpecificationFiles(files: File[]): Promise<SerializedFile[]> {
-  const folderPrefix = files[0]?.webkitRelativePath?.match(/^[^/]+\//)?.[0];
-  const prefixLength =
-    folderPrefix &&
-    files.every((file) => file.webkitRelativePath?.startsWith(folderPrefix))
-      ? folderPrefix.length
-      : 0;
   return Promise.all(
     files.map(async (file) => ({
-      name: file.webkitRelativePath?.slice(prefixLength) || file.name,
+      name: file.name,
       size: file.size,
       type: file.type,
       lastModified: file.lastModified,

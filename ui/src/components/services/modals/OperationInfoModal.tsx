@@ -57,7 +57,7 @@ export const OperationInfoModal: React.FC<OperationInfoModalProps> = ({
           items={[
             {
               key: "specification",
-              label: "Specification",
+              label: "Operation definition",
               children: renderJsonTabContent(operationInfo?.specification),
             },
             {

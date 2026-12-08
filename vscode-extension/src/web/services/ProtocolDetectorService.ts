@@ -1,3 +1,4 @@
+import JSZip = require("jszip");
 import * as path from "path";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { FileParserService } from "./FileParserService";
@@ -202,18 +203,32 @@ export class ProtocolDetectorService {
     return this.ARCHIVE_EXTENSIONS.includes(extension);
   }
 
-  /**
-   * Passes every file through, archives included. The backend counterpart,
-   * `MultipartFileUtils.extractArchives`, unpacks a zip; the extension has no unpacker, so an
-   * archive reaches the protocol detection as one binary file and is refused there. The import
-   * modal offers no `.zip` in this context for that reason.
-   */
-  static async extractArchives(files: File[]): Promise<File[]> {
-    if (!files || files.length === 0) {
-      return [];
-    }
+  static isZip(file: File): boolean {
+    return file.name.toLowerCase().endsWith(".zip") || file.type === "application/x-zip-compressed";
+  }
 
-    return files.filter((file) => !!file);
+  static async extractArchives(files: File[]): Promise<File[]> {
+    const sources: File[] = [];
+    for (const file of files ?? []) {
+      if (!file) {
+        continue;
+      }
+      if (!this.isZip(file)) {
+        sources.push(file);
+        continue;
+      }
+      try {
+        const archive = await JSZip.loadAsync(await file.arrayBuffer());
+        for (const entry of Object.values(archive.files)) {
+          if (!entry.dir) {
+            sources.push(new File([await entry.async("arraybuffer")], entry.name));
+          }
+        }
+      } catch {
+        throw new Error(`Cannot read ZIP archive "${file.name}".`);
+      }
+    }
+    return sources;
   }
 
   /**

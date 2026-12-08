@@ -3,7 +3,13 @@
  */
 import React, { useCallback, useState } from "react";
 import { describe, it, expect, jest } from "@jest/globals";
-import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  within,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import {
@@ -20,9 +26,7 @@ jest.mock("../../../../src/api/api", () => ({
   api: {
     getApiSpecifications: jest.fn().mockResolvedValue([] as never),
     getSpecificationModel: jest.fn().mockResolvedValue([] as never),
-    exportServices: jest
-      .fn()
-      .mockResolvedValue(new File([], "x") as never),
+    exportServices: jest.fn().mockResolvedValue(new File([], "x") as never),
     exportSpecifications: jest
       .fn()
       .mockResolvedValue(new File([], "x") as never),
@@ -77,7 +81,7 @@ jest.mock("../../../../src/permissions/ProtectedButton.tsx", () => ({
         data-testid={testId}
         data-button-type={type === "primary" ? "primary" : "default"}
         onClick={onClick as () => void}
-        {...(rest)}
+        {...rest}
       />
     );
   },
@@ -162,15 +166,12 @@ describe("ServiceApiSpecsTab toolbar (groups)", () => {
       "data-testid",
       "api-specs-action-export-service",
     );
-    expect(buttons[2]).toHaveAttribute(
-      "data-testid",
-      "api-specs-add-group",
-    );
+    expect(buttons[2]).toHaveAttribute("data-testid", "api-specs-add-group");
     expect(buttons[2]).toHaveAttribute("data-button-type", "primary");
-    expect(buttons[2]).toHaveTextContent("Add Specification Group");
+    expect(buttons[2]).toHaveTextContent("Add API Group");
   });
 
-  it("places the primary Add Specification last in the specifications toolbar", async () => {
+  it("places the primary Add API Version last in the specifications toolbar", async () => {
     render(
       <MemoryRouter
         initialEntries={[
@@ -197,12 +198,14 @@ describe("ServiceApiSpecsTab toolbar (groups)", () => {
     );
 
     const buttons = within(toolbar).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("data-testid"))).toEqual([
-      "api-specs-action-export-selected-specifications",
-      "mock-columns-filter",
-      "api-specs-add-specification",
-    ]);
-    expect(buttons[2]).toHaveTextContent("Add Specification");
+    expect(buttons.map((button) => button.getAttribute("data-testid"))).toEqual(
+      [
+        "api-specs-action-export-selected-api-versions",
+        "mock-columns-filter",
+        "api-specs-add-specification",
+      ],
+    );
+    expect(buttons[2]).toHaveTextContent("Add API Version");
     expect(buttons[2]).toHaveAttribute("data-button-type", "primary");
   });
 

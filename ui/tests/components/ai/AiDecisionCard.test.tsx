@@ -221,7 +221,7 @@ describe("AiDecisionCard", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Import specification" }),
+      screen.getByRole("button", { name: "Import API definition" }),
     );
     expect(onAnswer).toHaveBeenCalledWith("import-specification", "");
   });

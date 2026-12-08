@@ -108,7 +108,7 @@ describe("deleteSpecificationGroup", () => {
     expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s2.specification.cip.yaml") }));
     expect(mockDeleteFile).not.toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("s3.specification.cip.yaml") }));
     expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
-    expect(mockShowInfo).toHaveBeenCalledWith('Specification group "Group One" has been deleted successfully!');
+    expect(mockShowInfo).toHaveBeenCalledWith('API group "Group One" has been deleted successfully!');
     expect(mockShowError).not.toHaveBeenCalled();
   });
 
@@ -208,7 +208,7 @@ describe("deleteSpecificationGroup", () => {
     await expect(deleteSpecificationGroup(serviceFileUri, "g1")).rejects.toThrow("group delete fail");
 
     expect(consoleErrorSpy).toHaveBeenCalledWith("deleteSpecificationGroup: Error:", expect.any(Error));
-    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete specification group"));
+    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete API group"));
     expect(mockShowInfo).not.toHaveBeenCalled();
   });
 
@@ -226,7 +226,7 @@ describe("deleteSpecificationGroup", () => {
   });
 
   it("should throw when group not found and show error when not silent", async () => {
-    await expect(deleteSpecificationGroup(serviceFileUri, "missing")).rejects.toThrow("Specification group with id missing not found");
+    await expect(deleteSpecificationGroup(serviceFileUri, "missing")).rejects.toThrow("API group with id missing not found");
 
     expect(consoleErrorSpy).toHaveBeenCalledWith("deleteSpecificationGroup: Error:", expect.any(Error));
     expect(mockShowError).toHaveBeenCalled();

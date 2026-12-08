@@ -146,7 +146,7 @@ describe("deleteSpecificationGroupByUri", () => {
     mockParse.mockResolvedValue({ name: "no-id", content: { parentId: "svc1" } });
 
     await expect(deleteSpecificationGroupByUri(groupFileUri)).rejects.toThrow(
-      `Specification group file ${groupFileUri.path} does not contain an id`,
+      `API group file ${groupFileUri.path} does not contain an id`,
     );
 
     expect(mockFindFileById).not.toHaveBeenCalled();
@@ -158,7 +158,7 @@ describe("deleteSpecificationGroupByUri", () => {
     mockParse.mockResolvedValue({ id: "group1", name: "G1", content: {} });
 
     await expect(deleteSpecificationGroupByUri(groupFileUri)).rejects.toThrow(
-      `Specification group file ${groupFileUri.path} does not contain a parent service id`,
+      `API group file ${groupFileUri.path} does not contain a parent service id`,
     );
 
     expect(mockFindFileById).not.toHaveBeenCalled();
@@ -191,7 +191,7 @@ describe("deleteSpecificationGroupByUri", () => {
     mockGetSpecFiles.mockResolvedValue([]);
 
     await expect(deleteSpecificationGroupByUri(groupFileUri)).rejects.toThrow(
-      "Specification group with id missing not found",
+      "API group with id missing not found",
     );
 
     expect(consoleErrorSpy).toHaveBeenCalledWith("deleteSpecificationGroup: Error:", expect.any(Error));

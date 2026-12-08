@@ -89,6 +89,7 @@ describe("the import session the webview polls", () => {
     const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
     const imported = await importGroup(serviceFileUri, [
       fixtureFile(WSDL, "text/xml"),
+      fixtureFile("orders-types.xsd", "text/xml"),
     ]);
 
     const polled = await getApiResponse(
@@ -135,7 +136,7 @@ describe("the import session the webview polls", () => {
 describe("a specification imported into a group that already exists", () => {
   test("rejects a duplicate version and keeps the existing files", async () => {
     const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
-    await importGroup(serviceFileUri, [fixtureFile(WSDL, "text/xml")]);
+    await importGroup(serviceFileUri, [fixtureFile(WSDL, "text/xml"), fixtureFile("orders-types.xsd", "text/xml")]);
 
     const before = workspaceTree();
     const result = await getApiResponse(
@@ -153,7 +154,7 @@ describe("a specification imported into a group that already exists", () => {
 
     const errorMessage = 'Version "1.0.0" already exists in API group "orders"';
     expect(result).toEqual({
-      id: frozenId(4),
+      id: frozenId(5),
       specificationGroupId: GROUP_ID,
       done: true,
       errorMessage,
@@ -161,6 +162,6 @@ describe("a specification imported into a group that already exists", () => {
     });
     expect(errorMessagesShown()).toEqual([]);
     expect(workspaceTree()).toEqual(before);
-    expect(frozen.issued).toEqual([frozenId(1), frozenId(2), frozenId(3), frozenId(4)]);
+    expect(frozen.issued).toEqual([frozenId(1), frozenId(2), frozenId(3), frozenId(4), frozenId(5)]);
   });
 });

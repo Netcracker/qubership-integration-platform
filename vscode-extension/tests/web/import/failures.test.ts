@@ -115,7 +115,7 @@ describe("a refused specification import", () => {
           serviceFileUri,
           {} as ExtensionContext,
         ),
-      ).rejects.toThrow(`Specification group with id ${GROUP_ID} not found`);
+      ).rejects.toThrow(`API group with id ${GROUP_ID} not found`);
 
       // The lookup runs ahead of `runImport`, so no uuid is minted and the user is shown nothing.
       expect(frozen.issued).toEqual([]);
@@ -125,6 +125,27 @@ describe("a refused specification import", () => {
   });
 
   describe("resolves before the service file is rewritten", () => {
+    test("a missing OpenAPI response file leaves the workspace unchanged", async () => {
+      const service = seedServiceDocument({ id: SERVICE_ID });
+      const before = workspaceTree();
+      const definition = {
+        openapi: "3.0.3",
+        info: { title: "Orders", version: "1.0.0" },
+        paths: { "/orders": { get: { responses: { "200": { $ref: "./responses/order.yaml" } } } } },
+      };
+
+      const result = await importGroup(service, [
+        serializedFile("orders.json", JSON.stringify(definition)),
+      ]);
+
+      expect(result.errorMessage).toContain("responses/order.yaml");
+      await expect(pollImport(service, result.id)).resolves.toMatchObject({
+        done: true,
+        errorMessage: result.errorMessage,
+      });
+      expect(workspaceTree()).toEqual(before);
+    });
+
     test.each([false, true])("refuses OpenAPI and GraphQL in one group (GraphQL first: %s)", async (graphqlFirst) => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
@@ -203,14 +224,7 @@ describe("a refused specification import", () => {
       expect(errorMessagesShown()).toEqual([]);
     });
 
-    test("when a .zip is posted, which no picker in this context offers", async () => {
-      // The extension unpacks no archive: `ProtocolDetectorService.extractArchives` passes every
-      // file through, where the backend's `MultipartFileUtils.extractArchives` reads a zip's
-      // entries. So the import refuses one, and the picker's `SUPPORTED_EXTENSIONS` in
-      // `ui/src/components/services/modals/AddSpecificationModal.tsx` drops `".zip"` where the
-      // api is the extension's, which is what keeps the product from inviting this file. The case
-      // stays because the webview is not the only sender: `getApiResponse` takes the message from
-      // anything that can post one, including an extension that loads this package as a library.
+    test("a damaged ZIP reports the archive name without writing the group", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
 
@@ -222,8 +236,8 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
-        errorMessage: "Unsupported specification format: unable to detect protocol",
-        warningMessage: "Unsupported specification format: unable to detect protocol",
+        errorMessage: 'Cannot read ZIP archive "orders.zip".',
+        warningMessage: 'Cannot read ZIP archive "orders.zip".',
       });
       expect(workspaceTree()).toEqual(seeded);
       expect(errorMessagesShown()).toEqual([]);
@@ -285,7 +299,7 @@ describe("a refused specification import", () => {
       seedWorkspace({ "notes.txt": "not a service document\n" });
       const seededService = workspaceTree()[SERVICE_FILE];
 
-      const result = await importGroup(workspaceUri("notes.txt"), [fixtureFile("orders.wsdl")]);
+      const result = await importGroup(workspaceUri("notes.txt"), [fixtureFile("orders.wsdl"), fixtureFile("orders-types.xsd")]);
 
       const message = "Service file must be selected";
       expect(result).toEqual({

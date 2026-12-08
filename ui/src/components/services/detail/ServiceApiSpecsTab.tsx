@@ -118,12 +118,7 @@ const specificationModelDefaultVisibleKeys = () => [
   "url",
 ];
 
-const operationAllColumnKeys = () => [
-  "name",
-  "method",
-  "url",
-  "usedBy",
-];
+const operationAllColumnKeys = () => ["name", "method", "url", "usedBy"];
 
 const buildOperationDefaultVisibleKeys = () => [
   "name",
@@ -161,7 +156,7 @@ const getGroupActions =
       },
       {
         key: "add",
-        label: "Add Specification",
+        label: "Add API Version",
         require: { specificationGroup: ["create"] },
         onClick: () => {
           showModal({
@@ -188,15 +183,14 @@ const getGroupActions =
           void (async () => {
             try {
               await api.deleteSpecificationGroup(group.id);
-              message.success("Specification group deleted");
+              message.success("API group deleted");
               await refreshGroups();
             } catch (e) {
               notify.requestFailed("Delete failed", e);
             }
           })(),
         confirm: {
-          title:
-            "Are you sure you want to permanently delete this specification group?",
+          title: "Are you sure you want to permanently delete this API group?",
           okText: "Delete",
           cancelText: "Cancel",
         },
@@ -237,14 +231,14 @@ const getSpecActions =
               onClick: async () => {
                 try {
                   await api.deleteSpecificationModel(spec.id);
-                  message.success("Specification deleted");
+                  message.success("API version deleted");
                   await refreshModels();
                 } catch (e) {
                   notify.requestFailed("Delete failed", e);
                 }
               },
               confirm: {
-                title: "Delete this specification?",
+                title: "Delete this API version?",
                 okText: "Delete",
                 cancelText: "Cancel",
               },
@@ -260,14 +254,14 @@ const getSpecActions =
               onClick: async () => {
                 try {
                   await api.deprecateModel(spec.id);
-                  message.success("Specification deprecated");
+                  message.success("API version deprecated");
                   await refreshModels();
                 } catch (e) {
                   notify.requestFailed("Deprecate failed", e);
                 }
               },
               confirm: {
-                title: "Deprecate this specification?",
+                title: "Deprecate this API version?",
                 okText: "Deprecate",
                 cancelText: "Cancel",
               },
@@ -289,7 +283,7 @@ async function handleExportSpecifications(
 ) {
   return (async () => {
     if (!selected.length) {
-      message.info("There are no selected specifications");
+      message.info("There are no selected API versions");
       return;
     }
     try {
@@ -636,7 +630,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 void goToTable("specs", { groupId });
               }}
             >
-              To Specifications
+              To API Versions
             </Button>
           )}
           {currentTable === "specs" && (
@@ -645,7 +639,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 void goToTable("groups");
               }}
             >
-              To Specification Groups
+              To API Groups
             </Button>
           )}
         </div>
@@ -692,7 +686,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 buttonProps={{
                   "data-testid": "api-specs-add-group",
                   type: "primary",
-                  children: "Add Specification Group",
+                  children: "Add API Group",
                   onClick: onImportSpecGroupClick,
                 }}
               />
@@ -711,7 +705,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 <ProtectedButton
                   require={{ specification: ["export"] }}
                   tooltipProps={{
-                    title: "Export selected specifications",
+                    title: "Export selected API versions",
                     placement: "bottom",
                   }}
                   buttonProps={{
@@ -720,7 +714,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                       void (async () => {
                         if (selectedSpecRowKeys.length === 0) {
                           message.info(
-                            "There are no selected specifications yet",
+                            "There are no selected API versions yet",
                           );
                           return;
                         }
@@ -740,7 +734,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 buttonProps={{
                   "data-testid": "api-specs-add-specification",
                   type: "primary",
-                  children: "Add Specification",
+                  children: "Add API Version",
                   onClick: onImportSpecClick,
                 }}
               />
@@ -764,7 +758,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
                 <ProtectedButton
                   require={{ specification: ["export"] }}
                   tooltipProps={{
-                    title: "Export specification",
+                    title: "Export API version",
                     placement: "bottom",
                   }}
                   buttonProps={{

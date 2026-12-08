@@ -113,7 +113,7 @@ export class SpecificationImportService {
         );
       if (!specificationGroup) {
         throw new Error(
-          `Specification group with id ${specificationGroupId} not found`,
+          `API group with id ${specificationGroupId} not found`,
         );
       }
 
@@ -193,7 +193,7 @@ export class SpecificationImportService {
         await params.specificationGroupResolver();
       specificationGroupId = specificationGroup.id;
 
-      const { resolveApiId, resolveOperationId } = await this.specificationGroupService.prepareVersionImport(params.systemId, specificationGroup);
+      const { resolveApiId, resolveOperationId, nextAutomaticVersion } = await this.specificationGroupService.prepareVersionImport(params.systemId, specificationGroup);
 
       const { warnings: importWarnings, sourcesByApi } =
         await this.specificationProcessorService.processSpecificationFilesWithSources(
@@ -202,6 +202,7 @@ export class SpecificationImportService {
           params.systemId,
           contentCache,
           resolveApiId,
+          files.some((file) => ProtocolDetectorService.isZip(file)) ? nextAutomaticVersion : undefined,
         );
 
       const created: Uri[] = [];
@@ -305,7 +306,7 @@ export class SpecificationImportService {
     }
 
     if (!request.name) {
-      errors.push("Specification group name is required");
+      errors.push("API group name is required");
     }
 
     if (!request.files || request.files.length === 0) {
@@ -774,7 +775,7 @@ export class SpecificationImportService {
   }
 
   private buildEnvironmentDescription(specificationGroupName: string): string {
-    return `Environment created for ${specificationGroupName} specification group`;
+    return `Environment for API group ${specificationGroupName}`;
   }
 
   private buildGrpcFallbackCandidates(

@@ -347,7 +347,7 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
       render: (value: unknown) => (typeof value === "string" ? value : ""),
     },
     {
-      title: "Specification",
+      title: "API Format",
       dataIndex: "specification",
       key: "specification",
       width: 150,

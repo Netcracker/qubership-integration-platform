@@ -9,9 +9,22 @@ const wsdlParser = new WsdlParser();
 interface SoapParseOptions {
   fileName?: string;
   additionalDocuments?: WsdlResource[];
+  requireImports?: boolean;
 }
 
 export class SoapSpecificationParser {
+  static archiveRoot(documents: WsdlResource[]): string {
+    let root = documents[0].uri;
+    for (const { uri, document } of new WsdlDocumentRegistry(documents).getAllEntries()) {
+      const ns = document.documentElement.namespaceURI;
+      if (/\.wsdl$/i.test(uri) && document.getElementsByTagNameNS(ns, "binding").length &&
+          document.getElementsByTagNameNS(ns, "service").length) {
+        root = uri;
+      }
+    }
+    return root;
+  }
+
   static importedWsdlPaths(documents: WsdlResource[]): Set<string> {
     const resolve = this.documentResolver(documents);
     const imports = new Map<string, string[]>();
@@ -57,7 +70,7 @@ export class SoapSpecificationParser {
   ): Promise<WsdlParseResult> {
     const mainUri = this.normalizePath(options?.fileName ?? "main.wsdl");
     const resolve = this.documentResolver(options?.additionalDocuments ?? []);
-    const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri));
+    const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri), options?.requireImports);
     const resources = await loader.load(mainUri, content);
     return wsdlParser.parse(resources, mainUri);
   }

@@ -1,4 +1,11 @@
-import React, { useEffect, useState, createContext, useContext, useCallback, type JSX } from "react";
+import React, {
+  useEffect,
+  useState,
+  createContext,
+  useContext,
+  useCallback,
+  type JSX,
+} from "react";
 import { Tabs, Typography, Breadcrumb, Flex } from "antd";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { formatTimestamp } from "../../../misc/format-utils.ts";
@@ -229,7 +236,7 @@ export const ServiceParametersPage: React.FC = () => {
     },
     {
       key: "api-specs",
-      label: "API Specifications",
+      label: "API Groups",
       children: <ServiceApiSpecsTab />,
     },
     {

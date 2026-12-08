@@ -1,11 +1,6 @@
 /**
  * @jest-environment jsdom
  */
-// The import modal serves two backends, and its file picker is the one place that has to tell them
-// apart. The catalog unpacks a zip server side (`MultipartFileUtils.extractArchives`); the VS Code
-// extension has no unpacker, and an archive that reaches its import is refused as a format whose
-// protocol cannot be detected. So the list of offered extensions narrows where the api is the
-// extension's, and these cases pin that it narrows there and nowhere else.
 import {
   act,
   fireEvent,
@@ -206,44 +201,20 @@ describe("AddSpecificationModal", () => {
     mockCloseContainingModal.mockClear();
   });
 
-  it("should offer an archive when the api is the catalog's", async () => {
-    renderModal("catalog");
+  it.each(["catalog", "extension"] as const)(
+    "offers ZIP files in the %s picker",
+    async (context) => {
+      renderModal(context);
 
-    expect(
-      await screen.findByText(/Supported file types:.*\.zip/),
-    ).toBeInTheDocument();
-    expect(fileInput().accept).toContain(".zip");
-    expect(screen.queryByRole("button", { name: "Choose folder" })).toBeNull();
-  });
-
-  it("should offer no archive when the api is the extension's", async () => {
-    renderModal("extension");
-
-    const hint = await screen.findByText(/Supported file types:/);
-    expect(hint).toHaveTextContent(".wsdl");
-    expect(hint).not.toHaveTextContent(".zip");
-    const accept = fileInput().accept;
-    expect(accept).toContain(".graphqls");
-    expect(accept).not.toContain(".zip");
-  });
-
-  it("should refuse an archive by name when the api is the extension's", async () => {
-    renderModal("extension");
-    await screen.findByText(/Supported file types:/);
-
-    fireEvent.change(fileInput(), {
-      target: { files: [new File(["PK"], "orders.zip")] },
-    });
-
-    // `validateFiles` names the file and the list it was checked against, so the message itself
-    // tells the user an archive is not one of them.
-    await waitFor(() =>
-      expect(mockWarning).toHaveBeenCalledWith(
-        expect.stringContaining("Unsupported file type(s): orders.zip"),
-      ),
-    );
-    expect(mockWarning.mock.calls[0][0]).not.toContain(".zip,");
-  });
+      expect(
+        await screen.findByText(/Supported file types:/),
+      ).toHaveTextContent(".zip");
+      expect(fileInput().accept).toContain(".zip");
+      expect(
+        screen.queryByRole("button", { name: "Choose folder" }),
+      ).toBeNull();
+    },
+  );
 
   it("should show the file content with no tab strip when the file tab is the only tab", async () => {
     renderModal("catalog");
@@ -318,7 +289,7 @@ describe("AddSpecificationModal", () => {
       metadata: { systemId: "service-1", specificationGroupId: "group-1" },
     },
   ])(
-    "should send folder-relative paths through $method",
+    "should send each selected file through $method",
     async ({ groupMode, method, metadata }) => {
       const postMessage = jest.fn(({ data }: VSCodeMessageWrapper<unknown>) => {
         window.postMessage(
@@ -337,10 +308,6 @@ describe("AddSpecificationModal", () => {
         configurable: true,
         value: () => ({ postMessage }),
       });
-      const pickerClick = jest
-        .spyOn(HTMLInputElement.prototype, "click")
-        .mockImplementation(() => {});
-
       try {
         mockApi = new VSCodeExtensionApi();
         render(
@@ -355,21 +322,15 @@ describe("AddSpecificationModal", () => {
             await screen.findByRole("tab", { name: "From File" }),
           );
         }
-        fireEvent.click(
-          await screen.findByRole("button", { name: "Choose folder" }),
-        );
-        const picker = pickerClick.mock.contexts[0] as HTMLInputElement;
-        expect(picker).toHaveAttribute("webkitdirectory");
-        const paths = [
-          "orders.yaml",
-          "orders/types/code.yaml",
-          "orders/examples/code.yaml",
-        ];
-        const files = [...paths, "README.md"].map((path, index) => {
+        expect(
+          screen.queryByRole("button", { name: "Choose folder" }),
+        ).toBeNull();
+        const picker = fileInput();
+        const paths = ["orders.yaml", "types.yaml"];
+        const files = paths.map((path, index) => {
           const content = Uint8Array.of(index).buffer;
           const file = new File([content], path.split("/").pop()!);
           return Object.defineProperties(file, {
-            webkitRelativePath: { value: `orders/${path}` },
             arrayBuffer: { value: async () => content },
           });
         });
@@ -391,7 +352,6 @@ describe("AddSpecificationModal", () => {
           paths.map((path, index) => [path, Uint8Array.of(index).buffer]),
         );
       } finally {
-        pickerClick.mockRestore();
         Reflect.deleteProperty(globalThis, "acquireVsCodeApi");
       }
     },
@@ -414,7 +374,7 @@ describe("AddSpecificationModal", () => {
       },
     );
 
-    expect(await screen.findByText("Add Specification")).toBeInTheDocument();
+    expect(await screen.findByText("Add API Version")).toBeInTheDocument();
     fireEvent.change(fileInput(), {
       target: { files: [new File(["a"], "a.yaml")] },
     });
@@ -472,9 +432,7 @@ describe("AddSpecificationModal", () => {
   it("should name a group after the chosen file and import it under an edited name", async () => {
     renderModal("catalog", { groupMode: true });
 
-    expect(
-      await screen.findByText("Add Specification Group"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Add API Group")).toBeInTheDocument();
     fireEvent.change(fileInput(), {
       target: { files: [new File(["{}"], "orders.json")] },
     });
