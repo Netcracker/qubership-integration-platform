@@ -1,0 +1,66 @@
+package fixer
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var shortAnswer = regexp.MustCompile(`(?s)^/agent answer([ \t]+|\r?\n)(.+)$`)
+var numberedAnswer = regexp.MustCompile(`(?s)^([1-9][0-9]*)[ \t\r\n]+(.+)$`)
+
+func bindShortAnswer(event *Event, body string, state *State) *Event {
+	match := shortAnswer.FindStringSubmatch(body)
+	if state == nil || match == nil {
+		return nil
+	}
+	text := strings.TrimSpace(match[2])
+	if text == "" || strings.HasPrefix(text, state.TaskID+"/") {
+		return nil
+	}
+	event.Type, event.Answer = "answer", text
+	open := openQuestions(state)
+	idx := -1
+	if numbered := numberedAnswer.FindStringSubmatch(text); numbered != nil && !strings.Contains(match[1], "\n") {
+		n, err := strconv.Atoi(numbered[1])
+		if err == nil && n <= len(state.Decisions) {
+			idx = n - 1
+		}
+		event.Answer = strings.TrimSpace(numbered[2])
+	} else if len(open) == 1 {
+		idx = open[0]
+	}
+	if idx >= 0 {
+		d := state.Decisions[idx]
+		event.QuestionID, event.QuestionVersion, event.ContractVersion = d.ID, d.Version, d.ContractVersion
+	}
+	event.shortAnswer = true
+	return event
+}
+
+func answerCommand(state *State, index int) string {
+	if len(openQuestions(state)) > 1 {
+		return fmt.Sprintf("/agent answer %d <answer>", index+1)
+	}
+	return "/agent answer <answer>"
+}
+
+func answerAfterState(comment, updated string) bool {
+	answer, err := time.Parse(time.RFC3339Nano, comment)
+	state, stateErr := time.Parse(time.RFC3339Nano, updated)
+	return err == nil && stateErr == nil && answer.After(state)
+}
+
+func questionPreview(q Decision) string {
+	text, _ := operatorQuestion(q.Question)
+	if text == "" {
+		text, _, _ = strings.Cut(q.Question, "\n")
+	}
+	r := []rune(text)
+	if len(r) > 250 {
+		text = string(r[:250]) + "…"
+	}
+	return formatHostedReport(text)
+}

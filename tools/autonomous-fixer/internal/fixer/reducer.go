@@ -116,6 +116,8 @@ func (s *State) executionRun(execution Execution) *RunIdentity {
 	return nil
 }
 
+const actorNotAllowed = "Actor is not allowed."
+
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
 	reject := func(reason string) (Result, error) { return Result{previous, "ignored", reason}, nil }
 	if previous != nil {
@@ -154,7 +156,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		return reject("Event already handled.")
 	}
 	if contains(humanEvents, event.Type) && !Allowed(context.AllowedActors, event.Actor) {
-		return reject("Actor is not allowed.")
+		return reject(actorNotAllowed)
 	}
 	if contains(callbackEvents, event.Type) && !context.TrustedWorkflow {
 		return reject("Workflow provenance is not trusted.")

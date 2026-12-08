@@ -53,13 +53,13 @@ func operatorQuestion(report string) (question, details string) {
 }
 
 func (a *GitHubAdapter) hostedReportBody(effect Effect) (body, marker string, err error) {
-	for _, decision := range a.state.Decisions {
+	for i, decision := range a.state.Decisions {
 		if decision.ID != effect.Payload.DecisionID || decision.HostedResult == nil {
 			continue
 		}
 		report := decision.HostedResult
 		marker = fmt.Sprintf("<!-- qip-agent-result:v1 %d %d %d -->", a.Task.IssueNumber, report.Run.RunID, report.Run.RunAttempt)
-		answer := fmt.Sprintf("Answer with `/agent answer %s %d %d <answer>`. Your answer can start on the next line.", decision.ID, decision.Version, decision.ContractVersion)
+		answer := "Answer with `" + answerCommand(a.state, i) + "`. Your answer can start on the next line."
 		lines := []string{"## Agent needs input", ""}
 		question, details := operatorQuestion(decision.Question)
 		if question != "" {
@@ -184,4 +184,36 @@ func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *S
 	}
 	body := fmt.Sprintf("@%s, in reply to [your status request](#issuecomment-%d): %s\n\n%s", event.Actor, event.Source.ID, status, marker)
 	return a.Client.CreateIssueComment(ctx, a.Task.IssueNumber, a.Store.authors.Writer(), body, nil)
+}
+
+func (a *GitHubAdapter) replyToAnswer(ctx context.Context, event Event, result Result) error {
+	marker := fmt.Sprintf("<!-- qip-agent-answer:v1 %d -->", event.Source.ID)
+	if existing, err := a.findAgentComment(ctx, nil, marker); err != nil || existing != nil {
+		return err
+	}
+	message := answerReply(event, result)
+	body := fmt.Sprintf("@%s, in reply to [your answer](#issuecomment-%d): %s\n\n%s", event.Actor, event.Source.ID, message, marker)
+	return a.Client.CreateIssueComment(ctx, a.Task.IssueNumber, a.Store.authors.Writer(), body, nil)
+}
+
+func answerReply(event Event, result Result) string {
+	for i, d := range result.State.Decisions {
+		if d.Answer != nil && d.Answer.Source == EventKey(event) {
+			return fmt.Sprintf("Answer recorded for question %d: %s", i+1, questionPreview(d))
+		}
+	}
+	open := openQuestions(result.State)
+	if len(open) == 0 {
+		return "There are no open questions. Your answer did not start another run."
+	}
+	message := result.Reason
+	if event.shortAnswer && event.Reason != "" {
+		message = event.Reason
+	} else if event.QuestionID == "" && len(open) > 1 {
+		message = "Please choose which question to answer."
+	}
+	for _, i := range open {
+		message += fmt.Sprintf("\n\nQuestion %d: %s\n\nReply with `%s`.", i+1, questionPreview(result.State.Decisions[i]), answerCommand(result.State, i))
+	}
+	return message
 }

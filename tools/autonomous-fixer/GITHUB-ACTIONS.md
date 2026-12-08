@@ -36,7 +36,7 @@ The worker prepares its checkpoint on the runner that consumes it.
 
 Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
-When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with its versioned `/agent answer` command.
+When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
@@ -58,7 +58,7 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 
 1. Open a narrowly scoped issue in the repository. If `AGENT_PRE_READY_ON_OPEN` is set to `true`, this starts **QIP issue triage**. You can also record your assessment and run the workflow manually. Use its English summary as advice before assigning work. See [Pre-ready issue advice](JEV-ENGINEERING.md#pre-ready-issue-advice).
 2. Add `ready-for-agent` as an allowed operator. Follow the controller's issue comment to **QIP agent work**. Compare the registered worker run and attempt, base commit, issue text, and any captured attachments.
-3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The proposed changes and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
+3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The proposed changes and evidence are available for human review. If the author needs a decision, answer the open question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
 4. With automatic publication enabled, the publisher opens the PR ready for review. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
 
 Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.

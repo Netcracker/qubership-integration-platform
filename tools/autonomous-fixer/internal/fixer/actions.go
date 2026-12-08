@@ -308,6 +308,10 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 		}
 	}
 	event := DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID)
+	if event != nil && event.shortAnswer && !answerAfterState(eventTime, s.adapter.Store.canonicalUpdated) {
+		event.QuestionID = ""
+		event.Reason = "The task state changed before this answer could be matched to a question."
+	}
 	if s.state == nil && s.cfg.Mode == "hosted" && event != nil && (event.Type == "fix" || event.Type == "label-added") {
 		cutoff, err := time.Parse(time.RFC3339Nano, eventTime)
 		if err != nil {
@@ -529,6 +533,9 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 				return output, fmt.Errorf("issue is not open")
 			}
 			result, err = controller.Handle(ctx, *event)
+			if event.Type == "answer" && err == nil && result.State != nil && result.Disposition != "recovery-required" && result.Reason != actorNotAllowed {
+				err = session.adapter.replyToAnswer(ctx, *event, result)
+			}
 			if event.Type == "status" {
 				output.Result = &result
 				if err == nil && result.Disposition == "status" {

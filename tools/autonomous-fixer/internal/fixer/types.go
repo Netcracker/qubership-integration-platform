@@ -177,6 +177,7 @@ type Event struct {
 	Manifest          *Manifest          `json:"manifest,omitempty"`
 	HostedCandidate   *HostedCandidate   `json:"hostedCandidate,omitempty"`
 	HostedIssueResult *HostedIssueResult `json:"hostedIssueResult,omitempty"`
+	shortAnswer       bool
 	admissionTime     time.Time
 }
 type TransitionContext struct {
