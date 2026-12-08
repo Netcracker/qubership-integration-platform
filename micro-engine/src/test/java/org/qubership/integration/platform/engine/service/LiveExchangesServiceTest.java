@@ -33,8 +33,8 @@ import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTer
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.rest.v1.dto.LiveExchangeDTO;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
@@ -94,7 +94,7 @@ class LiveExchangesServiceTest {
         when(chainInfo.getId()).thenReturn("chain-1");
         when(deploymentInfo.getChain()).thenReturn(chainInfo);
 
-        ChainRuntimeProperties runtimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(runtimeProperties.calculateSessionLevel(exchange)).thenReturn(null);
         when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
 
@@ -150,7 +150,7 @@ class LiveExchangesServiceTest {
         when(chainInfo.getId()).thenReturn("chain-1");
         when(deploymentInfo.getChain()).thenReturn(chainInfo);
 
-        ChainRuntimeProperties runtimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         when(runtimeProperties.calculateSessionLevel(exchange)).thenReturn(null);
         when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
 

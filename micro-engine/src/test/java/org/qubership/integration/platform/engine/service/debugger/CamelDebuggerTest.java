@@ -22,16 +22,16 @@ import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTim
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
-import org.qubership.integration.platform.engine.metadata.MaskedFields;
 import org.qubership.integration.platform.engine.metadata.SnapshotInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -111,7 +111,7 @@ class CamelDebuggerTest {
     private JsonSessionStepCoordinator jsonSessionStepCoordinator;
 
     private CamelDebugger debugger;
-    private ChainRuntimeProperties runtimeProperties;
+    private ChainRuntimeConfiguration runtimeProperties;
     private Payload payload;
 
     @BeforeEach
@@ -120,7 +120,7 @@ class CamelDebuggerTest {
         lenient().when(sessionsKafkaInstance.isAmbiguous()).thenReturn(false);
         lenient().when(sessionsKafkaInstance.stream()).thenReturn(Stream.empty());
 
-        runtimeProperties = mock(ChainRuntimeProperties.class);
+        runtimeProperties = mock(ChainRuntimeConfiguration.class);
         payload = mock(Payload.class);
         lenient().when(payload.getBody()).thenReturn("body");
         lenient().when(payload.getHeaders()).thenReturn(java.util.Collections.emptyMap());
@@ -180,7 +180,6 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             Processor processor = mock(Processor.class);
             NamedNode definition = mock(NamedNode.class);
@@ -193,6 +192,7 @@ class CamelDebuggerTest {
     @Test
     void onEventExchangeCreatedShouldInitializeSession() {
         Exchange exchange = createExchange();
+        when(runtimeProperties.getMaskedFields()).thenReturn(Set.of(new MaskedField("customerToken")));
         Session session = mock(Session.class);
         when(session.getId()).thenReturn(SESSION_ID);
         when(session.getStarted()).thenReturn(java.time.LocalDateTime.now().toString());
@@ -207,13 +207,13 @@ class CamelDebuggerTest {
                     .snapshot(SnapshotInfo.builder().id("snap-1").name("snap").build())
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
             metadataMock.when(() -> MetadataUtil.getElementsInfo(any(Exchange.class))).thenReturn(Stream.empty());
 
             ExchangeCreatedEvent event = mock(ExchangeCreatedEvent.class);
             debugger.onEvent(exchange, event);
 
             assertNotNull(exchange.getProperty(Properties.SESSION_ID));
+            assertEquals(Set.of("customerToken"), exchange.getProperty(Properties.MASKED_FIELDS_PROPERTY));
             verify(sessionsService).startSession(any(), anyString(), any(), anyString());
         }
     }
@@ -315,7 +315,6 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             debugger.beforeProcess(exchange, processor, definition);
 
@@ -343,7 +342,6 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             debugger.beforeProcess(exchange, processor, definition);
 
@@ -883,7 +881,6 @@ class CamelDebuggerTest {
                     .snapshot(SnapshotInfo.builder().id("snap-1").name("snap").build())
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
             metadataMock.when(() -> MetadataUtil.getElementsInfo(any(Exchange.class))).thenReturn(Stream.empty());
 
             ExchangeCreatedEvent event = mock(ExchangeCreatedEvent.class);

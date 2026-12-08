@@ -15,6 +15,7 @@ import org.qubership.integration.platform.engine.routes.entrypoint.execution.Sna
 import org.qubership.integration.platform.engine.service.CheckpointSessionService;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.kafkareporting.SessionsKafkaReportingService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
@@ -170,7 +171,7 @@ class HttpDeadlineSnapshotFixtureProvider implements SnapshotFixtureProvider {
             VariablesService variables = container.select(VariablesService.class).get();
             CamelExchangeContextPropagation propagation = container.select(CamelExchangeContextPropagation.class).get();
             ObjectMapper objectMapper = ObjectMappers.getObjectMapper();
-            ChainRuntimePropertiesService properties = new ChainRuntimePropertiesService();
+            ChainRuntimePropertiesService properties = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
             PayloadExtractor payload = new PayloadExtractor(new MaskingService(objectMapper), objectMapper, properties, propagation);
             SessionsService sessions = new SessionsService(payload, mock(OpenSearchWriter.class), engineInfo, properties);
             JsonSessionStepCoordinator coordinator = new JsonSessionStepCoordinator(sessions, payload, engineInfo, properties);

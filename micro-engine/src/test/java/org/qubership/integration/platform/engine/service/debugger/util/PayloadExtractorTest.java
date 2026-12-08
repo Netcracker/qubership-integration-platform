@@ -33,9 +33,9 @@ import org.mockito.Mockito;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeContextPropagation;
 import org.qubership.integration.platform.engine.errorhandling.LoggingMaskingException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
@@ -62,7 +62,7 @@ class PayloadExtractorTest {
 
     private ChainRuntimePropertiesService runtimeService(Exchange exchange, boolean maskingEnabled) {
         ChainRuntimePropertiesService service = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeProperties props = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration props = ChainRuntimeConfiguration.builder()
                 .maskingEnabled(maskingEnabled)
                 .build();
         when(service.getRuntimeProperties(exchange)).thenReturn(props);

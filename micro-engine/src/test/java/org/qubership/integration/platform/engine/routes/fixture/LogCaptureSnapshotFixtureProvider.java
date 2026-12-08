@@ -6,12 +6,13 @@ import org.apache.camel.language.simple.SimpleLanguage;
 import org.apache.camel.model.ModelCamelContext;
 import org.apache.camel.model.RouteDefinition;
 import org.qubership.integration.platform.engine.camel.processors.LogRecordProcessor;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.BusinessIds;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureDefinition;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureLogExpectation;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
 import org.slf4j.MDC;
@@ -103,10 +104,10 @@ class LogCaptureSnapshotFixtureProvider implements SnapshotFixtureProvider {
         public void configure(CamelContext camelContext, List<RouteDefinition> routes) {
             camelContext.getGlobalOptions().put(JacksonConstants.ENABLE_TYPE_CONVERTER, Boolean.TRUE.toString());
             SimpleLanguage simpleLanguage = (SimpleLanguage) camelContext.resolveLanguage("simple");
-            ChainRuntimePropertiesService propertiesService = new ChainRuntimePropertiesService();
+            ChainRuntimePropertiesService propertiesService = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
             propertiesService.updateRuntimeProperties(Map.of(
                     DEFAULT_CONSUL_SETTING_KEY,
-                    ChainRuntimeProperties.builder().logLoggingLevel(LogLoggingLevel.WARN).build()
+                    ChainRuntimeConfiguration.builder().logLoggingLevel(LogLoggingLevel.WARN).build()
             ));
             SnapshotFixtureRouteScope.bind(camelContext, routes, deploymentId + ':' + fixtureId, Map.of(
                     LOG_RECORD_PROCESSOR_BEAN_NAME, new LogRecordProcessor(

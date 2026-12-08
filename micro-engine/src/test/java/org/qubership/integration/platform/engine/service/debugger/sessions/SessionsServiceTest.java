@@ -18,7 +18,6 @@ import org.qubership.integration.platform.engine.metadata.SnapshotInfo;
 import org.qubership.integration.platform.engine.metadata.WireTapInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
@@ -26,6 +25,7 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.engine.DomainType;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -503,7 +503,7 @@ class SessionsServiceTest {
     }
 
     // -----------------------------------------------------------------------
-    // Merged from engine - adapted to micro (ChainRuntimeProperties, Payload, etc)
+    // Merged from engine - adapted to micro (ChainRuntimeConfiguration, Payload, etc)
     // -----------------------------------------------------------------------
 
     @Test
@@ -813,7 +813,7 @@ class SessionsServiceTest {
 
         Exchange exchange = exchange();
         exchange.getMessage().setHeader(Headers.EXTERNAL_SESSION_CIP_ID, EXTERNAL_SESSION_ID);
-        ChainRuntimeProperties props = runtimeProperties(SessionsLoggingLevel.DEBUG);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionsLoggingLevel.DEBUG);
         props.setSessionLogDetails(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
 
@@ -841,7 +841,7 @@ class SessionsServiceTest {
         SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimePropertiesService, instance);
 
         Exchange exchange = exchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionsLoggingLevel.OFF);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionsLoggingLevel.OFF);
         props.setSessionLogDetails(SessionLogDetails.OFF);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
 
@@ -870,7 +870,7 @@ class SessionsServiceTest {
         SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimePropertiesService, instance);
 
         Exchange exchange = exchange();
-        ChainRuntimeProperties props = runtimeProperties(details == SessionLogDetails.OFF ? SessionsLoggingLevel.OFF : SessionsLoggingLevel.DEBUG);
+        ChainRuntimeConfiguration props = runtimeProperties(details == SessionLogDetails.OFF ? SessionsLoggingLevel.OFF : SessionsLoggingLevel.DEBUG);
         props.setSessionLogDetails(details);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
 
@@ -1118,8 +1118,8 @@ class SessionsServiceTest {
                 .build();
     }
 
-    private ChainRuntimeProperties runtimeProperties(SessionsLoggingLevel sessionsLoggingLevel) {
-        return ChainRuntimeProperties.builder()
+    private ChainRuntimeConfiguration runtimeProperties(SessionsLoggingLevel sessionsLoggingLevel) {
+        return ChainRuntimeConfiguration.builder()
                 .sessionsLoggingLevel(sessionsLoggingLevel)
                 .build();
     }

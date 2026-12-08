@@ -17,8 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomEndpoint;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -224,7 +224,7 @@ class GraphQLSessionLoggingProcessorTest {
         camelContext.setDebugger(camelDebugger);
         exchange.setProperty(CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED, sessionShouldBeLogged);
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(logLevel)
                 .sessionsLoggingLevel(sessionLevel)
                 .logPayload(logPayload)
