@@ -540,7 +540,8 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 		if state.PRAttempted || state.BranchWrite != branchObserved {
 			return fmt.Errorf("documentation PR creation is unresolved for branch %s", state.Branch)
 		}
-		body := agentsignature.Strip(candidate.Report.Documentation.PRBody) + fmt.Sprintf("\n\nRelated #%d\n\n%s", p.plan.IssueNumber, marker(p.plan))
+		lines, _ := relatedIssueLines(agentsignature.Strip(candidate.Report.Documentation.PRBody), p.plan.IssueNumber)
+		body := strings.TrimRight(strings.Join(lines, "\n"), " \t\r\n") + fmt.Sprintf("\n\nRelated #%d\n\n%s", p.plan.IssueNumber, marker(p.plan))
 		if state.RunSignature != "" {
 			body += "\n\n" + state.RunSignature
 		}

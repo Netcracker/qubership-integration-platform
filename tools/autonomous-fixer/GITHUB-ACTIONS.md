@@ -20,10 +20,12 @@ Install the workflows, controller, product source, and agent skills on the repos
 | `QIP_AGENT_REVIEW_EFFORT` (default) | `xhigh` |
 | `AGENT_USE_ORG_BOT` | Set to `true` to publish from the organization account. |
 | `AGENT_ORG_BOT_LOGIN` | GitHub login that owns `GH_ACCESS_TOKEN`, for example `NetcrackerCLPLCI` in QIP. Required in organization account mode. The fixer skips commands, issue events and submitted reviews from this login before allocating a runner. |
+| `AGENT_DOCS_PROJECT_NUMBER` | Optional. Project number under the repository owner. Defaults to `12`. Engineering and documentation use the same board. |
 | `AGENT_AUTO_PUBLISH` | Set to `true` to publish a verified candidate automatically. Leave unset for manual publication of the selected worker run and attempt. |
 
 | Repository secret | Where it is used |
 | --- | --- |
+| `AGENT_DOCS_GITHUB_TOKEN` | Optional for engineering. Grant write access to the selected project to move existing issue cards on admission and PR publication. Without it, engineering runs skip board updates. |
 | `OPENROUTER_API_KEY` | Model calls in the worker. A dedicated key lets you track its usage and revoke it independently. |
 | `AGENT_PUBLICATION_TOKEN` | Required for trusted engineering jobs when `AGENT_USE_ORG_BOT` is unset or disabled. Grant Variables read, Contents and Pull requests write, and Issues read on this repository. The publisher creates a branch and PR and reads the issue to confirm eligibility. |
 
@@ -34,9 +36,9 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
-Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task.
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. If GitHub confirms the run later, the fixer adds the worker link to the same reply.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
-When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with its versioned `/agent answer` command.
+When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
@@ -50,20 +52,22 @@ If the fork token cannot read the required Maven packages for the first issue, c
 
 The inference process uses a loopback relay for its configured models. The real key is kept out of OpenCode's config and ordinary tool environment. Tools still have shell, Docker and Kubernetes access on that runner. The relay does not isolate secrets from a process controlling the host. The credential for publishing the PR belongs to a different job.
 
+When `AGENT_DOCS_GITHUB_TOKEN` is configured, hosted worker admission moves an existing issue card from **Backlog** to **In progress**. Confirmed PR publication moves it from **In progress** to **In review**. Both use the project selected by `AGENT_DOCS_PROJECT_NUMBER` (default `12`). Other card statuses are preserved. A worker waiting for operator input records the question in the issue. If a board update fails, the Actions log reports a warning and the engineering task continues.
+
 ## First issue
 
 Start with one issue and check disk use, the preparation log, billed OpenRouter usage, and the PR before assigning more. During rollout, verify repository permissions, concurrency, callback delivery, artifact provenance, cancellation, and recovery after an interrupted job.
 
 1. Open a narrowly scoped issue in the repository. If `AGENT_PRE_READY_ON_OPEN` is set to `true`, this starts **QIP issue triage**. You can also record your assessment and run the workflow manually. Use its English summary as advice before assigning work. See [Pre-ready issue advice](JEV-ENGINEERING.md#pre-ready-issue-advice).
 2. Add `ready-for-agent` as an allowed operator. Follow the controller's issue comment to **QIP agent work**. Compare the registered worker run and attempt, base commit, issue text, and any captured attachments.
-3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The proposed changes and evidence are available for human review. If the author needs a decision, answer the versioned question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
+3. Inspect the worker's preparation and author result. An `author-reported-fixed` outcome means the author reports that the checks and reviews completed. The proposed changes and evidence are available for human review. If the author needs a decision, answer the open question in the issue. A new execution starts with the recorded answer. Use `/agent stop` to stop work.
 4. With automatic publication enabled, the publisher opens the PR ready for review. For manual publication, dispatch **QIP agent publish** with the issue number and exact candidate run and attempt. Inspect the changed files, evidence and ordinary PR CI before merging.
 
 Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.
 
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
-If OpenCode exits successfully after an author response without a valid final outcome, the worker continues once in the same session and checkout.
+The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
 The worker reports a blocked run if OpenCode cannot confirm the original session or the resumed response still has no valid outcome.
 The report preserves the author responses and describes why the worker stopped.
 
@@ -80,7 +84,7 @@ If a failed worker left changes within the admitted scope, download `agent-hoste
 The recovery step logs the count of changed paths excluded by the scope policy.
 The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
-The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the response ends with `Outcome: fixed`.
+The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the author submitted `fixed`.
 
 The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 

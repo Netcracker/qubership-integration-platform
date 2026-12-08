@@ -137,8 +137,7 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 				return errors.Join(e, p.saveState(ctx, state))
 			}
 		}
-		query := `mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}`
-		requestErr := p.client.projectGraphQL(ctx, query, map[string]any{"project": p.plan.Project.ID, "item": p.plan.Project.ItemID, "field": p.plan.Project.StatusFieldID, "option": p.plan.Project.DoneOptionID}, nil)
+		requestErr := p.client.updateProjectStatus(ctx, p.plan.Project.ID, p.plan.Project.ItemID, p.plan.Project.StatusFieldID, p.plan.Project.DoneOptionID)
 		current, e = p.revalidate(ctx, mergeSHA)
 		if current.ProjectStatus != p.plan.Project.DoneOptionID && fixer.GitHubWriteRejected(requestErr) {
 			state.ProjectDoneAttempted = false

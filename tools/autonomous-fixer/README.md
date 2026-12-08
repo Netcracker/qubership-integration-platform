@@ -91,7 +91,15 @@ Follow the [GitHub Actions setup](GITHUB-ACTIONS.md#repository-setup) before ena
 
 For feedback on an existing engineering PR, see [Request changes in the same PR](GITHUB-ACTIONS.md#request-changes-in-the-same-pr).
 
-An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <question-id> <question-version> <contract-version> <answer>`. Keep the command and its three identifiers on the first line. The answer can start on that line or the next and can span several paragraphs. The agent replies to each `/agent status` comment with the task phase and a worker run link when available. The canonical state comment lists open questions and their answer syntax.
+An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <answer>`.
+With one open question, write your answer on the command line or start it on the next line.
+With several open questions, use the number shown beside the question, for example `/agent answer 2 Keep the existing behavior.` Numbers stay with their questions. To start the answer itself with a number, put the text on the next line.
+The agent acknowledges the question it answered. A numbered answer stays valid when another question is answered, as long as its own question version is still open. If the agent cannot match an answer, its reply shows what needs your input.
+After resolving a technical blocker, post `/agent retry`. Use `/agent answer` for questions about the product.
+Commands copied from older comments with a question ID and two versions still work.
+The agent replies to `/agent fix` and `/agent retry` in the issue. The reply links to the worker run once GitHub confirms it, or explains why the command could not start work.
+The agent replies to each `/agent status` comment with the task phase and a worker run link when available.
+The canonical state comment lists open questions and their answer syntax.
 
 Only newly created comments execute commands. Editing a comment does not issue another command. The event decoder checks the actor and source identity; workflow trust comes from GitHub reads rather than a callback's own claim. The contract records a SHA-256 digest of the issue title and body. The worker reads both from GitHub and checks the digest before using the text. Requirements edits update the contract version. Their receipt identity includes the requirements body hash so distinct edits within one timestamp remain distinct.
 

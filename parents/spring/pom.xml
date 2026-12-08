@@ -70,11 +70,11 @@
     <groovy-apache-bom.version>4.0.30</groovy-apache-bom.version>
     <!-- The engine and the micro-engine run the stubs this version generates; keep it no newer than the grpc they run. -->
     <grpc.version>1.75.0</grpc.version>
-    <handlebars.version>4.3.1</handlebars.version>
+    <handlebars.version>4.5.2</handlebars.version>
     <hypersistence-utils-hibernate.version>3.7.4</hypersistence-utils-hibernate.version>
-    <jackson.version>2.19.4</jackson.version>
+    <jackson-bom.version>2.21.4</jackson-bom.version>
     <jakarta.ws.rs-api.version>4.0.0</jakarta.ws.rs-api.version>
-    <jandex.version>3.4.0</jandex.version>
+    <jandex.version>3.5.3</jandex.version>
     <jose4j.version>0.9.6</jose4j.version>
     <json-filter.version>4.0.1</json-filter.version>
     <json.version>20231013</json.version>
@@ -93,20 +93,30 @@
     <reflections.version>0.10.2</reflections.version>
     <snappy-java.version>1.1.10.9</snappy-java.version>
     <soa-model-core.version>1.6.4</soa-model-core.version>
-    <spring-ai.version>1.1.3</spring-ai.version>
+    <spring-ai.version>1.1.6</spring-ai.version>
     <spring-cloud.version>2025.0.1</spring-cloud.version>
+    <spring-security-web.version>6.5.11</spring-security-web.version>
     <springdoc.version>2.8.15</springdoc.version>
     <swagger-core.version>2.2.43</swagger-core.version>
     <swagger-parser.version>2.1.38</swagger-parser.version>
     <wire.version>4.9.7</wire.version>
     <woden-core.version>1.0M10</woden-core.version>
 
+    <!--  Overridden due to vulnerabilities  -->
+    <tomcat-embed.version>10.1.60</tomcat-embed.version>
+    <bouncycastle.version>1.86</bouncycastle.version>
+    <httpclient5.version>5.6.4</httpclient5.version>
+    <httpcore5.version>5.4.3</httpcore5.version>
+    <tools-jackson-core.version>3.1.7</tools-jackson-core.version>
+    <zstd-jni.version>1.5.7-4</zstd-jni.version>
+    <commons-codec.version>1.23.0</commons-codec.version>
+
     <!-- Cloud-Core -->
     <blue-green.version>1.3.2</blue-green.version>
-    <consul-config-provider.version>6.2.2</consul-config-provider.version>
+    <consul-config-provider.version>6.3.3</consul-config-provider.version>
     <dbaas-client-bom.version>8.4.3</dbaas-client-bom.version>
     <dbaas-resttemplate.version>8.4.3</dbaas-resttemplate.version>
-    <maas-client-bom.version>11.1.3</maas-client-bom.version>
+    <maas-client-bom.version>11.2.7</maas-client-bom.version>
     <maas-kafka-declarative-client.version>6.2.1</maas-kafka-declarative-client.version>
     <security-core-utils.version>3.1.8</security-core-utils.version>
 
@@ -187,6 +197,11 @@
 
       <!-- Third party dependencies -->
       <dependency>
+        <groupId>org.springframework.security</groupId>
+        <artifactId>spring-security-web</artifactId>
+        <version>${spring-security-web.version}</version>
+      </dependency>
+      <dependency>
         <groupId>io.kubernetes</groupId>
         <artifactId>client-java</artifactId>
         <version>${kubernetes-client-java.version}</version>
@@ -249,6 +264,49 @@
         <groupId>net.logstash.logback</groupId>
         <artifactId>logstash-logback-encoder</artifactId>
         <version>${logstash-logback-encoder.version}</version>
+      </dependency>
+
+      <!--  Overridden due to vulnerabilities  -->
+
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-core</artifactId>
+        <version>${tomcat-embed.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-el</artifactId>
+        <version>${tomcat-embed.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.tomcat.embed</groupId>
+        <artifactId>tomcat-embed-websocket</artifactId>
+        <version>${tomcat-embed.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcprov-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcpkix-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>tools.jackson.core</groupId>
+        <artifactId>jackson-core</artifactId>
+        <version>${tools-jackson-core.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>tools.jackson.core</groupId>
+        <artifactId>jackson-databind</artifactId>
+        <version>${tools-jackson-core.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.github.luben</groupId>
+        <artifactId>zstd-jni</artifactId>
+        <version>${zstd-jni.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

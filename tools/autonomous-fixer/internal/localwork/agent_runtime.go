@@ -23,6 +23,10 @@ import (
 )
 
 func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest) (workcycle.AgentAuthorResult, error) {
+	return d.author(ctx, input, nil)
+}
+
+func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest, submission *hostedSubmission) (workcycle.AgentAuthorResult, error) {
 	var result workcycle.AgentAuthorResult
 	if err := d.validateAgentContext(input.Request); err != nil {
 		return result, err
@@ -55,7 +59,7 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	var prompt string
 	switch {
 	case d.Config.Hosted && d.Config.Workflow == "fix-issue" && d.authorSessionID != "":
-		prompt = nativeAuthorContinuationPrompt(evidence)
+		prompt = nativeAuthorContinuationPrompt
 	case d.Config.Workflow == "fix-issue":
 		prompt = d.nativeAuthorPrompt(evidence)
 	case d.authorSessionID != "":
@@ -63,14 +67,38 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	default:
 		prompt = agentAuthorPrompt(input, evidence, d.base, d.Config.TaskDirectory, d.Config.ProductCheckBinary, delegation)
 	}
-	if d.Config.Hosted {
-		prompt += hostedReviewInstructions(d.reviewRefreshSocket)
-	}
 	if err = writeJSON(filepath.Join(dir, "invocation.json"), input); err != nil {
 		return result, err
 	}
+	var stop func()
+	if submission != nil {
+		socket, closeSocket, err := startAuthorHelper(ctx, submission.accept)
+		if err != nil {
+			return result, err
+		}
+		stop = closeSocket
+		if d.authorSessionID == "" {
+			prompt += hostedReviewInstructions(d.reviewRefreshSocket)
+		}
+		prompt += hostedSubmissionInstructions(socket)
+	}
 	priorSession := d.authorSessionID
+	priorArchive := d.authorArchive
 	text, err := d.runAgent(ctx, "author", dir, home, prompt, d.Config.Profile, priorSession, false, nil)
+	if stop != nil {
+		stop()
+		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
+			err = nil
+		}
+		if submission.Outcome != "" {
+			receipt := map[string]string{"outcome": submission.Outcome}
+			if priorSession != "" && priorArchive != "" {
+				receipt["evidence_step"] = filepath.Base(priorArchive)
+			}
+			saveErr := writeJSON(filepath.Join(dir, "submitted-result.json"), receipt)
+			err = errors.Join(err, saveErr)
+		}
+	}
 	result.Text = text
 	if err != nil {
 		return result, err
@@ -421,8 +449,14 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		text = sanitizeDiagnostic(text)
 	}
 	archiveErr = errors.Join(archiveErr, os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(text), 0600))
-	if runErr != nil || archiveErr != nil || parseErr != nil || finalErr != nil || sessionErr != nil {
-		return text, errors.Join(runErr, archiveErr, parseErr, finalErr, sessionErr)
+	if err := errors.Join(runErr, archiveErr, parseErr, sessionErr); err != nil {
+		return text, errors.Join(err, finalErr)
+	}
+	if finalErr != nil {
+		if events.HasError || events.MalformedLines != 0 || len(events.UnknownTypes) != 0 {
+			return text, fmt.Errorf("invalid runtime event stream: %w", finalErr)
+		}
+		return text, finalErr
 	}
 	if !events.CompletionValid {
 		return text, fmt.Errorf("runtime did not produce a complete response")

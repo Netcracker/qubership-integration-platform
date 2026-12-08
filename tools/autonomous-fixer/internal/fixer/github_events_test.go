@@ -38,6 +38,23 @@ func TestDecodeGitHubCommands(t *testing.T) {
 		t.Fatal("accepted mismatched sender")
 	}
 }
+func TestAnswerTextWithNumbers(t *testing.T) {
+	user := GitHubUser{ID: 8, Login: "alice", Type: "User"}
+	s := &State{TaskID: "qip-42", Decisions: []Decision{{ID: "qip-42/execution/1/checkpoint/1", Status: "open", Version: 1, ContractVersion: 1}}}
+	for _, tc := range []struct{ body, want string }{
+		{"/agent answer Use 1 2 and 3", "Use 1 2 and 3"},
+		{"/agent answer  \r\n2 engines should be supported.", "2 engines should be supported."},
+		{"/agent answer 1\nUse both.", "Use both."},
+		{"/agent answer qip-42/execution/1/checkpoint/1 1 1 Keep 2 engines.", "Keep 2 engines."},
+	} {
+		p := GitHubPayload{Action: "created", Repository: Repository{FullName: "o/r"}, Issue: Issue{Number: 42}, Sender: user, Comment: Comment{ID: 2, User: user, Body: tc.body}}
+		e := DecodeGitHubEvent("issue_comment", p, "o/r", s, 0)
+		if e == nil || e.QuestionID != s.Decisions[0].ID || e.Answer != tc.want {
+			t.Errorf("%q: got %+v", tc.body, e)
+		}
+	}
+}
+
 func TestWorkerRunBinding(t *testing.T) {
 	name := WorkRunName(3, "exec/one", 2, 4)
 	identity, err := ParseWorkRunName(name)

@@ -26,7 +26,7 @@
     <generated-resources>target/generated-sources/resources</generated-resources>
 
     <context-propagation.version>8.0.12</context-propagation.version>
-    <netty-bom.version>4.1.110.Final</netty-bom.version>
+    <netty-bom.version>4.1.135.Final</netty-bom.version>
   </properties>
 
   <dependencyManagement>
