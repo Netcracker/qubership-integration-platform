@@ -109,6 +109,7 @@
     <httpcore5.version>5.4.3</httpcore5.version>
     <tools-jackson-core.version>3.1.4</tools-jackson-core.version>
     <zstd-jni.version>1.5.7-4</zstd-jni.version>
+    <commons-codec.version>1.23.0</commons-codec.version>
 
     <!-- Cloud-Core -->
     <blue-green.version>1.3.2</blue-green.version>
