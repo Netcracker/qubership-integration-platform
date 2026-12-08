@@ -257,6 +257,7 @@ and sub-chains selected as the handler for duplicate idempotency keys on the "Id
 **`⛔ Not available via the VS Code extension`**
 
 To deploy desired chains, mark them via checkboxes (use checkbox in table heading if you need to select all/filtered chains) and click ![send](img/send.svg).
+To deploy chains in a folder, select its checkbox. The UI loads the folder contents and selects chains that match the current search and filters, including chains in nested folders, without requiring you to expand it. The **Deploy selected chains** button becomes available after loading finishes if at least one chain matches.
 If no chains are selected, clicking the button deploys all available chains.
 In both cases, a pop-up opens requesting additional data:
 
