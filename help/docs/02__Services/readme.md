@@ -120,8 +120,7 @@ OpenAPI and AsyncAPI use `info.version` when it is present, taking precedence ov
 example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
 
 WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`.
-For an unversioned filename, the catalog assigns the next automatic version in the group. VS Code assigns the next
-version for a ZIP upload and uses `1.0.0` for individual files.
+For an unversioned filename, both the catalog and VS Code assign the next automatic version in the group.
 
 ### Uploading API definitions as a ZIP
 

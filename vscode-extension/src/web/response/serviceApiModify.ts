@@ -1,5 +1,6 @@
 import type {
   ContextSystem,
+  EntityLabel,
   Environment,
   EnvironmentRequest,
   EnvironmentSourceType,
@@ -31,7 +32,7 @@ import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
 
 function applyCommonServiceMetadata(
   service: any,
-  serviceRequest: { name?: string; description?: string; labels?: any[] },
+  serviceRequest: { name?: string; description?: string; labels?: EntityLabel[] },
 ): void {
   if (!service.content) {
     service.content = {};
