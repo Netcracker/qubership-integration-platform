@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -40,6 +41,7 @@ public class SystemEnvironmentsGenerator {
             }
             ServiceEnvironment serviceEnvironment = new ServiceEnvironment();
             serviceEnvironment.setSystemId(system.getId());
+            serviceEnvironment.setProperties(new HashMap<>());
             serviceEnvironment.setNotActivated(true);
             result.add(serviceEnvironment);
         }

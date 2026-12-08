@@ -153,6 +153,25 @@ public class EnvironmentPropertiesHelperTest {
         assertThat(actual, equalTo(StringUtils.EMPTY));
     }
 
+    @DisplayName("Extracting async environment properties stored as an empty object")
+    @Test
+    public void emptyObjectAsyncPropertiesJsonTest() throws JsonProcessingException {
+        String environmentJson = """
+                   {
+                      "id": "9c8c1b26-63b6-4f6d-91f9-371d743965f0",
+                      "systemId": "8b3663ff-7dc5-45d1-afd4-0de909ffdc65",
+                      "properties": {}
+                   }
+                """;
+        Element testData = ElementBuilder.createNew()
+            .serviceEnvironment(objectMapper.readValue(environmentJson, ServiceEnvironmentImpl.class))
+            .build();
+
+        String actual = String.valueOf(helper.asyncPropertiesJson(testData));
+
+        assertThat(actual, equalTo("{}"));
+    }
+
     @DisplayName("Extracting async properties from null environment")
     @Test
     public void nullAsyncEnvironmentPropertiesJsonTest() {

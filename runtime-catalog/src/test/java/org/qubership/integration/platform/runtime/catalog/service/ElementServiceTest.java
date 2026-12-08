@@ -16,31 +16,46 @@
 
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mapstruct.factory.Mappers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.library.components.LibraryElementsService;
+import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ContainerChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.SwimlaneChainElement;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ElementRepository;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.mapping.ServiceEnvironmentMapper;
 import org.qubership.integration.platform.verification.properties.verifiers.MandatoryPropertyVerificationHelper;
 import org.springframework.data.auditing.AuditingHandler;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ElementServiceTest {
+
+    private static final String SYSTEM_ID = "sys-1";
+    private static final String GROUP_ID_PROPERTY = "groupId";
 
     @Mock
     private ElementRepository elementRepository;
@@ -58,6 +73,8 @@ class ElementServiceTest {
     private OrderedElementService orderedElementService;
     @Mock
     private SystemEnvironmentsGenerator systemEnvironmentsGenerator;
+    @Mock
+    private SystemService systemService;
     @Mock
     private SystemBaseService systemBaseService;
     @Mock
@@ -95,5 +112,39 @@ class ElementServiceTest {
 
         verify(elementRepository, times(2)).actualizeCollectionStateWOUpdates(eq(Collections.emptyList()), eq(Collections.emptyList()));
         verify(elementRepository, times(2)).actualizeCollectionStateOnlyUpdates(eq(Collections.emptyList()), eq(Collections.emptyList()));
+    }
+
+    @DisplayName("mergeElementsBySystemIdWithEnvironments should copy groupId when the environment has no properties")
+    @Test
+    void mergeElementsBySystemIdWithEnvironmentsShouldHandleEnvironmentWithoutProperties() {
+        IntegrationSystem system = IntegrationSystem.builder()
+                .id(SYSTEM_ID)
+                .integrationSystemType(IntegrationSystemType.INTERNAL)
+                .build();
+        system.getEnvironments().add(Environment.builder()
+                .id("env-1")
+                .properties(null)
+                .system(system)
+                .build());
+        when(systemService.getByIdOrNull(SYSTEM_ID)).thenReturn(system);
+
+        SystemEnvironmentsGenerator generator = new SystemEnvironmentsGenerator(
+                systemService, mapperWithObjectMapper());
+
+        ChainElement element = new ChainElement();
+        element.setProperties(new HashMap<>(Map.of(GROUP_ID_PROPERTY, "group-1")));
+        HashMap<String, List<ChainElement>> elementsBySystemId = new HashMap<>();
+        elementsBySystemId.put(SYSTEM_ID, List.of(element));
+
+        elementService.mergeElementsBySystemIdWithEnvironments(
+                elementsBySystemId, generator.generateSystemEnvironments(Set.of(SYSTEM_ID)));
+
+        assertThat(element.getEnvironment().getProperties()).containsEntry(GROUP_ID_PROPERTY, "group-1");
+    }
+
+    private static ServiceEnvironmentMapper mapperWithObjectMapper() {
+        ServiceEnvironmentMapper mapper = Mappers.getMapper(ServiceEnvironmentMapper.class);
+        ReflectionTestUtils.setField(mapper, "objectMapper", new ObjectMapper());
+        return mapper;
     }
 }

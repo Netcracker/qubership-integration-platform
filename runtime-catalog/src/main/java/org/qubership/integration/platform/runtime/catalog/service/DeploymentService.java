@@ -55,6 +55,7 @@ import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment.bulk.BulkDeploymentStatus;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.event.GenericMessageType;
 import org.qubership.integration.platform.runtime.catalog.service.deployment.DeploymentBuilderService;
+import org.qubership.integration.platform.runtime.catalog.service.deployment.SnapshotEnvironmentProperties;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 import org.qubership.integration.platform.runtime.catalog.util.*;
 import org.qubership.integration.platform.util.TriggerUtils;
@@ -223,11 +224,25 @@ public class DeploymentService {
 
         transactionHandler.runInNewTransaction(() -> {
             checkTriggers(deployment.getDomain(), snapshot.getId(), chain.getId(), excludeDeployments);
+            verifySnapshotEnvironmentProperties(chain, snapshot);
             prepareDeployment(deployment, snapshot, chain);
             savedDeployment.set(deploymentRepository.save(deployment));
             logDeploymentAction(savedDeployment.get(), chain.getId(), chain.getName(), LogOperation.CREATE);
         });
         return savedDeployment.get();
+    }
+
+    private void verifySnapshotEnvironmentProperties(Chain chain, Snapshot snapshot) {
+        List<String> staleElements = SnapshotEnvironmentProperties.findBrokerElementsWithoutProperties(
+                snapshot.getElements());
+        if (!staleElements.isEmpty()) {
+            throw new DeploymentProcessingException(String.format(
+                    "Chain '%s' (%s), snapshot '%s' (%s): broker elements %s use an environment without properties, "
+                            + "so the snapshot XML has no broker connection settings. Create a new snapshot "
+                            + "(CREATE_NEW) to build it from the current environment properties.",
+                    chain.getName(), chain.getId(), snapshot.getName(), snapshot.getId(),
+                    String.join(", ", staleElements)));
+        }
     }
 
     public Map<String, Snapshot> provideSnapshots(

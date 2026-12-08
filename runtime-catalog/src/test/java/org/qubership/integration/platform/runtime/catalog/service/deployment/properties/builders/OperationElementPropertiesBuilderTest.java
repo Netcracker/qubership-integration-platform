@@ -21,27 +21,27 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.chain.model.Element;
+import org.qubership.integration.platform.chain.model.EnvironmentSourceType;
 import org.qubership.integration.platform.chain.model.ServiceEnvironment;
 import org.qubership.integration.platform.library.constants.CamelNames;
 import org.qubership.integration.platform.library.constants.CamelOptions;
-import org.qubership.integration.platform.runtime.catalog.exception.exceptions.DeploymentProcessingException;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
  * Covers {@link OperationElementPropertiesBuilder}: which element types it handles, the empty result
- * without an environment, the gRPC path, delegation to the Kafka connection builder, and the missing
- * environment-properties failure.
+ * without an environment, the gRPC path, delegation to the Kafka connection builder, and the empty
+ * defaults for an environment without properties.
  */
 @ExtendWith(MockitoExtension.class)
 class OperationElementPropertiesBuilderTest {
@@ -86,10 +86,7 @@ class OperationElementPropertiesBuilderTest {
 
     @Test
     void buildForKafkaDelegatesToTheKafkaConnectionBuilderAndEnrichesWithMaas() {
-        Element element = mock(Element.class);
-        Map<String, Object> properties = new HashMap<>();
-        properties.put(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
-        when(element.getProperties()).thenReturn(properties);
+        Element element = elementWithProtocol(CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
         ServiceEnvironment environment = mock(ServiceEnvironment.class);
         when(environment.getProperties()).thenReturn(Map.of(CamelOptions.SECURITY_PROTOCOL, "SASL_SSL"));
         when(environment.getAddress()).thenReturn("broker:9092");
@@ -108,18 +105,47 @@ class OperationElementPropertiesBuilderTest {
     }
 
     @Test
-    void buildForKafkaFailsWhenTheEnvironmentHasNoProperties() {
-        Element element = mock(Element.class);
-        Map<String, Object> properties = new HashMap<>();
-        properties.put(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
-        when(element.getProperties()).thenReturn(properties);
+    void buildForKafkaBuildsFromEmptyDefaultsWhenTheEnvironmentHasNoProperties() {
+        Element element = elementWithProtocol(CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
         ServiceEnvironment environment = mock(ServiceEnvironment.class);
         when(environment.getProperties()).thenReturn(null);
+        when(environment.getAddress()).thenReturn("broker:9092");
+        when(environment.getSourceType()).thenReturn(EnvironmentSourceType.MAAS_BY_CLASSIFIER);
         when(element.getEnvironment()).thenReturn(Optional.of(environment));
+        when(kafkaElementPropertiesBuilder.buildKafkaConnectionProperties(any(), any(), any(), any(), any(), any()))
+                .thenReturn(new HashMap<>());
 
-        OperationElementPropertiesBuilder builder = builder();
-        assertThatThrownBy(() -> builder.build(element))
-                .isInstanceOf(DeploymentProcessingException.class);
+        Map<String, String> result = builder().build(element);
+
+        assertThat(result).containsEntry(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA);
+        verify(kafkaElementPropertiesBuilder).buildKafkaConnectionProperties(
+                isNull(), eq("broker:9092"), isNull(), isNull(), isNull(), eq("MAAS_BY_CLASSIFIER"));
+    }
+
+    @Test
+    void buildForAmqpBuildsFromEmptyDefaultsWhenTheEnvironmentHasNoProperties() {
+        Element element = elementWithProtocol(CamelNames.OPERATION_PROTOCOL_TYPE_AMQP);
+        ServiceEnvironment environment = mock(ServiceEnvironment.class);
+        when(environment.getProperties()).thenReturn(null);
+        when(environment.getAddress()).thenReturn("amqp://rabbit:5672");
+        when(environment.getSourceType()).thenReturn(EnvironmentSourceType.MANUAL);
+        when(element.getEnvironment()).thenReturn(Optional.of(environment));
+        when(rabbitMqElementPropertiesBuilder.buildAmqpConnectionProperties(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(new HashMap<>());
+
+        Map<String, String> result = builder().build(element);
+
+        assertThat(result).containsEntry(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_AMQP);
+        verify(rabbitMqElementPropertiesBuilder).buildAmqpConnectionProperties(
+                isNull(), eq("amqp://rabbit:5672"), isNull(), isNull(), isNull(), isNull(), eq("MANUAL"), isNull());
+    }
+
+    private Element elementWithProtocol(String protocol) {
+        Element element = mock(Element.class);
+        Map<String, Object> properties = new HashMap<>();
+        properties.put(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, protocol);
+        when(element.getProperties()).thenReturn(properties);
+        return element;
     }
 
     private Element elementOfType(String type) {

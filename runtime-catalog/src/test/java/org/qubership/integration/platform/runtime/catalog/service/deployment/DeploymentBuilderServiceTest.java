@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment;
 import org.qubership.integration.platform.io.writers.camel.xml.CompositeTriggerHelper;
 import org.qubership.integration.platform.library.components.LibraryElementsService;
 import org.qubership.integration.platform.library.constants.CamelNames;
@@ -39,6 +40,7 @@ import org.qubership.integration.platform.runtime.catalog.service.deployment.pro
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 
 import java.sql.Timestamp;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +57,8 @@ import static org.mockito.Mockito.when;
  * Covers the two public assemblers of {@link DeploymentBuilderService}: the stop list, which only
  * carries the deployment info through, and the update list, which resolves the chain and snapshot,
  * fills the deployment info, collects masked fields, builds element properties, and substitutes the
- * deployment-id and domain placeholders in the snapshot XML.
+ * deployment-id and domain placeholders in the snapshot XML. A deployment whose snapshot has broker
+ * elements with an environment without properties is left out of the update.
  */
 @ExtendWith(MockitoExtension.class)
 class DeploymentBuilderServiceTest {
@@ -141,6 +144,107 @@ class DeploymentBuilderServiceTest {
 
         assertThat(info.getContainsSchedulerElements()).isTrue();
         assertThat(info.getContainsCheckpointElements()).isFalse();
+    }
+
+    @Test
+    void buildDeploymentsUpdateSkipsBrokerElementWithoutEnvironmentProperties() {
+        Deployment deployment = brokerDeploymentFixture("dep-1", "chain-1", "snap-1",
+                CamelNames.SERVICE_CALL_COMPONENT, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA, null);
+
+        assertThat(service.buildDeploymentsUpdate(List.of(deployment))).isEmpty();
+    }
+
+    @Test
+    void buildDeploymentsUpdateSkipsAmqpBrokerElementWithoutEnvironmentProperties() {
+        Deployment deployment = brokerDeploymentFixture("dep-1", "chain-1", "snap-1",
+                CamelNames.ASYNC_API_TRIGGER_COMPONENT, CamelNames.OPERATION_PROTOCOL_TYPE_AMQP, null);
+
+        assertThat(service.buildDeploymentsUpdate(List.of(deployment))).isEmpty();
+    }
+
+    @Test
+    void buildDeploymentsUpdateBuildsAnElementWithNonBrokerProtocolWithoutEnvironmentProperties() {
+        Deployment deployment = brokerDeploymentFixture("dep-1", "chain-1", "snap-1",
+                CamelNames.SERVICE_CALL_COMPONENT, "http", null);
+        stubLookups();
+        ElementPropertiesBuilder builder = mock(ElementPropertiesBuilder.class);
+        when(builder.build(any()))
+                .thenReturn(Map.of(ConfigurationPropertiesConstants.ELEMENT_TYPE, CamelNames.SERVICE_CALL_COMPONENT));
+        when(elementPropertiesBuilderFactory.getElementPropertiesBuilder(any())).thenReturn(builder);
+
+        assertThat(service.buildDeploymentsUpdate(List.of(deployment))).hasSize(1);
+    }
+
+    @Test
+    void buildDeploymentsUpdateBuildsHealthyDeploymentsAlongsideASkippedOne() {
+        Deployment healthy = deploymentFixture(Map.of(ConfigurationPropertiesConstants.ELEMENT_TYPE, CamelNames.CHECKPOINT));
+        Deployment stale = brokerDeploymentFixture("dep-stale", "chain-stale", "snap-stale",
+                CamelNames.SERVICE_CALL_COMPONENT, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA, null);
+        stubLookups();
+
+        List<DeploymentUpdate> result = service.buildDeploymentsUpdate(List.of(stale, healthy));
+
+        assertThat(result).extracting(update -> update.getDeploymentInfo().getDeploymentId())
+                .containsExactly("dep-1");
+    }
+
+    @Test
+    void buildDeploymentsUpdateAcceptsBrokerElementWithEmptyEnvironmentProperties() {
+        Deployment deployment = brokerDeploymentFixture("dep-1", "chain-1", "snap-1",
+                CamelNames.SERVICE_CALL_COMPONENT, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA, Map.of());
+        stubLookups();
+        ElementPropertiesBuilder builder = mock(ElementPropertiesBuilder.class);
+        when(builder.build(any()))
+                .thenReturn(Map.of(ConfigurationPropertiesConstants.ELEMENT_TYPE, CamelNames.SERVICE_CALL_COMPONENT));
+        when(elementPropertiesBuilderFactory.getElementPropertiesBuilder(any())).thenReturn(builder);
+
+        DeploymentUpdate update = service.buildDeploymentsUpdate(List.of(deployment)).get(0);
+
+        assertThat(update.getConfiguration().getProperties()).hasSize(1);
+    }
+
+    private Deployment brokerDeploymentFixture(
+            String deploymentId,
+            String chainId,
+            String snapshotId,
+            String elementType,
+            String protocol,
+            Map<String, Object> environmentProperties
+    ) {
+        ServiceEnvironment environment = new ServiceEnvironment();
+        environment.setProperties(environmentProperties);
+
+        ChainElement element = ChainElement.builder()
+                .type(elementType)
+                .name("Send Task Error")
+                .environment(environment)
+                .properties(new LinkedHashMap<>(Map.of(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, protocol)))
+                .build();
+        element.setId("elem-1");
+
+        Snapshot snapshot = Snapshot.builder()
+                .xmlDefinition("")
+                .elements(new LinkedList<>(List.of(element)))
+                .build();
+        snapshot.setId(snapshotId);
+        snapshot.setName("snap-name");
+
+        Chain chain = Chain.builder().build();
+        chain.setId(chainId);
+        chain.setName("chain-name");
+        chain.setMaskedFields(Set.of());
+
+        Deployment deployment = new Deployment();
+        deployment.setId(deploymentId);
+        deployment.setChain(chain);
+        deployment.setSnapshot(snapshot);
+        deployment.setDomain("MyDomain");
+        deployment.setCreatedWhen(new Timestamp(1000L));
+        deployment.setDeploymentRoutes(List.of());
+
+        when(chainFinderService.findById(chainId)).thenReturn(chain);
+        when(snapshotService.findById(snapshotId)).thenReturn(snapshot);
+        return deployment;
     }
 
     private Deployment deploymentFixture(Map<String, String> elementProperties) {
