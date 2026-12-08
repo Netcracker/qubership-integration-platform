@@ -19,20 +19,33 @@ jobs:
   linkChecker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - name: "Checkout code"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Link Checker
-        id: lychee
-        uses: lycheeverse/lychee-action@a8c4c7cb88f0c7386610c35eb25108e448569cb0 # v2.7.0
+      - name: "Restore lychee cache"
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: restore-cache
         with:
-          # conventionalcommits.org sits behind a bot-protected CDN that
-          # intermittently TCP-resets CI runners (no HTTP status, so --accept
-          # can't catch it). The link is stable and well-known — exclude it like
-          # iana.org rather than flake the check on every PR.
-          # Exclude the coverage matrix until all referenced scenario files are committed.
-          args: --root-dir ${{ github.workspace }} --verbose --no-progress --exclude-loopback --exclude 'iana\.org' --exclude 'conventionalcommits\.org' --exclude-path '^micro-engine/SNAPSHOT-COVERAGE\.md$' './**/*.md' --accept 100..=103,200..=299,429
+          path: .lycheecache
+          key: cache-lychee-${{ github.sha }}
+          restore-keys: cache-lychee-
+
+      - name: "Link Checker"
+        id: lychee
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          # conventionalcommits.org intermittently resets connections from CI runners.
+          args: >-
+            --root-dir ${{ github.workspace }}
+            --exclude 'iana\.org' --exclude 'conventionalcommits\.org'
+            './**/*.md' --verbose --no-progress
+            --retry-wait-time 30 --max-retries 5
+            --accept 100..=103,200..=299,429
+            --exclude-all-private --max-concurrency 4
+            --cache --cache-exclude-status '429, 500..599' --max-cache-age 1d
+            --remap 'https://github\.com/([^/]+)/([^/]+)/blob/(.+) https://raw.githubusercontent.com/$1/$2/$3'
           format: markdown
           fail: true
