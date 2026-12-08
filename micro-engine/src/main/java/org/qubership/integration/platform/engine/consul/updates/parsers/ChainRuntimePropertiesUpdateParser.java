@@ -7,20 +7,21 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.tuple.Pair;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
-import org.qubership.integration.platform.engine.service.debugger.RuntimePropertiesException;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static java.util.Objects.isNull;
+import static java.util.Objects.nonNull;
 
 @Slf4j
 @ApplicationScoped
-public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValue>, Map<String, ChainRuntimeProperties>> {
+public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValue>, Map<String, ChainRuntimeConfiguration>> {
     @ConfigProperty(name = "consul.keys.runtime-configurations")
     String keyRuntimeConfigurations;
 
@@ -29,36 +30,29 @@ public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValu
     ObjectMapper objectMapper;
 
     @Override
-    public Map<String, ChainRuntimeProperties> apply(List<KeyValue> entries) {
-        Map<String, ChainRuntimeProperties> result = new HashMap<>();
-        boolean failed = false;
+    public Map<String, ChainRuntimeConfiguration> apply(List<KeyValue> entries) {
+        return entries.stream()
+            .map(this::processKeyValue)
+            .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
+            .collect(Collectors.toMap(Pair::getKey, Pair::getValue));
+    }
 
-        for (KeyValue kv : entries) {
-            String chainId = parseChainId(kv.getKey());
-            if (isNull(chainId)) {
-                throw new RuntimePropertiesException(
-                        "Failed to parse response, invalid 'key' field: "
-                                + kv.getKey());
-            }
-
-            try {
-                ChainRuntimeProperties properties = objectMapper.readValue(
-                        kv.getValue(), ChainRuntimeProperties.class);
-                result.put(chainId, properties);
-            } catch (Exception e) {
-                log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}",
-                        chainId, e.getMessage());
-                failed = true;
-            }
+    private Pair<String, ChainRuntimeConfiguration> processKeyValue(KeyValue kv) {
+        String chainId = parseChainId(kv.getKey());
+        if (isNull(chainId)) {
+            log.warn("Skip unknown KV (key={}) during parse chains runtime config: ", kv.getKey());
+            return Pair.of(null, null);
         }
 
-        if (failed) {
-            throw new RuntimePropertiesException(
-                    "Failed to deserialize consul response"
-                            + " for one or more chains");
+        try {
+            ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(
+                kv.getValue(), ChainRuntimeConfiguration.class);
+            return Pair.of(chainId, chainRuntimeConfiguration);
+        } catch (Exception e) {
+            log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}",
+                chainId, e.getMessage());
+            return Pair.of(chainId, null);
         }
-
-        return result;
     }
 
     private String parseChainId(String k) {

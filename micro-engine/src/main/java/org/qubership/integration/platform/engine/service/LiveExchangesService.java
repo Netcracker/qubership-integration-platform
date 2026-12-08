@@ -26,8 +26,8 @@ import org.apache.camel.spi.InflightRepository;
 import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTerminatedException;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.rest.v1.dto.LiveExchangeDTO;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.util.ExchangeUtil;
@@ -59,7 +59,7 @@ public class LiveExchangesService {
         for (InflightRepository.InflightExchange exchangeHolder : exchangeHolders) {
             Exchange exchange = exchangeHolder.getExchange();
             DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
-            ChainRuntimeProperties properties = propertiesService.getRuntimeProperties(exchange);
+            ChainRuntimeConfiguration properties = propertiesService.getRuntimeProperties(exchange);
             result.add(LiveExchangeDTO.builder()
                     .exchangeId(exchange.getExchangeId())
                     .deploymentId(deploymentInfo.getId())

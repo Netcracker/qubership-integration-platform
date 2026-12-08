@@ -25,8 +25,8 @@ import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
@@ -73,7 +73,7 @@ public class HttpTriggerFinishProcessor implements Processor {
             Exchange exchange,
             Exception exception
     ) {
-        ChainRuntimeProperties runtimeProperties = propertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = propertiesService.getRuntimeProperties(exchange);
         if (!runtimeProperties.getLogLoggingLevel().isInfoLevel()
                 && exception == null) {
             return; // Log only if it is info level OR session is failed

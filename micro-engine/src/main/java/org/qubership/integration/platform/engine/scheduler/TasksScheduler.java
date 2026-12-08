@@ -24,7 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.qubership.integration.platform.engine.consul.KVNotFoundException;
 import org.qubership.integration.platform.engine.consul.updates.UpdateGetterHelper;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.service.CheckpointSessionService;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.contextstorage.ContextStorageService;
@@ -43,7 +43,7 @@ public class TasksScheduler {
 
     @Inject
     @Named("chainRuntimePropertiesUpdateGetter")
-    UpdateGetterHelper<Map<String, ChainRuntimeProperties>> chainRuntimePropertiesUpdateGetter;
+    UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> chainRuntimePropertiesUpdateGetter;
 
     @Inject
     ChainRuntimePropertiesService chainRuntimePropertiesService;
@@ -107,6 +107,7 @@ public class TasksScheduler {
             chainRuntimePropertiesUpdateGetter.checkForUpdates(
                     chainRuntimePropertiesService::updateRuntimeProperties);
         } catch (KVNotFoundException e) {
+            chainRuntimePropertiesService.updateRuntimeProperties(Map.of());
             log.debug("Chain runtime properties KV is empty. {}", e.getMessage());
         } catch (Exception e) {
             log.error("Failed to get chain runtime properties from consul", e);

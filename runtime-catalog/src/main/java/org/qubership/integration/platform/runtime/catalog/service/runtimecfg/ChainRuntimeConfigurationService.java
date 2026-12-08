@@ -179,7 +179,7 @@ public class ChainRuntimeConfigurationService {
     private Pair<String, VersionedValue<ChainRuntimeConfiguration>> processKeyResponse(KeyResponse keyResponse) {
         String chainId = parseChainId(keyResponse);
         if (isNull(chainId)) {
-            log.debug("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
+            log.warn("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
             return Pair.of(null, null);
         }
         String value = keyResponse.getDecodedValue();

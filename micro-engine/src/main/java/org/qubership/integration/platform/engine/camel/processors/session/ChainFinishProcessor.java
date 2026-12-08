@@ -28,9 +28,9 @@ import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCo
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.SdsService;
@@ -137,7 +137,7 @@ public class ChainFinishProcessor implements Processor {
     private void finishLastThread(Exchange exchange, String sessionId,
             Map<Long, ExecutionStatus> threadsStatuses, ChainInfo chainInfo) {
         CamelDebugger camelDebugger = ((CamelDebugger) exchange.getContext().getDebugger());
-        ChainRuntimeProperties runtimeProperties = propertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = propertiesService.getRuntimeProperties(exchange);
 
         ExecutionStatus executionStatus = aggregateExecutionStatus(threadsStatuses);
 
@@ -191,7 +191,7 @@ public class ChainFinishProcessor implements Processor {
     }
 
     private void handleExchangeLogging(Exchange exchange,
-            ChainRuntimeProperties runtimeProperties, ExecutionStatus executionStatus, long duration) {
+            ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus, long duration) {
         org.qubership.integration.platform.engine.model.logging.SessionLogDetails details = runtimeProperties.getSessionLogDetails();
         if (details == null) {
             details = org.qubership.integration.platform.engine.model.logging.SessionLogDetails.OFF;
@@ -203,7 +203,7 @@ public class ChainFinishProcessor implements Processor {
     }
 
     private void handleDptEvents(Exchange exchange, String sessionId,
-            ChainRuntimeProperties runtimeProperties, ExecutionStatus executionStatus) {
+            ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus) {
         if (runtimeProperties.isDptEventsEnabled() && sessionsKafkaReportingService.isPresent()) {
             try {
                 String parentSessionId = exchange.getProperty(

@@ -27,12 +27,12 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.metadata.*;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.engine.DomainType;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.model.opensearch.ExceptionInfo;
@@ -99,7 +99,7 @@ public class SessionsService {
         DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
         ChainInfo chainInfo = deploymentInfo.getChain();
         SnapshotInfo snapshotInfo = deploymentInfo.getSnapshot();
-        ChainRuntimeProperties runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
         SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
         Session session = Session.builder()
             .id(sessionId)

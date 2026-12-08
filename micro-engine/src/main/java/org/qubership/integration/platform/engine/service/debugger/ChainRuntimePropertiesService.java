@@ -17,17 +17,18 @@
 package org.qubership.integration.platform.engine.service.debugger;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.qubership.integration.platform.engine.consul.ConsulConstants;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.model.logging.*;
 
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static java.util.Objects.isNull;
@@ -35,12 +36,32 @@ import static java.util.Objects.isNull;
 @Slf4j
 @ApplicationScoped
 public class ChainRuntimePropertiesService {
-    private final AtomicReference<Map<String, ChainRuntimeProperties>> propertiesMap =
+    private static final ChainRuntimeConfiguration DEFAULT_CHAIN_RUNTIME_CONFIGURATION =
+        ChainRuntimeConfiguration.builder()
+            .sessionsLoggingLevel(SessionsLoggingLevel.OFF)
+            .logLoggingLevel(LogLoggingLevel.ERROR)
+            .logPayload(Set.of(LogPayload.HEADERS, LogPayload.PROPERTIES))
+            .dptEventsEnabled(false)
+            .maskingEnabled(true)
+            .sessionLogDetails(SessionLogDetails.OFF)
+            .maskedFields(Collections.emptySet())
+            .build();
+
+    private final AtomicReference<Map<String, ChainRuntimeConfiguration>> propertiesMap =
         new AtomicReference<>(Collections.emptyMap());
 
-    public ChainRuntimeProperties getRuntimeProperties(final Exchange exchange) {
-        ChainRuntimeProperties runtimeProperties = exchange.getProperty(
-                Properties.CHAIN_RUNTIME_PROPERTIES_PROP, ChainRuntimeProperties.class);
+    private final ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
+
+    @Inject
+    public ChainRuntimePropertiesService(
+        ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner
+    ) {
+        this.chainRuntimeConfigurationCombiner = chainRuntimeConfigurationCombiner;
+    }
+
+    public ChainRuntimeConfiguration getRuntimeProperties(final Exchange exchange) {
+        ChainRuntimeConfiguration runtimeProperties = exchange.getProperty(
+                Properties.CHAIN_RUNTIME_PROPERTIES_PROP, ChainRuntimeConfiguration.class);
 
         if (isNull(runtimeProperties)) {
             DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
@@ -52,14 +73,19 @@ public class ChainRuntimePropertiesService {
         return runtimeProperties;
     }
 
-    public ChainRuntimeProperties getActualProperties(final String chainId) {
-        Map<String, ChainRuntimeProperties> propMap = propertiesMap.get();
-        return Optional.ofNullable(propMap.get(chainId))
-                .or(() -> Optional.ofNullable(propMap.get(ConsulConstants.DEFAULT_CONSUL_SETTING_KEY)))
-                .orElse(ChainRuntimeProperties.getDefault());
+    public ChainRuntimeConfiguration getActualProperties(final String chainId) {
+        Map<String, ChainRuntimeConfiguration> propMap = propertiesMap.get();
+        return chainRuntimeConfigurationCombiner.merge(
+            ChainRuntimeConfiguration.builder()
+                .logLoggingLevel(LogLoggingLevel.defaultLevel())
+                .build(),
+            DEFAULT_CHAIN_RUNTIME_CONFIGURATION,
+            propMap.get(ConsulConstants.DEFAULT_CONSUL_SETTING_KEY),
+            propMap.get(chainId)
+        );
     }
 
-    public void updateRuntimeProperties(Map<String, ChainRuntimeProperties> propertiesMap) {
+    public void updateRuntimeProperties(Map<String, ChainRuntimeConfiguration> propertiesMap) {
         this.propertiesMap.set(propertiesMap);
     }
 }
