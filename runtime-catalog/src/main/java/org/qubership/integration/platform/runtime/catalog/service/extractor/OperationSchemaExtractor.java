@@ -308,38 +308,50 @@ public class OperationSchemaExtractor {
             return null;
         }
         List<ParsedOperation> candidates = parsed.candidates(operation.getPath(), operation.getMethod());
-        JsonNode specification = operation.getSpecification();
         OperationProtocol protocol = operation.getSystemModel().protocol();
         if (protocol == OperationProtocol.GRPC) {
             return matchProtobuf(operation, parsed, candidates);
         }
-        if (specification != null && specification.hasNonNull("binding")
-                && protocol == OperationProtocol.SOAP) {
-            return candidates.stream()
-                    .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
-                    .filter(candidate -> candidate.getSpecification() != null
-                            && specification.path("binding").equals(candidate.getSpecification().path("binding"))
-                            && (!specification.hasNonNull("bindingNamespace")
-                                    || specification.path("bindingNamespace").equals(candidate.getSpecification().path("bindingNamespace")))
-                            && (!specification.hasNonNull("protocol")
-                                    || specification.path("protocol").equals(candidate.getSpecification().path("protocol"))))
-                    .findFirst().orElse(null);
+        if (protocol == OperationProtocol.SOAP && hasWsdlBinding(operation.getSpecification())) {
+            return matchSoap(operation, candidates);
         }
         if (candidates.size() == 1) {
             return candidates.getFirst();
         }
         if (candidates.isEmpty() && protocol == OperationProtocol.GRAPHQL) {
-            String path = operation.getPath();
-            String sdl = StringUtils.defaultIfEmpty(savedGraphqlField(operation),
-                    Objects.equals(path, operation.getName()) ? null : path);
-            return parsed.operations().stream()
-                    .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
-                    .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
-                    .filter(candidate -> sdl == null || parsers.get(protocol.getType()) instanceof GraphqlSpecificationParser graphql
-                            && graphql.sameField(sdl, candidate.getPath()))
-                    .findFirst().orElse(null);
+            return matchGraphql(operation, parsed);
         }
         return candidates.stream().filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean hasWsdlBinding(JsonNode specification) {
+        return specification != null && specification.hasNonNull("binding");
+    }
+
+    private static ParsedOperation matchSoap(Operation operation, List<ParsedOperation> candidates) {
+        JsonNode specification = operation.getSpecification();
+        return candidates.stream()
+                .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                .filter(candidate -> candidate.getSpecification() != null
+                        && specification.path("binding").equals(candidate.getSpecification().path("binding"))
+                        && (!specification.hasNonNull("bindingNamespace")
+                                || specification.path("bindingNamespace").equals(candidate.getSpecification().path("bindingNamespace")))
+                        && (!specification.hasNonNull("protocol")
+                                || specification.path("protocol").equals(candidate.getSpecification().path("protocol"))))
+                .findFirst().orElse(null);
+    }
+
+    private ParsedOperation matchGraphql(Operation operation, OperationLookup parsed) {
+        String path = operation.getPath();
+        String sdl = StringUtils.defaultIfEmpty(savedGraphqlField(operation),
+                Objects.equals(path, operation.getName()) ? null : path);
+        GraphqlSpecificationParser graphql = parsers.get(OperationProtocol.GRAPHQL.getType()) instanceof GraphqlSpecificationParser parser
+                ? parser : null;
+        return parsed.operations().stream()
+                .filter(candidate -> StringUtils.equalsIgnoreCase(candidate.getMethod(), operation.getMethod()))
+                .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
+                .filter(candidate -> sdl == null || graphql != null && graphql.sameField(sdl, candidate.getPath()))
                 .findFirst().orElse(null);
     }
 

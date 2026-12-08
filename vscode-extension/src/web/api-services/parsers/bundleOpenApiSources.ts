@@ -17,6 +17,8 @@ const PATH_MAPS = new Set(["paths", "pathItems", "webhooks"]);
 const SCHEMA_MAPS = new Set(["schemas", "definitions", "$defs", "dependentSchemas", "patternProperties", "properties"]);
 const SUBSCHEMAS = new Set<string>(SUBSCHEMA_KEYWORDS);
 
+const supportsReferenceSiblingsVersion = (version: unknown) => /^3\.[12]\./.test(String(version ?? ""));
+
 const WORKSPACE_URL = "https://cip-workspace.invalid/";
 const sourceUrl = (path: string) =>
   new URL(path.split("/").map(encodeURIComponent).join("/"), WORKSPACE_URL).href;
@@ -34,7 +36,7 @@ export function openApiRootPaths(
     const root = parseStructuredContent(files.get(url)!);
     const { pathSources } = readReferencedSources(root, url, files, Boolean(root.swagger), {
       discoverRoot: true,
-      supportsReferenceSiblings: /^3\.[12]\./.test(String(root.openapi ?? "")),
+      supportsReferenceSiblings: supportsReferenceSiblingsVersion(root.openapi),
     });
     return [path, { version: root.info?.version, pathSources }] as const;
   }));
@@ -54,7 +56,7 @@ export async function bundleOpenApiSources(
   documents: SourceDocument[],
   operation?: OpenApiOperationLocation,
 ): Promise<OpenApiData> {
-  const supportsReferenceSiblings = String(spec.openapi ?? "").startsWith("3.1");
+  const supportsReferenceSiblings = supportsReferenceSiblingsVersion(spec.openapi);
   const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
   const rootUrl = sourceUrl(rootPath);
   const swagger = Boolean(spec.swagger);

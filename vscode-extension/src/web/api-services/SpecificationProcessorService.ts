@@ -44,12 +44,13 @@ export class SpecificationProcessorService {
     systemId?: string,
     contentCache?: Map<string, Promise<string>>,
     resolveApiId = (_version: string, candidate: string) => candidate,
-    archiveVersionFallback?: string,
+    options?: { archiveUpload?: boolean; nextAutomaticVersion?: () => string },
   ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]> }> {
     const cache = contentCache ?? new Map<string, Promise<string>>();
     const warnings: string[] = [];
     const sourcesByApi = new Map<string, File[]>();
-    const archiveUpload = archiveVersionFallback !== undefined;
+    const archiveUpload = options?.archiveUpload ?? false;
+    const versionFallback = options?.nextAutomaticVersion;
     const protoFiles = files.filter((file) => this.isProtoFile(file));
     const protoImports = protoFiles.length > 1
       ? await this.groupProtoSources(protoFiles, cache, archiveUpload)
@@ -112,7 +113,7 @@ export class SpecificationProcessorService {
         cache,
         warnings,
         resolveApiId,
-        archiveVersionFallback,
+        versionFallback,
       );
       if (specification) {
         sourcesByApi.set(specification.id, sources);
@@ -136,7 +137,7 @@ export class SpecificationProcessorService {
     contentCache: Map<string, Promise<string>>,
     warnings: string[],
     resolveApiId: (version: string, candidate: string) => string,
-    versionFallback?: string,
+    versionFallback?: string | (() => string),
   ): Promise<Specification | undefined> {
     const version = await this.extractVersionFromFile(file, contentCache, versionFallback);
     const candidateId = this.buildSpecificationId(systemId, specificationGroup.name, version);
@@ -474,7 +475,11 @@ export class SpecificationProcessorService {
   /**
    * Extract version from file name or content
    */
-  private async extractVersionFromFile(file: File, contentCache?: Map<string, Promise<string>>, fallback = "1.0.0"): Promise<string> {
+  private async extractVersionFromFile(
+    file: File,
+    contentCache?: Map<string, Promise<string>>,
+    fallback: string | (() => string) = "1.0.0",
+  ): Promise<string> {
     const content = await this.getFileContentWithCache(file, contentCache);
     const parsed = content ? SpecificationTypeDetector.parse(content) : undefined;
     const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "", content);
@@ -482,7 +487,8 @@ export class SpecificationProcessorService {
       return declaredVersion;
     }
     const filename = normalizePath(file.name).split("/").pop() ?? "";
-    return filename.match(/(?:^|\D)(\d+\.\d+\.\d+)/)?.[1] ?? fallback;
+    return filename.match(/(?:^|\D)(\d+\.\d+\.\d+)/)?.[1]
+      ?? (typeof fallback === "function" ? fallback() : fallback);
   }
 
   /**

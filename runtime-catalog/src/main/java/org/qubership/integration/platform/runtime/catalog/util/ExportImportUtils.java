@@ -343,7 +343,7 @@ public class ExportImportUtils {
     private static boolean isResourcePath(Path path) {
         for (int index = 1; index < path.getNameCount() - 1; index++) {
             String folder = path.getName(index).toString();
-            if (folder.equals("resources") || folder.startsWith(SOURCE_YAML_NAME_PREFIX)) {
+            if (folder.equals(RESOURCES_FOLDER) || folder.startsWith(SOURCE_YAML_NAME_PREFIX)) {
                 return true;
             }
         }

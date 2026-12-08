@@ -19,8 +19,8 @@ trigger it. See [Chains](../../01__Chains/readme.md).
 
 ### Service
 
-An entity holding the integration settings of a real system inside or outside the platform: API specifications,
-environment addresses, properties. There are five types — [External](../../02__Services/1__External/readme.md),
+An entity holding the integration settings of a real system inside or outside the platform: API groups and versions,
+environment addresses, and properties. There are five types — [External](../../02__Services/1__External/readme.md),
 [Inner Cloud](../../02__Services/2__Inner_Cloud/readme.md),
 [Implemented](../../02__Services/3__Implemented/readme.md),
 [Context](../../02__Services/4__Context/readme.md), and [MCP](../../02__Services/5__MCP/readme.md) — described in
@@ -34,16 +34,16 @@ environment addresses, properties. There are five types — [External](../../02_
   data.
 - **MCP** — a service exposing chains as tools through the Model Context Protocol.
 
-### API Specification
+### API Group
 
-A standardized description of the operations a service exposes. Specifications belong to a service, carry a status
-(**New**, **In Use**, or **Deprecated**), and are uploaded manually or added by service discovery. Not available for
-Context and MCP services. See [Services](../../02__Services/readme.md).
+A grouping of a service's API versions by business or technical logic, such as one group for customer management and
+another for order management. Not available for Context and MCP services. See [Services](../../02__Services/readme.md).
 
-### API Specification Group
+### API Version
 
-A grouping of a service's specifications by business or technical logic — for example, one group for customer
-management and another for order management. Not available for Context and MCP services. See
+A versioned description of the operations a service exposes, stored alongside its specification source files. API
+versions belong to an [API Group](#api-group), carry a status (**New**, **In Use**, or **Deprecated**), and are
+uploaded manually or added by service discovery. Not available for Context and MCP services. See
 [Services](../../02__Services/readme.md).
 
 ### Checkpoint

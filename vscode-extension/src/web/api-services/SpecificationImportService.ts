@@ -202,7 +202,10 @@ export class SpecificationImportService {
           params.systemId,
           contentCache,
           resolveApiId,
-          files.some((file) => ProtocolDetectorService.isZip(file)) ? nextAutomaticVersion : undefined,
+          {
+            archiveUpload: files.some((file) => ProtocolDetectorService.isZip(file)),
+            nextAutomaticVersion,
+          },
         );
 
       const created: Uri[] = [];

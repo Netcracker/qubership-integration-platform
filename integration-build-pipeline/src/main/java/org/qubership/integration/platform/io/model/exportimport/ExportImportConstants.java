@@ -28,7 +28,8 @@ public class ExportImportConstants {
     public static final String YAML_EXTENSION = "yaml";
     public static final String GROOVY_EXTENSION = "groovy";
     public static final String JSON_EXTENSION = "json";
-    public static final String RESOURCES_FOLDER_PREFIX = "resources" + File.separator;
+    public static final String RESOURCES_FOLDER = "resources";
+    public static final String RESOURCES_FOLDER_PREFIX = RESOURCES_FOLDER + File.separator;
     @Deprecated
     public static final String CHAIN_YAML_NAME_PREFIX = "chain-";
     public static final String CHAIN_YAML_NAME_POSTFIX = ".chain.";

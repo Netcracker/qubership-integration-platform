@@ -29,17 +29,13 @@ import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
 
-export async function updateContextService(
-  serviceFileUri: Uri,
-  serviceId: string,
-  serviceRequest: Partial<ContextSystem>,
-): Promise<ContextSystem> {
-  const service = await fileApi.getContextService(serviceFileUri, serviceId);
-
+function applyCommonServiceMetadata(
+  service: any,
+  serviceRequest: { name?: string; description?: string; labels?: any[] },
+): void {
   if (!service.content) {
     service.content = {};
   }
-
   if (serviceRequest.name !== undefined) {
     service.name = serviceRequest.name;
   }
@@ -49,6 +45,15 @@ export async function updateContextService(
   if (serviceRequest.labels !== undefined && (serviceRequest.labels.length || service.content.labels?.length)) {
     service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
   }
+}
+
+export async function updateContextService(
+  serviceFileUri: Uri,
+  serviceId: string,
+  serviceRequest: Partial<ContextSystem>,
+): Promise<ContextSystem> {
+  const service = await fileApi.getContextService(serviceFileUri, serviceId);
+  applyCommonServiceMetadata(service, serviceRequest);
 
   await fileApi.writeMainService(serviceFileUri, service);
   const updatedService = await getContextService(serviceFileUri, serviceId);
@@ -62,17 +67,7 @@ export async function updateMcpService(
   serviceRequest: Partial<MCPSystem>,
 ): Promise<MCPSystem> {
   const service = await fileApi.getContextService(serviceFileUri, serviceId);
-
-  if (!service.content) {
-    service.content = {};
-  }
-
-  if (serviceRequest.name !== undefined) {
-    service.name = serviceRequest.name;
-  }
-  if (serviceRequest.description !== undefined && serviceRequest.description !== (service.content.description ?? "")) {
-    service.content.description = serviceRequest.description;
-  }
+  applyCommonServiceMetadata(service, serviceRequest);
 
   if (serviceRequest.instructions !== undefined) {
     service.content.instructions = serviceRequest.instructions;
@@ -80,10 +75,6 @@ export async function updateMcpService(
 
   if (serviceRequest.identifier !== undefined) {
     service.content.identifier = serviceRequest.identifier;
-  }
-
-  if (serviceRequest.labels !== undefined && (serviceRequest.labels.length || service.content.labels?.length)) {
-    service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
   }
 
   await fileApi.writeMainService(serviceFileUri, service);
@@ -105,19 +96,7 @@ export async function updateService(
       throw Error("ServiceId mismatch");
     }
 
-    if (!service.content) {
-      service.content = {};
-    }
-
-    if (serviceRequest.name !== undefined) {
-      service.name = serviceRequest.name;
-    }
-    if (serviceRequest.description !== undefined && serviceRequest.description !== (service.content.description ?? "")) {
-      service.content.description = serviceRequest.description;
-    }
-    if (serviceRequest.labels !== undefined && (serviceRequest.labels.length || service.content.labels?.length)) {
-      service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
-    }
+    applyCommonServiceMetadata(service, serviceRequest);
     if (serviceRequest.type !== undefined && serviceRequest.type !== getServiceType(service, serviceFileUri)) {
       validateAllowedSystemProtocol(serviceRequest.type, service.content.protocol);
       if (getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {

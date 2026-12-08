@@ -20,6 +20,7 @@ import org.qubership.integration.platform.chain.model.ImportSpecificationGroup;
 import org.qubership.integration.platform.chain.model.ImportSpecificationSource;
 import org.qubership.integration.platform.chain.model.ImportSystem;
 import org.qubership.integration.platform.chain.model.ImportSystemModel;
+import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
@@ -102,8 +103,9 @@ public class ServiceDeserializer {
                             SystemEntitySeam.toPersistenceSpecificationSource(importSource, importSource.getSource());
                     String path = importSource.getFileName();
                     if (path != null && !path.isBlank()) {
-                        specificationSource.setArchiveFilePath(path.startsWith("resources/")
-                                ? path.substring("resources/".length()) : path);
+                        String resourcesPrefix = ExportImportConstants.RESOURCES_FOLDER + "/";
+                        specificationSource.setArchiveFilePath(path.startsWith(resourcesPrefix)
+                                ? path.substring(resourcesPrefix.length()) : path);
                     }
                     systemModel.addProvidedSpecificationSource(specificationSource);
                 }

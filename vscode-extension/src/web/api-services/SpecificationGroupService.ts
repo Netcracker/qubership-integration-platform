@@ -101,7 +101,7 @@ export class SpecificationGroupService {
     systemId: string,
     group: SpecificationGroup,
   ): Promise<{
-    nextAutomaticVersion: string;
+    nextAutomaticVersion: () => string;
     resolveApiId: (version: string, candidateId: string) => string;
     resolveOperationId: (candidateId: string) => string;
   }> {
@@ -142,12 +142,14 @@ export class SpecificationGroupService {
       }
     }
 
-    let sequence = versions.size + 1;
-    while (versions.has(`${sequence}.0.0`)) {
-      sequence++;
-    }
     return {
-      nextAutomaticVersion: `${sequence}.0.0`,
+      nextAutomaticVersion: () => {
+        let sequence = versions.size + 1;
+        while (versions.has(`${sequence}.0.0`)) {
+          sequence++;
+        }
+        return `${sequence}.0.0`;
+      },
       resolveApiId: (version, candidateId) => {
         if (versions.has(version)) {
           throw new Error(

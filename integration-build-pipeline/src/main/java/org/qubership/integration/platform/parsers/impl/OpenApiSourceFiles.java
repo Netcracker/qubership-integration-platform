@@ -109,7 +109,8 @@ final class OpenApiSourceFiles {
         }
         boolean pathsMerged = resolveLocalPathItems(specification);
         boolean swagger = specification.hasNonNull("swagger");
-        boolean supportsReferenceSiblings = specification.path("openapi").asText().startsWith("3.1");
+        String openApiVersion = specification.path("openapi").asText();
+        boolean supportsReferenceSiblings = openApiVersion.startsWith("3.1") || openApiVersion.startsWith("3.2");
         boolean booleanSchemasNormalized = supportsReferenceSiblings && normalizeBooleanSchemas(specification, NodeKind.OBJECT);
         if (!requireReferencedFiles && sources.size() == 1) {
             boolean composed = supportsReferenceSiblings && composeSchemaReferences(documentReferences(specification, swagger));

@@ -139,25 +139,20 @@ public class ServiceSerializer {
             SystemModel model, boolean legacy, Map<String, String> resources, Map<String, String> sourceOwners) {
         ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
         if (!legacy && model.isApi() && model.getSpecificationSources().isEmpty()) {
-            SpecificationGroup group = model.getSpecificationGroup();
-            throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
-                    "Missing API source files", RESTORE_SOURCE);
+            throw formatFailure(model, "Missing API source files", RESTORE_SOURCE);
         }
         if (!legacy && model.protocol() == OperationProtocol.SOAP
                 && hasSources(model)) {
             if (model.getSpecificationSources().stream().filter(SpecificationSource::isMainSource).count() > 1) {
-                SpecificationGroup group = model.getSpecificationGroup();
-                throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
-                        "Cannot identify one WSDL root among multiple main sources", RETRY_IN_LEGACY_FORMAT);
+                throw formatFailure(model, "Cannot identify one WSDL root among multiple main sources", RETRY_IN_LEGACY_FORMAT);
             }
             restoreWsdlBindings(node, model);
         }
         for (SpecificationSource source : model.getSpecificationSources()) {
             if (source.getSource() == null) {
                 if (!legacy) {
-                    SpecificationGroup group = model.getSpecificationGroup();
-                    throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
-                            "Missing source file " + source.getName(), model.isApi() ? RESTORE_SOURCE : RETRY_IN_LEGACY_FORMAT);
+                    throw formatFailure(model, "Missing source file " + source.getName(),
+                            model.isApi() ? RESTORE_SOURCE : RETRY_IN_LEGACY_FORMAT);
                 }
                 continue;
             }
@@ -167,8 +162,7 @@ public class ServiceSerializer {
             String path = sourcePath(ExportImportUtils.getFullSpecificationFileName(source), legacy);
             String previous = resources.putIfAbsent(path, source.getSource());
             if (previous != null && !previous.equals(source.getSource())) {
-                SpecificationGroup group = model.getSpecificationGroup();
-                throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
+                throw formatFailure(model,
                         "API versions " + sourceOwners.get(path) + " and " + model.getId()
                                 + " use different source files at '" + path + "'",
                         "Give the source files distinct paths or export the versions separately.");
@@ -193,9 +187,9 @@ public class ServiceSerializer {
 
     private static void validateLegacySource(SystemModel model, SpecificationSource source) {
         if (XmlSourceEncoding.requiresOriginalEncoding(source.getSource())) {
-            SpecificationGroup group = model.getSpecificationGroup();
-            throw new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(),
-                    "Runtime Catalog 1.8.0 requires UTF-8 for source file " + source.getName(), RETRY_IN_CURRENT_FORMAT);
+            throw formatFailure(model,
+                    "Runtime Catalog 1.8.0 requires UTF-8 for source file " + source.getName(),
+                    RETRY_IN_CURRENT_FORMAT);
         }
     }
 
@@ -362,10 +356,17 @@ public class ServiceSerializer {
         }
     }
 
-    private static ServiceFormatException legacySchemaFailure(SystemModel model, String reason, Throwable cause) {
+    private static ServiceFormatException formatFailure(SystemModel model, String reason, String action) {
+        return formatFailure(model, reason, action, null);
+    }
+
+    private static ServiceFormatException formatFailure(SystemModel model, String reason, String action, Throwable cause) {
         SpecificationGroup group = model.getSpecificationGroup();
-        return new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(), reason,
-                "Restore the API sources and retry.", cause);
+        return new ServiceFormatException(group.getSystem().getId(), group.getId(), model.getId(), reason, action, cause);
+    }
+
+    private static ServiceFormatException legacySchemaFailure(SystemModel model, String reason, Throwable cause) {
+        return formatFailure(model, reason, "Restore the API sources and retry.", cause);
     }
 
     private void setDerivedSchema(ObjectNode operation, String field, Map<String, JsonNode> schema) {
