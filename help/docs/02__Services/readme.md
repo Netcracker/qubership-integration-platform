@@ -111,8 +111,8 @@ Imports accept legacy, current, and mixed service archives in both modes.
 ### API ownership diagnostics in VS Code
 
 VS Code reports diagnostics in **Problems** when an API document has no owning group or appears in more than one
-group's `content.apis` list within the service folder. Each API's top-level `id` must be listed in exactly one group's
-`content.apis` array for the diagnostic to clear.
+group's `content.apis` list within the service folder. To clear the diagnostic, list the top-level `id` of the API in
+exactly one group's `content.apis` array.
 
 ### API version selection
 
