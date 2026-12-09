@@ -27,5 +27,6 @@ public class TemplateChain {
     private String name;
     private String description;
     private TemplateChainDoc doc;
+    private TemplateChainMasking masking;
     private TemplateChainElements elements;
 }
