@@ -10,6 +10,7 @@ import org.quartz.Scheduler;
 import org.quartz.impl.StdSchedulerFactory;
 import org.quartz.impl.matchers.EverythingMatcher;
 import org.quartz.listeners.SchedulerListenerSupport;
+import org.qubership.integration.platform.engine.configuration.quartz.PostgresQuartzScheduler;
 import org.qubership.integration.platform.engine.configuration.quartz.RequestContextActivatingJobListener;
 import org.qubership.integration.platform.engine.service.BlueGreenStateService;
 import org.qubership.integration.platform.engine.service.QuartzSchedulerService;
@@ -29,23 +30,39 @@ public class SchedulerSnapshotDependencies {
     private final List<Throwable> commitFailures = new CopyOnWriteArrayList<>();
     private final ControlledState state = new ControlledState();
     private Scheduler scheduler;
+    private PostgresQuartzScheduler postgres;
     private Handler logHandler;
 
-    public synchronized void initialize(boolean inactive, boolean overlap) throws Exception {
+    public synchronized void initialize(boolean inactive, boolean overlap, boolean useJdbcJobStore) throws Exception {
         if (scheduler != null) {
             return;
         }
         state.current = state(inactive ? "INACTIVE" : "ACTIVE");
+        int workers = overlap ? 2 : 1;
+        if (useJdbcJobStore) {
+            postgres = new PostgresQuartzScheduler();
+            postgres.start();
+            scheduler = postgres.createScheduler(workers);
+        } else {
+            scheduler = createInMemoryScheduler(workers);
+        }
+        observeScheduler();
+    }
+
+    private static Scheduler createInMemoryScheduler(int workers) throws Exception {
         Properties properties = new Properties();
         properties.setProperty("org.quartz.scheduler.instanceName", "snapshot-scheduler-" + UUID.randomUUID());
         properties.setProperty("org.quartz.scheduler.skipUpdateCheck", "true");
         properties.setProperty("org.quartz.scheduler.makeSchedulerThreadDaemon", "true");
-        properties.setProperty("org.quartz.threadPool.threadCount", overlap ? "2" : "1");
+        properties.setProperty("org.quartz.threadPool.threadCount", Integer.toString(workers));
         properties.setProperty("org.quartz.threadPool.class", "org.quartz.simpl.SimpleThreadPool");
         properties.setProperty("org.quartz.threadPool.makeThreadsDaemons", "true");
         properties.setProperty("org.quartz.jobStore.class", "org.quartz.simpl.RAMJobStore");
         properties.setProperty("org.quartz.jobStore.misfireThreshold", "15000");
-        scheduler = new StdSchedulerFactory(properties).getScheduler();
+        return new StdSchedulerFactory(properties).getScheduler();
+    }
+
+    private void observeScheduler() throws Exception {
         scheduler.getListenerManager().addJobListener(new RequestContextActivatingJobListener(), EverythingMatcher.allJobs());
         scheduler.getListenerManager().addSchedulerListener(new SchedulerListenerSupport() {
             @Override
@@ -107,11 +124,21 @@ public class SchedulerSnapshotDependencies {
     }
 
     synchronized void close() throws Exception {
-        if (scheduler != null && !scheduler.isShutdown()) {
-            scheduler.shutdown(true);
-            java.util.logging.Logger.getLogger(QuartzSchedulerService.class.getName()).removeHandler(logHandler);
+        try {
+            if (scheduler != null && !scheduler.isShutdown()) {
+                scheduler.shutdown(true);
+            }
+            assertTrue(scheduler == null || scheduler.isShutdown(), "The fixture-owned Quartz scheduler must terminate.");
+        } finally {
+            if (logHandler != null) {
+                java.util.logging.Logger.getLogger(QuartzSchedulerService.class.getName()).removeHandler(logHandler);
+                logHandler = null;
+            }
+            if (postgres != null) {
+                postgres.close();
+                postgres = null;
+            }
         }
-        assertTrue(scheduler == null || scheduler.isShutdown(), "The fixture-owned Quartz scheduler must terminate.");
     }
 
     private static final class ControlledState extends BlueGreenStateService {
