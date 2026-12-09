@@ -395,6 +395,83 @@ class WsdlSpecificationParserTest {
         assertTrue(paymentBody.at("/properties/disabledElement").isMissingNode());
     }
 
+    @Test
+    void representsRepeatedNamedGroupsAndInlineSequencesAsArrays() {
+        String wsdl = """
+                <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                  xmlns:tns="http://example.com/payments"
+                                  targetNamespace="http://example.com/payments">
+                  <wsdl:types>
+                    <xsd:schema targetNamespace="http://example.com/payments">
+                      <xsd:group name="PaymentFields">
+                        <xsd:sequence>
+                          <xsd:element name="groupAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:group name="NestedFields">
+                        <xsd:sequence>
+                          <xsd:element name="nestedAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:element name="Payment">
+                        <xsd:complexType>
+                          <xsd:sequence>
+                            <xsd:group ref="tns:PaymentFields" maxOccurs="2"/>
+                            <xsd:sequence maxOccurs="2">
+                              <xsd:element name="inlineAmount" type="xsd:int"/>
+                            </xsd:sequence>
+                            <xsd:sequence maxOccurs="2">
+                              <xsd:group ref="tns:NestedFields" maxOccurs="3"/>
+                            </xsd:sequence>
+                            <xsd:element name="elementAmount" type="xsd:int" maxOccurs="2"/>
+                          </xsd:sequence>
+                        </xsd:complexType>
+                      </xsd:element>
+                    </xsd:schema>
+                  </wsdl:types>
+                  <wsdl:message name="PayRequest">
+                    <wsdl:part name="body" element="tns:Payment"/>
+                  </wsdl:message>
+                  <wsdl:portType name="PaymentsPortType">
+                    <wsdl:operation name="Pay">
+                      <wsdl:input message="tns:PayRequest"/>
+                    </wsdl:operation>
+                  </wsdl:portType>
+                  <wsdl:binding name="PaymentsBinding" type="tns:PaymentsPortType">
+                    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                    <wsdl:operation name="Pay">
+                      <soap:operation soapAction="Pay"/>
+                      <wsdl:input><soap:body use="literal"/></wsdl:input>
+                    </wsdl:operation>
+                  </wsdl:binding>
+                  <wsdl:service name="PaymentsService">
+                    <wsdl:port name="PaymentsPort" binding="tns:PaymentsBinding">
+                      <soap:address location="http://example.com/payments"/>
+                    </wsdl:port>
+                  </wsdl:service>
+                </wsdl:definitions>
+                """;
+        var parsed = parser.parseStoredSpecification(List.of(new SpecificationSource("payments.wsdl", wsdl, true)));
+        var request = parsed.getOperations().getFirst().getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Payment/$ref").asText();
+        var paymentBody = ref.isEmpty() ? request.at("/properties/Payment") : request.at(ref.substring(1));
+
+        for (String field : List.of("groupAmount", "inlineAmount", "elementAmount")) {
+            var schema = paymentBody.at("/properties/" + field);
+            assertEquals("array", schema.at("/type").asText(), field);
+            assertEquals("integer", schema.at("/items/type").asText(), field);
+            assertEquals(1, schema.at("/minItems").asInt(), field);
+            assertEquals(2, schema.at("/maxItems").asInt(), field);
+        }
+        var nestedSchema = paymentBody.at("/properties/nestedAmount");
+        assertEquals("array", nestedSchema.at("/type").asText());
+        assertEquals("integer", nestedSchema.at("/items/type").asText());
+        assertEquals(1, nestedSchema.at("/minItems").asInt());
+        assertEquals(6, nestedSchema.at("/maxItems").asInt());
+    }
+
     @SuppressWarnings("unchecked")
     private Map<SpecificationSource, URI> invokeMaterializeSources(
             Collection<SpecificationSource> sources, Path workingDir) throws Exception {

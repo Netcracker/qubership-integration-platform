@@ -703,4 +703,73 @@ describe("SoapSchemaGenerator", () => {
       ],
     });
   });
+
+  it("projects repeated named groups and inline sequences as array fields", () => {
+    const schema = requestSchema(
+      operationBody(
+        `    <wsdl:part name="namedGroup" element="tns:NamedGroupPayment"/>
+    <wsdl:part name="inlineSequence" element="tns:InlineSequencePayment"/>
+    <wsdl:part name="elementRepeat" element="tns:ElementRepeatPayment"/>
+    <wsdl:part name="disabledGroup" element="tns:DisabledGroupPayment"/>`,
+        `  <wsdl:types>
+    <xsd:schema targetNamespace="${TNS}">
+      <xsd:group name="PaymentFields">
+        <xsd:sequence>
+          <xsd:element name="amount" type="xsd:int"/>
+        </xsd:sequence>
+      </xsd:group>
+      <xsd:element name="NamedGroupPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" maxOccurs="2"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="InlineSequencePayment">
+        <xsd:complexType>
+          <xsd:sequence maxOccurs="2">
+            <xsd:element name="amount" type="xsd:int"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="ElementRepeatPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="amount" type="xsd:int" maxOccurs="2"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="DisabledGroupPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" maxOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </wsdl:types>`,
+      ),
+    );
+
+    const repeatedAmount = {
+      type: "object",
+      properties: {
+        amount: {
+          type: "array",
+          items: { type: "integer" },
+          minItems: 1,
+          maxItems: 2,
+        },
+      },
+      required: ["amount"],
+    };
+
+    expect(schema.definitions.Element_urn_test_NamedGroupPayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_InlineSequencePayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_ElementRepeatPayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_DisabledGroupPayment).toEqual({
+      type: "object",
+      properties: {},
+    });
+  });
 });

@@ -123,7 +123,7 @@ final class OpenApiSourceFiles {
         Path mainPath = relativePath(main.getName());
         ReferenceScan scan = collectReferences(
                 mainPath, specification, swagger, ScanPurpose.OPERATION_EXTRACTION, available, selectedOperations);
-        if (!scan.hasExternalReferences()) {
+        if (!scan.hasExternalReferences() && scan.scopedSourcePaths().isEmpty()) {
             boolean composed = supportsReferenceSiblings && composeSchemaReferences(scan.schemaReferences().getOrDefault(mainPath, List.of()));
             String text = pathsMerged || composed || booleanSchemasNormalized || scan.rewrittenDocuments().contains(mainPath)
                     ? specification.toString() : parseableText;
@@ -742,6 +742,7 @@ final class OpenApiSourceFiles {
         documents.put(mainPath, root);
         Map<Path, JsonNode> parsedCompanions = new HashMap<>();
         Map<URI, IndexedSchemaResource> companionResources = null;
+        Map<Path, Map<URI, IndexedSchemaResource>> documentSchemaResources = new HashMap<>();
         Map<Path, Map<URI, JsonPointer>> schemaResources = new HashMap<>();
         Map<ObjectNode, ScopedSource> scopedSourcePaths = new IdentityHashMap<>();
         Set<ReferenceTarget> fragments = new HashSet<>();
@@ -770,71 +771,96 @@ final class OpenApiSourceFiles {
                 continue;
             }
             String reference = current.value();
-            if (openApi31 && current.kind() == NodeKind.SCHEMA && !reference.startsWith("#")) {
-                URI uri = URI.create(reference);
-                URI scoped = current.resourceBase() == null ? uri : current.resourceBase().resolve(uri);
-                URI id = withoutFragment(scoped.normalize());
-                Map<URI, JsonPointer> locations = schemaResources.computeIfAbsent(path, key -> schemaResourceLocations(documents.get(key)));
-                JsonPointer embedded = locations.get(id);
-                if (!id.equals(current.resourceBase()) && embedded != null) {
-                    reachable.add(current.node());
-                    if (!discoveringRoot) {
-                        String localRef = referenceWithinSchemaResource(
-                                locations.get(current.resourceBase()), embedded, scoped.getFragment());
-                        if (localRef != null) {
-                            current.node().put("$ref", localRef);
-                            rewrittenDocuments.add(path);
-                        }
-                        if (current.node().size() > 1) {
-                            schemaReferences.computeIfAbsent(path, ignored -> new ArrayList<>()).add(current);
-                        }
-                    }
-                    continue;
-                }
-            }
-            if (current.resourceBase() != null) {
-                URI scoped = current.resourceBase().resolve(URI.create(reference)).normalize();
-                if (scoped.equals(current.resourceBase()) || withoutFragment(scoped).equals(current.resourceBase())) {
-                    if (!discoveringRoot) {
-                        current.node().put("$ref", "#" + Objects.toString(scoped.getRawFragment(), ""));
-                        rewrittenDocuments.add(path);
-                    }
-                    continue;
-                }
-                if (!scoped.isAbsolute() && scoped.getAuthority() == null && !scoped.getPath().startsWith("/")) {
-                    reference = scoped.toString();
-                    if (!discoveringRoot) {
-                        current.node().put("$ref", reference);
-                        rewrittenDocuments.add(path);
-                    }
-                }
+            URI originalUri = URI.create(reference);
+            URI lookupBase = null;
+            URI resolvedUri = null;
+            if (openApi31 && current.kind() == NodeKind.SCHEMA) {
+                lookupBase = (current.resourceBase() == null
+                        ? documentUri(path) : documentUri(path).resolve(current.resourceBase())).normalize();
+                resolvedUri = lookupBase.resolve(originalUri).normalize();
             }
             boolean example = current.kind() == NodeKind.EXAMPLE;
-            boolean local = reference.startsWith("#");
-            URI uri = URI.create(reference);
-            boolean workspaceFile = !uri.isAbsolute() && uri.getAuthority() == null && !uri.getPath().startsWith("/");
-            Path target = local ? path : workspaceFile ? path.resolveSibling(uri.getPath()).normalize() : null;
-            String pointer = uri.getFragment();
+            boolean local = false;
+            URI uri = originalUri;
+            Path target = null;
+            String pointer = null;
             boolean resolvedByResourceIndex = false;
-            boolean missingPhysical = target == null || !available.containsKey(target) && !documents.containsKey(target);
-            boolean anchorFragment = !missingPhysical && openApi31 && current.kind() == NodeKind.SCHEMA
-                    && pointer != null && !pointer.isEmpty() && !pointer.startsWith("/");
-            if (openApi31 && current.kind() == NodeKind.SCHEMA && (missingPhysical || anchorFragment)) {
-                if (companionResources == null) {
-                    companionResources = indexCompanionSchemaResources(mainPath, available, documents, parsedCompanions);
-                }
-                URI lookupBase = current.resourceBase() == null
-                        ? documentUri(path) : documentUri(path).resolve(current.resourceBase());
-                URI resolvedUri = lookupBase.resolve(uri).normalize();
-                IndexedSchemaResource resource = companionResources.get(withoutFragment(resolvedUri));
-                if (resource != null) {
-                    String resolvedPointer = resolveIndexedPointer(resource, resolvedUri.getFragment());
+            boolean missingPhysical = false;
+            if (openApi31 && current.kind() == NodeKind.SCHEMA && !reference.startsWith("#")) {
+                Map<URI, IndexedSchemaResource> embeddedResources = documentSchemaResources.computeIfAbsent(
+                        path, key -> indexDocumentSchemaResources(key, documents.get(key)));
+                URI resourceId = withoutFragment(resolvedUri);
+                IndexedSchemaResource embedded = embeddedResources.get(resourceId);
+                if (!resourceId.equals(lookupBase) && embedded != null) {
+                    String resolvedPointer = resolveIndexedPointer(embedded, resolvedUri.getFragment());
                     if (resolvedPointer != null) {
-                        target = resource.document();
+                        IndexedSchemaResource enclosing = current.resourceBase() == null
+                                ? null : embeddedResources.get(lookupBase);
+                        String localRef = enclosing == null ? null : referenceWithinSchemaResource(
+                                enclosing.pointer(), JsonPointer.compile(resolvedPointer), null);
+                        if (localRef != null) {
+                            reachable.add(current.node());
+                            if (!discoveringRoot) {
+                                current.node().put("$ref", localRef);
+                                rewrittenDocuments.add(path);
+                                if (current.node().size() > 1) {
+                                    schemaReferences.computeIfAbsent(path, ignored -> new ArrayList<>()).add(current);
+                                }
+                            }
+                            continue;
+                        }
+                        target = embedded.document();
                         pointer = resolvedPointer.isEmpty() ? null : resolvedPointer;
                         local = target.equals(path);
                         resolvedByResourceIndex = true;
-                        missingPhysical = false;
+                    }
+                }
+            }
+            if (!resolvedByResourceIndex) {
+                if (current.resourceBase() != null) {
+                    URI scoped = current.resourceBase().resolve(originalUri).normalize();
+                    if (scoped.equals(current.resourceBase()) || withoutFragment(scoped).equals(current.resourceBase())) {
+                        if (!discoveringRoot) {
+                            current.node().put("$ref", "#" + Objects.toString(scoped.getRawFragment(), ""));
+                            rewrittenDocuments.add(path);
+                        }
+                        continue;
+                    }
+                    if (!scoped.isAbsolute() && scoped.getAuthority() == null && !scoped.getPath().startsWith("/")) {
+                        reference = scoped.toString();
+                        uri = scoped;
+                        if (!discoveringRoot) {
+                            current.node().put("$ref", reference);
+                            rewrittenDocuments.add(path);
+                        }
+                    }
+                }
+                local = reference.startsWith("#");
+                boolean workspaceFile = !uri.isAbsolute() && uri.getAuthority() == null && !uri.getPath().startsWith("/");
+                target = local ? path : workspaceFile ? path.resolveSibling(uri.getPath()).normalize() : null;
+                pointer = uri.getFragment();
+                missingPhysical = target == null || !available.containsKey(target) && !documents.containsKey(target);
+                boolean anchorFragment = !missingPhysical && openApi31 && current.kind() == NodeKind.SCHEMA
+                        && pointer != null && !pointer.isEmpty() && !pointer.startsWith("/");
+                if (openApi31 && current.kind() == NodeKind.SCHEMA && (missingPhysical || anchorFragment)) {
+                    if (companionResources == null) {
+                        companionResources = indexCompanionSchemaResources(mainPath, available, documents, parsedCompanions);
+                    }
+                    IndexedSchemaResource resource = companionResources.get(withoutFragment(resolvedUri));
+                    if (resource == null && local) {
+                        Map<URI, IndexedSchemaResource> embeddedResources = documentSchemaResources.computeIfAbsent(
+                                path, key -> indexDocumentSchemaResources(key, documents.get(key)));
+                        resource = embeddedResources.get(withoutFragment(resolvedUri));
+                    }
+                    if (resource != null) {
+                        String resolvedPointer = resolveIndexedPointer(resource, resolvedUri.getFragment());
+                        if (resolvedPointer != null) {
+                            target = resource.document();
+                            pointer = resolvedPointer.isEmpty() ? null : resolvedPointer;
+                            local = target.equals(path);
+                            resolvedByResourceIndex = true;
+                            missingPhysical = false;
+                        }
                     }
                 }
             }
@@ -908,8 +934,8 @@ final class OpenApiSourceFiles {
             }
             reachable.add(current.node());
             external |= !local;
-            if (!discoveringRoot && openApi31 && !local && current.kind() == NodeKind.SCHEMA
-                    && (current.resourceBase() != null || resolvedByResourceIndex)) {
+            if (!discoveringRoot && openApi31 && current.kind() == NodeKind.SCHEMA
+                    && (resolvedByResourceIndex || !local && current.resourceBase() != null)) {
                 String suffix = resolvedByResourceIndex
                         ? pointerFragment(pointer)
                         : uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
@@ -998,6 +1024,20 @@ final class OpenApiSourceFiles {
     private enum ScanPurpose {
         ROOT_DISCOVERY,
         OPERATION_EXTRACTION
+    }
+
+    private static Map<URI, IndexedSchemaResource> indexDocumentSchemaResources(Path file, JsonNode document) {
+        Map<URI, IndexedSchemaResource> indexed = new LinkedHashMap<>();
+        if (document == null || !document.isObject()) {
+            return indexed;
+        }
+        URI base = documentUri(file);
+        Map<String, JsonPointer> rootAnchors = new HashMap<>();
+        NodeKind rootKind = document.hasNonNull("openapi") || document.hasNonNull("swagger")
+                ? NodeKind.OBJECT : NodeKind.SCHEMA;
+        indexed.put(base, new IndexedSchemaResource(file, JsonPointer.empty(), rootAnchors));
+        indexSchemaResourceTree(file, document, rootKind, base, rootAnchors, JsonPointer.empty(), indexed);
+        return indexed;
     }
 
     private static Map<URI, IndexedSchemaResource> indexCompanionSchemaResources(

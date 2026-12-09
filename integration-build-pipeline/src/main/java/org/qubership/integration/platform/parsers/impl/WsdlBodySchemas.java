@@ -274,17 +274,27 @@ final class WsdlBodySchemas {
     }
 
     private ObjectNode modelGroup(Element group, Context context) {
-        if ("group".equals(group.getLocalName())) {
-            return referencedGroup(group, context);
-        }
-        return modelGroup(group, group, context);
+        return modelGroup(group, context, BigInteger.ONE, BigInteger.ONE);
     }
 
-    private ObjectNode modelGroup(Element group, Element occurrenceSource, Context context) {
+    private ObjectNode modelGroup(Element group, Context context, BigInteger enclosingMin, BigInteger enclosingMax) {
+        if ("group".equals(group.getLocalName())) {
+            return referencedGroup(group, context, enclosingMin, enclosingMax);
+        }
+        return modelGroup(group, group, context, enclosingMin, enclosingMax);
+    }
+
+    private ObjectNode modelGroup(
+            Element group, Element occurrenceSource, Context context, BigInteger enclosingMin, BigInteger enclosingMax) {
         if (isDisabled(occurrenceSource)) {
             return object();
         }
+        BigInteger groupMin = occurrence(occurrenceSource, "minOccurs");
+        BigInteger groupMax = multiplyMax(enclosingMax, occurrence(occurrenceSource, "maxOccurs"));
+        boolean optional = BigInteger.ZERO.equals(groupMin);
         boolean choice = "choice".equals(group.getLocalName());
+        BigInteger childMin = choice ? BigInteger.ONE : enclosingMin.multiply(optional ? BigInteger.ONE : groupMin);
+        BigInteger childMax = choice ? BigInteger.ONE : groupMax;
         ObjectNode schema = choice ? JSON.objectNode() : object();
         List<Element> entries = children(group).toList();
         List<ObjectNode> nested = new ArrayList<>();
@@ -296,7 +306,7 @@ final class WsdlBodySchemas {
             String kind = entry.getLocalName();
             if (!"element".equals(kind)) {
                 if ("sequence".equals(kind) || "choice".equals(kind) || "all".equals(kind) || "group".equals(kind)) {
-                    ObjectNode groupSchema = modelGroup(entry, context);
+                    ObjectNode groupSchema = modelGroup(entry, context, childMin, childMax);
                     if (choice) {
                         schema.withArrayProperty("anyOf").add(groupSchema);
                     } else {
@@ -309,8 +319,8 @@ final class WsdlBodySchemas {
             String name = entry.hasAttribute("name") ? entry.getAttribute("name")
                     : target == null ? "field" + (index + 1) : target.getLocalPart();
             JsonNode property = target == null ? elementSchema(entry, context) : reference(target, true, context);
-            BigInteger minimum = occurrence(entry, "minOccurs");
-            BigInteger maximum = occurrence(entry, "maxOccurs");
+            BigInteger minimum = childMin.multiply(occurrence(entry, "minOccurs"));
+            BigInteger maximum = multiplyMax(childMax, occurrence(entry, "maxOccurs"));
             if (maximum == null || maximum.compareTo(BigInteger.ONE) > 0) {
                 var array = JSON.objectNode().put("type", "array");
                 array.set("items", property);
@@ -331,10 +341,9 @@ final class WsdlBodySchemas {
         for (ObjectNode groupSchema : nested) {
             schema = extend(schema, groupSchema, context);
         }
-        boolean optional = BigInteger.ZERO.equals(occurrence(occurrenceSource, "minOccurs"));
         if (choice) {
             if (schema.has("anyOf")) {
-                constrainChoice(schema, occurrence(occurrenceSource, "maxOccurs"), optional);
+                constrainChoice(schema, groupMax, optional);
             }
         } else if (optional) {
             allowAbsentGroup(schema);
@@ -342,7 +351,7 @@ final class WsdlBodySchemas {
         return schema;
     }
 
-    private ObjectNode referencedGroup(Element reference, Context context) {
+    private ObjectNode referencedGroup(Element reference, Context context, BigInteger enclosingMin, BigInteger enclosingMax) {
         if (isDisabled(reference)) {
             return object();
         }
@@ -353,10 +362,17 @@ final class WsdlBodySchemas {
             return object();
         }
         try {
-            return modelGroup(particle, reference, context.inNamespace(name.getNamespaceURI()));
+            return modelGroup(particle, reference, context.inNamespace(name.getNamespaceURI()), enclosingMin, enclosingMax);
         } finally {
             context.activeGroups().remove(name);
         }
+    }
+
+    private static BigInteger multiplyMax(BigInteger first, BigInteger second) {
+        if (BigInteger.ZERO.equals(first) || BigInteger.ZERO.equals(second)) {
+            return BigInteger.ZERO;
+        }
+        return first == null || second == null ? null : first.multiply(second);
     }
 
     private static boolean isDisabled(Element particle) {

@@ -3577,7 +3577,9 @@ paths:
           type: array
           items:
             type: string
-      - description: "If specified, only these specifications will be exported"
+      - description: "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true\
+          \ (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions\
+          \ of the selected services are exported regardless of this parameter."
         in: query
         name: usedSystemModelIds
         required: false
@@ -3606,7 +3608,9 @@ paths:
           type: array
           items:
             type: string
-      - description: "If specified, only these specifications will be exported"
+      - description: "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true\
+          \ (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions\
+          \ of the selected services are exported regardless of this parameter."
         in: query
         name: usedSystemModelIds
         required: false

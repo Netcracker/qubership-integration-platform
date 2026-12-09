@@ -1,7 +1,7 @@
 import { Uri } from "vscode";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
 import { fileApi } from "../response/file/fileApiProvider";
-import { readServiceFiles } from "../response/file/serviceFiles";
+import { isFileNotFound, readServiceFiles } from "../response/file/serviceFiles";
 import { writeYamlChanges } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
 import {
@@ -169,7 +169,36 @@ export class SpecificationGroupService {
   }
 
   async saveSpecificationGroupFile(systemId: string, group: SpecificationGroup): Promise<void> {
+    if (this.serviceFile && !hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)) {
+      let service: Uri | undefined;
+      if (fileApi.findServiceFileInDirectory) {
+        try {
+          service = await fileApi.findServiceFileInDirectory(
+            this.serviceFile,
+            systemId,
+          );
+        } catch (error) {
+          if (!isFileNotFound(error)) {
+            throw error;
+          }
+        }
+      }
+      if (!service) {
+        await this.writeNewGroup(this.serviceFile, systemId, group);
+        return;
+      }
+      await this.saveGroupBesideService(service, systemId, group);
+      return;
+    }
     const serviceFile = await this.serviceFileFor(systemId);
+    await this.saveGroupBesideService(serviceFile, systemId, group);
+  }
+
+  private async saveGroupBesideService(
+    serviceFile: Uri,
+    systemId: string,
+    group: SpecificationGroup,
+  ): Promise<void> {
     const { groups } = await readServiceFiles(serviceFile);
     const existing = groups.find(({ document }) => document.id === group.id);
     if (existing) {
@@ -180,7 +209,7 @@ export class SpecificationGroupService {
         document.content.labels = LabelUtils.fromEntityLabels(group.labels ?? []);
       });
     } else {
-      await this.writeNewGroup(serviceFile, systemId, group);
+      await this.writeNewGroup(Uri.joinPath(serviceFile, ".."), systemId, group);
     }
   }
 
@@ -193,7 +222,7 @@ export class SpecificationGroupService {
     const { groups } = await readServiceFiles(serviceFile);
     const existing = groups.find(({ document }) => document.id === group.id);
     if (!existing) {
-      const uri = await this.writeNewGroup(serviceFile, systemId, group);
+      const uri = await this.writeNewGroup(Uri.joinPath(serviceFile, ".."), systemId, group);
       await saveProtocolWithRollback(saveProtocol, uri, () => fileApi.deleteFile(uri), true);
       return;
     }
@@ -219,10 +248,9 @@ export class SpecificationGroupService {
     }, false);
   }
 
-  private async writeNewGroup(serviceFile: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
+  private async writeNewGroup(folder: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
     const uri = Uri.joinPath(
-      serviceFile,
-      "..",
+      folder,
       `${group.id}${FILE_EXTENSIONS.apiGroup}`,
     );
     await fileApi.writeServiceFile(uri, {

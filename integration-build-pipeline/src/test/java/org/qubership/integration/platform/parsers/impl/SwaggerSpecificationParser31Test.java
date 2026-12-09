@@ -740,4 +740,157 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                     () -> parser.parseStoredSpecification(sources));
         }
     }
+
+    @Test
+    void resolvesSingleFileOpenApi31EmbeddedResourceIdsAndAnchors() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /relative:
+                    get:
+                      operationId: getRelative
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'value.json' }
+                  /relative-anchor:
+                    get:
+                      operationId: getRelativeAnchor
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'value.json#nestedAmount' }
+                  /absolute:
+                    get:
+                      operationId: getAbsolute
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'https://example.com/schemas/abs-value.json' }
+                  /absolute-anchor:
+                    get:
+                      operationId: getAbsoluteAnchor
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'https://example.com/schemas/abs-value.json#absAmount' }
+                components:
+                  schemas:
+                    RelativeAmount:
+                      $id: value.json
+                      type: integer
+                      $defs:
+                        Nested:
+                          $anchor: nestedAmount
+                          type: integer
+                    AbsoluteAmount:
+                      $id: 'https://example.com/schemas/abs-value.json'
+                      type: integer
+                      $defs:
+                        Nested:
+                          $anchor: absAmount
+                          type: integer
+                """, true);
+
+        for (var parsed : List.of(
+                parser.parseUploadedSpecification(List.of(root), ignored -> { }),
+                parser.parseStoredSpecification(List.of(root)))) {
+            for (String path : List.of("/relative", "/relative-anchor", "/absolute", "/absolute-anchor")) {
+                assertEquals("integer", parsed.getOperations().stream()
+                        .filter(op -> path.equals(op.getPath())).findFirst().orElseThrow()
+                        .getResponseSchemas().get("200").at("/application~1json/type").asText(), path);
+            }
+        }
+    }
+
+    @Test
+    void resolvesCompanionRelativeResourceScopeWithoutDoubleBaseResolution() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /scoped-id:
+                    get:
+                      operationId: getScopedId
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'order.yaml' }
+                  /physical-control:
+                    get:
+                      operationId: getPhysicalControl
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'physical-order.yaml' }
+                  /flat-id-control:
+                    get:
+                      operationId: getFlatIdControl
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'flat-order.yaml' }
+                """, true);
+        var order = new SpecificationSource("order.yaml", """
+                $id: schemas/order.json
+                type: object
+                properties:
+                  amount: { $ref: 'value.json' }
+                  nestedAmount: { $ref: 'value.json#/$defs/Nested' }
+                """, false);
+        var otherFile = new SpecificationSource("schemas/other-file.yaml", """
+                $id: value.json
+                type: integer
+                $defs:
+                  Nested:
+                    type: integer
+                """, false);
+        var physicalOrder = new SpecificationSource("physical-order.yaml", """
+                $id: schemas/physical-order.json
+                type: object
+                properties:
+                  amount: { $ref: 'physical-value.json' }
+                """, false);
+        var physicalValue = new SpecificationSource("schemas/physical-value.json",
+                "{\"type\":\"integer\"}", false);
+        var flatOrder = new SpecificationSource("flat-order.yaml", """
+                type: object
+                properties:
+                  amount: { $ref: 'flat-value.json' }
+                """, false);
+        var flatOther = new SpecificationSource("flat-other.yaml", """
+                $id: flat-value.json
+                type: integer
+                """, false);
+
+        var parsed = parser.parseUploadedSpecification(
+                List.of(root, order, otherFile, physicalOrder, physicalValue, flatOrder, flatOther), ignored -> { });
+
+        var scopedSchema = parsed.getOperations().stream()
+                .filter(op -> "/scoped-id".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json");
+        assertEquals("integer", scopedSchema.at("/properties/amount/type").asText());
+        assertEquals("integer", scopedSchema.at("/properties/nestedAmount/type").asText());
+        assertEquals("integer", parsed.getOperations().stream()
+                .filter(op -> "/physical-control".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/properties/amount/type").asText());
+        assertEquals("integer", parsed.getOperations().stream()
+                .filter(op -> "/flat-id-control".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/properties/amount/type").asText());
+    }
 }

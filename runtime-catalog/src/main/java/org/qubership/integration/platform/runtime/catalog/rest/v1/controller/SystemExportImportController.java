@@ -58,7 +58,7 @@ public class SystemExportImportController {
             produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
     @Operation(description = "Export services as an archive")
     public ResponseEntity<Object> exportSystems(@RequestParam(required = false) @Parameter(description = "List of service ids, separated by comma") List<String> systemIds,
-                                                @RequestParam(required = false) @Parameter(description = "If specified, only these specifications will be exported") List<String> usedSystemModelIds) {
+                                                @RequestParam(required = false) @Parameter(description = "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions of the selected services are exported regardless of this parameter.") List<String> usedSystemModelIds) {
         byte[] zip = systemExportImportService.exportSystemsRequest(systemIds, usedSystemModelIds);
         if (zip == null) {
             return ResponseEntity.noContent().build();

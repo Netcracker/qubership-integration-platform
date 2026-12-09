@@ -316,25 +316,27 @@ export class SoapSchemaGenerator {
   private buildModelGroupSchema(
     parent: Element,
     context: SchemaBuildContext,
+    enclosingMin = 1,
+    enclosingMax = 1,
   ): any | undefined {
     const sequence = this.findFirstChildElement(parent, "sequence");
     if (sequence) {
-      return this.buildSequenceSchema(sequence, context);
+      return this.buildSequenceSchema(sequence, context, enclosingMin, enclosingMax);
     }
 
     const all = this.findFirstChildElement(parent, "all");
     if (all) {
-      return this.buildSequenceSchema(all, context);
+      return this.buildSequenceSchema(all, context, enclosingMin, enclosingMax);
     }
 
     const choice = this.findFirstChildElement(parent, "choice");
     if (choice) {
-      return this.buildChoiceSchema(choice, context);
+      return this.buildChoiceSchema(choice, context, enclosingMin, enclosingMax);
     }
 
     const group = this.findFirstChildElement(parent, "group");
     if (group) {
-      return this.buildNamedGroupSchema(group, context);
+      return this.buildNamedGroupSchema(group, context, enclosingMin, enclosingMax);
     }
 
     return undefined;
@@ -347,7 +349,13 @@ export class SoapSchemaGenerator {
   private buildChoiceSchema(
     choice: Element,
     context: SchemaBuildContext,
+    enclosingMin = 1,
+    enclosingMax = 1,
   ): any | undefined {
+    const maximum = this.multiplyOccurrence(enclosingMax, this.occurrence(choice, "maxOccurs"));
+    if (maximum === 0) {
+      return undefined;
+    }
     const options: any[] = [];
     let index = 0;
 
@@ -356,14 +364,14 @@ export class SoapSchemaGenerator {
         return;
       }
       if (child.localName !== "element") {
-        const nested = this.buildGroup(child, context);
+        const nested = this.buildGroup(child, context, 1, 1);
         if (nested) {
           options.push(nested);
         }
         return;
       }
       index += 1;
-      const option = this.buildSequenceElementSchema(child, context, index);
+      const option = this.buildSequenceElementSchema(child, context, index, 1, 1);
       if (!option) {
         return;
       }
@@ -383,14 +391,13 @@ export class SoapSchemaGenerator {
 
     const fields = options.flatMap((option) => this.groupProperties(option));
     const names = [...new Set(fields.map(([name]) => name))];
-    const maximum = this.occurrence(choice, "maxOccurs");
     if (maximum === 1) {
       for (const option of options) {
         const allowed = new Set(this.groupProperties(option).map(([name]) => name));
         this.forbidProperties(option, names.filter((name) => !allowed.has(name)));
       }
     }
-    if (names.length > 0 && this.occurrence(choice, "minOccurs") === 0) {
+    if (names.length > 0 && (this.occurrence(choice, "minOccurs") === 0 || enclosingMin === 0)) {
       const absent = {};
       this.forbidProperties(absent, names);
       options.push(absent);
@@ -417,7 +424,15 @@ export class SoapSchemaGenerator {
   private buildSequenceSchema(
     sequence: Element,
     context: SchemaBuildContext,
+    enclosingMin = 1,
+    enclosingMax = 1,
   ): any {
+    const maximum = this.multiplyOccurrence(enclosingMax, this.occurrence(sequence, "maxOccurs"));
+    if (maximum === 0) {
+      return undefined;
+    }
+    const ownMin = this.occurrence(sequence, "minOccurs");
+    const childMin = ownMin === 0 ? 1 : this.multiplyOccurrence(enclosingMin, ownMin);
     const properties: Record<string, any> = {};
     const required: Set<string> = new Set<string>();
     const groups: any[] = [];
@@ -428,7 +443,7 @@ export class SoapSchemaGenerator {
         return;
       }
       if (child.localName !== "element") {
-        const nested = this.buildGroup(child, context);
+        const nested = this.buildGroup(child, context, childMin, maximum);
         if (nested) {
           groups.push(nested);
         }
@@ -439,6 +454,8 @@ export class SoapSchemaGenerator {
         child,
         context,
         index,
+        childMin,
+        maximum,
       );
       if (!elementSchema) {
         return;
@@ -457,7 +474,7 @@ export class SoapSchemaGenerator {
       schema.required = Array.from(required);
     }
     const combined = groups.reduce((merged, group) => this.composeExtensionSchema(merged, group), schema);
-    return this.occurrence(sequence, "minOccurs") === 0
+    return ownMin === 0
       ? this.allowAbsentGroup(combined)
       : combined;
   }
@@ -473,22 +490,35 @@ export class SoapSchemaGenerator {
     return { type, properties, anyOf: [present, absent] };
   }
 
-  private buildGroup(group: Element, context: SchemaBuildContext): any {
+  private buildGroup(
+    group: Element,
+    context: SchemaBuildContext,
+    enclosingMin = 1,
+    enclosingMax = 1,
+  ): any {
     switch (group.localName) {
       case "sequence":
       case "all":
-        return this.buildSequenceSchema(group, context);
+        return this.buildSequenceSchema(group, context, enclosingMin, enclosingMax);
       case "choice":
-        return this.buildChoiceSchema(group, context);
+        return this.buildChoiceSchema(group, context, enclosingMin, enclosingMax);
       case "group":
-        return this.buildNamedGroupSchema(group, context);
+        return this.buildNamedGroupSchema(group, context, enclosingMin, enclosingMax);
     }
   }
 
-  private buildNamedGroupSchema(groupRef: Element, context: SchemaBuildContext): any {
-    if (this.occurrence(groupRef, "maxOccurs") === 0) {
+  private buildNamedGroupSchema(
+    groupRef: Element,
+    context: SchemaBuildContext,
+    enclosingMin = 1,
+    enclosingMax = 1,
+  ): any {
+    const maximum = this.multiplyOccurrence(enclosingMax, this.occurrence(groupRef, "maxOccurs"));
+    if (maximum === 0) {
       return undefined;
     }
+    const ownMin = this.occurrence(groupRef, "minOccurs");
+    const childMin = ownMin === 0 ? 1 : this.multiplyOccurrence(enclosingMin, ownMin);
     const ref = groupRef.getAttribute("ref");
     if (!ref) {
       return undefined;
@@ -512,11 +542,11 @@ export class SoapSchemaGenerator {
       namespace: groupEntry.namespace || qName.namespace || context.namespace,
       visitedGroups,
     };
-    const schema = this.buildModelGroupSchema(groupEntry.element, nextContext);
+    const schema = this.buildModelGroupSchema(groupEntry.element, nextContext, childMin, maximum);
     if (!schema) {
       return undefined;
     }
-    return this.occurrence(groupRef, "minOccurs") === 0
+    return ownMin === 0
       ? this.allowAbsentGroup(schema)
       : schema;
   }
@@ -525,9 +555,14 @@ export class SoapSchemaGenerator {
     element: Element,
     context: SchemaBuildContext,
     index: number,
+    enclosingMin = 1,
+    enclosingMax = 1,
   ): SequenceElementSchema | undefined {
-    const minimum = this.occurrence(element, "minOccurs");
-    const maximum = this.occurrence(element, "maxOccurs");
+    const minimum = this.multiplyOccurrence(enclosingMin, this.occurrence(element, "minOccurs"));
+    const maximum = this.multiplyOccurrence(enclosingMax, this.occurrence(element, "maxOccurs"));
+    if (maximum === 0) {
+      return undefined;
+    }
 
     const elementRef = element.getAttribute("ref");
     let propertyName = element.getAttribute("name") || undefined;
@@ -568,6 +603,10 @@ export class SoapSchemaGenerator {
   private occurrence(particle: Element, attribute: "minOccurs" | "maxOccurs"): number {
     const value = particle.getAttribute(attribute)?.trim();
     return value === "unbounded" ? Infinity : Number(value || "1");
+  }
+
+  private multiplyOccurrence(enclosing: number, own: number): number {
+    return enclosing === 0 || own === 0 ? 0 : enclosing * own;
   }
 
   private buildAnonymousElementSchema(
