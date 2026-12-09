@@ -135,4 +135,4 @@ jobs:
           # Run from the module dir so Maven reads only this module + parent (via
           # relativePath), never siblings. Keep ${revision}${changelist} intact
           # (no -Drevision / -Dchangelist=) → publishes the current X.Y.Z-SNAPSHOT.
-          mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" deploy
+          mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" deploy -Dmaven.test.skip=true

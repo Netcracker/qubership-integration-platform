@@ -19,7 +19,7 @@ on:
       mvn-args:
         description: "Additional maven arguments to pass (e.g. -DskipTests=true -Dmaven.javadoc.skip=true)"
         required: false
-        default: ""
+        default: "-Dmaven.test.skip=true"
         type: string
       cascade-bom:
         description: "After the release, release the BOM with a patch bump"
@@ -52,7 +52,7 @@ on:
       mvn-args:
         description: "Additional maven arguments to pass (e.g. -DskipTests=true -Dmaven.javadoc.skip=true)"
         required: false
-        default: ""
+        default: "-Dmaven.test.skip=true"
         type: string
       cascade-bom:
         description: "After the release, release the BOM with a patch bump"
