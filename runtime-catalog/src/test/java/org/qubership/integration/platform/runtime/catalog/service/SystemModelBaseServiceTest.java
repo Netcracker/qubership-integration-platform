@@ -12,7 +12,6 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
-
 import org.qubership.integration.platform.util.XmlSourceEncoding;
 
 import java.nio.charset.StandardCharsets;
@@ -115,7 +114,7 @@ class SystemModelBaseServiceTest {
 
     @Test
     void sourceTextDecodesXmlInItsOriginalEncoding() throws Exception {
-        String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><description>Caf\u00e9</description>";
+        String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><description>Café</description>";
         SpecificationSource source = SpecificationSource.builder()
                 .name("orders.wsdl")
                 .isMainSource(true)
