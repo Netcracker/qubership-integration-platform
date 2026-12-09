@@ -21,7 +21,9 @@ import org.qubership.integration.platform.chain.model.Snapshot;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,13 +66,19 @@ class EgressRouteResourceBuilderTest {
     }
 
     private ResourceBuildContext<List<Snapshot>> contextWithSnapshots(Snapshot... snapshots) {
-        ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext.create(BuildInfo.builder()
+        return contextWithSnapshots(null, snapshots);
+    }
+
+    private ResourceBuildContext<List<Snapshot>> contextWithSnapshots(
+            Function<String, String> variableLookup,
+            Snapshot... snapshots
+    ) {
+        return ResourceBuildContext.create(BuildInfo.builder()
                         .options(ResourceBuildOptions.builder().name("my-domain").build())
                         .build(),
-                        mock(IntegrationServiceCatalog.class))
+                        mock(IntegrationServiceCatalog.class),
+                        variableLookup)
                 .updateTo(List.of(snapshots));
-        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of());
-        return context;
     }
 
     private Snapshot snapshot(String snapshotId) {
@@ -110,9 +118,12 @@ class EgressRouteResourceBuilderTest {
     @Test
     void disabledWhenThereAreNoEgressRoutes() {
         when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
-                Route.builder().path("/chain-a").type(RouteType.EXTERNAL_TRIGGER).build()));
+                Route.builder().path("/#{chain-a}").type(RouteType.EXTERNAL_TRIGGER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> {
+            throw new AssertionError("Unexpected variable lookup for " + name);
+        }, snapshot("snap-1"));
 
-        assertFalse(builder.enabled(contextWithSnapshot("snap-1")));
+        assertFalse(builder.enabled(context));
     }
 
     @Test
@@ -148,19 +159,18 @@ class EgressRouteResourceBuilderTest {
                 Route.builder().path("#{ordersBase}").gatewayPrefix("/http-sender/elem-a/hash")
                         .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build(),
                 Route.builder().path("#{serviceBase}/api").gatewayPrefix("/system/elem-b")
-                        .variableName("service-b").type(RouteType.EXTERNAL_SERVICE).build()));
-        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
-        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of(
+                        .connectTimeout(120000L).variableName("service-b").type(RouteType.EXTERNAL_SERVICE).build()));
+        Map<String, String> variables = Map.of(
                 "ordersBase", "https://orders.example.com:9443",
-                "serviceBase", "http://service.example.com:8080"));
+                "serviceBase", "http://service.example.com:8080");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot("snap-1"));
 
-        String result = builder.build(context);
+        JsonNode rules = httpRouteRules(builder.build(context));
 
-        assertTrue(result.contains("orders.example.com"));
-        assertTrue(result.contains("number: 9443"));
-        assertTrue(result.contains("service.example.com"));
-        assertTrue(result.contains("replacePrefixMatch: /api"));
-        assertTrue(result.contains("number: 8080"));
+        assertEquals(2, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "orders.example.com", 9443, "/");
+        assertEgressRule(rules.get(1), "/system/elem-b/404fcd7c3c5901a81d4c2299f89f97d4d4ee65fa",
+                "service.example.com", 8080, "/api");
     }
 
     @Test
@@ -172,31 +182,66 @@ class EgressRouteResourceBuilderTest {
                 Route.builder().path("https://#{ordersHost}/v3/orders?expand=items")
                         .gatewayPrefix("/http-sender/literal-scheme/hash")
                         .variableName("common-host-sender").type(RouteType.EXTERNAL_SENDER).build()));
-        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
-        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of(
+        Map<String, String> variables = Map.of(
                 "e2e-secret-fixture:ordersBase", "https://e2e-secured-orders.invalid:9443",
-                "ordersHost", "e2e-literal-orders.invalid"));
+                "ordersHost", "e2e-literal-orders.invalid");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot("snap-1"));
 
-        String result = builder.build(context);
+        JsonNode rules = httpRouteRules(builder.build(context));
 
-        assertTrue(result.contains("e2e-secured-orders.invalid"));
-        assertTrue(result.contains("e2e-literal-orders.invalid"));
-        assertTrue(result.contains("number: 9443"));
-        assertTrue(result.contains("number: 443"));
-        assertTrue(result.contains("replacePrefixMatch: /v3/orders"));
+        assertEquals(2, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/secured/hash", "e2e-secured-orders.invalid", 9443, "/v3/orders");
+        assertEgressRule(rules.get(1), "/http-sender/literal-scheme/hash",
+                "e2e-literal-orders.invalid", 443, "/v3/orders");
     }
 
     @Test
-    void buildHandlesContextsWithoutRouteVariablesCache() throws Exception {
+    void buildHandlesContextsWithoutRouteVariableLookup() throws Exception {
         when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
                 Route.builder().path("https://api.example.com/v2").gatewayPrefix("/http-sender/elem-a/hash")
                         .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build()));
-        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
-        context.getBuildCache().remove(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY);
 
-        String result = builder.build(context);
+        JsonNode rules = httpRouteRules(builder.build(contextWithSnapshot("snap-1")));
 
-        assertTrue(result.contains("api.example.com"));
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "api.example.com", 443, "/v2");
+    }
+
+    @Test
+    void buildDoesNotLookUpVariablesForALiteralUrl() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://api.example.com/v2").gatewayPrefix("/http-sender/elem-a/hash")
+                        .type(RouteType.EXTERNAL_SENDER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> {
+            throw new AssertionError("Unexpected variable lookup for " + name);
+        }, snapshot("snap-1"));
+
+        JsonNode rules = httpRouteRules(builder.build(context));
+
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "api.example.com", 443, "/v2");
+    }
+
+    private JsonNode httpRouteRules(String yaml) throws Exception {
+        return new YAMLMapper().readValues(new YAMLFactory().createParser(yaml), JsonNode.class)
+                .readAll().stream()
+                .filter(document -> "HTTPRoute".equals(document.path("kind").asText()))
+                .findFirst()
+                .orElseThrow()
+                .at("/spec/rules");
+    }
+
+    private void assertEgressRule(JsonNode rule, String gatewayPrefix, String host, int port, String rewritePath) {
+        assertAll(gatewayPrefix,
+                () -> assertEquals(1, rule.path("matches").size()),
+                () -> assertEquals(gatewayPrefix, rule.at("/matches/0/path/value").asText()),
+                () -> assertEquals(1, rule.path("filters").size()),
+                () -> assertEquals(host, rule.at("/filters/0/urlRewrite/hostname").asText()),
+                () -> assertEquals(rewritePath, rule.at("/filters/0/urlRewrite/path/replacePrefixMatch").asText()),
+                () -> assertEquals(1, rule.path("backendRefs").size()),
+                () -> assertEquals("Hostname", rule.at("/backendRefs/0/kind").asText()),
+                () -> assertEquals(host, rule.at("/backendRefs/0/name").asText()),
+                () -> assertEquals(port, rule.at("/backendRefs/0/port").asInt()));
     }
 
     @Test

@@ -32,6 +32,8 @@ public interface KubeSecretOperator {
 
     Map<String, String> getSecretByName(String name, boolean failIfNotExist) throws KubeApiException;
 
+    Map<String, String> getSecretByName(String name, Pair<String, String> label);
+
     void createSecret(String name, Pair<String, String> label, Map<String, String> data);
 
     Map<String, String> addSecretData(String secretName, Map<String, String> data, boolean init);

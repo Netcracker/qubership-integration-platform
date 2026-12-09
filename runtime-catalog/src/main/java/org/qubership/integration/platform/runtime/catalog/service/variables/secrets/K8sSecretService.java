@@ -97,6 +97,11 @@ public class K8sSecretService implements SecretService {
     }
 
     @Override
+    public Map<String, String> getSecuredSecretData(String secretName) {
+        return kubeSecretOperator.getSecretByName(secretName, kubeSecretsLabel);
+    }
+
+    @Override
     public boolean createSecret(String secretName) {
         try {
             if (nonNull(kubeSecretOperator.getSecretObjectByName(secretName))) {

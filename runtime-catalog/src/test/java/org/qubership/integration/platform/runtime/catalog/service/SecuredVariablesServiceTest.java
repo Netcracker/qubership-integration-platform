@@ -115,31 +115,35 @@ public class SecuredVariablesServiceTest {
         verify(defaultSecretPolicyService, never()).filterSecretsForList(any());
     }
 
-    @DisplayName("getAllVariablesForResolution uses engine variable names for each secret")
     @Test
-    void getAllVariablesForResolutionUsesEngineVariableNames() {
-        Map<String, Map<String, String>> secrets = Map.of(
-                DEFAULT_SECRET_NAME, Map.of("foo", "bar"),
-                "fiz", Map.of("quux", "gee"));
-        doReturn(secrets).when(secretService).getAllSecretsData();
-        doReturn(secrets).when(defaultSecretPolicyService).filterSecretsForList(secrets);
+    void readsOnlyTheDefaultSecretWhenItIsEnabled() {
+        doReturn(true).when(defaultSecretPolicyService).isDefaultSecretEnabled();
+        doReturn(Map.of("foo", "bar")).when(secretService).getSecuredSecretData(DEFAULT_SECRET_NAME);
 
-        assertThat(securedVariableService.getAllVariablesForResolution(),
-                equalTo(Map.of("foo", "bar", "fiz:quux", "gee")));
-        verify(defaultSecretPolicyService).filterSecretsForList(secrets);
+        assertThat(securedVariableService.getDefaultVariablesForResolution(), equalTo(Map.of("foo", "bar")));
+        verify(secretService, never()).getAllSecretsData();
     }
 
     @Test
-    void getAllVariablesForResolutionOmitsSecretsFilteredByPolicy() {
-        Map<String, Map<String, String>> allSecrets = Map.of(
-                DEFAULT_SECRET_NAME, Map.of("foo", "bar"),
-                "fiz", Map.of("quux", "gee"));
-        Map<String, Map<String, String>> accessibleSecrets = Map.of("fiz", Map.of("quux", "gee"));
-        doReturn(allSecrets).when(secretService).getAllSecretsData();
-        doReturn(accessibleSecrets).when(defaultSecretPolicyService).filterSecretsForList(allSecrets);
+    void skipsReadingSecretsWhenTheDefaultIsDisabled() {
+        doReturn(false).when(defaultSecretPolicyService).isDefaultSecretEnabled();
 
-        assertThat(securedVariableService.getAllVariablesForResolution(),
-                equalTo(Map.of("fiz:quux", "gee")));
+        assertThat(securedVariableService.getDefaultVariablesForResolution(), equalTo(Map.of()));
+        verifyNoInteractions(secretService);
+    }
+
+    @Test
+    void namedSecretLookupExcludesTheDefaultSecret() {
+        assertThat(securedVariableService.getNamedVariablesForResolution(DEFAULT_SECRET_NAME), equalTo(Map.of()));
+        verify(secretService, never()).getSecuredSecretData(anyString());
+    }
+
+    @Test
+    void readsOnlyTheNamedSecret() {
+        doReturn(Map.of("quux", "gee")).when(secretService).getSecuredSecretData("fiz");
+
+        assertThat(securedVariableService.getNamedVariablesForResolution("fiz"), equalTo(Map.of("quux", "gee")));
+        verify(secretService, never()).getAllSecretsData();
     }
 
     @DisplayName("deleteVariables should return early when variable name set is empty")

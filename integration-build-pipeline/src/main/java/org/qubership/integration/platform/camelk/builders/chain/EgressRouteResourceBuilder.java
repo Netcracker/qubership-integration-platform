@@ -39,7 +39,6 @@ import static org.qubership.integration.platform.camelk.builders.chain.SourceCon
 @ConditionalOnProperty(name = "cip.istio.enabled", havingValue = "true")
 public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot>> {
     private static final String ROUTES_CACHE_KEY = "egressRouteResourceBuilder.routes";
-    public static final String ROUTE_VARIABLES_CACHE_KEY = "egressRouteResourceBuilder.routeVariables";
     private static final String SERVICE_ENTRY_CACHE_KEY_PREFIX = "egressServiceEntry:";
     private static final String DESTINATION_RULE_CACHE_KEY_PREFIX = "egressDestinationRule:";
 
@@ -121,35 +120,35 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
         if (cached != null) {
             return (Map<String, List<Route>>) cached;
         }
-        Map<String, String> cachedRouteVariables = (Map<String, String>) context.getBuildCache()
-                .get(ROUTE_VARIABLES_CACHE_KEY);
-        Map<String, String> routeVariables = cachedRouteVariables == null ? Map.of() : cachedRouteVariables;
+        Function<String, String> lookup = context.getRouteVariableLookup();
+        StringSubstitutor substitutor = lookup == null ? null : createRouteSubstitutor(lookup);
         Map<String, List<Route>> routes = new LinkedHashMap<>();
         context.getData().forEach(snapshot -> routes.put(snapshot.getId(),
                 routesGetterService.getRoutes(snapshot, context.getServiceCatalog()).stream()
                         .filter(route -> route.getType() == RouteType.EXTERNAL_SENDER
                                 || route.getType() == RouteType.EXTERNAL_SERVICE)
-                        .map(route -> resolveRouteVariables(route, routeVariables))
+                        .map(route -> resolveRouteVariables(route, substitutor))
                         .map(EgressServiceRouteFormatter::formatServiceRoute)
                         .toList()));
         context.getBuildCache().put(ROUTES_CACHE_KEY, routes);
         return routes;
     }
 
-    private Route resolveRouteVariables(Route route, Map<String, String> variables) {
-        if (variables.isEmpty()) {
-            return route;
-        }
-
-        StringSubstitutor substitutor = new StringSubstitutor(variables);
-        substitutor.setVariablePrefix("#{")
+    private StringSubstitutor createRouteSubstitutor(Function<String, String> lookup) {
+        return new StringSubstitutor(lookup::apply)
+                .setVariablePrefix("#{")
                 .setVariableSuffix("}")
                 .setPreserveEscapes(true)
                 .setEnableUndefinedVariableException(false)
                 .setDisableSubstitutionInValues(true)
                 .setEnableSubstitutionInVariables(false);
-        String resolvedPath = substitutor.replace(route.getPath());
-        return route.toBuilder().path(resolvedPath).build();
+    }
+
+    private Route resolveRouteVariables(Route route, StringSubstitutor substitutor) {
+        if (substitutor == null) {
+            return route;
+        }
+        return route.toBuilder().path(substitutor.replace(route.getPath())).build();
     }
 
     private void appendEgressHttpRoute(
