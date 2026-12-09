@@ -565,6 +565,80 @@ class SystemExportImportServiceTest {
         verify(systemService, never()).update(any());
     }
 
+    @Test
+    void reimportingUnchangedGrpcVersionsDoesNotInvokeCompiler() throws IOException {
+        IntegrationSystem current = buildSystem(IntegrationSystemType.INTERNAL);
+        current.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("grpc-grp").name("gRPC").build();
+        currentGroup.addSystemModel(SystemModel.builder().id("grpc-v1").name("1.0").version("1.0").api(true).build());
+        currentGroup.addSystemModel(SystemModel.builder().id("grpc-v2").name("2.0").version("2.0").api(true).build());
+        current.addSpecificationGroup(currentGroup);
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.INTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("grpc-grp").name("gRPC").build();
+        importedGroup.addSystemModel(SystemModel.builder().id("grpc-v1").name("1.0").version("1.0").api(true).build());
+        importedGroup.addSystemModel(SystemModel.builder().id("grpc-v2-different-id").name("2.0").version("2.0").api(true).build());
+        imported.addSpecificationGroup(importedGroup);
+
+        File file = stubSystemImport(imported, current);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        verify(systemModelService, never()).compileGrpcLibrary(any());
+    }
+
+    @Test
+    void mixedGrpcImportCompilesOnlyNewVersionOutsideSharedImportMonitor() throws Exception {
+        IntegrationSystem current = buildSystem(IntegrationSystemType.INTERNAL);
+        current.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("grpc-grp").name("gRPC").build();
+        currentGroup.addSystemModel(SystemModel.builder().id("grpc-v1").name("1.0").version("1.0").api(true).build());
+        current.addSpecificationGroup(currentGroup);
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.INTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("grpc-grp").name("gRPC").build();
+        SystemModel existingModel = SystemModel.builder().id("grpc-v1").name("1.0").version("1.0").api(true).build();
+        SystemModel newModel = SystemModel.builder().id("grpc-v2").name("2.0").version("2.0").api(true).build();
+        importedGroup.addSystemModel(existingModel);
+        importedGroup.addSystemModel(newModel);
+        imported.addSpecificationGroup(importedGroup);
+
+        File grpcFile = stubSystemImport(imported, current);
+
+        File otherFile = mock(File.class);
+        IntegrationSystem otherSystem = IntegrationSystem.builder()
+                .id("other-sys").name("Other").integrationSystemType(IntegrationSystemType.INTERNAL).build();
+        when(yamlMapper.readTree(otherFile)).thenReturn(systemNode("other-sys", "Other"));
+        when(serviceDeserializer.deserializeSystem(otherFile)).thenReturn(otherSystem);
+        when(systemService.getByIdOrNull("other-sys")).thenReturn(null);
+
+        java.util.concurrent.CountDownLatch compileStarted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch releaseCompile = new java.util.concurrent.CountDownLatch(1);
+        when(systemModelService.compileGrpcLibrary(any())).thenAnswer(invocation -> {
+            compileStarted.countDown();
+            releaseCompile.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return new byte[]{1, 2, 3};
+        });
+
+        java.util.concurrent.CompletableFuture<ImportSystemResult> grpcImport =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> service.importOneSystemInTransaction(grpcFile, null, null, null));
+        org.junit.jupiter.api.Assertions.assertTrue(compileStarted.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+        // While gRPC compilation is blocked, an unrelated service archive must still finish.
+        ImportSystemResult otherResult = service.importOneSystemInTransaction(otherFile, null, null, null);
+        assertEquals(ImportSystemStatus.CREATED, otherResult.getStatus());
+
+        releaseCompile.countDown();
+        ImportSystemResult grpcResult = grpcImport.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(ImportSystemStatus.UPDATED, grpcResult.getStatus());
+        verify(systemModelService, org.mockito.Mockito.times(1)).compileGrpcLibrary(any());
+        verify(systemModelService).attachCompiledLibrary(eq(newModel), any());
+    }
+
     private void executeTransaction() {
         when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<Object> callback = invocation.getArgument(0);

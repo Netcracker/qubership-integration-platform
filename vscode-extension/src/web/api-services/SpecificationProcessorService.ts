@@ -10,7 +10,11 @@ import {
 } from "./parsers";
 import { ContentParser } from "./parsers/ContentParser";
 import type { ProtoData } from "./parsers/proto/ProtoTypes";
-import { openApiRootPaths } from "./parsers/bundleOpenApiSources";
+import {
+  createOpenApiSourceCache,
+  openApiRootPaths,
+  type OpenApiSourceCache,
+} from "./parsers/bundleOpenApiSources";
 import type { OpenApiOperationLocation } from "./parsers/parserTypes";
 import { normalizePath } from "./pathUtils";
 import { SpecificationTypeDetector } from "../services/SpecificationTypeDetector";
@@ -52,8 +56,14 @@ export class SpecificationProcessorService {
     const archiveUpload = options?.archiveUpload ?? false;
     const versionFallback = options?.nextAutomaticVersion;
     const initialProtoFiles = files.filter((file) => this.isProtoFile(file));
-    if (archiveUpload && initialProtoFiles.length > 0 && initialProtoFiles.length === files.length) {
-      files = await this.normalizeProtoArchiveFiles(files, cache);
+    if (archiveUpload && initialProtoFiles.length > 0) {
+      const normalizedProtoFiles = await this.normalizeProtoArchiveFiles(initialProtoFiles, cache);
+      if (normalizedProtoFiles !== initialProtoFiles) {
+        const byOriginal = new Map(
+          initialProtoFiles.map((file, index) => [file, normalizedProtoFiles[index]]),
+        );
+        files = files.map((file) => byOriginal.get(file) ?? file);
+      }
     }
     const protoFiles = files.filter((file) => this.isProtoFile(file));
     const protoImports = protoFiles.length > 1
@@ -73,11 +83,21 @@ export class SpecificationProcessorService {
     const candidates = classified.filter(({ file }) => !wsdlDependencies?.has(normalizePath(file.name)) &&
       (!protoImports || !this.isProtoFile(file) || protoImports.has(file)));
     const openApiFiles = candidates.filter(({ type }) => type === ApiSpecificationType.HTTP).map(({ file }) => file);
-    const openApiRoots = openApiFiles.length > 1
-      ? openApiRootPaths(await Promise.all(files.map(async (file) => ({
+    const openApiDocuments = openApiFiles.length > 0
+      ? await Promise.all(files.map(async (file) => ({
         path: normalizePath(file.name),
         text: await this.getFileContentWithCache(file, cache) ?? "",
-      }))), openApiFiles.map((file) => normalizePath(file.name)))
+      })))
+      : undefined;
+    const openApiCache = openApiDocuments
+      ? createOpenApiSourceCache(openApiDocuments)
+      : undefined;
+    const openApiRoots = openApiFiles.length > 1 && openApiDocuments
+      ? openApiRootPaths(
+        openApiDocuments,
+        openApiFiles.map((file) => normalizePath(file.name)),
+        openApiCache,
+      )
       : undefined;
     let roots = candidates;
     if (archiveUpload) {
@@ -94,10 +114,16 @@ export class SpecificationProcessorService {
           uri: file.name,
           content: await SpecificationTypeDetector.readSource(file, cache),
         })));
-        const root = SoapSpecificationParser.archiveRoot(documents);
+        const root = SoapSpecificationParser.archiveRoot(
+          documents,
+          wsdlFiles.map((file) => file.name),
+        );
         roots = roots.filter(({ file }) => file.name === root);
       } else if (roots.length > 1) {
-        throw new Error("Multiple main API sources found in the ZIP archive");
+        const names = roots.map(({ file }) => file.name).join(", ");
+        throw new Error(
+          `The ZIP archive contains more than one API definition: ${names}. Upload each definition and its dependencies in a separate ZIP archive.`,
+        );
       }
     }
     for (const { file, type: specificationType } of roots) {
@@ -130,6 +156,7 @@ export class SpecificationProcessorService {
         warnings,
         resolveApiId,
         versionFallback,
+        openApiCache,
       );
       if (specification) {
         sourcesByApi.set(specification.id, sources);
@@ -154,6 +181,7 @@ export class SpecificationProcessorService {
     warnings: string[],
     resolveApiId: (version: string, candidate: string) => string,
     versionFallback?: () => string,
+    openApiCache?: OpenApiSourceCache,
   ): Promise<Specification | undefined> {
     const version = await this.extractVersionFromFile(file, contentCache, versionFallback);
     const candidateId = this.buildSpecificationId(systemId, specificationGroup.name, version);
@@ -167,6 +195,7 @@ export class SpecificationProcessorService {
       warnings,
       undefined,
       true,
+      openApiCache,
     );
     if (
       specificationType === ApiSpecificationType.GRPC &&
@@ -518,6 +547,7 @@ export class SpecificationProcessorService {
     warnings?: string[],
     openApiOperation?: OpenApiOperationLocation,
     requireWsdlImports = false,
+    openApiCache?: OpenApiSourceCache,
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -566,6 +596,7 @@ export class SpecificationProcessorService {
           return SoapSpecificationParser.createOperationsFromWsdl(
             wsdlData,
             specificationId,
+            { distinctBindings: true },
           );
         }
 
@@ -609,6 +640,7 @@ export class SpecificationProcessorService {
           return GraphQLSpecificationParser.createOperationsFromGraphQL(
             graphqlData,
             specificationId,
+            { uniqueOperationIds: true },
           );
         }
 
@@ -618,9 +650,10 @@ export class SpecificationProcessorService {
             await OpenApiSpecificationParser.parseOpenApiContent(
               content,
               warnings,
-              file.name,
-              await this.loadAdditionalDocuments(file, allFiles, contentCache),
+              normalizePath(file.name),
+              openApiCache ? [] : await this.loadAdditionalDocuments(file, allFiles, contentCache),
               openApiOperation,
+              openApiCache,
             );
           return OpenApiSpecificationParser.createOperationsFromOpenApi(
             openApiData,
@@ -797,7 +830,7 @@ export class SpecificationProcessorService {
       source,
       normalizePath(main.name),
       await this.loadAdditionalDocuments(main, protoFiles, cache),
-      { requireRootRelativeImports },
+      { requireRootRelativeImports, requireImports: requireRootRelativeImports },
     );
   }
 

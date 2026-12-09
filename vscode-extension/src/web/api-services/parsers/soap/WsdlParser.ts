@@ -100,7 +100,7 @@ export class WsdlParser {
     });
     const operationRecord: Record<string, WsdlOperationDetails> = {};
     for (const { name, details } of boundOperations) {
-      operationRecord[name] ??= details ?? { name };
+      operationRecord[name] = details ?? { name };
     }
 
     const messageRecord: Record<string, WsdlMessage> = {};

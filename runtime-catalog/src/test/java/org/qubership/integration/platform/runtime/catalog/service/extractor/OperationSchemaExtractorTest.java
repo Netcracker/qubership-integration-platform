@@ -464,6 +464,56 @@ class OperationSchemaExtractorTest {
         verify(spyParser, never()).parseOperation(anyCollection(), any(), any(), any());
     }
 
+    @Test
+    void resolveAllResolvesSelectedOperationsAcrossReferencedPathItemsDespiteUnsavedDraft() {
+        SystemModel model = model(true, OperationProtocol.HTTP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("openapi.yaml").isMainSource(true).source("""
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0'}
+                paths:
+                  /orders:
+                    $ref: 'orders-path.yaml'
+                  /refunds:
+                    $ref: 'refunds-path.yaml'
+                """).build());
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("orders-path.yaml").isMainSource(false).source("""
+                get:
+                  operationId: getOrders
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { type: integer }
+                post:
+                  operationId: draftCreateOrder
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { $ref: 'draft-schema.yaml#/components/schemas/Draft' }
+                """).build());
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("refunds-path.yaml").isMainSource(false).source("""
+                post:
+                  operationId: createRefund
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { type: string }
+                """).build());
+        model.addProvidedOperation(Operation.builder().id("get-orders").name("getOrders").path("/orders").method("GET").build());
+        model.addProvidedOperation(Operation.builder().id("create-refund").name("createRefund").path("/refunds").method("POST").build());
+
+        Map<String, OperationSchemaExtractor.Schemas> resolved = extractor.resolveAll(model);
+
+        assertThat(resolved).containsKeys("get-orders", "create-refund");
+        assertThat(resolved.get("get-orders").responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("integer");
+        assertThat(resolved.get("create-refund").responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("string");
+    }
+
     static SystemModel model(boolean api, OperationProtocol protocol) {
         SpecificationGroup group = SpecificationGroup.builder()
                 .id("payments").system(IntegrationSystem.builder().protocol(protocol).build()).build();

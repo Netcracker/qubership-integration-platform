@@ -53,13 +53,13 @@ export async function updateContextService(
   serviceId: string,
   serviceRequest: Partial<ContextSystem>,
 ): Promise<ContextSystem> {
-  const service = await fileApi.getContextService(serviceFileUri, serviceId);
-  applyCommonServiceMetadata(service, serviceRequest);
+  return await withServiceChange(serviceFileUri, async () => {
+    const service = await fileApi.getContextService(serviceFileUri, serviceId);
+    applyCommonServiceMetadata(service, serviceRequest);
 
-  await fileApi.writeMainService(serviceFileUri, service);
-  const updatedService = await getContextService(serviceFileUri, serviceId);
-
-  return updatedService;
+    await fileApi.writeMainService(serviceFileUri, service);
+    return await getContextService(serviceFileUri, serviceId);
+  });
 }
 
 export async function updateMcpService(
@@ -67,21 +67,21 @@ export async function updateMcpService(
   serviceId: string,
   serviceRequest: Partial<MCPSystem>,
 ): Promise<MCPSystem> {
-  const service = await fileApi.getContextService(serviceFileUri, serviceId);
-  applyCommonServiceMetadata(service, serviceRequest);
+  return await withServiceChange(serviceFileUri, async () => {
+    const service = await fileApi.getContextService(serviceFileUri, serviceId);
+    applyCommonServiceMetadata(service, serviceRequest);
 
-  if (serviceRequest.instructions !== undefined) {
-    service.content.instructions = serviceRequest.instructions;
-  }
+    if (serviceRequest.instructions !== undefined) {
+      service.content.instructions = serviceRequest.instructions;
+    }
 
-  if (serviceRequest.identifier !== undefined) {
-    service.content.identifier = serviceRequest.identifier;
-  }
+    if (serviceRequest.identifier !== undefined) {
+      service.content.identifier = serviceRequest.identifier;
+    }
 
-  await fileApi.writeMainService(serviceFileUri, service);
-  const updatedService = await getMcpService(serviceFileUri, serviceId);
-
-  return updatedService;
+    await fileApi.writeMainService(serviceFileUri, service);
+    return await getMcpService(serviceFileUri, serviceId);
+  });
 }
 
 export async function updateService(
@@ -89,33 +89,33 @@ export async function updateService(
   serviceId: string,
   serviceRequest: Partial<IntegrationSystem>,
 ): Promise<IntegrationSystem> {
-  await fileApi.writeMainService(serviceFileUri, (service) => {
-    if (service.id !== serviceId) {
-      console.error(
-        `ServiceId mismatch: expected ${serviceId}, got ${service.id}`,
-      );
-      throw Error("ServiceId mismatch");
-    }
+  return await withServiceChange(serviceFileUri, async () => {
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      if (service.id !== serviceId) {
+        console.error(
+          `ServiceId mismatch: expected ${serviceId}, got ${service.id}`,
+        );
+        throw Error("ServiceId mismatch");
+      }
 
-    applyCommonServiceMetadata(service, serviceRequest);
-    if (serviceRequest.type !== undefined && serviceRequest.type !== getServiceType(service, serviceFileUri)) {
-      validateAllowedSystemProtocol(serviceRequest.type, service.content.protocol);
-      if (getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
-        service.$schema = serviceSchema(serviceRequest.type);
-      } else {
-        service.content.integrationSystemType = serviceRequest.type;
+      applyCommonServiceMetadata(service, serviceRequest);
+      if (serviceRequest.type !== undefined && serviceRequest.type !== getServiceType(service, serviceFileUri)) {
+        validateAllowedSystemProtocol(serviceRequest.type, service.content.protocol);
+        if (getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
+          service.$schema = serviceSchema(serviceRequest.type);
+        } else {
+          service.content.integrationSystemType = serviceRequest.type;
+        }
       }
-    }
-    // Specification import owns the stored protocol. Reads can expose a transport such as HTTP for SOAP.
-    for (const field of ["extendedProtocol", "specification", "activeEnvironmentId"] as const) {
-      if (serviceRequest[field] !== undefined && serviceRequest[field] !== (service.content[field] ?? "")) {
-        service.content[field] = serviceRequest[field];
+      // Specification import owns the stored protocol. Reads can expose a transport such as HTTP for SOAP.
+      for (const field of ["extendedProtocol", "specification", "activeEnvironmentId"] as const) {
+        if (serviceRequest[field] !== undefined && serviceRequest[field] !== (service.content[field] ?? "")) {
+          service.content[field] = serviceRequest[field];
+        }
       }
-    }
+    });
+    return await getService(serviceFileUri, serviceId);
   });
-  const updatedService = await getService(serviceFileUri, serviceId);
-
-  return updatedService;
 }
 
 export async function createService(
@@ -175,28 +175,30 @@ export async function updateEnvironment(
   environmentId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  let updated!: Environment;
-  await fileApi.writeMainService(serviceFileUri, (service) => {
-    const environments = serviceEnvironments(service, serviceId);
-    const environment = environments[findEnvironmentIndex(environments, environmentId)];
-    if (environmentRequest.name !== undefined) {
-      environment.name = environmentRequest.name;
-    }
-    if (environmentRequest.address !== undefined) {
-      environment.address = environmentRequest.address;
-    }
-    if (environmentRequest.sourceType !== undefined) {
-      environment.sourceType = environmentRequest.sourceType;
-    }
-    if (environmentRequest.properties !== undefined) {
-      environment.properties = environmentRequest.properties;
-    }
-    if (environmentRequest.labels !== undefined) {
-      environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
-    }
-    updated = { ...environment, systemId: serviceId, labels: LabelUtils.toEntityLabels(environment.labels ?? []) };
+  return await withServiceChange(serviceFileUri, async () => {
+    let updated!: Environment;
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      const environments = serviceEnvironments(service, serviceId);
+      const environment = environments[findEnvironmentIndex(environments, environmentId)];
+      if (environmentRequest.name !== undefined) {
+        environment.name = environmentRequest.name;
+      }
+      if (environmentRequest.address !== undefined) {
+        environment.address = environmentRequest.address;
+      }
+      if (environmentRequest.sourceType !== undefined) {
+        environment.sourceType = environmentRequest.sourceType;
+      }
+      if (environmentRequest.properties !== undefined) {
+        environment.properties = environmentRequest.properties;
+      }
+      if (environmentRequest.labels !== undefined) {
+        environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
+      }
+      updated = { ...environment, systemId: serviceId, labels: LabelUtils.toEntityLabels(environment.labels ?? []) };
+    });
+    return updated;
   });
-  return updated;
 }
 
 export async function createEnvironment(
@@ -204,27 +206,29 @@ export async function createEnvironment(
   serviceId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  const environmentId = crypto.randomUUID();
-  const environment = {
-    id: environmentId,
-    name: environmentRequest.name,
-    description: "",
-    address: environmentRequest.address,
-    sourceType:
-      environmentRequest.sourceType || ("MANUAL" as EnvironmentSourceType),
-    properties: environmentRequest.properties || {},
-    labels: LabelUtils.fromEntityLabels(environmentRequest.labels || []),
-  };
+  return await withServiceChange(serviceFileUri, async () => {
+    const environmentId = crypto.randomUUID();
+    const environment = {
+      id: environmentId,
+      name: environmentRequest.name,
+      description: "",
+      address: environmentRequest.address,
+      sourceType:
+        environmentRequest.sourceType || ("MANUAL" as EnvironmentSourceType),
+      properties: environmentRequest.properties || {},
+      labels: LabelUtils.fromEntityLabels(environmentRequest.labels || []),
+    };
 
-  await fileApi.writeMainService(serviceFileUri, (service) => {
-    serviceEnvironments(service, serviceId).push(environment);
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      serviceEnvironments(service, serviceId).push(environment);
+    });
+
+    return {
+      ...environment,
+      systemId: serviceId,
+      labels: LabelUtils.toEntityLabels(environment.labels),
+    };
   });
-
-  return {
-    ...environment,
-    systemId: serviceId,
-    labels: LabelUtils.toEntityLabels(environment.labels),
-  };
 }
 
 export async function deleteEnvironment(
@@ -232,13 +236,15 @@ export async function deleteEnvironment(
   serviceId: string,
   environmentId: string,
 ): Promise<void> {
-  await fileApi.writeMainService(serviceFileUri, (service) => {
-    const environments = serviceEnvironments(service, serviceId);
-    environments.splice(findEnvironmentIndex(environments, environmentId), 1);
+  await withServiceChange(serviceFileUri, async () => {
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      const environments = serviceEnvironments(service, serviceId);
+      environments.splice(findEnvironmentIndex(environments, environmentId), 1);
 
-    if (service.content.activeEnvironmentId === environmentId) {
-      service.content.activeEnvironmentId = "";
-    }
+      if (service.content.activeEnvironmentId === environmentId) {
+        service.content.activeEnvironmentId = "";
+      }
+    });
   });
 }
 
@@ -267,30 +273,32 @@ export async function updateApiSpecificationGroup(
   groupRequest: Partial<SpecificationGroup>,
 ): Promise<SpecificationGroup> {
   try {
-    const { groupFile } = await getSpecificationFilesByGroup(
-      serviceFileUri,
-      groupId,
-    );
+    return await withServiceChange(serviceFileUri, async () => {
+      const { groupFile } = await getSpecificationFilesByGroup(
+        serviceFileUri,
+        groupId,
+      );
 
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-    let groupInfo: any;
-    await writeYamlChanges(groupFileUri, (document) => {
-      if (groupRequest.name !== undefined) {
-        document.name = groupRequest.name;
-      }
-      if (groupRequest.labels !== undefined &&
-          (groupRequest.labels.length || document.content?.labels?.length)) {
-        document.content ??= {};
-        document.content.labels = LabelUtils.fromEntityLabels(groupRequest.labels);
-      }
-      groupInfo = document;
+      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
+      const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
+      let groupInfo: any;
+      await writeYamlChanges(groupFileUri, (document) => {
+        if (groupRequest.name !== undefined) {
+          document.name = groupRequest.name;
+        }
+        if (groupRequest.labels !== undefined &&
+            (groupRequest.labels.length || document.content?.labels?.length)) {
+          document.content ??= {};
+          document.content.labels = LabelUtils.fromEntityLabels(groupRequest.labels);
+        }
+        groupInfo = document;
+      });
+
+      return {
+        ...groupInfo,
+        labels: LabelUtils.toEntityLabels(groupInfo.content?.labels || []),
+      } as SpecificationGroup;
     });
-
-    return {
-      ...groupInfo,
-      labels: LabelUtils.toEntityLabels(groupInfo.content?.labels || []),
-    } as SpecificationGroup;
   } catch (error) {
     console.error("updateApiSpecificationGroup: Error:", error);
     vscode.window.showErrorMessage(

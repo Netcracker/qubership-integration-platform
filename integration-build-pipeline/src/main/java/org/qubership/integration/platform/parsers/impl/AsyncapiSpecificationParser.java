@@ -20,6 +20,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
@@ -54,8 +55,8 @@ import static org.qubership.integration.platform.parsers.resolvers.async.AsyncCo
  * Parses an AsyncAPI specification into a persistence-free system model.
  *
  * <p>The parser reads the source, normalizes AsyncAPI 3.0 documents onto the 2.x model, and turns
- * each channel operation into a {@link ParsedOperation} through the binding resolver for the
- * specification's protocol. It also maps each declared server to a {@link ParsedEnvironment} on the
+ * each channel operation into a {@link ParsedOperation} through the protocol-specific operation
+ * resolver for the specification's protocol. It also maps each declared server to a {@link ParsedEnvironment} on the
  * system model, leaving the persistence side effect to the catalog: the catalog reconciles those
  * environments against the owning system. {@link #read} and {@link #toSystemModel} also stand on
  * their own for callers that already hold the protocol.
@@ -88,15 +89,16 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the first source in iteration order. The first server that declares a protocol selects the
-     * binding. If none does, the parser uses {@code info.x-protocol}. The caller reconciles the
-     * server environments against the owning system.
+     * Parses the selected AsyncAPI root source. The first server that declares a protocol selects
+     * the protocol-specific operation resolver. If none does, the parser uses
+     * {@code info.x-protocol}. The caller reconciles the server environments against the owning
+     * system.
      *
      * @param groupId the id of the specification group the model will belong to; unused here
-     * @param sources the specification sources; the parser reads the first source in iteration order
+     * @param sources the specification sources; must contain a single root source
      * @param messageHandler receives human-readable warnings raised while parsing; unused here
      * @return the parsed system model
-     * @throws SpecificationParserException if the source cannot be parsed
+     * @throws SpecificationParserException if the root is ambiguous or the source cannot be parsed
      */
     @Override
     public ParsedSystemModel parseSpecification(
@@ -104,12 +106,29 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSource(sources.stream().findFirst().orElse(null), null);
+        return parseSource(selectRoot(sources), null);
     }
 
     public ParsedSystemModel parseSpecification(Collection<SpecificationSource> sources, String protocol) {
-        return parseSource(sources.stream().filter(SpecificationSource::isMainSource).findFirst()
-                .or(() -> sources.stream().findFirst()).orElse(null), protocol);
+        return parseSource(selectRoot(sources), protocol);
+    }
+
+    public static SpecificationSource selectRoot(Collection<SpecificationSource> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return null;
+        }
+        List<SpecificationSource> roots = sources.stream().filter(SpecificationSource::isMainSource).toList();
+        if (roots.size() > 1) {
+            throw new SpecificationParserException(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
+        }
+        if (roots.size() == 1) {
+            return roots.getFirst();
+        }
+        if (sources.size() > 1) {
+            throw new SpecificationParserException(
+                    "AsyncAPI specification has multiple sources and no root. Mark one source as the main source.");
+        }
+        return sources.iterator().next();
     }
 
     private ParsedSystemModel parseSource(SpecificationSource source, String protocol) {
@@ -124,11 +143,29 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
         }
     }
 
+    public static String resolveProtocol(JsonNode document) {
+        if (document == null) {
+            return null;
+        }
+        JsonNode servers = document.path("servers");
+        if (servers.isObject()) {
+            for (JsonNode server : servers) {
+                String protocol = server.path("protocol").textValue();
+                if (protocol != null && !protocol.isBlank()) {
+                    return protocol;
+                }
+            }
+        }
+        String xProtocol = document.path("info").path("x-protocol").textValue();
+        return xProtocol != null && !xProtocol.isBlank() ? xProtocol : null;
+    }
+
     /**
-     * Derives the binding protocol from the specification the same way the catalog does when it
-     * assigns the system's protocol: the first declared server's protocol, then the {@code
-     * x-protocol} field on {@code info}. Returns {@code null} when neither is present, which lets
-     * {@link #resolveSpecificationResolver} raise the standard "protocol is not set" error.
+     * Derives the protocol used to select the protocol-specific operation resolver the same way the
+     * catalog does when it assigns the system's protocol: the first declared server's protocol, then
+     * the {@code x-protocol} field on {@code info}. Returns {@code null} when neither is present,
+     * which lets {@link #resolveSpecificationResolver} raise the standard "protocol is not set"
+     * error.
      */
     private String resolveProtocol(AsyncapiSpecification specification) {
         Map<String, Server> servers = specification.getServers();
@@ -158,8 +195,8 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
 
     /**
      * Builds the system model from an already-read specification: the declared version and
-     * description, the operations for the given protocol's binding, and one environment per declared
-     * server.
+     * description, the operations produced by the protocol-specific operation resolver for the
+     * given protocol, and one environment per declared server.
      */
     public ParsedSystemModel toSystemModel(AsyncapiSpecification importedAsyncApi, String protocol) {
         List<ParsedOperation> operations = separate(importedAsyncApi, protocol);

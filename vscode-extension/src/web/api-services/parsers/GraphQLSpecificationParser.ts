@@ -31,18 +31,22 @@ export class GraphQLSpecificationParser {
   static createOperationsFromGraphQL(
     graphqlData: GraphQLData,
     specificationId: string,
+    options?: { uniqueOperationIds?: boolean },
   ): any[] {
     const ids = new Set<string>();
+    const uniqueOperationIds = options?.uniqueOperationIds ?? false;
     return OPERATION_TYPES.flatMap((method) =>
       (graphqlData[ROOT_TYPES[method].field] ?? []).map((operation) => {
         const preferredId = `${specificationId}-${operation.name}`;
         let id = preferredId;
-        let suffix = 1;
-        while (ids.has(id)) {
-          id = `${preferredId}-${suffix}`;
-          suffix++;
+        if (uniqueOperationIds) {
+          let suffix = 1;
+          while (ids.has(id)) {
+            id = `${preferredId}-${suffix}`;
+            suffix++;
+          }
+          ids.add(id);
         }
-        ids.add(id);
         return {
           id,
           name: operation.name,

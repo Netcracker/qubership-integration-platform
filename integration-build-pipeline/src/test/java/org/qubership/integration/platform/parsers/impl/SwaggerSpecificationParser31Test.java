@@ -457,4 +457,258 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
         assertThrows(SpecificationParserException.class, () -> parser.parseOperations(sources, List.of(
                 new SwaggerSpecificationParser.OperationLocation("/draft", "GET")), ignored -> { }));
     }
+
+    @Test
+    void resolvesPercentEncodedNestedDefinitionsWithSpacesSlashesAndPercentSigns() {
+        String spec = """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: getOrder
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema:
+                                type: object
+                                properties:
+                                  taxRate: { $ref: '#/components/schemas/Order/$defs/Tax%20Rate' }
+                                  taxSlash: { $ref: '#/components/schemas/Order/$defs/Tax%20~1%20Rate' }
+                                  pct: { $ref: '#/components/schemas/Order/$defs/100%25%20Tax' }
+                                  count: { $ref: '#/components/schemas/Order/$defs/Count' }
+                components:
+                  schemas:
+                    Order:
+                      type: object
+                      $defs:
+                        'Tax Rate': { type: integer }
+                        'Tax / Rate': { type: number }
+                        '100% Tax': { type: string }
+                        Count: { type: integer }
+                """;
+
+        JsonNode response = parse(spec).getOperations().getFirst()
+                .getResponseSchemas().get("200").get("application/json");
+        String taxRateRef = response.at("/properties/taxRate/$ref").asText();
+        String taxSlashRef = response.at("/properties/taxSlash/$ref").asText();
+        String pctRef = response.at("/properties/pct/$ref").asText();
+        String countRef = response.at("/properties/count/$ref").asText();
+
+        assertAll(
+                () -> assertEquals("#/definitions/Order~1$defs~1Tax%20Rate", taxRateRef),
+                () -> assertEquals("#/definitions/Order~1$defs~1Tax%20~01%20Rate", taxSlashRef),
+                () -> assertEquals("#/definitions/Order~1$defs~1100%25%20Tax", pctRef),
+                () -> assertEquals("#/definitions/Order~1$defs~1Count", countRef),
+                () -> assertEquals("integer", response.at(java.net.URI.create(taxRateRef).getFragment() + "/type").asText()),
+                () -> assertEquals("number", response.at(java.net.URI.create(taxSlashRef).getFragment() + "/type").asText()),
+                () -> assertEquals("string", response.at(java.net.URI.create(pctRef).getFragment() + "/type").asText()),
+                () -> assertEquals("integer", response.at(java.net.URI.create(countRef).getFragment() + "/type").asText()));
+    }
+
+    @Test
+    void parseOperationsTracksMethodsPerReferencedPathItemAndSupportsSharedPathItems() {
+        for (String version : List.of("3.0.3", "3.1.0")) {
+            for (boolean missingInRequestBody : List.of(false, true)) {
+                String draftPost = missingInRequestBody
+                        ? """
+                                post:
+                                  operationId: draftCreateOrder
+                                  requestBody:
+                                    content:
+                                      application/json:
+                                        schema: { $ref: 'draft-schema.yaml#/components/schemas/Draft' }
+                                  responses:
+                                    '200': { description: OK }
+                                """
+                        : """
+                                post:
+                                  operationId: draftCreateOrder
+                                  responses:
+                                    '200':
+                                      description: OK
+                                      content:
+                                        application/json:
+                                          schema: { $ref: 'draft-schema.yaml#/components/schemas/Draft' }
+                                """;
+                var root = new SpecificationSource("openapi.yaml", """
+                        openapi: %s
+                        info: {title: Orders, version: '1.0.0'}
+                        paths:
+                          /orders:
+                            $ref: 'orders-path.yaml'
+                          /refunds:
+                            $ref: 'refunds-path.yaml'
+                        """.formatted(version), true);
+                var ordersPath = new SpecificationSource("orders-path.yaml", """
+                        get:
+                          operationId: getOrders
+                          responses:
+                            '200':
+                              description: OK
+                              content:
+                                application/json:
+                                  schema: { type: integer }
+                        %s
+                        """.formatted(draftPost), false);
+                var refundsPath = new SpecificationSource("refunds-path.yaml", """
+                        post:
+                          operationId: createRefund
+                          responses:
+                            '200':
+                              description: OK
+                              content:
+                                application/json:
+                                  schema: { type: string }
+                        """, false);
+
+                var batch = parser.parseOperations(List.of(root, ordersPath, refundsPath), List.of(
+                        new SwaggerSpecificationParser.OperationLocation("/orders", "GET"),
+                        new SwaggerSpecificationParser.OperationLocation("/refunds", "POST")), ignored -> { });
+
+                assertEquals(2, batch.getOperations().size());
+                assertEquals("integer", batch.getOperations().stream()
+                        .filter(op -> "/orders".equals(op.getPath()))
+                        .findFirst().orElseThrow()
+                        .getResponseSchemas().get("200").at("/application~1json/type").asText());
+                assertEquals("string", batch.getOperations().stream()
+                        .filter(op -> "/refunds".equals(op.getPath()))
+                        .findFirst().orElseThrow()
+                        .getResponseSchemas().get("200").at("/application~1json/type").asText());
+            }
+        }
+
+        // Two selected paths sharing one Path Item with distinct local overlays and an unsaved draft DELETE.
+        var sharedRoot = new SpecificationSource("openapi.yaml", """
+                openapi: 3.1.0
+                info: {title: Shared, version: '1.0.0'}
+                paths:
+                  /orders-a:
+                    $ref: 'shared-path.yaml'
+                    summary: Orders A
+                  /orders-b:
+                    $ref: 'shared-path.yaml'
+                    summary: Orders B
+                """, true);
+        var sharedPath = new SpecificationSource("shared-path.yaml", """
+                get:
+                  operationId: getShared
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { type: integer }
+                post:
+                  operationId: postShared
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { type: string }
+                delete:
+                  operationId: draftDelete
+                  responses:
+                    '200':
+                      description: OK
+                      content:
+                        application/json:
+                          schema: { $ref: 'missing-delete.yaml#/components/schemas/Deleted' }
+                """, false);
+
+        var sharedBatch = parser.parseOperations(List.of(sharedRoot, sharedPath), List.of(
+                new SwaggerSpecificationParser.OperationLocation("/orders-a", "GET"),
+                new SwaggerSpecificationParser.OperationLocation("/orders-b", "POST")), ignored -> { });
+
+        assertEquals(2, sharedBatch.getOperations().size());
+        assertEquals("integer", sharedBatch.getOperations().stream()
+                .filter(op -> "/orders-a".equals(op.getPath()) && "GET".equals(op.getMethod()))
+                .findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/type").asText());
+        assertEquals("string", sharedBatch.getOperations().stream()
+                .filter(op -> "/orders-b".equals(op.getPath()) && "POST".equals(op.getMethod()))
+                .findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/type").asText());
+    }
+
+    @Test
+    void resolvesOpenApi31CompanionSchemasByDeclaredRelativeAndAbsoluteIdsAndAnchors() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /relative:
+                    get:
+                      operationId: getRelative
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: './defs/address-id.json' }
+                  /via-companion:
+                    get:
+                      operationId: getViaCompanion
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: './defs/order.json' }
+                  /absolute-pointer:
+                    get:
+                      operationId: getAbsolutePointer
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'https://example.com/schemas/billing#/$defs/Zip' }
+                  /absolute-anchor:
+                    get:
+                      operationId: getAbsoluteAnchor
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'https://example.com/schemas/billing#zipAnchor' }
+                """, true);
+        var address = new SpecificationSource("defs/address.json",
+                "{\"$id\":\"address-id.json\",\"type\":\"integer\"}", false);
+        var order = new SpecificationSource("defs/order.json",
+                "{\"type\":\"object\",\"properties\":{\"addr\":{\"$ref\":\"./address-id.json\"}}}", false);
+        var billing = new SpecificationSource("defs/billing.json",
+                "{\"$id\":\"https://example.com/schemas/billing\",\"$defs\":{\"Zip\":{\"$anchor\":\"zipAnchor\",\"type\":\"string\"}}}",
+                false);
+        var otherVersion = new SpecificationSource("v2.yaml", """
+                openapi: 3.1.0
+                info: {title: Orders, version: '2.0.0'}
+                components:
+                  schemas:
+                    Override:
+                      $id: 'https://example.com/schemas/billing'
+                      $defs:
+                        Zip: { type: boolean }
+                paths: {}
+                """, false);
+
+        var parsed = parser.parseUploadedSpecification(List.of(root, address, order, billing, otherVersion), ignored -> { });
+
+        assertEquals("integer", parsed.getOperations().stream()
+                .filter(op -> "/relative".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/type").asText());
+        assertEquals("integer", parsed.getOperations().stream()
+                .filter(op -> "/via-companion".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/properties/addr/type").asText());
+        assertEquals("string", parsed.getOperations().stream()
+                .filter(op -> "/absolute-pointer".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/type").asText());
+        assertEquals("string", parsed.getOperations().stream()
+                .filter(op -> "/absolute-anchor".equals(op.getPath())).findFirst().orElseThrow()
+                .getResponseSchemas().get("200").at("/application~1json/type").asText());
+    }
 }

@@ -53,12 +53,36 @@ describe("GraphQLSpecificationParser", () => {
     ]);
   });
 
-  it("keeps query and subscription IDs distinct for the same field name", async () => {
+  it("preserves released 1.8.0 IDs by default when a query and mutation share a field name", async () => {
+    const data = await GraphQLSpecificationParser.parseGraphQLContent(`
+      type Query { order(id: ID!): String }
+      type Mutation { order(id: ID!): Boolean renumber(id: ID!): Boolean }
+    `);
+    const released = GraphQLSpecificationParser.createOperationsFromGraphQL(data, "billing");
+    expect(released.map(({ method, id }) => [method, id])).toEqual([
+      ["query", "billing-order"],
+      ["mutation", "billing-order"],
+      ["mutation", "billing-renumber"],
+    ]);
+
+    const typed = GraphQLSpecificationParser.createOperationsFromGraphQL(data, "billing", {
+      uniqueOperationIds: true,
+    });
+    expect(typed.map(({ method, id }) => [method, id])).toEqual([
+      ["query", "billing-order"],
+      ["mutation", "billing-order-1"],
+      ["mutation", "billing-renumber"],
+    ]);
+  });
+
+  it("keeps query and subscription IDs distinct when uniqueOperationIds is enabled", async () => {
     const data = await GraphQLSpecificationParser.parseGraphQLContent(`
       type Query { order: String }
       type Subscription { order: String }
     `);
-    const operations = GraphQLSpecificationParser.createOperationsFromGraphQL(data, "spec-1");
+    const operations = GraphQLSpecificationParser.createOperationsFromGraphQL(data, "spec-1", {
+      uniqueOperationIds: true,
+    });
     expect(operations.map(({ id, method }) => ({ id, method }))).toEqual([
       { id: "spec-1-order", method: "query" },
       { id: "spec-1-order-1", method: "subscription" },

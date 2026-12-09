@@ -489,7 +489,7 @@ public class SystemExportImportService {
         return new ImportSystemsAndInstructionsResult(response, ignoreResult.importInstructionResults());
     }
 
-    protected synchronized ImportSystemResult importOneSystemInTransaction(File mainServiceFile, String deployLabel, List<String> systemIds, Set<String> technicalLabels) {
+    protected ImportSystemResult importOneSystemInTransaction(File mainServiceFile, String deployLabel, List<String> systemIds, Set<String> technicalLabels) {
         ImportSystemResult result;
         Optional<IntegrationSystem> baseSystemOptional = Optional.empty();
 
@@ -509,19 +509,8 @@ public class SystemExportImportService {
             Map<String, String> grpcCompilationErrors = new HashMap<>();
             precompileGrpcLibraries(deserializedSystem, compiledGrpcLibraries, grpcCompilationErrors);
 
-            result = transactionTemplate.execute((status) -> {
-                StringBuilder message = new StringBuilder();
-                ImportSystemStatus importStatus = enrichAndSaveIntegrationSystem(
-                        deserializationResult, deployLabel, technicalLabels, message::append,
-                        compiledGrpcLibraries, grpcCompilationErrors);
-
-                return ImportSystemResult.builder()
-                        .id(deserializationResult.getSystem().getId())
-                        .name(deserializationResult.getSystem().getName())
-                        .status(importStatus)
-                        .message(message.toString())
-                        .build();
-            });
+            result = saveImportedSystemSynchronized(
+                    deserializationResult, deployLabel, technicalLabels, compiledGrpcLibraries, grpcCompilationErrors);
         } catch (Exception e) {
             result = ImportSystemResult.builder()
                     .id(baseSystemOptional.map(IntegrationSystem::getId).orElseGet(() ->
@@ -536,6 +525,27 @@ public class SystemExportImportService {
         return result;
     }
 
+    private synchronized ImportSystemResult saveImportedSystemSynchronized(
+            SystemDeserializationResult deserializationResult,
+            String deployLabel,
+            Set<String> technicalLabels,
+            Map<String, byte[]> compiledGrpcLibraries,
+            Map<String, String> grpcCompilationErrors) {
+        return transactionTemplate.execute((status) -> {
+            StringBuilder message = new StringBuilder();
+            ImportSystemStatus importStatus = enrichAndSaveIntegrationSystem(
+                    deserializationResult, deployLabel, technicalLabels, message::append,
+                    compiledGrpcLibraries, grpcCompilationErrors);
+
+            return ImportSystemResult.builder()
+                    .id(deserializationResult.getSystem().getId())
+                    .name(deserializationResult.getSystem().getName())
+                    .status(importStatus)
+                    .message(message.toString())
+                    .build();
+        });
+    }
+
     private void precompileGrpcLibraries(
             IntegrationSystem system,
             Map<String, byte[]> compiledLibraries,
@@ -543,8 +553,14 @@ public class SystemExportImportService {
         if (system.getProtocol() != OperationProtocol.GRPC) {
             return;
         }
+        ExistingGrpcModels existing = snapshotExistingGrpcModels(system.getId());
         for (SpecificationGroup group : system.getSpecificationGroups()) {
+            Set<String> existingVersions = existing.versionsByGroup().getOrDefault(group.getId(), Set.of());
             for (SystemModel model : group.getSystemModels()) {
+                if (existing.modelIds().contains(model.getId())
+                        || existingVersions.contains(modelVersion(model))) {
+                    continue;
+                }
                 try {
                     compiledLibraries.put(model.getId(),
                             systemModelService.compileGrpcLibrary(model.getSpecificationSources()));
@@ -553,6 +569,30 @@ public class SystemExportImportService {
                 }
             }
         }
+    }
+
+    private ExistingGrpcModels snapshotExistingGrpcModels(String systemId) {
+        ExistingGrpcModels snapshot = transactionTemplate.execute(status -> {
+            IntegrationSystem oldSystem = systemService.getByIdOrNull(systemId);
+            if (oldSystem == null) {
+                return ExistingGrpcModels.EMPTY;
+            }
+            Set<String> modelIds = new HashSet<>();
+            Map<String, Set<String>> versionsByGroup = new HashMap<>();
+            for (SpecificationGroup group : oldSystem.getSpecificationGroups()) {
+                Set<String> versions = versionsByGroup.computeIfAbsent(group.getId(), ignored -> new HashSet<>());
+                for (SystemModel model : group.getSystemModels()) {
+                    modelIds.add(model.getId());
+                    versions.add(modelVersion(model));
+                }
+            }
+            return new ExistingGrpcModels(modelIds, versionsByGroup);
+        });
+        return snapshot == null ? ExistingGrpcModels.EMPTY : snapshot;
+    }
+
+    private record ExistingGrpcModels(Set<String> modelIds, Map<String, Set<String>> versionsByGroup) {
+        static final ExistingGrpcModels EMPTY = new ExistingGrpcModels(Set.of(), Map.of());
     }
 
     private ImportSystemStatus enrichAndSaveIntegrationSystem(
@@ -648,12 +688,9 @@ public class SystemExportImportService {
     }
 
     private void preserveApiProtocol(IntegrationSystem incoming, IntegrationSystem existing) {
+        systemService.lockAndRefresh(existing);
         OperationProtocol current = existing.getProtocol();
         OperationProtocol requested = incoming.getProtocol();
-        if (current == null || current != requested) {
-            systemService.lockAndRefresh(existing);
-            current = existing.getProtocol();
-        }
         if (current == null || current == requested || existing.getSpecificationGroups().stream()
                 .flatMap(group -> group.getSystemModels().stream())
                 .noneMatch(SystemModel::isApi)) {

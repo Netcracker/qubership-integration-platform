@@ -64,7 +64,8 @@ public class ServiceSerializer {
 
     private static final String RESTORE_SOURCE = "Restore the API sources and retry. To export selected versions, pass their IDs in usedSystemModelIds to "
             + "/api/v1/cip/systems-catalog/export/system when CIP_EXPORT_REMOVE_UNUSED_SPECS=true.";
-    private static final String RETRY_IN_CURRENT_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=false and retry.";
+    private static final String RETRY_IN_CURRENT_FORMAT =
+            "Set CIP_EXPORT_LEGACY_FORMAT=false on Runtime Catalog, restart it, and retry the export.";
     private static final String OPERATIONS = "operations";
     private static final String SPECIFICATION_SOURCES = "specificationSources";
     private static final String FILE_NAME = "fileName";

@@ -16,6 +16,7 @@ import org.qubership.integration.platform.io.model.exportimport.system.Specifica
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.SystemImportModelMapper;
 import org.qubership.integration.platform.parsers.SpecificationSource;
+import org.qubership.integration.platform.parsers.impl.AsyncapiSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
 
@@ -42,7 +43,8 @@ public final class V103ServiceFileMigration {
     static final String SOURCES = "specificationSources";
     private static final String OPERATIONS = "operations";
 
-    public static final String RETRY_IN_LEGACY_FORMAT = "Set CIP_EXPORT_LEGACY_FORMAT=true and retry.";
+    public static final String RETRY_IN_LEGACY_FORMAT =
+            "Set CIP_EXPORT_LEGACY_FORMAT=true on Runtime Catalog, restart it, and retry the export.";
 
     private final YAMLMapper yamlMapper;
 
@@ -83,29 +85,53 @@ public final class V103ServiceFileMigration {
         serviceContent.put(MIGRATIONS, prefix + ("[".equals(prefix) ? "" : ", ") + VERSION + "]");
     }
 
+    public static Map<String, String> readApiOwners(ServiceDocuments documents) {
+        return readOwners(documents, true);
+    }
+
     public static Map<String, String> readOwners(ServiceDocuments documents) {
+        return readOwners(documents, false);
+    }
+
+    private static Map<String, String> readOwners(ServiceDocuments documents, boolean skipMalformedContent) {
         String serviceId = documents.service().path(ID).asText();
         Map<String, String> groupServices = new HashMap<>();
         Map<String, String> owners = new LinkedHashMap<>();
         for (ObjectNode group : documents.groups()) {
             String groupId = group.path(ID).asText();
-            String parent = group.path(CONTENT).path(PARENT_ID).textValue();
+            JsonNode groupContent = group.path(CONTENT);
+            if (!groupContent.isObject()) {
+                if (skipMalformedContent) {
+                    continue;
+                }
+                throw new IllegalArgumentException("API group " + groupId + " must define a content object.");
+            }
+            String parent = groupContent.path(PARENT_ID).textValue();
             if (groupServices.containsKey(groupId)) {
                 throw new ApiOwnershipException("API group " + groupId + " has multiple files");
             }
             groupServices.put(groupId, parent);
-            collectGroupApiOwners(owners, groupId, group.path(CONTENT));
+            collectGroupApiOwners(owners, groupId, groupContent);
         }
 
         Set<String> versionIds = new HashSet<>();
+        Set<String> skippedVersionIds = new HashSet<>();
         for (ObjectNode version : documents.versions()) {
             String id = version.path(ID).asText();
+            if (!version.path(CONTENT).isObject()) {
+                if (skipMalformedContent) {
+                    skippedVersionIds.add(id);
+                    continue;
+                }
+                throw new IllegalArgumentException("API document " + id + " must define a content object.");
+            }
             String owner = owners.get(id);
             if (!versionIds.add(id)) {
                 throw new ApiOwnershipException("API " + id + " has multiple files");
             }
             boolean api = hasSchema(version, API);
-            String parent = content(version).path(PARENT_ID).textValue();
+            ObjectNode versionContent = content(version);
+            String parent = versionContent.path(PARENT_ID).textValue();
             if (!api && owner == null) {
                 owner = parent;
             }
@@ -119,11 +145,11 @@ public final class V103ServiceFileMigration {
                 throw new ApiOwnershipException("API " + id + " belongs to group " + owner
                         + " in service " + groupServices.get(owner) + ", outside service " + serviceId);
             }
-            content(version).put(PARENT_ID, owner);
+            versionContent.put(PARENT_ID, owner);
         }
         owners.entrySet().removeIf(entry -> !Objects.equals(serviceId, groupServices.get(entry.getValue())));
         owners.forEach((id, groupId) -> {
-            if (!versionIds.contains(id)) {
+            if (!versionIds.contains(id) && !skippedVersionIds.contains(id)) {
                 throw new ApiOwnershipException("API group " + groupId + " references missing API " + id);
             }
         });
@@ -158,7 +184,7 @@ public final class V103ServiceFileMigration {
     private static void validateSingleRoot(ObjectNode version, String type) {
         JsonNode resources = content(version).path(SPECIFICATIONS);
         long rootCount = resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count();
-        if (List.of("openapi", "wsdl", "graphql").contains(type) && rootCount > 1) {
+        if (List.of("openapi", "wsdl", "graphql", "asyncapi").contains(type) && rootCount > 1) {
             throw new ApiOwnershipException("API " + version.path(ID).asText()
                     + " has multiple " + rootFormat(type) + " roots. Mark only one source as the root.");
         }
@@ -166,12 +192,17 @@ public final class V103ServiceFileMigration {
             throw new ApiOwnershipException("API " + version.path(ID).asText()
                     + " has no WSDL root. Mark one source with isRoot: true.");
         }
+        if ("asyncapi".equals(type) && rootCount == 0 && resources.size() > 1) {
+            throw new ApiOwnershipException("API " + version.path(ID).asText()
+                    + " has multiple AsyncAPI sources and no root. Mark one source with isRoot: true.");
+        }
     }
 
     private static String rootFormat(String type) {
         return switch (type) {
             case "wsdl" -> "WSDL";
             case "graphql" -> "GraphQL";
+            case "asyncapi" -> "AsyncAPI";
             default -> "OpenAPI";
         };
     }
@@ -182,6 +213,11 @@ public final class V103ServiceFileMigration {
     }
 
     public static List<ImportSpecificationSource> readApi(ObjectNode version, Function<String, String> readSource) {
+        return readApi(version, null, readSource);
+    }
+
+    public static List<ImportSpecificationSource> readApi(
+            ObjectNode version, String serviceProtocol, Function<String, String> readSource) {
         ObjectNode content = content(version);
         String id = version.path(ID).asText();
         List<SpecificationSourceDto> sources = new ArrayList<>();
@@ -211,7 +247,7 @@ public final class V103ServiceFileMigration {
         String type = content.path(SPECIFICATION_TYPE).textValue();
         JsonNode operations = content.path(OPERATIONS);
         if ("asyncapi".equals(type)) {
-            validateAsyncApiDirections(version.path(ID).asText(), operations, parserSources);
+            validateAsyncApi(id, serviceProtocol, operations, parserSources);
         }
         if ("wsdl".equals(type) || "graphql".equals(type)) {
             validateOperationNames(id, type, operations);
@@ -234,29 +270,41 @@ public final class V103ServiceFileMigration {
         }
     }
 
-    private static void validateAsyncApiDirections(String id, JsonNode operations, List<SpecificationSource> sources) {
-        SpecificationSource root = sources.stream().filter(SpecificationSource::isMainSource).findFirst()
-                .orElse(sources.isEmpty() ? null : sources.getFirst());
+    private static void validateAsyncApi(
+            String id, String serviceProtocol, JsonNode operations, List<SpecificationSource> sources) {
+        SpecificationSource root = AsyncapiSpecificationParser.selectRoot(sources);
         if (root == null || root.getSource() == null) {
             return;
         }
         JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
+        String declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document);
+        String expectedTransport = asyncApiTransport(serviceProtocol);
+        if (expectedTransport != null && declaredProtocol != null && !expectedTransport.equalsIgnoreCase(declaredProtocol)) {
+            throw new ApiOwnershipException("AsyncAPI API " + id + " declares protocol '" + declaredProtocol
+                    + "', which conflicts with service protocol " + serviceProtocol + ".");
+        }
         String version = document == null ? "" : document.path("asyncapi").asText();
-        if (version.startsWith("3.")) {
+        List<String> allowedMethods = version.startsWith("3.") ? List.of("send", "receive")
+                : version.startsWith("2.") ? List.of("publish", "subscribe") : null;
+        if (allowedMethods != null) {
+            String recovery = String.join(" or ", allowedMethods);
             for (JsonNode operation : operations) {
-                if (!List.of("send", "receive").contains(operation.path("method").asText())) {
+                if (!allowedMethods.contains(operation.path("method").asText())) {
                     throw new ApiOwnershipException("AsyncAPI " + version + " API " + id + " uses an invalid method in operation "
-                            + operation.path(ID).asText() + ". Use send or receive.");
-                }
-            }
-        } else if (version.startsWith("2.")) {
-            for (JsonNode operation : operations) {
-                if (!List.of("publish", "subscribe").contains(operation.path("method").asText())) {
-                    throw new ApiOwnershipException("AsyncAPI " + version + " API " + id + " uses an invalid method in operation "
-                            + operation.path(ID).asText() + ". Use publish or subscribe.");
+                            + operation.path(ID).asText() + ". Use " + recovery + ".");
                 }
             }
         }
+    }
+
+    private static String asyncApiTransport(String serviceProtocol) {
+        if ("AMQP".equalsIgnoreCase(serviceProtocol)) {
+            return "amqp";
+        }
+        if ("KAFKA".equalsIgnoreCase(serviceProtocol)) {
+            return "kafka";
+        }
+        return null;
     }
 
     private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {
@@ -274,7 +322,12 @@ public final class V103ServiceFileMigration {
     }
 
     static ObjectNode content(ObjectNode document) {
-        return (ObjectNode) document.path(CONTENT);
+        JsonNode content = document.path(CONTENT);
+        if (!(content instanceof ObjectNode object)) {
+            throw new IllegalArgumentException(
+                    "Document " + document.path(ID).asText() + " must define a content object.");
+        }
+        return object;
     }
 
     private void toApiDocument(ServiceDocuments documents, ObjectNode group, ObjectNode version, String type) {
@@ -283,9 +336,9 @@ public final class V103ServiceFileMigration {
         List<SpecificationSource> sources = new ArrayList<>();
         ArrayNode specifications = content.putArray(SPECIFICATIONS);
         JsonNode sourceDocuments = content.path(SOURCES);
-        boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
+        boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "graphql").contains(type);
         long explicitRoots = sourceDocuments.valueStream().filter(source -> source.path("mainSource").asBoolean()).count();
-        if (List.of("openapi", "wsdl", "graphql").contains(type) && explicitRoots > 1) {
+        if (List.of("openapi", "wsdl", "graphql", "asyncapi").contains(type) && explicitRoots > 1) {
             throw formatException(documents, group, id, "Cannot identify one " + rootFormat(type) + " root among multiple main sources");
         }
         boolean useFirstSource = rootMayDefault && explicitRoots == 0;

@@ -140,7 +140,12 @@ public final class ServiceDocument {
             case "openapi" -> {
                 String method = text(operation, METHOD);
                 if (method != null) {
-                    operation.put(METHOD, method.toUpperCase(Locale.ROOT));
+                    String normalized = method.toUpperCase(Locale.ROOT);
+                    if ("QUERY".equals(normalized)) {
+                        throw new IllegalArgumentException("OpenAPI operation " + operation.path("id").asText()
+                                + " uses unsupported HTTP method QUERY.");
+                    }
+                    operation.put(METHOD, normalized);
                 }
                 readOperationMetadata(operation, "summary", "summary");
                 readOperationMetadata(operation, "isDeprecated", "deprecated");

@@ -1,4 +1,4 @@
-import { bundleOpenApiSources } from "./bundleOpenApiSources";
+import { bundleOpenApiSources, type OpenApiSourceCache } from "./bundleOpenApiSources";
 import {CipSpecificationGenerator} from "../../services/CipSpecificationGenerator";
 import {ContentParser} from "./ContentParser";
 import type { OpenApiData, OpenApiOperationLocation } from "./parserTypes";
@@ -20,14 +20,21 @@ export class OpenApiSpecificationParser {
   static async parseOpenApiContent(
     content: string,
     warnings?: string[],
-    rootPath = "openapi.yaml",
-    documents: Array<{ path: string; text: string }> = [],
+    rootPath?: string,
+    documents?: Array<{ path: string; text: string }>,
     operation?: OpenApiOperationLocation,
+    sourceCache?: OpenApiSourceCache,
   ): Promise<OpenApiData> {
-    const specData = ContentParser.parseContentWithErrorHandling(
-      content,
-      "OpenApiSpecificationParser",
-    );
+    const resolvedRootPath = rootPath ?? "openapi.yaml";
+    const cachedRoot = sourceCache
+      ? sourceCache.getParsed(new URL(resolvedRootPath.split("/").map(encodeURIComponent).join("/"), "https://cip-workspace.invalid/").href)
+      : undefined;
+    const specData = cachedRoot?.ok
+      ? structuredClone(cachedRoot.value)
+      : ContentParser.parseContentWithErrorHandling(
+          content,
+          "OpenApiSpecificationParser",
+        );
 
     // Validate that it's an OpenAPI/Swagger spec
     if (!specData.openapi && !specData.swagger) {
@@ -39,7 +46,17 @@ export class OpenApiSpecificationParser {
     // Basic validation
     this.validateOpenApiSpec(specData);
 
-    return await bundleOpenApiSources(specData as OpenApiData, rootPath, documents, operation);
+    if (documents === undefined && operation === undefined && sourceCache === undefined) {
+      return specData as OpenApiData;
+    }
+
+    return await bundleOpenApiSources(
+      specData as OpenApiData,
+      resolvedRootPath,
+      documents ?? [],
+      operation,
+      sourceCache,
+    );
   }
 
   /**

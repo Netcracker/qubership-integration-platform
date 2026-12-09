@@ -297,7 +297,7 @@ During the import, system follows next logic:
 - Verify Import Instructions, saved in the system. Proceed with the step below only if they exist:
   - Fetch the list of service IDs with **ignore** action and skip import process for them.
 - Find existing services, API groups, and API versions by their IDs in the archive:
-  - An existing API ID must belong to its original group. If an archive assigns it to another group, the catalog rejects the entire archive before importing any service. Keep the original group ID when importing another copy of that API.
+  - An existing API ID must belong to its original group while that owner remains in the catalog. If a plain import assigns it to another group, the catalog rejects the entire archive before importing any service. Keep the original group ID when updating an existing API, or use a package import whose deletion instructions remove the previous service, group, or version and are not blocked by a surviving chain.
   - If system already has entities with IDs, specified in import archive:
     - Merge data from archive, including **custom labels**, into existing entities.
     - Technical labels are going to be removed from existing entities if they are updated as a part of import process.

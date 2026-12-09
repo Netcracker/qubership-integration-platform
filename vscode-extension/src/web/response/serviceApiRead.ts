@@ -340,29 +340,37 @@ async function readGroupSpecifications(
     return owners.length === 1 && owners[0].document.id === groupId;
   }).map(async (api) => {
     const { document, uri, version } = api;
-    let createdWhen: number | undefined;
     try {
-      createdWhen = await fileApi.getFileCreatedWhen(uri);
-    } catch (error) {
-      if (isFileNotFound(error)) {
-        return undefined;
+      let createdWhen: number | undefined;
+      try {
+        createdWhen = await fileApi.getFileCreatedWhen(uri);
+      } catch (error) {
+        if (isFileNotFound(error)) {
+          return undefined;
+        }
+        createdWhen = undefined;
       }
-      createdWhen = undefined;
+      return {
+        id: document.id,
+        name: document.name,
+        description: document.content.description ?? document.description ?? "",
+        version: version ?? "",
+        deprecated: document.content.deprecated ?? false,
+        labels: LabelUtils.toEntityLabels(document.content.labels || []),
+        specificationGroupId: groupId,
+        source: document.content.content ?? "",
+        systemId: serviceId,
+        operations: await parseOperations(api),
+        chains: await getChainsUsingSpecification(serviceId, document.id),
+        createdWhen,
+      };
+    } catch (error) {
+      console.error(
+        `Error reading API version "${document.id}" (${uri.path}):`,
+        error,
+      );
+      return undefined;
     }
-    return {
-      id: document.id,
-      name: document.name,
-      description: document.content.description ?? document.description ?? "",
-      version: version ?? "",
-      deprecated: document.content.deprecated ?? false,
-      labels: LabelUtils.toEntityLabels(document.content.labels || []),
-      specificationGroupId: groupId,
-      source: document.content.content ?? "",
-      systemId: serviceId,
-      operations: await parseOperations(api),
-      chains: await getChainsUsingSpecification(serviceId, document.id),
-      createdWhen,
-    };
   }));
   return specifications.filter((specification) => specification !== undefined);
 }

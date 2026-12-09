@@ -68,23 +68,46 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSource(selectRoot(sources));
+        return parseSources(sources);
     }
 
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
-        return parseSource(selectRoot(sources));
+        return parseSources(sources);
     }
 
-    private ParsedSystemModel parseSource(SpecificationSource source) {
+    private ParsedSystemModel parseSources(Collection<SpecificationSource> sources) {
         try {
-            List<ParsedOperation> operationList = getParsedOperations(parseDocument(source == null ? "" : source.getSource()));
+            SpecificationSource root = selectRoot(sources);
+            List<Document> documents = orderedSources(sources, root).stream()
+                    .map(source -> parseDocument(source.getSource() == null ? "" : source.getSource()))
+                    .toList();
+            List<ParsedOperation> operationList = getParsedOperations(documents);
             return ParsedSystemModelImpl.builder()
                     .operations(operationList)
-                    .rootSourceName(source == null ? null : source.getName())
+                    .rootSourceName(root == null ? null : root.getName())
                     .build();
+        } catch (SpecificationParserException e) {
+            throw e;
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
+    }
+
+    private static List<SpecificationSource> orderedSources(
+            Collection<SpecificationSource> sources, SpecificationSource root) {
+        if (sources == null || sources.isEmpty()) {
+            return List.of();
+        }
+        List<SpecificationSource> ordered = new ArrayList<>(sources.size());
+        if (root != null) {
+            ordered.add(root);
+        }
+        for (SpecificationSource source : sources) {
+            if (source != null && source != root) {
+                ordered.add(source);
+            }
+        }
+        return ordered;
     }
 
     private static SpecificationSource selectRoot(Collection<SpecificationSource> sources) {
@@ -106,8 +129,10 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     }
 
     public HistoricalFields historicalFields(Collection<SpecificationSource> sources) {
-        var root = selectRoot(sources);
-        var fields = parseDocument(root == null ? "" : root.getSource()).getDefinitionsOfType(ObjectTypeDefinition.class).stream()
+        SpecificationSource root = selectRoot(sources);
+        var fields = orderedSources(sources, root).stream()
+                .map(source -> parseDocument(source.getSource() == null ? "" : source.getSource()))
+                .flatMap(document -> document.getDefinitionsOfType(ObjectTypeDefinition.class).stream())
                 .filter(definition -> QUERY_NAME.equalsIgnoreCase(definition.getName())
                         || MUTATION_NAME.equalsIgnoreCase(definition.getName()))
                 .collect(Collectors.groupingBy(definition -> definition.getName().toLowerCase(Locale.ROOT),
@@ -148,27 +173,39 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         return null;
     }
 
-    private List<ParsedOperation> getParsedOperations(Document document) {
+    private List<ParsedOperation> getParsedOperations(List<Document> documents) {
         List<ParsedOperation> operations = new ArrayList<>();
 
         Map<String, String> declaredRoots = new HashMap<>();
-        List<SchemaDefinition> schemas = document.getDefinitionsOfType(SchemaDefinition.class);
+        List<SchemaDefinition> schemas = documents.stream()
+                .flatMap(document -> document.getDefinitionsOfType(SchemaDefinition.class).stream())
+                .toList();
         if (schemas.stream().allMatch(SchemaExtensionDefinition.class::isInstance)) {
             declaredRoots.putAll(Map.of(QUERY_NAME, "Query", MUTATION_NAME, "Mutation", SUBSCRIPTION_NAME, "Subscription"));
         }
         for (SchemaDefinition definition : schemas) {
-            definition.getOperationTypeDefinitions()
-                    .forEach(root -> declaredRoots.put(root.getName(), root.getTypeName().getName()));
+            if (!(definition instanceof SchemaExtensionDefinition)) {
+                definition.getOperationTypeDefinitions()
+                        .forEach(root -> declaredRoots.put(root.getName(), root.getTypeName().getName()));
+            }
+        }
+        for (SchemaDefinition definition : schemas) {
+            if (definition instanceof SchemaExtensionDefinition) {
+                definition.getOperationTypeDefinitions()
+                        .forEach(root -> declaredRoots.put(root.getName(), root.getTypeName().getName()));
+            }
         }
 
-        for (ObjectTypeDefinition definition : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
-            String typeName = definition.getName();
-            if (typeName.equals(declaredRoots.get(QUERY_NAME))) {
-                operations.addAll(parseObjectTypeOperations(definition, QUERY_NAME));
-            } else if (typeName.equals(declaredRoots.get(MUTATION_NAME))) {
-                operations.addAll(parseObjectTypeOperations(definition, MUTATION_NAME));
-            } else if (typeName.equals(declaredRoots.get(SUBSCRIPTION_NAME))) {
-                operations.addAll(parseObjectTypeOperations(definition, SUBSCRIPTION_NAME));
+        for (Document document : documents) {
+            for (ObjectTypeDefinition definition : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
+                String typeName = definition.getName();
+                if (typeName.equals(declaredRoots.get(QUERY_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, QUERY_NAME));
+                } else if (typeName.equals(declaredRoots.get(MUTATION_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, MUTATION_NAME));
+                } else if (typeName.equals(declaredRoots.get(SUBSCRIPTION_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, SUBSCRIPTION_NAME));
+                }
             }
         }
 

@@ -28,16 +28,18 @@ it("keeps a saved group rename when import cannot save the new protocol", async 
     [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL }",
   });
 
+  let rename: Promise<unknown> | undefined;
   const original = workspace.fs.writeFile.bind(workspace.fs);
   const spy = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (file, bytes) => {
     if (file.path === uri.path) {
-      await updateApiSpecificationGroup(uri, "example-Group", { name: "Renamed" });
+      rename = updateApiSpecificationGroup(uri, "example-Group", { name: "Renamed" });
       throw new Error("Cannot write service protocol");
     }
     await original(file, bytes);
   });
   try {
     expect((await post("kafka", "2.0.0")).errorMessage).toBe("Cannot write service protocol");
+    await rename;
     expect(workspaceTree()[groupPath]).toContain("name: Renamed");
   } finally {
     spy.mockRestore();

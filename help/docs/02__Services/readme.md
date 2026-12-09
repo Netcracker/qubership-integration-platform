@@ -126,7 +126,7 @@ For an unversioned filename, both the catalog and VS Code assign the next automa
 
 ### Uploading API definitions as a ZIP
 
-The web UI and VS Code accept a ZIP when you create an API group or add a version. Keep the relative paths of the
+The web UI and VS Code accept a ZIP when you create an API group or add a version. In VS Code, upload one ZIP archive at a time without mixing it with other ZIP archives or loose files, and include all dependencies inside that archive. Keep the relative paths of the
 API definition and its dependencies in the archive. Include the WSDL and XSD files referenced by a WSDL definition.
 Both importers treat a Protobuf ZIP as one API version.
 

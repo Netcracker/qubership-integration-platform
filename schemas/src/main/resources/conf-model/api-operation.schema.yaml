@@ -61,7 +61,6 @@ definitions:
           - head
           - patch
           - trace
-          - query
       isDeprecated:
         type: boolean
         title: Is Deprecated
@@ -73,7 +72,7 @@ definitions:
       - method
   asyncapiOperation:
     type: object
-    title: AsyncAPI Operation
+    title: AsyncAPI API Operation
     description: Defines an operation in the context of AsyncAPI
     properties:
       type:
@@ -166,7 +165,7 @@ definitions:
         description: Package name
       service:
         type: string
-        title: Service
+        title: Protobuf Service
         description: Service name that groups RPC methods
       rpcMethod:
         type: string

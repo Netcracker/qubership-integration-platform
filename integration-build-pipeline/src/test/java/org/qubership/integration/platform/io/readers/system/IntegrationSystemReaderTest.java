@@ -31,6 +31,7 @@ import org.qubership.integration.platform.io.model.exportimport.system.Integrati
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.system.V101ServiceImportFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.MigrationFieldStrategy;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
@@ -39,8 +40,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -177,5 +181,216 @@ class IntegrationSystemReaderTest {
 
         assertEquals("sys-2", result.getId());
         assertEquals("Order System", result.getName());
+    }
+
+    @Test
+    void readApiOwnersSkipsMalformedApiContentWhilePerServiceReadRejectsIt() throws Exception {
+        for (String brokenContent : List.of("", "content: broken\n")) {
+            Path dir = Files.createTempDirectory(serviceDir, "malformed-");
+            Path systemFile = dir.resolve("broken-sys.external-service.cip.yaml");
+            Files.writeString(systemFile, """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                    id: broken-sys
+                    name: Broken System
+                    content:
+                      protocol: HTTP
+                    """);
+            Files.writeString(dir.resolve("grp-1.api-group.cip.yaml"), """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                    id: grp-1
+                    name: Group 1
+                    content:
+                      parentId: broken-sys
+                      apis:
+                        - api-1
+                    """);
+            Files.writeString(dir.resolve("api-1.api.cip.yaml"), """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+                    id: api-1
+                    name: Broken API
+                    """ + brokenContent);
+
+            Map<String, String> owners = reader.readApiOwners(systemFile.toFile(), "broken-sys");
+            assertEquals(Map.of("api-1", "grp-1"), owners);
+
+            IllegalArgumentException perServiceError = assertThrows(IllegalArgumentException.class,
+                    () -> reader.read(systemFile.toFile()));
+            assertTrue(perServiceError.getMessage().contains("content object"));
+        }
+    }
+
+    @Test
+    void rejectsAmbiguousAsyncApiRootsAndTransportMismatchesAndValidatesDirections() throws Exception {
+        String amqpSpec = """
+                asyncapi: 2.6.0
+                info: { title: Invoices, version: '1.0.0' }
+                servers:
+                  broker: { url: amqp://broker, protocol: amqp }
+                channels:
+                  invoices:
+                    subscribe: { operationId: readInvoices }
+                """;
+        String kafkaSpec = """
+                asyncapi: 3.0.0
+                info: { title: Events, version: '1.0.0' }
+                servers:
+                  broker: { host: kafka:9092, protocol: kafka }
+                channels:
+                  events: { address: events }
+                operations:
+                  sendEvent: { action: send, channel: { $ref: '#/channels/events' } }
+                """;
+
+        // Multiple isRoot: true entries rejected (F250)
+        Path multiRootDir = Files.createTempDirectory(serviceDir, "async-multi-root-");
+        Path multiRootSys = writeAsyncApiService(multiRootDir, "svc-amqp", "AMQP", """
+                  specifications:
+                    - { filePath: resources/a.yaml, isRoot: true }
+                    - { filePath: resources/b.yaml, isRoot: true }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: invoices, method: subscribe }
+                """, Map.of("resources/a.yaml", amqpSpec, "resources/b.yaml", amqpSpec));
+        assertThrows(ApiOwnershipException.class, () -> reader.read(multiRootSys.toFile()));
+
+        // Multiple files with no isRoot: true rejected (F250)
+        Path noRootDir = Files.createTempDirectory(serviceDir, "async-no-root-");
+        Path noRootSys = writeAsyncApiService(noRootDir, "svc-amqp", "AMQP", """
+                  specifications:
+                    - { filePath: resources/a.yaml }
+                    - { filePath: resources/b.yaml }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: invoices, method: subscribe }
+                """, Map.of("resources/a.yaml", amqpSpec, "resources/b.yaml", amqpSpec));
+        assertThrows(ApiOwnershipException.class, () -> reader.read(noRootSys.toFile()));
+
+        // AMQP source in KAFKA service rejected (F251)
+        Path amqpInKafkaDir = Files.createTempDirectory(serviceDir, "amqp-in-kafka-");
+        Path amqpInKafkaSys = writeAsyncApiService(amqpInKafkaDir, "svc-kafka", "KAFKA", """
+                  specifications:
+                    - { filePath: resources/a.yaml, isRoot: true }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: invoices, method: subscribe }
+                """, Map.of("resources/a.yaml", amqpSpec));
+        ApiOwnershipException amqpMismatch = assertThrows(ApiOwnershipException.class,
+                () -> reader.read(amqpInKafkaSys.toFile()));
+        assertTrue(amqpMismatch.getMessage().contains("amqp") && amqpMismatch.getMessage().contains("KAFKA"));
+
+        // KAFKA source in AMQP service rejected (F251)
+        Path kafkaInAmqpDir = Files.createTempDirectory(serviceDir, "kafka-in-amqp-");
+        Path kafkaInAmqpSys = writeAsyncApiService(kafkaInAmqpDir, "svc-amqp", "AMQP", """
+                  specifications:
+                    - { filePath: resources/a.yaml, isRoot: true }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: events, method: send }
+                """, Map.of("resources/a.yaml", kafkaSpec));
+        ApiOwnershipException kafkaMismatch = assertThrows(ApiOwnershipException.class,
+                () -> reader.read(kafkaInAmqpSys.toFile()));
+        assertTrue(kafkaMismatch.getMessage().contains("kafka") && kafkaMismatch.getMessage().contains("AMQP"));
+
+        // Invalid direction in AsyncAPI 3.0 rejected via unified loop (F263)
+        Path badDir = Files.createTempDirectory(serviceDir, "async-bad-method-");
+        Path badMethodSys = writeAsyncApiService(badDir, "svc-kafka", "KAFKA", """
+                  specifications:
+                    - { filePath: resources/a.yaml }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: events, method: subscribe }
+                """, Map.of("resources/a.yaml", kafkaSpec));
+        ApiOwnershipException badMethod = assertThrows(ApiOwnershipException.class,
+                () -> reader.read(badMethodSys.toFile()));
+        assertTrue(badMethod.getMessage().contains("send or receive"));
+
+        // Matching single unmarked AsyncAPI 3.0 Kafka source succeeds
+        Path goodDir = Files.createTempDirectory(serviceDir, "async-good-");
+        Path goodSys = writeAsyncApiService(goodDir, "svc-kafka", "KAFKA", """
+                  specifications:
+                    - { filePath: resources/a.yaml }
+                  operations:
+                    - { id: op-1, type: asyncapi, channel: events, method: send }
+                """, Map.of("resources/a.yaml", kafkaSpec));
+        ImportSystem imported = reader.read(goodSys.toFile());
+        assertEquals(1, imported.getSpecificationGroups().getFirst().getSystemModels().size());
+    }
+
+    @Test
+    void rejectsPersistedOpenApiQueryOperationDuringArchiveImport() throws Exception {
+        Path dir = Files.createTempDirectory(serviceDir, "openapi-query-");
+        Path systemFile = dir.resolve("svc-http.external-service.cip.yaml");
+        Files.writeString(systemFile, """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                id: svc-http
+                name: HTTP Service
+                content:
+                  protocol: HTTP
+                """);
+        Files.writeString(dir.resolve("grp-1.api-group.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                id: grp-1
+                name: Group 1
+                content:
+                  parentId: svc-http
+                  apis:
+                    - api-1
+                """);
+        Files.createDirectories(dir.resolve("resources"));
+        Files.writeString(dir.resolve("resources/spec.yaml"), """
+                openapi: 3.2.0
+                info: { title: Orders, version: '1.0.0' }
+                paths:
+                  /orders:
+                    get: { operationId: listOrders, responses: { '200': { description: OK } } }
+                """);
+        Files.writeString(dir.resolve("api-1.api.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+                id: api-1
+                name: Orders API
+                content:
+                  version: '1.0.0'
+                  specificationType: openapi
+                  specifications:
+                    - { filePath: resources/spec.yaml, isRoot: true }
+                  operations:
+                    - { id: search-orders, type: openapi, path: /orders, method: query }
+                """);
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> reader.read(systemFile.toFile()));
+        assertTrue(error.getMessage().contains("QUERY"));
+        assertTrue(V103ServiceFileMigration.RETRY_IN_LEGACY_FORMAT
+                .contains("on Runtime Catalog, restart it, and retry the export."));
+    }
+
+    private Path writeAsyncApiService(
+            Path dir, String serviceId, String protocol, String apiBody, Map<String, String> resources) throws IOException {
+        Path systemFile = dir.resolve(serviceId + ".external-service.cip.yaml");
+        Files.writeString(systemFile, """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                id: %s
+                name: Async Service
+                content:
+                  protocol: %s
+                """.formatted(serviceId, protocol));
+        Files.writeString(dir.resolve("grp-1.api-group.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                id: grp-1
+                name: Group 1
+                content:
+                  parentId: %s
+                  apis:
+                    - api-1
+                """.formatted(serviceId));
+        for (Map.Entry<String, String> entry : resources.entrySet()) {
+            Path target = dir.resolve(entry.getKey());
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, entry.getValue());
+        }
+        Files.writeString(dir.resolve("api-1.api.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+                id: api-1
+                name: Async API
+                content:
+                  version: '1.0.0'
+                  specificationType: asyncapi
+                """ + apiBody);
+        return systemFile;
     }
 }

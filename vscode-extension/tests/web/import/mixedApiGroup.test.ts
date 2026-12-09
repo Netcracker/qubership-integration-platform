@@ -250,16 +250,17 @@ content:
       type: "updateApiSpecificationGroup",
       payload: { id: "payments", group: { labels: [{ name: "Billing", technical: false }] } },
     } as any, workspaceUri(SERVICE_FILE), {} as any);
+    let imported: ReturnType<typeof importVersion> | undefined;
     try {
       await read;
-      expect(await importVersion("1.1")).toMatchObject({ done: true });
-      expect(errorMessagesShown()).toEqual([]);
-      expect(parse(workspaceTree()[GROUP_FILE]).content.apis).toEqual([API_V2_ID]);
+      imported = importVersion("1.1");
     } finally {
       resumeEdit();
       parser.mockRestore();
       await edit;
     }
+    expect(await imported).toMatchObject({ done: true });
+    expect(errorMessagesShown()).toEqual([]);
 
     expect(parse(workspaceTree()[GROUP_FILE]).content).toMatchObject({
       apis: [API_V2_ID],
@@ -297,13 +298,15 @@ content:
     } as any, workspaceUri(SERVICE_FILE), {} as any);
     const pending = last === "rename" ? rename() : importApi();
 
+    let second: Promise<any> | undefined;
     try {
       await readyToWrite;
-      await (last === "rename" ? importApi() : rename());
+      second = last === "rename" ? importApi() : rename();
     } finally {
       resume();
       writer.mockRestore();
       await pending;
+      await second;
     }
 
     expect(errorMessagesShown()).toEqual([]);
@@ -342,9 +345,10 @@ content:
     });
     const service = workspaceUri(SERVICE_FILE);
     const pending = getApiResponse({ type, requestId: "environment", payload: { serviceId: SERVICE_ID, ...changes } }, service);
+    let renamed: Promise<any> | undefined;
     try {
       await paused;
-      await getApiResponse({
+      renamed = getApiResponse({
         type: "updateService",
         requestId: "rename",
         payload: { id: SERVICE_ID, service: { name: "Renamed payments" } },
@@ -353,6 +357,7 @@ content:
       resume();
       writer.mockRestore();
       await pending;
+      await renamed;
     }
 
     const saved = parse(workspaceTree()[SERVICE_FILE]);
@@ -777,7 +782,7 @@ content: *defaults
 
     try {
       expect((await importVersion(version)).warningMessage).toBe(
-        `Cannot read API version file ${workspaceUri(file).path}`,
+        `Cannot import this API version. Cannot read API version file "${workspaceUri(file).path}". Cannot read file`,
       );
       expect(workspaceTree()).toEqual(before);
     } finally {
@@ -788,6 +793,45 @@ content: *defaults
       `Version "${version}" already exists in API group "Payments"`,
     );
     expect(workspaceTree()).toEqual(before);
+  });
+
+  test("distinguishes invalid YAML from filesystem read errors when blocking import", async () => {
+    expect((await importVersion("1.1")).warningMessage).toBeUndefined();
+    const otherGroupFile = `${SERVICE}/other.api-group.cip.yaml`;
+    const originalApi = workspaceTree()[API_V2_FILE];
+
+    // Malformed API group YAML
+    seedWorkspace({ [otherGroupFile]: "id: other\ncontent: [unclosed" });
+    expect((await importVersion("1.2")).warningMessage).toBe(
+      `Cannot import this API version. The API group file "${workspaceUri(otherGroupFile).path}" is invalid YAML. Fix the file and retry.`,
+    );
+
+    // Permission error on API group file
+    seedWorkspace({
+      [otherGroupFile]: `id: other\nname: Other\ncontent:\n  parentId: ${SERVICE_ID}\n  apis: []\n`,
+    });
+    const read = workspace.fs.readFile.bind(workspace.fs);
+    const denied = jest.spyOn(workspace.fs, "readFile").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(otherGroupFile)) {
+        throw new Error("EACCES: permission denied");
+      }
+      return read(uri);
+    });
+    try {
+      expect((await importVersion("1.2")).warningMessage).toBe(
+        `Cannot import this API version. Cannot read API group file "${workspaceUri(otherGroupFile).path}". EACCES: permission denied`,
+      );
+    } finally {
+      denied.mockRestore();
+    }
+
+    // Malformed API version YAML
+    seedWorkspace({ [API_V2_FILE]: "id: payments-v2\ncontent: [unclosed" });
+    expect((await importVersion("1.2")).warningMessage).toBe(
+      `Cannot import this API version. The API version file "${workspaceUri(API_V2_FILE).path}" is invalid YAML. Fix the file and retry.`,
+    );
+
+    seedWorkspace({ [API_V2_FILE]: originalApi });
   });
 
   test.each([

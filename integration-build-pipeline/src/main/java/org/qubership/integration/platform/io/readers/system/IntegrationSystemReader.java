@@ -324,7 +324,7 @@ public class IntegrationSystemReader {
         ImportSystemModel systemModel;
         try {
             ObjectNode document = migrate(prepareSystemModelNode(systemModelNode, groupId), migrations);
-            systemModel = buildVersion(document, archiveDirectory, new HashMap<>());
+            systemModel = buildVersion(document, null, archiveDirectory, new HashMap<>());
         } catch (IOException | MigrationException e) {
             throw new IllegalArgumentException("Cannot read version in group " + groupId, e);
         }
@@ -387,10 +387,11 @@ public class IntegrationSystemReader {
             }
         }
 
+        String serviceProtocol = systemNode.path(CONTENT).path("protocol").asText(systemNode.path("protocol").textValue());
         for (ObjectNode version : documents.versions()) {
             ImportSpecificationGroup group = groups.get(version.path(CONTENT).path(PARENT_ID).textValue());
             if (group != null) {
-                group.getSystemModels().add(buildVersion(version, systemFile.getParentFile(), documents.resources()));
+                group.getSystemModels().add(buildVersion(version, serviceProtocol, systemFile.getParentFile(), documents.resources()));
             }
         }
         return new ArrayList<>(groups.values());
@@ -403,7 +404,7 @@ public class IntegrationSystemReader {
     public Map<String, String> readApiOwners(File systemFile, String systemId, UnaryOperator<String> schemaNormalizer) {
         try {
             ObjectNode service = readObjectNode(systemFile);
-            return V103ServiceFileMigration.readOwners(
+            return V103ServiceFileMigration.readApiOwners(
                     readServiceDocuments(systemFile, service, migrationsOf(service), schemaNormalizer));
         } catch (IOException | MigrationException e) {
             throw new UnreadableServiceDocumentException("Cannot read service " + systemId + " from "
@@ -436,11 +437,12 @@ public class IntegrationSystemReader {
         return new ServiceDocuments(service, groups, versions, new HashMap<>());
     }
 
-    private ImportSystemModel buildVersion(ObjectNode document, File archiveDirectory, Map<String, String> resources)
+    private ImportSystemModel buildVersion(
+            ObjectNode document, String serviceProtocol, File archiveDirectory, Map<String, String> resources)
             throws IOException {
         boolean api = ServiceDocument.hasSchema(document, ServiceDocument.API);
         List<ImportSpecificationSource> sources = api
-                ? V103ServiceFileMigration.readApi(document,
+                ? V103ServiceFileMigration.readApi(document, serviceProtocol,
                         path -> resources.computeIfAbsent(path, key -> readSpecificationSource(key, key, archiveDirectory)))
                 : List.of();
         JsonNode content = document.path(CONTENT);

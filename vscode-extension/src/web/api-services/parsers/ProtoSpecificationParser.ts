@@ -46,13 +46,14 @@ export class ProtoSpecificationParser {
     content: string,
     path = "source.proto",
     additionalDocuments: Array<{ path: string; text: string }> = [],
-    options?: { requireRootRelativeImports?: boolean },
+    options?: { requireRootRelativeImports?: boolean; requireImports?: boolean },
   ): Promise<ProtoData> {
     return this.parseProtoDocuments(
       content,
       path,
       additionalDocuments,
       options?.requireRootRelativeImports ?? false,
+      options?.requireImports ?? false,
     );
   }
 
@@ -61,6 +62,7 @@ export class ProtoSpecificationParser {
     path: string,
     additionalDocuments: Array<{ path: string; text: string }>,
     requireRootRelativeImports: boolean,
+    requireImports: boolean,
   ): ProtoData {
     const root = new protobuf.Root();
     const documents = new Map(
@@ -104,7 +106,7 @@ export class ProtoSpecificationParser {
         ) {
           continue;
         }
-        if (!loadBuiltin(normalizedImport) && parsed.imports?.includes(imported)) {
+        if (!loadBuiltin(normalizedImport) && requireImports && parsed.imports?.includes(imported)) {
           throw new Error(`Missing Protobuf source "${imported}" imported by "${filename}"`);
         }
       }

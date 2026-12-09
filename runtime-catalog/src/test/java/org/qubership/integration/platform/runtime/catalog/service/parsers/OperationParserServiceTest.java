@@ -73,7 +73,6 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE;
 
 /**
  * Covers {@link OperationParserService#parse} branches that the identity test does not: the missing
@@ -401,7 +400,7 @@ class OperationParserServiceTest {
 
     @Test
     void nativeUploadRejectsAProtocolSetByAnotherImport() {
-        stubHappyPersistence();
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
         system.setProtocol(null);
         doAnswer(invocation -> {
             system.setProtocol(OperationProtocol.HTTP);
@@ -417,8 +416,34 @@ class OperationParserServiceTest {
                 .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(SpecificationImportException.class)
-                .hasMessage(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
+                .hasMessage("Service system-1 uses HTTP. These files use GRAPHQL. "
+                        + "Upload an HTTP definition or select a service that uses GRAPHQL.");
         assertThat(system.getProtocol()).isEqualTo(OperationProtocol.HTTP);
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+    }
+
+    @Test
+    void nativeUploadLocksAndRefreshesPreconfiguredProtocol() {
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        system.setProtocol(OperationProtocol.HTTP);
+        doAnswer(invocation -> {
+            system.setProtocol(OperationProtocol.SOAP);
+            return null;
+        }).when(entityManager).refresh(system);
+        OperationParserService service = serviceWith(new SwaggerParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        CompletableFuture<SystemModel> result = service.parse("swagger", GROUP_ID, List.of(), OperationProtocol.HTTP,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage("Service system-1 uses SOAP. These files use HTTP. "
+                        + "Upload a SOAP definition or select a service that uses HTTP.");
+        verify(entityManager).lock(system, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        verify(entityManager).refresh(system);
         assertThat(specificationGroup.getSystemModels()).isEmpty();
     }
 

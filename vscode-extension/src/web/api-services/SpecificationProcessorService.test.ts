@@ -6,6 +6,7 @@ jest.mock("../response/file/fileApiProvider", () => ({
 
 import { SpecificationTypeDetector } from "../services/SpecificationTypeDetector";
 import { SpecificationProcessorService } from "./SpecificationProcessorService";
+import * as structuredContentParser from "./parsers/structuredContentParser";
 
 const OPENAPI_32 = JSON.stringify({
   openapi: "3.2.0",
@@ -97,5 +98,171 @@ describe("SpecificationProcessorService", () => {
 
     expect(warnings).toEqual([]);
     expect(target.specifications).toHaveLength(1);
+  });
+
+  it("isolates relative schema $id across loose OpenAPI 3.1 versions", async () => {
+    const service = new SpecificationProcessorService();
+    const target = group();
+    const makeDoc = (version: string, type: string) =>
+      JSON.stringify({
+        openapi: "3.1.0",
+        info: { title: "Payments", version },
+        paths: {
+          "/amount": {
+            get: {
+              operationId: "getAmount",
+              responses: {
+                "200": {
+                  description: "OK",
+                  content: {
+                    "application/json": {
+                      schema: { $ref: "./amount" },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Amount: { $id: "./amount", type },
+          },
+        },
+      });
+
+    await service.processSpecificationFilesWithSources(
+      target,
+      [specFile(makeDoc("1.0", "integer"), "a.json"), specFile(makeDoc("2.0", "string"), "b.json")],
+      "sys1",
+    );
+
+    expect(target.specifications).toHaveLength(2);
+    const v1 = target.specifications.find((s: any) => s.version === "1.0");
+    const v2 = target.specifications.find((s: any) => s.version === "2.0");
+    expect(JSON.stringify(v1.operations[0].responseSchemas["200"]["application/json"])).toContain('"type":"integer"');
+    expect(JSON.stringify(v2.operations[0].responseSchemas["200"]["application/json"])).toContain('"type":"string"');
+  });
+
+  it("isolates absolute schema $id with $anchor across loose OpenAPI 3.1 versions and resolves companion by $id", async () => {
+    const service = new SpecificationProcessorService();
+    const target = group();
+    const makeDoc = (version: string, type: string) =>
+      JSON.stringify({
+        openapi: "3.1.0",
+        info: { title: "Payments", version },
+        paths: {
+          "/amount": {
+            get: {
+              operationId: "getAmount",
+              responses: {
+                "200": {
+                  description: "OK",
+                  content: {
+                    "application/json": {
+                      schema: {
+                        type: "object",
+                        properties: {
+                          own: { $ref: "https://example.com/schemas/amount#amt" },
+                          shared: { $ref: "https://example.com/schemas/currency" },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            Amount: {
+              $id: "https://example.com/schemas/amount",
+              $defs: {
+                Value: { $anchor: "amt", type },
+              },
+            },
+          },
+        },
+      });
+    const companion = specFile(
+      JSON.stringify({
+        $id: "https://example.com/schemas/currency",
+        type: "string",
+        enum: ["USD", "EUR"],
+      }),
+      "defs/currency-schema.json",
+    );
+
+    await service.processSpecificationFilesWithSources(
+      target,
+      [
+        specFile(makeDoc("1.0", "integer"), "a.json"),
+        specFile(makeDoc("2.0", "boolean"), "b.json"),
+        companion,
+      ],
+      "sys1",
+    );
+
+    expect(target.specifications).toHaveLength(2);
+    const v1Schema = JSON.stringify(
+      target.specifications.find((s: any) => s.version === "1.0").operations[0].responseSchemas["200"]["application/json"],
+    );
+    const v2Schema = JSON.stringify(
+      target.specifications.find((s: any) => s.version === "2.0").operations[0].responseSchemas["200"]["application/json"],
+    );
+    expect(v1Schema).toContain('"type":"integer"');
+    expect(v1Schema).toContain('"USD"');
+    expect(v2Schema).toContain('"type":"boolean"');
+    expect(v2Schema).toContain('"USD"');
+  });
+
+  it("parses loose OpenAPI 3.1 selections in linear time instead of O(N^2)", async () => {
+    const service = new SpecificationProcessorService();
+    const target = group();
+    const companion = specFile(
+      JSON.stringify({
+        $id: "https://example.com/shared/money",
+        type: "number",
+      }),
+      "defs/money.json",
+    );
+    const rootFiles = Array.from({ length: 15 }, (_, index) =>
+      specFile(
+        JSON.stringify({
+          openapi: "3.1.0",
+          info: { title: `API ${index}`, version: `${index + 1}.0.0` },
+          paths: {
+            "/pay": {
+              get: {
+                operationId: `pay${index}`,
+                responses: {
+                  "200": {
+                    description: "OK",
+                    content: {
+                      "application/json": {
+                        schema: { $ref: "https://example.com/shared/money" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        `api-${index}.json`,
+      ),
+    );
+
+    const parseSpy = jest.spyOn(structuredContentParser, "parseStructuredContent");
+    try {
+      await service.processSpecificationFilesWithSources(target, [...rootFiles, companion], "sys1");
+      expect(target.specifications).toHaveLength(15);
+      // 16 files parsed for detection + 16 files parsed once in OpenApiSourceCache + 15 version reads = 47 (O(N)),
+      // far below the O(N^2) ~480+ parses when each root reparsed every sibling.
+      expect(parseSpy.mock.calls.length).toBeLessThan(80);
+    } finally {
+      parseSpy.mockRestore();
+    }
   });
 });

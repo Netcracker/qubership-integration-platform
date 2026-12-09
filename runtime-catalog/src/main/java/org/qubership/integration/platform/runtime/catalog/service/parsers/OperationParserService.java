@@ -58,8 +58,6 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE;
-
 @Service
 @Slf4j
 public class OperationParserService {
@@ -157,6 +155,9 @@ public class OperationParserService {
             return transactionHandler.supplyInNewTransaction(() -> {
                 SpecificationGroup specificationGroup = specificationGroupRepository.findByIdForUpdate(specificationGroupId)
                         .orElseThrow(() -> new EntityNotFoundException("Cannot find specification group '" + specificationGroupId + "'"));
+                if (protocol != null) {
+                    assignUploadProtocol(specificationGroup.getSystem(), protocol);
+                }
                 List<SystemModel> existingModels =
                         systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
                 String version = parsedSystemModel.getVersion();
@@ -169,9 +170,6 @@ public class OperationParserService {
                 SystemModel systemModel = buildSystemModel(
                         parsedSystemModel, specificationGroup, existingModels, version, oldSystemModelsIds, messageHandler);
 
-                if (protocol != null) {
-                    assignUploadProtocol(specificationGroup.getSystem(), protocol);
-                }
                 resolveEnvironments(parserName, parsedSystemModel, specificationGroup, messageHandler);
 
                 specificationSources.forEach(systemModel::addProvidedSpecificationSource);
@@ -194,16 +192,23 @@ public class OperationParserService {
     }
 
     private void assignUploadProtocol(IntegrationSystem system, OperationProtocol protocol) {
-        if (system.getProtocol() == null) {
-            // Read the committed protocol after waiting for any other first upload on this service.
-            entityManager.lock(system, LockModeType.PESSIMISTIC_WRITE);
-            entityManager.refresh(system);
-        }
-        if (system.getProtocol() == null) {
+        // Lock and refresh the service before checking or assigning its protocol so concurrent
+        // uploads and archive imports share the same transactional decision boundary.
+        entityManager.lock(system, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(system);
+        OperationProtocol current = system.getProtocol();
+        if (current == null) {
             system.setProtocol(protocol);
-        } else if (system.getProtocol() != protocol) {
-            throw new SpecificationImportException(DIFFERENT_PROTOCOL_ERROR_MESSAGE);
+        } else if (current != protocol) {
+            throw new SpecificationImportException(
+                    "Service " + system.getId() + " uses " + current + ". These files use " + protocol
+                            + ". Upload " + indefiniteArticle(current) + " " + current
+                            + " definition or select a service that uses " + protocol + ".");
         }
+    }
+
+    private static String indefiniteArticle(OperationProtocol protocol) {
+        return protocol == OperationProtocol.HTTP || protocol == OperationProtocol.AMQP ? "an" : "a";
     }
 
     private SystemModel buildSystemModel(ParsedSystemModel parsedSystemModel,

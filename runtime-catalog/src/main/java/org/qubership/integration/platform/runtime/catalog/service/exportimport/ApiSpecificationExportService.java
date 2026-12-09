@@ -488,7 +488,7 @@ public class ApiSpecificationExportService {
                     "HTTP trigger '" + element.getName() + "' (ID " + element.getId()
                             + ") uses operation '" + operationId
                             + "', whose API definition is missing. In the chain editor, select an operation"
-                            + " with an API definition for that trigger, or exclude the trigger and retry.");
+                            + " with an API definition for that trigger and retry.");
         }
         ApiSpecificationFormat format = guessFormat(operationSpecificationText);
         ObjectMapper mapper = getSpecificationMapper(format);

@@ -121,25 +121,25 @@ public class OperationSchemaExtractor {
             if (model.protocol() != OperationProtocol.HTTP) {
                 throw exception;
             }
-            parsed = readSelectedHttpOperations(model);
+            return resolveSelectedHttpOperations(model);
         }
         OperationLookup lookup = new OperationLookup(parsed, historicalGraphqlFields(model));
         return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
     }
 
-    private List<ParsedOperation> readSelectedHttpOperations(SystemModel model) {
+    private Map<String, Schemas> resolveSelectedHttpOperations(SystemModel model) {
         List<Operation> needed = model.getOperations().stream()
                 .filter(operation -> needsSource(operation, model))
                 .toList();
         if (needed.isEmpty()) {
-            return List.of();
+            return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, new OperationLookup(List.of())));
         }
         List<SwaggerSpecificationParser.OperationLocation> locations = needed.stream()
                 .filter(operation -> operation.getPath() != null && operation.getMethod() != null)
                 .map(operation -> new SwaggerSpecificationParser.OperationLocation(operation.getPath(), operation.getMethod()))
                 .toList();
         if (locations.isEmpty()) {
-            return List.of();
+            return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, new OperationLookup(List.of())));
         }
         SpecificationParser parser = parsers.get(OperationProtocol.HTTP.getType());
         if (!(parser instanceof SwaggerSpecificationParser swagger)) {
@@ -147,17 +147,16 @@ public class OperationSchemaExtractor {
                     "No specification parser is registered for protocol '" + OperationProtocol.HTTP.getType() + "'");
         }
         try {
-            return swagger.parseOperations(toParserSources(model.getSpecificationSources()), locations, ignored -> { })
+            List<ParsedOperation> parsed = swagger.parseOperations(
+                            toParserSources(model.getSpecificationSources()), locations, ignored -> { })
                     .getOperations();
+            OperationLookup lookup = new OperationLookup(parsed);
+            return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, lookup));
         } catch (SpecificationParserException e) {
             if (model.isApi()) {
-                for (Operation operation : needed) {
-                    resolve(operation);
-                }
-                throw sourceFailure(model, needed.getFirst().getId(),
-                        new SpecificationImportException(e.getMessage(), e.getCause()));
+                return resolveOperations(model, this::resolve);
             }
-            return List.of();
+            return resolveOperations(model, operation -> resolveWithParsedOperations(operation, model, new OperationLookup(List.of())));
         }
     }
 

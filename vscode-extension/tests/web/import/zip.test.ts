@@ -75,11 +75,19 @@ describe("ZIP specification import", () => {
     expect(workspaceTree()).toEqual(before);
   });
 
-  it.each(["orders-openapi.yaml", "orders-asyncapi.yaml"])("rejects two independent roots of %s", async (name) => {
+  it.each(["orders-openapi.yaml", "orders-asyncapi.yaml"])("rejects two independent roots of %s and lists their names", async (name) => {
     const source = fixtureText(name);
     const { result, before } = await importZip({ [name]: source, "second.yaml": source });
-    expect(result.errorMessage).toContain("Multiple main API sources");
+    expect(result.errorMessage).toBe(
+      `The ZIP archive contains more than one API definition: ${name}, second.yaml. Upload each definition and its dependencies in a separate ZIP archive.`,
+    );
     expect(workspaceTree()).toEqual(before);
+
+    const reversed = await importZip({ "second.yaml": source, [name]: source });
+    expect(reversed.result.errorMessage).toBe(
+      `The ZIP archive contains more than one API definition: second.yaml, ${name}. Upload each definition and its dependencies in a separate ZIP archive.`,
+    );
+    expect(workspaceTree()).toEqual(reversed.before);
   });
 
   it.each([
@@ -137,8 +145,11 @@ describe("ZIP specification import", () => {
   });
 
   it.each([
-    ["a before b", ["a.wsdl", "b.wsdl"]],
-    ["b before a", ["b.wsdl", "a.wsdl"]],
+    ["a.wsdl before b.wsdl", ["a.wsdl", "b.wsdl"]],
+    ["b.wsdl before a.wsdl", ["b.wsdl", "a.wsdl"]],
+    ["pay.xml before refund.xml", ["pay.xml", "refund.xml"]],
+    ["refund.xml before pay.xml", ["refund.xml", "pay.xml"]],
+    ["mixed pay.wsdl and refund.xml", ["pay.wsdl", "refund.xml"]],
   ])("rejects two independent complete WSDL roots in both entry orders (%s)", async (_label, order) => {
     const makeWsdl = (opName: string) => `<?xml version="1.0" encoding="UTF-8"?>
 <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
@@ -158,13 +169,90 @@ describe("ZIP specification import", () => {
 </wsdl:definitions>`;
     const entries: Record<string, string> = {};
     for (const file of order) {
-      entries[file] = makeWsdl(file === "a.wsdl" ? "Pay" : "Refund");
+      entries[file] = makeWsdl(file.startsWith("a") || file.startsWith("pay") ? "Pay" : "Refund");
     }
     const { result, before } = await importZip(entries, "multi-wsdl.zip");
     expect(result.errorMessage).toContain("Multiple main WSDL files");
-    expect(result.errorMessage).toContain("a.wsdl");
-    expect(result.errorMessage).toContain("b.wsdl");
+    expect(result.errorMessage).toContain(order[0]);
+    expect(result.errorMessage).toContain(order[1]);
     expect(workspaceTree()).toEqual(before);
+  });
+
+  it("follows WSDL import across .xml files while keeping XSD dependencies", async () => {
+    const xsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:billing">
+  <xsd:element name="PayReq" type="xsd:string"/>
+</xsd:schema>`;
+    const bindingWsdl = `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:tns="urn:billing"
+  targetNamespace="urn:billing">
+  <wsdl:types>
+    <xsd:schema targetNamespace="urn:billing">
+      <xsd:include schemaLocation="types.xsd"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="PayMsg"><wsdl:part name="body" element="tns:PayReq"/></wsdl:message>
+  <wsdl:portType name="BillingPort"><wsdl:operation name="Pay"><wsdl:input message="tns:PayMsg"/><wsdl:output message="tns:PayMsg"/></wsdl:operation></wsdl:portType>
+  <wsdl:binding name="BillingBinding" type="tns:BillingPort"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Pay"><soap:operation soapAction="Pay"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation></wsdl:binding>
+</wsdl:definitions>`;
+    const serviceWsdl = `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:tns="urn:billing"
+  targetNamespace="urn:billing">
+  <wsdl:import namespace="urn:billing" location="binding.xml"/>
+  <wsdl:service name="BillingService"><wsdl:port name="BillingEndpoint" binding="tns:BillingBinding"><soap:address location="http://example.test/billing"/></wsdl:port></wsdl:service>
+</wsdl:definitions>`;
+
+    const { result } = await importZip(
+      { "binding.xml": bindingWsdl, "service.xml": serviceWsdl, "types.xsd": xsd },
+      "billing-xml.zip",
+    );
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.operations.map((op: { name: string }) => op.name)).toEqual(["Pay"]);
+    expect(model.content.specifications.filter((s: { isRoot: boolean }) => s.isRoot))
+      .toEqual([expect.objectContaining({ name: "service.xml" })]);
+  });
+
+  it.each([
+    ["README.md at archive root", { "README.md": "Payments API" }],
+    ["LICENSE inside wrapper directory", { "project/LICENSE": "Apache-2.0" }],
+  ])("normalizes wrapped Protobuf archive paths ignoring %s", async (_label, extraEntries) => {
+    const commonProto = `syntax = "proto3";
+package payments;
+message PayRequest { string id = 1; }
+message PayResponse { bool ok = 1; }`;
+    const paymentsProto = `syntax = "proto3";
+package payments;
+import "common.proto";
+service Payments {
+  rpc Pay(PayRequest) returns (PayResponse);
+}`;
+    const { result } = await importZip(
+      {
+        "project/payments.proto": paymentsProto,
+        "project/common.proto": commonProto,
+        ...extraEntries,
+      },
+      "payments-proto.zip",
+    );
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.operations.map((op: { name: string }) => op.name)).toEqual(["Payments.Pay"]);
+    expect(
+      model.content.specifications
+        .filter((s: { name: string }) => s.name.endsWith(".proto"))
+        .map((s: { name: string }) => s.name)
+        .sort(),
+    ).toEqual(["common.proto", "payments.proto"]);
   });
 
   it.each([

@@ -112,7 +112,8 @@ async function patchYaml(
     yamlEdit(original, document, serialized, rendered, path),
   );
   const lineEnding = original.includes("\r\n") ? "\r\n" : "\n";
-  let result = serialized.replace(/\n/g, lineEnding);
+  const fallback = restoreNumericVersionSpelling(document, rendered, serialized, changes);
+  let result = fallback.replace(/\n/g, lineEnding);
   if (edits.every((edit) => edit !== undefined)) {
     const sortedEdits = [...edits].sort((a, b) => a.start - b.start);
     const patched = sortedEdits
@@ -139,6 +140,43 @@ async function patchYaml(
   const bom = source === original ? "" : "\uFEFF";
   await files.writeFile(uri, new TextEncoder().encode(bom + result));
   return true;
+}
+
+function restoreNumericVersionSpelling(
+  document: Document,
+  rendered: Document,
+  serialized: string,
+  changes: Array<{ path: YamlPath; value: any }>,
+): string {
+  const versionChanged = changes.some(
+    ({ path }) =>
+      path.length === 0 ||
+      (path[0] === "content" && (path.length === 1 || path[1] === "version")),
+  );
+  if (versionChanged) {
+    return serialized;
+  }
+  const originalVersion = document.getIn(["content", "version"], true);
+  if (
+    !isScalar(originalVersion) ||
+    typeof originalVersion.value !== "number" ||
+    typeof originalVersion.source !== "string"
+  ) {
+    return serialized;
+  }
+  const renderedVersion = rendered.getIn(["content", "version"], true);
+  if (!isScalar(renderedVersion) || !renderedVersion.range) {
+    return serialized;
+  }
+  const [start, end] = renderedVersion.range;
+  if (serialized.slice(start, end) === originalVersion.source) {
+    return serialized;
+  }
+  return (
+    serialized.slice(0, start) +
+    originalVersion.source +
+    serialized.slice(end)
+  );
 }
 
 type YamlPath = Array<string | number>;

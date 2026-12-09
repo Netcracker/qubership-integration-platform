@@ -328,6 +328,73 @@ class WsdlSpecificationParserTest {
         }
     }
 
+    @Test
+    void omitsDisabledNamedGroupAndInlineParticlesWithMaxOccursZero() {
+        String wsdl = """
+                <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                  xmlns:tns="http://example.com/payments"
+                                  targetNamespace="http://example.com/payments">
+                  <wsdl:types>
+                    <xsd:schema targetNamespace="http://example.com/payments">
+                      <xsd:group name="DisabledFields">
+                        <xsd:sequence>
+                          <xsd:element name="disabledAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:group name="EnabledFields">
+                        <xsd:sequence>
+                          <xsd:element name="enabledAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:element name="Payment">
+                        <xsd:complexType>
+                          <xsd:sequence>
+                            <xsd:group ref="tns:DisabledFields" minOccurs="0" maxOccurs="0"/>
+                            <xsd:group ref="tns:EnabledFields" minOccurs="1" maxOccurs="1"/>
+                            <xsd:sequence minOccurs="0" maxOccurs="0">
+                              <xsd:element name="disabledInline" type="xsd:string"/>
+                            </xsd:sequence>
+                            <xsd:element name="disabledElement" type="xsd:string" minOccurs="0" maxOccurs="0"/>
+                          </xsd:sequence>
+                        </xsd:complexType>
+                      </xsd:element>
+                    </xsd:schema>
+                  </wsdl:types>
+                  <wsdl:message name="PayRequest">
+                    <wsdl:part name="body" element="tns:Payment"/>
+                  </wsdl:message>
+                  <wsdl:portType name="PaymentsPortType">
+                    <wsdl:operation name="Pay">
+                      <wsdl:input message="tns:PayRequest"/>
+                    </wsdl:operation>
+                  </wsdl:portType>
+                  <wsdl:binding name="PaymentsBinding" type="tns:PaymentsPortType">
+                    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                    <wsdl:operation name="Pay">
+                      <soap:operation soapAction="Pay"/>
+                      <wsdl:input><soap:body use="literal"/></wsdl:input>
+                    </wsdl:operation>
+                  </wsdl:binding>
+                  <wsdl:service name="PaymentsService">
+                    <wsdl:port name="PaymentsPort" binding="tns:PaymentsBinding">
+                      <soap:address location="http://example.com/payments"/>
+                    </wsdl:port>
+                  </wsdl:service>
+                </wsdl:definitions>
+                """;
+        var parsed = parser.parseStoredSpecification(List.of(new SpecificationSource("payments.wsdl", wsdl, true)));
+        var request = parsed.getOperations().getFirst().getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Payment/$ref").asText();
+        var paymentBody = ref.isEmpty() ? request.at("/properties/Payment") : request.at(ref.substring(1));
+
+        assertEquals("integer", paymentBody.at("/properties/enabledAmount/type").asText());
+        assertTrue(paymentBody.at("/properties/disabledAmount").isMissingNode());
+        assertTrue(paymentBody.at("/properties/disabledInline").isMissingNode());
+        assertTrue(paymentBody.at("/properties/disabledElement").isMissingNode());
+    }
+
     @SuppressWarnings("unchecked")
     private Map<SpecificationSource, URI> invokeMaterializeSources(
             Collection<SpecificationSource> sources, Path workingDir) throws Exception {

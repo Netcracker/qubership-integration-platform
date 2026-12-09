@@ -86,9 +86,55 @@ test.each(["requestBodies", "responses"])("reports a missing OpenAPI %s referenc
       responses: { "200": component === "responses" ? { $ref: ref } : { description: "OK" } },
     } } },
   };
-  await expect(OpenApiSpecificationParser.parseOpenApiContent(JSON.stringify(source)))
+  await expect(OpenApiSpecificationParser.parseOpenApiContent(JSON.stringify(source), undefined, "openapi.yaml", []))
     .rejects.toThrow(`Cannot resolve OpenAPI reference "${ref}" in "openapi.yaml"`);
 });
+
+test.each(["requestBody", "response"])(
+  "preserves one-argument OpenAPI parsing when a %s references a missing external schema",
+  async (location) => {
+    const source = {
+      openapi: "3.0.3",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: {
+        "/orders": {
+          post: {
+            operationId: "read",
+            ...(location === "requestBody" && {
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: { $ref: "./external.yaml#/components/schemas/Body" },
+                  },
+                },
+              },
+            }),
+            responses: {
+              "200":
+                location === "response"
+                  ? {
+                      description: "OK",
+                      content: {
+                        "application/json": {
+                          schema: { $ref: "./external.yaml#/components/schemas/Result" },
+                        },
+                      },
+                    }
+                  : { description: "OK" },
+            },
+          },
+        },
+      },
+    };
+
+    const parsed = await OpenApiSpecificationParser.parseOpenApiContent(JSON.stringify(source));
+    expect((parsed.paths?.["/orders"] as any)?.post?.operationId).toBe("read");
+
+    await expect(
+      OpenApiSpecificationParser.parseOpenApiContent(JSON.stringify(source), undefined, "openapi.yaml", []),
+    ).rejects.toThrow('Referenced file "external.yaml" is missing from the API sources');
+  },
+);
 
 const OPENAPI_30 = JSON.stringify({
   openapi: "3.0.0",

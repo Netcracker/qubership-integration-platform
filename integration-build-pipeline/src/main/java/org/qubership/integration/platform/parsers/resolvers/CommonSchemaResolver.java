@@ -23,6 +23,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import lombok.extern.slf4j.Slf4j;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.*;
 
 import static org.qubership.integration.platform.parsers.schemas.SchemasConstants.*;
@@ -30,10 +32,12 @@ import static org.qubership.integration.platform.parsers.schemas.SchemasConstant
 
 @Slf4j
 public abstract class CommonSchemaResolver implements SchemaResolver {
-    private static final String COMPONENTS_PREFIX = "#/components";
-    private static final String DEFINITIONS_PREFIX = "#/definitions/";
-    protected static final String SCHEMAS_PREFIX = "#/components/schemas/";
-    protected static final String MESSAGES_PREFIX = "#/components/messages/";
+    private static final String COMPONENTS_POINTER_PREFIX = "/components";
+    private static final String DEFINITIONS_POINTER_PREFIX = "/definitions/";
+    private static final String SCHEMAS_POINTER_PREFIX = "/components/schemas/";
+    private static final String MESSAGES_POINTER_PREFIX = "/components/messages/";
+    protected static final String SCHEMAS_PREFIX = "#" + SCHEMAS_POINTER_PREFIX;
+    protected static final String MESSAGES_PREFIX = "#" + MESSAGES_POINTER_PREFIX;
     protected static final String COMPONENTS_REF_PREFIX = "#/components/";
     private static final String SCHEMA_ID_VALUE_DOMAIN = "http://system.catalog/schemas/";
     private static final String DEFAULT_SCHEMA_VALUE = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\"}";
@@ -58,9 +62,9 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
     protected ObjectNode getSchemaNode(String schemaRef, JsonNode componentsJsonNode) {
         ObjectNode resolvedSchema = OBJECT_MAPPER.createObjectNode();
 
-        JsonNode componentNode = componentsJsonNode.at(schemaRef.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT));
-        if (!componentNode.isMissingNode()) {
-            resolvedSchema = (ObjectNode) componentNode;
+        JsonNode componentNode = componentsJsonNode.at(componentPointer(schemaRef));
+        if (componentNode instanceof ObjectNode object) {
+            resolvedSchema = object;
         }
         return resolvedSchema;
     }
@@ -113,7 +117,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
             }
 
             String definitionName = definitionKey(ref);
-            String newRef = DEFINITIONS_PREFIX + escapeJsonPointerToken(definitionName);
+            String newRef = definitionRef(definitionName);
             schema.put(REF_FIELD_NAME, newRef);
             if (!visited.add(definitionName)) {
                 continue;
@@ -122,7 +126,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
                 refList.add(definitionName);
             }
 
-            JsonNode component = componentsNode.at(ref.substring(COMPONENTS_PREFIX.length()));
+            JsonNode component = componentsNode.at(componentPointer(ref));
             ObjectNode definition = component instanceof ObjectNode object ? object : OBJECT_MAPPER.createObjectNode();
             if (asyncApi) {
                 convertPayloadToSchemaNode(definition);
@@ -171,14 +175,42 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         }
     }
 
+    private static String componentPointer(String ref) {
+        String fragment = decodeFragment(ref);
+        return fragment.startsWith(COMPONENTS_POINTER_PREFIX)
+                ? fragment.substring(COMPONENTS_POINTER_PREFIX.length()) : fragment;
+    }
+
     private static String definitionKey(String currentRef) {
-        if (currentRef.startsWith(SCHEMAS_PREFIX)) {
-            return currentRef.substring(SCHEMAS_PREFIX.length());
+        String fragment = decodeFragment(currentRef);
+        if (fragment.startsWith(SCHEMAS_POINTER_PREFIX)) {
+            return fragment.substring(SCHEMAS_POINTER_PREFIX.length());
         }
-        if (currentRef.startsWith(MESSAGES_PREFIX)) {
-            return currentRef.substring(MESSAGES_PREFIX.length());
+        if (fragment.startsWith(MESSAGES_POINTER_PREFIX)) {
+            return fragment.substring(MESSAGES_POINTER_PREFIX.length());
         }
         return currentRef;
+    }
+
+    private static String definitionRef(String definitionName) {
+        String pointer = DEFINITIONS_POINTER_PREFIX + escapeJsonPointerToken(definitionName);
+        try {
+            return new URI(null, null, "", pointer).toASCIIString();
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid definition reference '" + definitionName + "'", e);
+        }
+    }
+
+    private static String decodeFragment(String ref) {
+        try {
+            String fragment = URI.create(ref).getFragment();
+            if (fragment != null) {
+                return fragment;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Fall back to the raw fragment when ref contains unencoded characters.
+        }
+        return ref.startsWith("#") ? ref.substring(1) : ref;
     }
 
     private static String escapeJsonPointerToken(String token) {

@@ -48,6 +48,7 @@ import static org.qubership.integration.platform.io.model.exportimport.ExportImp
 
 final class OpenApiSourceFiles {
 
+    private static final URI VIRTUAL_ROOT_URI = URI.create("https://cip.local/");
     private static final Set<String> HTTP_METHODS = Arrays.stream(PathItem.HttpMethod.values())
             .map(method -> method.name().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     private static final Set<String> PATH_MAPS = Set.of("paths", "pathItems", "webhooks");
@@ -139,12 +140,12 @@ final class OpenApiSourceFiles {
                 }
             }
             scan.rewrittenDocuments().add(mainPath);
-            Set<String> allSelectedMethods = selectedOperations.stream()
-                    .map(SwaggerSpecificationParser.OperationLocation::method)
-                    .collect(Collectors.toSet());
             scan.pathItems().values().forEach(target -> {
-                retainSelectedMethods(target.item(), allSelectedMethods);
-                scan.rewrittenDocuments().add(target.document());
+                Set<String> methods = scan.pathItemMethods().get(target.item());
+                if (methods != null) {
+                    retainSelectedMethods(target.item(), methods);
+                    scan.rewrittenDocuments().add(target.document());
+                }
             });
         }
         Map<String, List<String>> externalPathItems = isolateExternalPathItems(specification, mainPath, scan);
@@ -560,7 +561,9 @@ final class OpenApiSourceFiles {
             if (refs != null && !kind.isMap() && "$ref".equals(name) && value.isTextual()) {
                 String ref = value.asText();
                 if (!ref.isEmpty()) {
-                    refs.add(new Reference((ObjectNode) node, ref, kind, kind == NodeKind.SCHEMA ? resource : null));
+                    refs.add(new Reference((ObjectNode) node, ref, kind,
+                            kind == NodeKind.SCHEMA ? resource : null,
+                            kind == NodeKind.PATH_ITEM ? methods : null));
                 }
             } else if (value.isContainerNode()) {
                 NodeKind child = kind.child(name);
@@ -737,12 +740,16 @@ final class OpenApiSourceFiles {
             Set<SwaggerSpecificationParser.OperationLocation> selectedOperations) {
         Map<Path, JsonNode> documents = new LinkedHashMap<>();
         documents.put(mainPath, root);
+        Map<Path, JsonNode> parsedCompanions = new HashMap<>();
+        Map<URI, IndexedSchemaResource> companionResources = null;
         Map<Path, Map<URI, JsonPointer>> schemaResources = new HashMap<>();
         Map<ObjectNode, ScopedSource> scopedSourcePaths = new IdentityHashMap<>();
         Set<ReferenceTarget> fragments = new HashSet<>();
+        Map<ReferenceTarget, Set<String>> scannedPathItemMethods = new HashMap<>();
         Map<Path, Set<String>> webhooks = new HashMap<>();
         Map<Path, List<Reference>> schemaReferences = new HashMap<>();
         Map<ObjectNode, PathItemTarget> pathItems = new IdentityHashMap<>();
+        Map<ObjectNode, Set<String>> pathItemMethods = new IdentityHashMap<>();
         Map<ObjectNode, String> aliases = new IdentityHashMap<>();
         Set<Path> rewrittenDocuments = new HashSet<>();
         Set<ObjectNode> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -752,8 +759,6 @@ final class OpenApiSourceFiles {
         boolean openApi31 = root.path("openapi").asText().startsWith("3.1") || root.path("openapi").asText().startsWith("3.2");
         List<Reference> roots = discoveringRoot ? documentReferences(root, swagger)
                 : operationReferences(root, swagger, selectedOperations);
-        Set<String> selectedMethods = selectedOperations == null ? null
-                : selectedOperations.stream().map(SwaggerSpecificationParser.OperationLocation::method).collect(Collectors.toSet());
         roots.forEach(ref -> pending.add(new DocumentReference(mainPath, ref)));
         boolean external = false;
         while (!pending.isEmpty()) {
@@ -809,7 +814,31 @@ final class OpenApiSourceFiles {
             URI uri = URI.create(reference);
             boolean workspaceFile = !uri.isAbsolute() && uri.getAuthority() == null && !uri.getPath().startsWith("/");
             Path target = local ? path : workspaceFile ? path.resolveSibling(uri.getPath()).normalize() : null;
-            if (target == null || !available.containsKey(target) && !documents.containsKey(target)) {
+            String pointer = uri.getFragment();
+            boolean resolvedByResourceIndex = false;
+            boolean missingPhysical = target == null || !available.containsKey(target) && !documents.containsKey(target);
+            boolean anchorFragment = !missingPhysical && openApi31 && current.kind() == NodeKind.SCHEMA
+                    && pointer != null && !pointer.isEmpty() && !pointer.startsWith("/");
+            if (openApi31 && current.kind() == NodeKind.SCHEMA && (missingPhysical || anchorFragment)) {
+                if (companionResources == null) {
+                    companionResources = indexCompanionSchemaResources(mainPath, available, documents, parsedCompanions);
+                }
+                URI lookupBase = current.resourceBase() == null
+                        ? documentUri(path) : documentUri(path).resolve(current.resourceBase());
+                URI resolvedUri = lookupBase.resolve(uri).normalize();
+                IndexedSchemaResource resource = companionResources.get(withoutFragment(resolvedUri));
+                if (resource != null) {
+                    String resolvedPointer = resolveIndexedPointer(resource, resolvedUri.getFragment());
+                    if (resolvedPointer != null) {
+                        target = resource.document();
+                        pointer = resolvedPointer.isEmpty() ? null : resolvedPointer;
+                        local = target.equals(path);
+                        resolvedByResourceIndex = true;
+                        missingPhysical = false;
+                    }
+                }
+            }
+            if (missingPhysical) {
                 if (discoveringRoot) {
                     continue;
                 }
@@ -823,26 +852,29 @@ final class OpenApiSourceFiles {
                 }
                 throw new SpecificationParserException("Missing OpenAPI source file '" + target + "' referenced by '" + path + "'");
             }
-            if (!documents.containsKey(target)) {
-                String source = available.get(target);
-                JsonNode document = DeserializationUtils.deserializeIntoTree(source, target.toString());
+            Path resolvedTarget = target;
+            if (!documents.containsKey(resolvedTarget)) {
+                JsonNode document = parsedCompanions.get(resolvedTarget);
+                if (document == null) {
+                    String source = available.get(resolvedTarget);
+                    document = DeserializationUtils.deserializeIntoTree(source, resolvedTarget.toString());
+                }
                 if (document == null || document.isNull()) {
                     if (example && !discoveringRoot) {
                         unresolvedExamples.add(current.node());
                         continue;
                     }
-                    throw new SpecificationParserException("Empty OpenAPI source file '" + target + "'");
+                    throw new SpecificationParserException("Empty OpenAPI source file '" + resolvedTarget + "'");
                 }
-                documents.put(target, document);
+                documents.put(resolvedTarget, document);
                 if (!discoveringRoot && openApi31 && normalizeBooleanSchemas(document, NodeKind.OBJECT)) {
-                    rewrittenDocuments.add(target);
+                    rewrittenDocuments.add(resolvedTarget);
                 }
                 if (discoveringRoot) {
-                    documentReferences(document, swagger).forEach(ref -> pending.add(new DocumentReference(target, ref)));
+                    documentReferences(document, swagger).forEach(ref -> pending.add(new DocumentReference(resolvedTarget, ref)));
                 }
             }
             JsonNode document = documents.get(target);
-            String pointer = uri.getFragment();
             JsonPointer fragment = pointer != null && pointer.startsWith("/") ? JsonPointer.compile(pointer) : null;
             JsonNode referencedNode = fragment == null ? document : document.at(fragment);
             if (!discoveringRoot && openApi31 && current.kind() == NodeKind.SCHEMA && referencedNode.isBoolean()) {
@@ -877,12 +909,20 @@ final class OpenApiSourceFiles {
             reachable.add(current.node());
             external |= !local;
             if (!discoveringRoot && openApi31 && !local && current.kind() == NodeKind.SCHEMA
-                    && current.resourceBase() != null) {
-                String suffix = uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
+                    && (current.resourceBase() != null || resolvedByResourceIndex)) {
+                String suffix = resolvedByResourceIndex
+                        ? pointerFragment(pointer)
+                        : uri.getRawFragment() == null ? "" : "#" + uri.getRawFragment();
                 scopedSourcePaths.put(current.node(), new ScopedSource(target, suffix));
+                if (resolvedByResourceIndex) {
+                    rewrittenDocuments.add(path);
+                }
             }
             if (!discoveringRoot && current.kind() == NodeKind.PATH_ITEM && referencedNode instanceof ObjectNode item) {
                 pathItems.put(current.node(), new PathItemTarget(target, pointer, item));
+                if (current.methods() != null) {
+                    pathItemMethods.computeIfAbsent(item, ignored -> new HashSet<>()).addAll(current.methods());
+                }
             }
             if (!discoveringRoot && local && !path.equals(mainPath) && fragment != null) {
                 String alias = externalAlias(document, reference);
@@ -891,7 +931,26 @@ final class OpenApiSourceFiles {
                     rewrittenDocuments.add(path);
                 }
             }
-            if ((fragment != null || !local) && fragments.add(new ReferenceTarget(target, pointer, current.kind()))) {
+            ReferenceTarget targetKey = new ReferenceTarget(target, pointer, current.kind());
+            boolean shouldScan = false;
+            Set<String> methodsToScan = null;
+            if (fragment != null || !local) {
+                if (current.kind() == NodeKind.PATH_ITEM && current.methods() != null) {
+                    if (!fragments.contains(targetKey)) {
+                        Set<String> seen = scannedPathItemMethods.computeIfAbsent(targetKey, ignored -> new HashSet<>());
+                        methodsToScan = current.methods().stream()
+                                .filter(method -> !seen.contains(method))
+                                .collect(Collectors.toSet());
+                        if (!methodsToScan.isEmpty()) {
+                            seen.addAll(methodsToScan);
+                            shouldScan = true;
+                        }
+                    }
+                } else {
+                    shouldScan = fragments.add(targetKey);
+                }
+            }
+            if (shouldScan) {
                 if (fragment != null && fragment.matchesProperty(WEBHOOKS) && !fragment.tail().matches()) {
                     webhooks.computeIfAbsent(target, ignored -> new HashSet<>()).add(fragment.tail().getMatchingProperty());
                 }
@@ -899,8 +958,8 @@ final class OpenApiSourceFiles {
                 Map<URI, JsonPointer> locations = openApi31
                         ? schemaResources.computeIfAbsent(target, key -> schemaResourceLocations(documents.get(key))) : null;
                 JsonPointer location = locations == null ? null : fragment == null ? JsonPointer.empty() : fragment;
-                references(referencedNode, swagger, current.kind(), selectedMethods, resource, locations, location)
-                        .forEach(ref -> pending.add(new DocumentReference(target, ref)));
+                references(referencedNode, swagger, current.kind(), methodsToScan, resource, locations, location)
+                        .forEach(ref -> pending.add(new DocumentReference(resolvedTarget, ref)));
             }
             if (current.kind() == NodeKind.SCHEMA && current.node().size() > 1) {
                 schemaReferences.computeIfAbsent(path, ignored -> new ArrayList<>()).add(current);
@@ -909,7 +968,8 @@ final class OpenApiSourceFiles {
         // The Swagger resolver can retain a local alias as an invalid reference after bundling.
         aliases.forEach((node, target) -> node.put("$ref", target));
         return new ReferenceScan(external, documents, webhooks, schemaReferences,
-                reachable, unresolvedExamples, rewrittenDocuments, pathItems, schemaResources, scopedSourcePaths);
+                reachable, unresolvedExamples, rewrittenDocuments, pathItems, pathItemMethods,
+                schemaResources, scopedSourcePaths);
     }
 
     private static URI enclosingSchemaBase(JsonNode document, JsonPointer fragment) {
@@ -940,11 +1000,127 @@ final class OpenApiSourceFiles {
         OPERATION_EXTRACTION
     }
 
+    private static Map<URI, IndexedSchemaResource> indexCompanionSchemaResources(
+            Path mainPath, Map<Path, String> available, Map<Path, JsonNode> documents,
+            Map<Path, JsonNode> parsedCompanions) {
+        Map<URI, IndexedSchemaResource> indexed = new LinkedHashMap<>();
+        for (Map.Entry<Path, String> entry : available.entrySet()) {
+            Path file = entry.getKey();
+            if (file.equals(mainPath)) {
+                continue;
+            }
+            JsonNode document = documents.get(file);
+            if (document == null) {
+                document = parsedCompanions.computeIfAbsent(file,
+                        key -> safeDeserializeTree(entry.getValue(), key.toString()));
+            }
+            if (document == null || !document.isObject()
+                    || document.hasNonNull("openapi") || document.hasNonNull("swagger")) {
+                continue;
+            }
+            URI base = documentUri(file);
+            Map<String, JsonPointer> rootAnchors = new HashMap<>();
+            indexed.putIfAbsent(base, new IndexedSchemaResource(file, JsonPointer.empty(), rootAnchors));
+            indexSchemaResourceTree(file, document, NodeKind.SCHEMA, base, rootAnchors, JsonPointer.empty(), indexed);
+        }
+        return indexed;
+    }
+
+    private static JsonNode safeDeserializeTree(String source, String name) {
+        try {
+            return DeserializationUtils.deserializeIntoTree(source, name);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static void indexSchemaResourceTree(
+            Path file, JsonNode node, NodeKind kind, URI base, Map<String, JsonPointer> anchors,
+            JsonPointer location, Map<URI, IndexedSchemaResource> indexed) {
+        URI activeBase = base;
+        Map<String, JsonPointer> activeAnchors = anchors;
+        if (kind == NodeKind.SCHEMA && node.isObject()) {
+            if (node.path("$id").isTextual()) {
+                try {
+                    URI resolved = withoutFragment(base.resolve(URI.create(node.path("$id").asText())).normalize());
+                    activeBase = resolved;
+                    IndexedSchemaResource existing = indexed.get(resolved);
+                    if (existing == null) {
+                        activeAnchors = new HashMap<>();
+                        indexed.put(resolved, new IndexedSchemaResource(file, location, activeAnchors));
+                    } else {
+                        activeAnchors = existing.anchors();
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // Ignore malformed $id values in unreferenced companion schemas.
+                }
+            }
+            if (node.path("$anchor").isTextual()) {
+                String anchor = node.path("$anchor").asText();
+                if (!anchor.isEmpty()) {
+                    activeAnchors.putIfAbsent(anchor, location);
+                }
+            }
+        }
+        if (node.isArray()) {
+            NodeKind itemKind = kind == NodeKind.NAMED_MAP ? NodeKind.OBJECT : kind;
+            for (int i = 0; i < node.size(); i++) {
+                indexSchemaResourceTree(file, node.get(i), itemKind, activeBase, activeAnchors,
+                        location.appendIndex(i), indexed);
+            }
+            return;
+        }
+        for (Map.Entry<String, JsonNode> field : node.properties()) {
+            String name = field.getKey();
+            JsonNode value = field.getValue();
+            if (isLiteralField(kind, name, value, false) || !value.isContainerNode()) {
+                continue;
+            }
+            indexSchemaResourceTree(file, value, kind.child(name), activeBase, activeAnchors,
+                    location.appendProperty(name), indexed);
+        }
+    }
+
+    private static String resolveIndexedPointer(IndexedSchemaResource resource, String fragment) {
+        if (fragment == null || fragment.isEmpty()) {
+            return resource.pointer().toString();
+        }
+        if (fragment.startsWith("/")) {
+            return resource.pointer().toString() + fragment;
+        }
+        JsonPointer anchor = resource.anchors().get(fragment);
+        return anchor == null ? null : anchor.toString();
+    }
+
+    private static URI documentUri(Path path) {
+        String normalized = path.toString().replace('\\', '/');
+        try {
+            return VIRTUAL_ROOT_URI.resolve(new URI(null, null, normalized, null));
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid OpenAPI source path '" + path + "'", e);
+        }
+    }
+
+    private static String pointerFragment(String pointer) {
+        if (pointer == null || pointer.isEmpty()) {
+            return "";
+        }
+        try {
+            return new URI(null, null, "", pointer).toASCIIString();
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(e);
+        }
+    }
+
+    private record IndexedSchemaResource(Path document, JsonPointer pointer, Map<String, JsonPointer> anchors) {
+    }
+
     private record ReferenceScan(
             boolean hasExternalReferences, Map<Path, JsonNode> documents, Map<Path, Set<String>> webhooks,
             Map<Path, List<Reference>> schemaReferences,
             Set<ObjectNode> reachable, Set<ObjectNode> unresolvedExamples,
             Set<Path> rewrittenDocuments, Map<ObjectNode, PathItemTarget> pathItems,
+            Map<ObjectNode, Set<String>> pathItemMethods,
             Map<Path, Map<URI, JsonPointer>> schemaResources, Map<ObjectNode, ScopedSource> scopedSourcePaths) {
     }
 
@@ -968,7 +1144,7 @@ final class OpenApiSourceFiles {
     private record DocumentReference(Path document, Reference reference) {
     }
 
-    private record Reference(ObjectNode node, String value, NodeKind kind, URI resourceBase) {
+    private record Reference(ObjectNode node, String value, NodeKind kind, URI resourceBase, Set<String> methods) {
         boolean isScopedFragment() {
             return resourceBase != null && value.startsWith("#");
         }

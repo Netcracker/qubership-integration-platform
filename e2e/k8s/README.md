@@ -7,7 +7,7 @@ runs cluster-wide once, with the bootstrap script or by hand, as this page descr
 for each piece in the order below and fails on the first one missing, naming the section here that
 installs it.
 
-Besides Docker and Maven, which a Compose run needs too, the host needs `kubectl` and `helm` on the
+Besides Docker and Maven, which a Compose run needs too, the host needs `curl`, `kubectl`, and `helm` on the
 `PATH`, `istioctl` 1.31 or later for the Istio install below, and the `kind` or `k3d` CLI on those
 clusters: the suite loads its images into the node with them.
 

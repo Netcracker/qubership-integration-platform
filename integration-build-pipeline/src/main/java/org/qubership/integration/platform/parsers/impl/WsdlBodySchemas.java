@@ -281,12 +281,18 @@ final class WsdlBodySchemas {
     }
 
     private ObjectNode modelGroup(Element group, Element occurrenceSource, Context context) {
+        if (isDisabled(occurrenceSource)) {
+            return object();
+        }
         boolean choice = "choice".equals(group.getLocalName());
         ObjectNode schema = choice ? JSON.objectNode() : object();
         List<Element> entries = children(group).toList();
         List<ObjectNode> nested = new ArrayList<>();
         for (int index = 0; index < entries.size(); index++) {
             Element entry = entries.get(index);
+            if (isDisabled(entry)) {
+                continue;
+            }
             String kind = entry.getLocalName();
             if (!"element".equals(kind)) {
                 if ("sequence".equals(kind) || "choice".equals(kind) || "all".equals(kind) || "group".equals(kind)) {
@@ -337,6 +343,9 @@ final class WsdlBodySchemas {
     }
 
     private ObjectNode referencedGroup(Element reference, Context context) {
+        if (isDisabled(reference)) {
+            return object();
+        }
         QName name = resolveName(reference, "ref", context.namespace());
         Element definition = groups.get(name);
         Element particle = definition == null ? null : child(definition, "sequence", "all", "choice");
@@ -348,6 +357,10 @@ final class WsdlBodySchemas {
         } finally {
             context.activeGroups().remove(name);
         }
+    }
+
+    private static boolean isDisabled(Element particle) {
+        return BigInteger.ZERO.equals(occurrence(particle, "maxOccurs"));
     }
 
     private static BigInteger occurrence(Element particle, String attribute) {

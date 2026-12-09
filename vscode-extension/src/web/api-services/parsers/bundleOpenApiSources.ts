@@ -27,15 +27,70 @@ const displayPath = (url: string) => url.startsWith(WORKSPACE_URL)
   ? decodeURIComponent(new URL(url).pathname.slice(1))
   : url;
 
+export interface OpenApiSourceCache {
+  readonly files: Map<string, string>;
+  getParsed(url: string): { ok: true; value: any } | { ok: false; error: unknown } | undefined;
+  getCompanionResources(swagger: boolean): Map<string, SchemaResource>;
+}
+
+export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSourceCache {
+  const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
+  const parsed = new Map<string, { ok: true; value: any } | { ok: false; error: unknown }>();
+  const companionResourcesByMode = new Map<boolean, Map<string, SchemaResource>>();
+
+  const getParsed = (url: string) => {
+    const cached = parsed.get(url);
+    if (cached) {
+      return cached;
+    }
+    const text = files.get(url);
+    if (text === undefined) {
+      return undefined;
+    }
+    try {
+      const entry = { ok: true as const, value: parseStructuredContent(text) };
+      parsed.set(url, entry);
+      return entry;
+    } catch (error) {
+      const entry = { ok: false as const, error };
+      parsed.set(url, entry);
+      return entry;
+    }
+  };
+
+  const getCompanionResources = (swagger: boolean) => {
+    const cached = companionResourcesByMode.get(swagger);
+    if (cached) {
+      return cached;
+    }
+    const resources = new Map<string, SchemaResource>();
+    for (const fileUrl of files.keys()) {
+      const entry = getParsed(fileUrl);
+      if (!entry?.ok || !entry.value || typeof entry.value !== "object") {
+        continue;
+      }
+      if (entry.value.openapi || entry.value.swagger) {
+        continue;
+      }
+      indexSchemaResources(entry.value, "schema", fileUrl, swagger, resources);
+    }
+    companionResourcesByMode.set(swagger, resources);
+    return resources;
+  };
+
+  return { files, getParsed, getCompanionResources };
+}
+
 export function openApiRootPaths(
   documents: SourceDocument[],
   candidatePaths: string[],
+  cache: OpenApiSourceCache = createOpenApiSourceCache(documents),
 ): Set<string> {
-  const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
   const candidates = new Map(candidatePaths.map((path) => {
     const url = sourceUrl(path);
-    const root = parseStructuredContent(files.get(url)!);
-    const { pathSources } = readReferencedSources(root, url, files, Boolean(root.swagger), {
+    const entry = cache.getParsed(url);
+    const root = entry?.ok ? entry.value : parseStructuredContent(cache.files.get(url)!);
+    const { pathSources } = readReferencedSources(root, url, cache, Boolean(root.swagger), {
       discoverRoot: true,
       supportsReferenceSiblings: supportsReferenceSiblingsVersion(root.openapi),
     });
@@ -56,13 +111,13 @@ export async function bundleOpenApiSources(
   rootPath: string,
   documents: SourceDocument[],
   operation?: OpenApiOperationLocation,
+  cache: OpenApiSourceCache = createOpenApiSourceCache(documents),
 ): Promise<OpenApiData> {
   const supportsReferenceSiblings = supportsReferenceSiblingsVersion(spec.openapi);
-  const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
   const rootUrl = sourceUrl(rootPath);
   const swagger = Boolean(spec.swagger);
   const { sources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs } = readReferencedSources(
-    spec, rootUrl, files, swagger, { supportsReferenceSiblings, operation },
+    spec, rootUrl, cache, swagger, { supportsReferenceSiblings, operation },
   );
   if (!hasExternal) {
     return spec;
@@ -137,7 +192,7 @@ function schemaBase(node: Document, resource: string | undefined, url: string): 
   return typeof node.$id === "string" ? new URL(node.$id, resource ?? url).href.split("#", 1)[0] : resource;
 }
 
-type SchemaResource = { url: string; node: Document; path: string[] };
+type SchemaResource = { url: string; path: string[] };
 
 function indexSchemaResources(
   node: unknown,
@@ -155,7 +210,9 @@ function indexSchemaResources(
   ancestors.add(node);
   if (context === "schema" && typeof (node as Document).$id === "string") {
     resource = schemaBase(node as Document, resource, url)!;
-    resources.set(resource, { url, node: node as Document, path });
+    if (!resources.has(resource)) {
+      resources.set(resource, { url, path });
+    }
   }
   for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
     if (!literal) {
@@ -209,7 +266,7 @@ function findSchemaAnchor(
 function readReferencedSources(
   root: Document,
   rootUrl: string,
-  files: Map<string, string>,
+  cache: OpenApiSourceCache,
   swagger: boolean,
   { discoverRoot = false, supportsReferenceSiblings = false, operation }: {
     discoverRoot?: boolean;
@@ -225,29 +282,10 @@ function readReferencedSources(
   const scopedExternalRefs = new WeakSet<object>();
   const visited = new WeakMap<object, Set<ScanContext>>();
   const resources = new Map<string, SchemaResource>();
-  const preloaded = new Map<string, Document>();
+  let companionResources: Map<string, SchemaResource> | undefined;
   if (supportsReferenceSiblings) {
     indexSchemaResources(root, "object", rootUrl, swagger, resources);
-    for (const [fileUrl, sourceText] of files) {
-      if (fileUrl === rootUrl) {
-        continue;
-      }
-      try {
-        const parsed = parseStructuredContent(sourceText);
-        if (parsed && typeof parsed === "object") {
-          preloaded.set(fileUrl, parsed);
-          indexSchemaResources(
-            parsed,
-            parsed.openapi || parsed.swagger ? "object" : "schema",
-            fileUrl,
-            swagger,
-            resources,
-          );
-        }
-      } catch {
-        // Defer syntax errors until an unparseable companion file is actually referenced.
-      }
-    }
+    companionResources = cache.getCompanionResources(swagger);
   }
   let initialNode: unknown;
   let initialContext: ScanContext;
@@ -290,59 +328,52 @@ function readReferencedSources(
           const fragment = destination.hash.slice(1);
           destination.hash = "";
           const location = destination.href;
-          const embedded = supportsReferenceSiblings && context === "schema" ? resources.get(location) : undefined;
+          const embedded = supportsReferenceSiblings && context === "schema"
+            ? resources.get(location) ?? companionResources?.get(location)
+            : undefined;
           const sourceUrl = embedded?.url ?? location;
           const external = sourceUrl !== url;
           if (!sources.has(sourceUrl)) {
-            const preloadedSource = preloaded.get(sourceUrl);
-            if (preloadedSource) {
-              sources.set(sourceUrl, preloadedSource);
-              if (discoverRoot) {
-                pending.push({ node: preloadedSource, url: sourceUrl, context: "object" });
-              }
-            } else {
-              const sourceText = files.get(sourceUrl);
-              if (sourceText === undefined) {
-                if (!discoverRoot) {
-                  if (context !== "example") {
-                    throw new Error(`Referenced file "${displayPath(sourceUrl)}" is missing from the API sources. Restore it or correct the reference in "${displayPath(url)}".`);
-                  }
-                  unresolvedExamples.add(value);
+            const entry = cache.getParsed(sourceUrl);
+            if (entry === undefined) {
+              if (!discoverRoot) {
+                if (context !== "example") {
+                  throw new Error(`Referenced file "${displayPath(sourceUrl)}" is missing from the API sources. Restore it or correct the reference in "${displayPath(url)}".`);
                 }
-                continue;
+                unresolvedExamples.add(value);
               }
-              let source: Document;
-              try {
-                source = parseStructuredContent(sourceText);
-              } catch {
-                if (discoverRoot || context === "example") {
-                  if (!discoverRoot) {
-                    unresolvedExamples.add(value);
-                  }
-                  continue;
-                }
-                throw new Error(`OpenAPI source "${displayPath(sourceUrl)}", referenced by "${displayPath(url)}", is invalid JSON or YAML. Fix its syntax or correct the reference.`);
-              }
-              if (source === null || source === undefined) {
-                if (!discoverRoot && context !== "example") {
-                  throw new Error(`Referenced file "${displayPath(sourceUrl)}" is empty. Restore its contents or correct the reference in "${displayPath(url)}".`);
-                }
+              continue;
+            }
+            if (!entry.ok) {
+              if (discoverRoot || context === "example") {
                 if (!discoverRoot) {
                   unresolvedExamples.add(value);
                 }
                 continue;
               }
-              sources.set(sourceUrl, source);
-              if (supportsReferenceSiblings) {
-                indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
-                  sourceUrl, swagger, resources);
+              throw new Error(`OpenAPI source "${displayPath(sourceUrl)}", referenced by "${displayPath(url)}", is invalid JSON or YAML. Fix its syntax or correct the reference.`);
+            }
+            if (entry.value === null || entry.value === undefined) {
+              if (!discoverRoot && context !== "example") {
+                throw new Error(`Referenced file "${displayPath(sourceUrl)}" is empty. Restore its contents or correct the reference in "${displayPath(url)}".`);
               }
-              if (discoverRoot) {
-                pending.push({ node: source, url: sourceUrl, context: "object" });
+              if (!discoverRoot) {
+                unresolvedExamples.add(value);
               }
+              continue;
+            }
+            const source: Document = discoverRoot ? entry.value : structuredClone(entry.value);
+            sources.set(sourceUrl, source);
+            if (supportsReferenceSiblings) {
+              indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
+                sourceUrl, swagger, resources);
+            }
+            if (discoverRoot) {
+              pending.push({ node: source, url: sourceUrl, context: "object" });
             }
           }
-          let target = embedded?.node ?? sources.get(sourceUrl);
+          const sourceDoc = sources.get(sourceUrl);
+          let target = embedded && sourceDoc ? readNode(sourceDoc, embedded.path) : sourceDoc;
           let targetResource: string | undefined = embedded ? location : undefined;
           const namedAnchor = supportsReferenceSiblings && context === "schema" &&
             Boolean(fragment) && !fragment.startsWith("/");

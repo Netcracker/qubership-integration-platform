@@ -13,14 +13,22 @@ interface SoapParseOptions {
 }
 
 export class SoapSpecificationParser {
-  static archiveRoot(documents: WsdlResource[]): string {
+  static archiveRoot(
+    documents: WsdlResource[],
+    wsdlUris?: Iterable<string>,
+  ): string {
     const originalByNormalized = new Map(
       documents.map((doc) => [this.normalizePath(doc.uri), doc.uri]),
     );
     const imported = this.importedWsdlPaths(documents);
+    const classifiedWsdl = wsdlUris
+      ? new Set(Array.from(wsdlUris, (uri) => this.normalizePath(uri)))
+      : undefined;
     const entries = new WsdlDocumentRegistry(documents)
       .getAllEntries()
-      .filter(({ uri }) => /\.wsdl$/i.test(uri));
+      .filter(({ uri }) =>
+        classifiedWsdl ? classifiedWsdl.has(uri) : /\.wsdl$/i.test(uri),
+      );
     const unimported = entries.filter(({ uri }) => !imported.has(uri));
     const candidates = unimported.length > 0 ? unimported : entries;
 
@@ -118,12 +126,18 @@ export class SoapSpecificationParser {
   static createOperationsFromWsdl(
     wsdlData: WsdlParseResult,
     specificationId: string,
+    options?: { distinctBindings?: boolean },
   ): any[] {
     const ids = new Set<string>();
     const schemaGenerator = new SoapSchemaGenerator(wsdlData);
 
-    const operations: WsdlBoundOperation[] = wsdlData.boundOperations
-      ?? Array.from(new Set(wsdlData.operations), (name) => ({ name, details: wsdlData.operationDetails[name] }));
+    const operations: WsdlBoundOperation[] =
+      options?.distinctBindings && wsdlData.boundOperations
+        ? wsdlData.boundOperations
+        : Array.from(new Set(wsdlData.operations), (name) => ({
+            name,
+            details: wsdlData.operationDetails[name],
+          }));
     return operations.map(({ name, binding, bindingNamespace, protocol, details }) => {
       const prefix = `${specificationId}-${name}`;
       let id = prefix;

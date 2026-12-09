@@ -1,6 +1,6 @@
 import type {
   APIOperation,
-  AsyncAPIOperation,
+  AsyncAPIAPIOperation,
   GraphQLOperation,
   OpenAPIOperation,
 } from "@netcracker/qip-schemas";
@@ -25,9 +25,9 @@ export type WritableOperation = Partial<SystemOperation> & {
 };
 
 const openApiMethods: readonly OpenAPIOperation["method"][] = [
-  "get", "put", "post", "delete", "options", "head", "patch", "trace", "query",
+  "get", "put", "post", "delete", "options", "head", "patch", "trace",
 ];
-const asyncApiMethods: readonly AsyncAPIOperation["method"][] = ["subscribe", "publish", "send", "receive"];
+const asyncApiMethods: readonly AsyncAPIAPIOperation["method"][] = ["subscribe", "publish", "send", "receive"];
 const graphqlOperationTypes: readonly GraphQLOperation["operationType"][] = ["query", "mutation", "subscription"];
 
 export function toTypedApiOperation(

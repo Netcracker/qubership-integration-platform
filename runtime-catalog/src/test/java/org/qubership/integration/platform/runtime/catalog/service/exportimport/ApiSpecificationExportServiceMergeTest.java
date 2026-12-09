@@ -371,10 +371,10 @@ class ApiSpecificationExportServiceMergeTest {
 
         assertInstanceOf(ApiSpecificationExportException.class, thrown.getCause());
         String message = thrown.getCause().getMessage();
-        assertAll(
-                () -> assertTrue(message.contains("Receive payment")),
-                () -> assertTrue(message.contains("trigger-42")),
-                () -> assertTrue(message.contains("pay-v1-create")),
-                () -> assertTrue(message.contains("chain editor")));
+        assertEquals(
+                "HTTP trigger 'Receive payment' (ID trigger-42) uses operation 'pay-v1-create', "
+                        + "whose API definition is missing. In the chain editor, select an operation "
+                        + "with an API definition for that trigger and retry.",
+                message);
     }
 }

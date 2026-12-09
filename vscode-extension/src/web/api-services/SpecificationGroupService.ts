@@ -107,14 +107,10 @@ export class SpecificationGroupService {
   }> {
     const files = await readServiceFiles(await this.serviceFileFor(systemId));
     if (files.unreadableGroups.length) {
-      throw new Error(
-        `Cannot read API group file ${files.unreadableGroups[0].path}`,
-      );
+      throw unreadableImportFileError("group", files.unreadableGroups[0], files.readErrors);
     }
     if (files.unreadableApis.length) {
-      throw new Error(
-        `Cannot read API version file ${files.unreadableApis[0].path}`,
-      );
+      throw unreadableImportFileError("version", files.unreadableApis[0], files.readErrors);
     }
     const versions = new Set(
       files.apis
@@ -288,6 +284,26 @@ async function saveProtocolWithRollback(
     }
     throw error;
   }
+}
+
+function unreadableImportFileError(
+  kind: "group" | "version",
+  uri: Uri,
+  readErrors: Map<string, unknown>,
+): Error {
+  const cause = readErrors.get(uri.toString());
+  const detail = cause instanceof Error ? cause.message : String(cause);
+  if (
+    detail.includes("not valid JSON or YAML") ||
+    (cause instanceof Error && cause.name.startsWith("YAML"))
+  ) {
+    return new Error(
+      `Cannot import this API version. The API ${kind} file "${uri.path}" is invalid YAML. Fix the file and retry.`,
+    );
+  }
+  return new Error(
+    `Cannot import this API version. Cannot read API ${kind} file "${uri.path}". ${detail}`,
+  );
 }
 
 function availableId(candidate: string, isUsed: (id: string) => boolean): string {
