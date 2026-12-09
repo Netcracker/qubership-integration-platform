@@ -9,7 +9,9 @@ import java.util.Set;
 import javax.annotation.Nullable;
 
 @Data
-@Builder
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder(toBuilder = true)
 @Schema(description = "Chain runtime configuration")
 public class ChainRuntimeConfigurationDTO {
     @Nullable
@@ -28,13 +30,15 @@ public class ChainRuntimeConfigurationDTO {
     @Schema(description = "Session log details")
     private SessionLogDetails sessionLogDetails;
 
+    @Nullable
     @Schema(description = "Produce DPT Events")
-    private boolean dptEventsEnabled;
+    private Boolean dptEventsEnabled;
 
+    @Nullable
     @Schema(description = "Enable logging masking")
-    private boolean maskingEnabled;
+    private Boolean maskingEnabled;
 
     @Nullable
     @Schema(description = "Masked fields")
-    private Collection<MaskedField> maskedFields;
+    private Collection<MaskedFieldDTO> maskedFields;
 }

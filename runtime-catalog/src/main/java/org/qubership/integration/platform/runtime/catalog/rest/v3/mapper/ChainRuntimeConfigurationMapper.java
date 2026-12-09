@@ -5,7 +5,7 @@ import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConf
 import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.runtimecfg.ChainRuntimeConfigurationDTO;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = { MaskedFieldMapper.class })
 public interface ChainRuntimeConfigurationMapper {
     ChainRuntimeConfigurationDTO toDto(ChainRuntimeConfiguration entity);
 
