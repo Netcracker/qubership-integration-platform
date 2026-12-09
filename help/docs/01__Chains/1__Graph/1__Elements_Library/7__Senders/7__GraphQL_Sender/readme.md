@@ -53,3 +53,4 @@ query getVehicle {
 ## Constraints
 
 - The outgoing request body cannot be overridden through the previous elements, it is constructed from **Query**, **Operation Name**, and **Variables JSON** on the **Parameters** tab.
+- For external calls, the Kubernetes egress route contains the resolved hostname and port. If a secured variable supplies the full URL, the route can also contain its path.

@@ -43,6 +43,10 @@ interface SenderFixtures extends CaseFixtures {
 
 interface ReceiverCase {
   deploy: (chains: SeedChain[]) => Promise<void>;
+  commonVariable: (value: string) => Promise<string>;
+  callerChain: (step: ChainStep) => Promise<SeedChain>;
+  httpCaller: (uri: string) => Promise<SeedChain>;
+  serviceCall: (address: string) => Promise<SeedChain>;
   outbound: Env;
   target: TokenedDomain | undefined;
   receiver: SeedChain;
@@ -103,22 +107,86 @@ async function withReceiver(
   scenario: string,
   runCase: (setup: ReceiverCase) => Promise<void>,
 ): Promise<void> {
-  const { catalog, env, run } = fixtures;
+  const { catalog, env, folder, run } = fixtures;
   const what = `url-${engine}-${scenario}`;
   await withBuilt(catalog, async (built) => {
     const receiver = await receiverChain(fixtures, built, `${what}-receiver`, "A");
     await deployClassic(catalog, [receiver], engine === "classic" ? env : undefined);
     const target = engine === "micro" ? tokenedDomain(run, what, fixtures.microDomainState) : undefined;
+    const receiverPath = `/routes/${receiver.contextPath}`;
+    const callerChain = (step: ChainStep): Promise<SeedChain> => createStepsChain(catalog, run, {
+      what: `${what}-caller`,
+      parentId: folder.id,
+      steps: [step],
+      logging: {},
+    }, built.chains);
+    const setup: ReceiverCase = {
+      deploy: (chains) => target ? deployToDomain(catalog, target, chains) : deployClassic(catalog, chains, env),
+      commonVariable: async (value) => {
+        const variable = tokenized(run, `${what}-base`);
+        await catalog.addCommonVariables({ [variable]: value });
+        built.services.push({ name: variable, remove: () => catalog.deleteCommonVariables([variable]) });
+        return variable;
+      },
+      callerChain,
+      httpCaller: (uri) => callerChain({
+        name: "HTTP Sender",
+        type: "http-sender",
+        properties: { uri, httpMethod: "POST", isExternalCall: true, propagateContext: false },
+      }),
+      serviceCall: async (address) => {
+        const name = tokenized(run, `${what}-service`);
+        const system = await catalog.createSystem(name, "EXTERNAL");
+        built.services.push({ name, remove: () => catalog.deleteSystem(system.id) });
+        const environment = await catalog.createEnvironment(system.id, { name: "e2e", address });
+        await catalog.activateEnvironment(system.id, environment.id);
+        const specification = {
+          name: "sender-receiver.openapi.yaml",
+          mimeType: "application/yaml",
+          buffer: Buffer.from(`openapi: 3.0.3
+info:
+  title: Sender receiver
+  version: 1.0.0
+paths:
+  ${receiverPath}:
+    post:
+      operationId: receive
+      responses:
+        "200":
+          description: Request received
+`),
+        };
+        const imported = await catalog.awaitSpecificationImport(
+          await catalog.importSpecificationGroup(system.id, name, specification, "http"),
+        );
+        const operation = imported.operations.find((each) => each.name === "receive");
+        expect(operation, "the specification has a receive operation").toBeDefined();
+        return callerChain({
+          name: "Service Call",
+          type: "service-call",
+          properties: {
+            systemType: "EXTERNAL",
+            integrationSystemId: system.id,
+            integrationSpecificationGroupId: `${system.id}-${name}`,
+            integrationSpecificationId: operation!.modelId,
+            integrationOperationId: operation!.id,
+            integrationOperationPath: operation!.path,
+            integrationOperationMethod: operation!.method,
+            integrationOperationProtocolType: "http",
+            retryCount: 0,
+            retryDelay: 5000,
+          },
+        });
+      },
+      outbound: target?.env ?? env,
+      target,
+      receiver,
+      receiverPath,
+      built,
+      what,
+    };
     try {
-      await runCase({
-        deploy: (chains) => target ? deployToDomain(catalog, target, chains) : deployClassic(catalog, chains, env),
-        outbound: target?.env ?? env,
-        target,
-        receiver,
-        receiverPath: `/routes/${receiver.contextPath}`,
-        built,
-        what,
-      });
+      await runCase(setup);
     } catch (cause) {
       if (target) {
         for (const evidence of await target.env.engineEvidence()) {
@@ -129,78 +197,6 @@ async function withReceiver(
     } finally {
       if (target) await deleteDomain(catalog, target);
     }
-  });
-}
-
-async function commonVariable(fixtures: CaseFixtures, setup: ReceiverCase, value: string): Promise<string> {
-  const { catalog, run } = fixtures;
-  const variable = tokenized(run, `${setup.what}-base`);
-  await catalog.addCommonVariables({ [variable]: value });
-  setup.built.services.push({ name: variable, remove: () => catalog.deleteCommonVariables([variable]) });
-  return variable;
-}
-
-function callerChain(fixtures: CaseFixtures, setup: ReceiverCase, step: ChainStep): Promise<SeedChain> {
-  const { catalog, run, folder } = fixtures;
-  return createStepsChain(catalog, run, {
-    what: `${setup.what}-caller`,
-    parentId: folder.id,
-    steps: [step],
-    logging: {},
-  }, setup.built.chains);
-}
-
-function httpCaller(fixtures: CaseFixtures, setup: ReceiverCase, uri: string): Promise<SeedChain> {
-  return callerChain(fixtures, setup, {
-    name: "HTTP Sender",
-    type: "http-sender",
-    properties: { uri, httpMethod: "POST", isExternalCall: true, propagateContext: false },
-  });
-}
-
-async function serviceCall(fixtures: CaseFixtures, setup: ReceiverCase, address: string): Promise<SeedChain> {
-  const { catalog, run } = fixtures;
-  const name = tokenized(run, `${setup.what}-service`);
-  const system = await catalog.createSystem(name, "EXTERNAL");
-  setup.built.services.push({ name, remove: () => catalog.deleteSystem(system.id) });
-  const environment = await catalog.createEnvironment(system.id, { name: "e2e", address });
-  await catalog.activateEnvironment(system.id, environment.id);
-  const specification = {
-    name: "sender-receiver.openapi.yaml",
-    mimeType: "application/yaml",
-    buffer: Buffer.from(`openapi: 3.0.3
-info:
-  title: Sender receiver
-  version: 1.0.0
-paths:
-  ${setup.receiverPath}:
-    post:
-      operationId: receive
-      responses:
-        "200":
-          description: Request received
-`),
-  };
-  const imported = await catalog.awaitSpecificationImport(
-    await catalog.importSpecificationGroup(system.id, name, specification, "http"),
-  );
-  const operation = imported.operations.find((each) => each.name === "receive");
-  expect(operation, "the specification has a receive operation").toBeDefined();
-  return callerChain(fixtures, setup, {
-    name: "Service Call",
-    type: "service-call",
-    properties: {
-      systemType: "EXTERNAL",
-      integrationSystemId: system.id,
-      integrationSpecificationGroupId: `${system.id}-${name}`,
-      integrationSpecificationId: operation!.modelId,
-      integrationOperationId: operation!.id,
-      integrationOperationPath: operation!.path,
-      integrationOperationMethod: operation!.method,
-      integrationOperationProtocolType: "http",
-      retryCount: 0,
-      retryDelay: 5000,
-    },
   });
 }
 
@@ -219,30 +215,29 @@ async function expectReceiver(
     .toMatchObject({ status: 200, body: expected });
 }
 
-export async function routesCommonBaseUrl({ request, catalog, env, folder, run, microDomainState, engineKind }: SenderFixtures): Promise<void> {
-  const fixtures = { catalog, env, folder, run, microDomainState };
-  await withReceiver(fixtures, engineKind, "common", async (setup) => {
-    const variable = await commonVariable(fixtures, setup, ENGINE_ADDRESS);
-    const caller = await httpCaller(fixtures, setup, `#{${variable}}${setup.receiverPath}?expand=items`);
+export async function routesCommonBaseUrl(fixtures: SenderFixtures): Promise<void> {
+  await withReceiver(fixtures, fixtures.engineKind, "common", async (setup) => {
+    const variable = await setup.commonVariable(ENGINE_ADDRESS);
+    const caller = await setup.httpCaller(`#{${variable}}${setup.receiverPath}?expand=items`);
     await setup.deploy([caller]);
 
-    await expectReceiver(request, setup.outbound, caller, { target: "A", query: "expand=items" });
+    await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "expand=items" });
     coversBehavior("http-sender", "external-common-base-url-variable");
   });
 }
 
-export async function routesSecuredBaseUrl({ request, catalog, env, folder, run, microDomainState, engineKind }: SenderFixtures): Promise<void> {
-  const fixtures = { catalog, env, folder, run, microDomainState };
-  await withReceiver(fixtures, engineKind, "secured", async (setup) => {
+export async function routesSecuredBaseUrl(fixtures: SenderFixtures): Promise<void> {
+  const { catalog, request } = fixtures;
+  await withReceiver(fixtures, fixtures.engineKind, "secured", async (setup) => {
     await ensureSecretFixture(catalog);
     // The same key in the common store points to a different service.
-    const variable = await commonVariable(fixtures, setup, `http://${deploymentOf("runtime-catalog")}:8080`);
+    const variable = await setup.commonVariable(`http://${deploymentOf("runtime-catalog")}:8080`);
     await catalog.addSecuredVariables(SECRET_FIXTURE_NAME, { [variable]: ENGINE_ADDRESS });
     setup.built.services.push({
       name: variable,
       remove: () => catalog.deleteSecuredVariablesFromSecret(SECRET_FIXTURE_NAME, [variable]),
     });
-    const caller = await httpCaller(fixtures, setup, `#{${SECRET_FIXTURE_NAME}:${variable}}${setup.receiverPath}?visibility=secure`);
+    const caller = await setup.httpCaller(`#{${SECRET_FIXTURE_NAME}:${variable}}${setup.receiverPath}?visibility=secure`);
     await setup.deploy([caller]);
 
     await expectReceiver(request, setup.outbound, caller, { target: "A", query: "visibility=secure" });
@@ -250,22 +245,20 @@ export async function routesSecuredBaseUrl({ request, catalog, env, folder, run,
   });
 }
 
-export async function routesVariableHost({ request, catalog, env, folder, run, microDomainState, engineKind }: SenderFixtures): Promise<void> {
-  const fixtures = { catalog, env, folder, run, microDomainState };
-  await withReceiver(fixtures, engineKind, "literal", async (setup) => {
-    const variable = await commonVariable(fixtures, setup, ENGINE_HOST);
-    const caller = await httpCaller(fixtures, setup, `http://#{${variable}}${setup.receiverPath}?control=literal`);
+export async function routesVariableHost(fixtures: SenderFixtures): Promise<void> {
+  await withReceiver(fixtures, fixtures.engineKind, "literal", async (setup) => {
+    const variable = await setup.commonVariable(ENGINE_HOST);
+    const caller = await setup.httpCaller(`http://#{${variable}}${setup.receiverPath}?control=literal`);
     await setup.deploy([caller]);
 
-    await expectReceiver(request, setup.outbound, caller, { target: "A", query: "control=literal" });
+    await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "control=literal" });
   });
 }
 
-export async function routesGraphqlBaseUrl({ request, catalog, env, folder, run, microDomainState, engineKind }: SenderFixtures): Promise<void> {
-  const fixtures = { catalog, env, folder, run, microDomainState };
-  await withReceiver(fixtures, engineKind, "graphql", async (setup) => {
-    const variable = await commonVariable(fixtures, setup, ENGINE_ADDRESS);
-    const caller = await callerChain(fixtures, setup, {
+export async function routesGraphqlBaseUrl(fixtures: SenderFixtures): Promise<void> {
+  await withReceiver(fixtures, fixtures.engineKind, "graphql", async (setup) => {
+    const variable = await setup.commonVariable(ENGINE_ADDRESS);
+    const caller = await setup.callerChain({
       name: "GraphQL Sender",
       type: "graphql-sender",
       properties: {
@@ -276,7 +269,7 @@ export async function routesGraphqlBaseUrl({ request, catalog, env, folder, run,
     });
     await setup.deploy([caller]);
 
-    await expectReceiver(request, setup.outbound, caller, {
+    await expectReceiver(fixtures.request, setup.outbound, caller, {
       target: "A",
       body: { query: "query { e2e }" },
     });
@@ -284,41 +277,39 @@ export async function routesGraphqlBaseUrl({ request, catalog, env, folder, run,
   });
 }
 
-export async function routesServiceEnvironment({ request, catalog, env, folder, run, microDomainState, engineKind }: SenderFixtures): Promise<void> {
-  const fixtures = { catalog, env, folder, run, microDomainState };
-  await withReceiver(fixtures, engineKind, "service", async (setup) => {
-    const variable = await commonVariable(fixtures, setup, ENGINE_ADDRESS);
-    const caller = await serviceCall(fixtures, setup, `#{${variable}}`);
+export async function routesServiceEnvironment(fixtures: SenderFixtures): Promise<void> {
+  await withReceiver(fixtures, fixtures.engineKind, "service", async (setup) => {
+    const variable = await setup.commonVariable(ENGINE_ADDRESS);
+    const caller = await setup.serviceCall(`#{${variable}}`);
     await setup.deploy([caller]);
 
-    await expectReceiver(request, setup.outbound, caller, { target: "A", body: {} });
+    await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", body: {} });
     coversBehavior("service-call", "http-environment-url-variable");
   });
 }
 
-export async function switchesOnRedeploy({ request, catalog, env, folder, run, microDomainState }: SenderFixtures): Promise<void> {
+export async function switchesOnRedeploy(fixtures: SenderFixtures): Promise<void> {
   test.setTimeout(ENGINE_CASE_TIMEOUT + 3 * MICRO_READY_TIMEOUT);
-  const fixtures = { catalog, env, folder, run, microDomainState };
   await withReceiver(fixtures, "micro", "refresh", async (setup) => {
     const { target } = setup;
     if (!target) throw new Error("This case needs an isolated micro domain.");
-    const variable = await commonVariable(fixtures, setup, ENGINE_ADDRESS);
-    const caller = await httpCaller(fixtures, setup, `#{${variable}}${setup.receiverPath}?expand=items`);
+    const variable = await setup.commonVariable(ENGINE_ADDRESS);
+    const caller = await setup.httpCaller(`#{${variable}}${setup.receiverPath}?expand=items`);
     const other = await receiverChain(fixtures, setup.built, `${setup.what}-alternate`, "B", setup.receiver.contextPath);
     await setup.deploy([caller, other]);
 
     await test.step("Route to the original address", async () => {
-      await expectReceiver(request, setup.outbound, caller, { target: "A", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "expand=items" });
     });
     // The catalog programs the micro domain's egress routes when it deploys the chains.
     await test.step("Keep the original address after pod replacement", async () => {
-      await catalog.updateCommonVariable(variable, `http://${microServiceOf(target.domain)}:8080`);
+      await fixtures.catalog.updateCommonVariable(variable, `http://${microServiceOf(target.domain)}:8080`);
       await target.env.restart("engine");
-      await expectReceiver(request, setup.outbound, caller, { target: "A", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "expand=items" });
     });
     await test.step("Route to the new address after redeploy", async () => {
       await setup.deploy([caller, other]);
-      await expectReceiver(request, setup.outbound, caller, { target: "B", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "B", query: "expand=items" });
     });
   });
 }

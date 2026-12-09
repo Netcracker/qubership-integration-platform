@@ -26,6 +26,7 @@ import java.util.function.Function;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -220,6 +221,18 @@ class EgressRouteResourceBuilderTest {
 
         assertEquals(1, rules.size());
         assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "api.example.com", 443, "/v2");
+    }
+
+    @Test
+    void buildFailsWithVariableNameWhenAnEgressVariableIsMissing() {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("#{missingBase}/v2").gatewayPrefix("/http-sender/elem-a/hash")
+                        .type(RouteType.EXTERNAL_SENDER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> null, snapshot("snap-1"));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> builder.build(context));
+
+        assertTrue(error.getMessage().contains("missingBase"));
     }
 
     private JsonNode httpRouteRules(String yaml) throws Exception {

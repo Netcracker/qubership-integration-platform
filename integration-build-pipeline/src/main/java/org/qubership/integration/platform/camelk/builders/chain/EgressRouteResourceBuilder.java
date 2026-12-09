@@ -139,7 +139,7 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
                 .setVariablePrefix("#{")
                 .setVariableSuffix("}")
                 .setPreserveEscapes(true)
-                .setEnableUndefinedVariableException(false)
+                .setEnableUndefinedVariableException(true)
                 .setDisableSubstitutionInValues(true)
                 .setEnableSubstitutionInVariables(false);
     }

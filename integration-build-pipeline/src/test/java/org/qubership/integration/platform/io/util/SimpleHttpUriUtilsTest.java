@@ -19,6 +19,21 @@ class SimpleHttpUriUtilsTest {
     }
 
     @Test
+    void keepsALiteralPortAttachedToALeadingVariableAuthority() throws MalformedURLException {
+        String uri = "#{ordersBase}:8080/v2/orders?expand=items";
+
+        assertEquals("#{ordersBase}:8080", SimpleHttpUriUtils.extractProtocolAndDomainWithPort(uri));
+        assertEquals("/v2/orders?expand=items", SimpleHttpUriUtils.extractPathAndQueryFromUri(uri));
+        assertTrue(SimpleHttpUriUtils.isValidProtocolAndDomainWithPort(uri));
+
+        String securedUri = "#{e2e-secret-fixture:ordersBase}:9443/v3/orders";
+        assertEquals("#{e2e-secret-fixture:ordersBase}:9443",
+                SimpleHttpUriUtils.extractProtocolAndDomainWithPort(securedUri));
+        assertEquals("/v3/orders", SimpleHttpUriUtils.extractPathAndQueryFromUri(securedUri));
+        assertTrue(SimpleHttpUriUtils.isValidProtocolAndDomainWithPort(securedUri));
+    }
+
+    @Test
     void extractsAVariableHostnameAfterALiteralScheme() throws MalformedURLException {
         String uri = "https://#{ordersHost}:9443/v2/orders?expand=items";
 

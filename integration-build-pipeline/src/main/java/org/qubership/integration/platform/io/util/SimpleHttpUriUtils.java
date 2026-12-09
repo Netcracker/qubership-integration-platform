@@ -21,9 +21,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class SimpleHttpUriUtils {
-    private static final String PROTOCOL_DOMAIN_REGEX = "^https?://(?:#\\{[a-zA-Z0-9:._-]+\\}|[^:/?#])++(:\\d{1,5})?";
-    private static final String VARIABLE_AUTHORITY_REGEX = "^#\\{[a-zA-Z0-9:._-]+\\}";
-    private static final String PROTOCOL_ADDRESS_REGEX = "^[^:/]+(:\\d{1,5})?";
+    private static final String VARIABLE_REFERENCE_REGEX = "#\\{[a-zA-Z0-9:._-]+\\}";
+    private static final String PORT_REGEX = "(:\\d{1,5})?";
+    private static final String PROTOCOL_DOMAIN_REGEX = "^https?://(?:" + VARIABLE_REFERENCE_REGEX + "|[^:/?#])++" + PORT_REGEX;
+    private static final String VARIABLE_AUTHORITY_REGEX = "^" + VARIABLE_REFERENCE_REGEX + PORT_REGEX;
+    private static final String PROTOCOL_ADDRESS_REGEX = "^[^:/]+" + PORT_REGEX;
     private static final Pattern PROTOCOL_DOMAIN_PATTERN = Pattern.compile(PROTOCOL_DOMAIN_REGEX);
     private static final Pattern VARIABLE_AUTHORITY_PATTERN = Pattern.compile(VARIABLE_AUTHORITY_REGEX);
     private static final Pattern PROTOCOL_ADDRESS_PATTERN = Pattern.compile(PROTOCOL_ADDRESS_REGEX);
@@ -38,10 +40,11 @@ public class SimpleHttpUriUtils {
         if (uri == null) {
             return null;
         }
-        if (PROTOCOL_DOMAIN_PATTERN.matcher(uri).find()) {
-            return uri.replaceFirst(PROTOCOL_DOMAIN_REGEX, "");
+        Matcher matcher = PROTOCOL_DOMAIN_PATTERN.matcher(uri);
+        if (matcher.find()) {
+            return matcher.replaceFirst("");
         }
-        return uri.replaceFirst(VARIABLE_AUTHORITY_REGEX, "");
+        return VARIABLE_AUTHORITY_PATTERN.matcher(uri).replaceFirst("");
     }
 
     public static String extractProtocolAndDomainWithPort(String uri) throws MalformedURLException {

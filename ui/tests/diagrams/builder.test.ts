@@ -257,6 +257,43 @@ describe("buildSequenceDiagram", () => {
         ),
       ).toBe(true);
     });
+
+    it("should keep a variable base URL in the participant and the path in the request message", async () => {
+      const trigger = makeElement({
+        id: "trigger-1",
+        name: "HTTP Trigger",
+        type: "http-trigger",
+        properties: { contextPath: "/test" } as never,
+      });
+      const sender = makeElement({
+        id: "sender-1",
+        name: "HTTP Sender",
+        type: "http-sender",
+        properties: {
+          httpMethod: "POST",
+          uri: "#{ordersBase}:8080/v2/orders?expand=items",
+          isExternalCall: true,
+        } as never,
+      });
+      const chain = makeChain(
+        [trigger, sender],
+        [{ from: "trigger-1", to: "sender-1" }],
+      );
+
+      const diagram = await buildSequenceDiagram(chain, DiagramMode.FULL);
+
+      expect(
+        diagram.participants.some(
+          (p) => p.name === "External service: #{ordersBase}:8080",
+        ),
+      ).toBe(true);
+      const messages = collectMessages(diagram.actions);
+      expect(
+        messages.some(
+          (m) => m.includes("POST") && m.includes("/v2/orders?expand=items"),
+        ),
+      ).toBe(true);
+    });
   });
 
   describe("GraphQL Sender", () => {
