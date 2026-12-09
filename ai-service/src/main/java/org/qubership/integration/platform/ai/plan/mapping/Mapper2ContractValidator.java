@@ -40,9 +40,86 @@ public final class Mapper2ContractValidator {
   public static void validate(MappingEnvelope envelope, MappingDescriptionDocument captured) {
     Objects.requireNonNull(envelope, "envelope");
     Objects.requireNonNull(captured, "captured");
+    validatePaths(captured, envelope.target());
     for (MappingAction action : captured.actions()) {
       validateAction(envelope, captured, action);
     }
+  }
+
+  // Edit flow has no brief, so the envelope is built from the schemas stored with the mapping.
+  public static void validateStored(MappingDescriptionDocument captured, MessageSchema hookTarget) {
+    Objects.requireNonNull(captured, "captured");
+    MessageSchema target = hookTarget != null ? hookTarget : captured.target();
+    if (captured.source() == null || target == null) {
+      throw contract("source and target schemas are required");
+    }
+    validate(
+        new MappingEnvelope(
+            captured.source(), target, MappingIdPaths.idToPath(captured.source(), target), null),
+        captured);
+  }
+
+  // The target schema can sit on the hook instead of inside the mapping description.
+  public static void validatePaths(MappingDescriptionDocument captured, MessageSchema hookTarget) {
+    Objects.requireNonNull(captured, "captured");
+    MessageSchema target = hookTarget != null ? hookTarget : captured.target();
+    for (MappingAction action : captured.actions()) {
+      for (ElementReference source : action.sources()) {
+        if (source instanceof AttributeReference reference && captured.source() != null) {
+          requireChainPath(captured.source(), reference.path());
+        }
+      }
+      if (action.target() != null && target != null) {
+        requireChainPath(target, action.target().path());
+      }
+    }
+  }
+
+  private static void requireChainPath(MessageSchema schema, List<String> path) {
+    if (path.isEmpty()) {
+      throw contract("cannot define input or output fields");
+    }
+    List<Attribute> level = rootAttributes(schema);
+    for (String id : path) {
+      if (level == null) {
+        return;
+      }
+      Attribute attribute = findChild(level, id);
+      if (attribute == null) {
+        throw contract("attribute '" + id + "' is not a child of the path above it");
+      }
+      level = childAttributes(attribute.type());
+    }
+  }
+
+  private static List<Attribute> rootAttributes(MessageSchema schema) {
+    List<Attribute> roots = new ArrayList<>(schema.headers());
+    roots.addAll(schema.properties());
+    List<Attribute> body = childAttributes(schema.body());
+    if (body == null) {
+      return null;
+    }
+    roots.addAll(body);
+    return roots;
+  }
+
+  private static Attribute findChild(List<Attribute> attributes, String id) {
+    for (Attribute attribute : attributes) {
+      if (id.equals(attribute.id())) {
+        return attribute;
+      }
+    }
+    return null;
+  }
+
+  private static List<Attribute> childAttributes(DataType type) {
+    if (type instanceof ObjectType objectType) {
+      return objectType.schema().attributes();
+    }
+    if (type instanceof ArrayType arrayType) {
+      return childAttributes(arrayType.itemType());
+    }
+    return null;
   }
 
   private static void validateAction(

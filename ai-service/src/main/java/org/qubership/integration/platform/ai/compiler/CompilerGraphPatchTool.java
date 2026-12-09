@@ -37,11 +37,13 @@ import org.qubership.integration.platform.ai.logging.AiTraceLog;
 import org.qubership.integration.platform.ai.logging.ToolTraceLog;
 import org.qubership.integration.platform.ai.plan.ChainPlanStore;
 import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
+import org.qubership.integration.platform.ai.plan.mapping.Mapper2ContractValidator;
 import org.qubership.integration.platform.ai.plan.mapping.MappingCaptureValidator;
 import org.qubership.integration.platform.ai.plan.mapping.MappingExecutionSite;
 import org.qubership.integration.platform.ai.plan.mapping.MappingMechanism;
 import org.qubership.integration.platform.ai.plan.mapping.MappingMechanismSelector;
 import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument;
+import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument.MessageSchema;
 import org.qubership.integration.platform.ai.plan.mapping.envelope.MappingEnvelope;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanNode;
@@ -979,8 +981,9 @@ public class CompilerGraphPatchTool {
                 + " mapper-2 hook has no approved mapping intent bound through elementIntent"
                 + " mappingIntentId");
       }
-      // Edit flow has no brief, so no approved intent exists; the body must still parse.
-      parseMappingDescription(mappingDescriptionJson(hook));
+      // Edit flow has no brief, so no approved intent exists; the stored contract is still checked.
+      Mapper2ContractValidator.validateStored(
+          parseMappingDescription(mappingDescriptionJson(hook)), hookTarget(hook));
       return;
     }
     MappingIntent intent = requireIntent(context, binding.mappingIntentId());
@@ -1007,6 +1010,11 @@ public class CompilerGraphPatchTool {
       throw new IllegalArgumentException(
           MAPPING_CAPTURE_PREFIX + containerKey + ".mappingDescription is required");
     }
+  }
+
+  private MessageSchema hookTarget(JsonNode hook) {
+    JsonNode target = hook.path("target");
+    return target.isObject() ? objectMapper.convertValue(target, MessageSchema.class) : null;
   }
 
   private static JsonNode parseJsonValue(String value, String key) {
@@ -1070,7 +1078,8 @@ public class CompilerGraphPatchTool {
       throw new IllegalArgumentException(MAPPING_CAPTURE_PREFIX + " node type must be mapper-2");
     }
     if (!hasRequirementBrief(context)) {
-      parseMappingDescription(MappingExecutionSite.mappingDescription(node));
+      Mapper2ContractValidator.validateStored(
+          parseMappingDescription(MappingExecutionSite.mappingDescription(node)), null);
       return;
     }
     MappingIntent intent = requireIntent(context, MappingExecutionSite.mappingIntentId(node));
