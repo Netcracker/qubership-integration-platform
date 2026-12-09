@@ -5,7 +5,7 @@ import lombok.Data;
 
 @Data
 @Schema(description = "Masked field")
-public class MaskedFieldDTO {
+public class MaskedFieldV3DTO {
     @Schema(description = "Field name")
     private String name;
 }

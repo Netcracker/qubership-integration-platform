@@ -20,7 +20,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
-import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.diagnostic.ValidationImplementationType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.diagnostic.ValidationChainAlert;
@@ -69,8 +68,6 @@ public class ExcessiveLoggingValidation extends BuiltinValidation {
     public Collection<ValidationChainAlert> validate() throws DiagnosticValidationUnexpectedException {
         try {
             return processValidation();
-        } catch (KVNotFoundException kvnfe) {
-            return Collections.emptyList();
         } catch (Exception e) {
             throw new DiagnosticValidationUnexpectedException("Validation failed with an unexpected error: " + e.getMessage(), e);
         }

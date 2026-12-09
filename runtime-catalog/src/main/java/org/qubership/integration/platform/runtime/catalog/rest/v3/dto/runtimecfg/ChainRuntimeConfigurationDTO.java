@@ -40,5 +40,5 @@ public class ChainRuntimeConfigurationDTO {
 
     @Nullable
     @Schema(description = "Masked fields")
-    private Collection<MaskedFieldDTO> maskedFields;
+    private Collection<MaskedFieldV3DTO> maskedFields;
 }

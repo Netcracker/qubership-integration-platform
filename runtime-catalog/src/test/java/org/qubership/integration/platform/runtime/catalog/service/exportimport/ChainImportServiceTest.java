@@ -44,7 +44,6 @@ import org.qubership.integration.platform.runtime.catalog.service.ChainService;
 import org.qubership.integration.platform.runtime.catalog.service.DependencyService;
 import org.qubership.integration.platform.runtime.catalog.service.ElementService;
 import org.qubership.integration.platform.runtime.catalog.service.FolderService;
-import org.qubership.integration.platform.runtime.catalog.service.MaskedFieldsService;
 import org.qubership.integration.platform.runtime.catalog.service.SnapshotService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain.ChainExternalEntityMapper;
@@ -109,8 +108,6 @@ class ChainImportServiceTest {
     private DependencyService dependencyService;
     @Mock
     private ElementService elementService;
-    @Mock
-    private MaskedFieldsService maskedFieldsService;
     @Mock
     private ActionsLogService actionsLogService;
     @Mock
@@ -623,7 +620,7 @@ class ChainImportServiceTest {
         ChainImportService previewService = new ChainImportService(
                 new MapperAutoConfiguration().yamlExportImportMapper(true), null, chainService, chainFinderService,
                 folderService, snapshotService, chainExternalEntityMapper, importSessionService, actionsLogService,
-                dependencyService, elementService, maskedFieldsService, null, null, fileMigrationService,
+                dependencyService, elementService, null, null, fileMigrationService,
                 List.of(), chainModelMapper, chainReader, bulkDeploymentService);
 
         List<ImportChainPreviewDTO> previews = previewService.getChainsImportPreview(
@@ -654,7 +651,7 @@ class ChainImportServiceTest {
         ChainImportService archiveService = new ChainImportService(
                 new MapperAutoConfiguration().yamlExportImportMapper(true), transactionTemplate, chainService,
                 chainFinderService, folderService, snapshotService, chainExternalEntityMapper, importSessionService,
-                actionsLogService, dependencyService, elementService, maskedFieldsService, null,
+                actionsLogService, dependencyService, elementService, null,
                 importInstructionsService, fileMigrationService, List.of(), chainModelMapper, chainReader,
                 bulkDeploymentService);
         ReflectionTestUtils.setField(archiveService, "artifactDescriptorVersion", "test");

@@ -7071,7 +7071,7 @@ components:
           type: array
           description: Masked fields
           items:
-            $ref: "#/components/schemas/MaskedField"
+            $ref: "#/components/schemas/MaskedFieldV3DTO"
         maskingEnabled:
           type: boolean
           description: Enable logging masking
@@ -9695,11 +9695,6 @@ components:
           format: int64
         name:
           type: string
-    MaskedField:
-      type: object
-      properties:
-        name:
-          type: string
     MaskedFieldDTO:
       type: object
       description: Masked field data
@@ -9724,6 +9719,13 @@ components:
         name:
           type: string
           description: Masked field name
+    MaskedFieldV3DTO:
+      type: object
+      description: Masked field
+      properties:
+        name:
+          type: string
+          description: Field name
     MaskedFieldsResponse:
       type: object
       description: Masked fields set for a chain

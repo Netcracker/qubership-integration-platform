@@ -68,12 +68,6 @@ public class ConsulService {
     @Value("${consul.keys.engines-state}")
     private String keyEnginesState;
 
-    @Value("${consul.keys.runtime-configurations}")
-    private String keyRuntimeConfigurations;
-
-    @Value("${consul.keys.chains}")
-    private String keyChains;
-
     @Value("${consul.keys.common-variables-v2}")
     private String keyCommonVariablesV2;
 

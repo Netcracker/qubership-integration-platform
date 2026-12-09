@@ -101,7 +101,6 @@ public class ChainImportService {
     private final ActionsLogService actionsLogService;
     private final DependencyService dependencyService;
     private final ElementService elementService;
-    private final MaskedFieldsService maskedFieldsService;
     private final ChainDifferenceService chainDifferenceService;
     private final ImportInstructionsService importInstructionsService;
     private final FileMigrationService fileMigrationService;
@@ -126,7 +125,6 @@ public class ChainImportService {
             ActionsLogService actionsLogService,
             DependencyService dependencyService,
             ElementService elementService,
-            MaskedFieldsService maskedFieldsService,
             ChainDifferenceService chainDifferenceService,
             ImportInstructionsService importInstructionsService,
             FileMigrationService fileMigrationService,
@@ -146,7 +144,6 @@ public class ChainImportService {
         this.actionsLogService = actionsLogService;
         this.dependencyService = dependencyService;
         this.elementService = elementService;
-        this.maskedFieldsService = maskedFieldsService;
         this.chainDifferenceService = chainDifferenceService;
         this.importInstructionsService = importInstructionsService;
         this.fileMigrationService = fileMigrationService;

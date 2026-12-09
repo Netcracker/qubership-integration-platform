@@ -96,7 +96,7 @@ class DeploymentBuilderServiceTest {
     }
 
     @Test
-    void buildDeploymentsUpdateFillsInfoMaskedFieldsAndSubstitutesPlaceholders() {
+    void buildDeploymentsUpdateFillsInfoAndSubstitutesPlaceholders() {
         Deployment deployment = deploymentFixture(Map.of(ConfigurationPropertiesConstants.ELEMENT_TYPE, CamelNames.CHECKPOINT));
         stubLookups();
 

@@ -61,13 +61,6 @@ public class ConsulService {
     @Value("${consul.keys.libraries-update}")
     private String keyLibrariesUpdate;
 
-
-    @Value("${consul.keys.runtime-configurations}")
-    private String keyRuntimeConfigurations;
-
-    @Value("${consul.keys.chains}")
-    private String keyChains;
-
     /**
      * Use keyCommonVariablesV2
      */
@@ -237,11 +230,6 @@ public class ConsulService {
             }
         }
         return reports;
-    }
-
-    @NotNull
-    private String buildChainRuntimeConfigKey(String chainId) {
-        return keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains + "/" + chainId;
     }
 
     @NotNull
