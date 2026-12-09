@@ -31,10 +31,11 @@ public class SimpleHttpUriUtils {
     private static final Pattern PROTOCOL_ADDRESS_PATTERN = Pattern.compile(PROTOCOL_ADDRESS_REGEX);
 
     /**
-     * This method extracts path and query without validation
+     * Removes the HTTP scheme and authority or the leading base URL variable reference.
      *
-     * @param uri with a literal HTTP authority or a leading design-time variable reference
-     * @return path + query string
+     * @param uri URI with a literal or variable hostname, or a URI beginning with a base URL variable
+     * @return the remaining text, including any query or fragment. Returns the input if no prefix matches,
+     *         or {@code null} if the input is null.
      */
     public static String extractPathAndQueryFromUri(String uri) {
         if (uri == null) {

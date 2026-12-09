@@ -41,6 +41,13 @@ public class ResourceBuildContext<T> {
         return create(buildInfo, serviceCatalog, null);
     }
 
+    /**
+     * Creates a build context with a lookup for design-time variables in egress destinations.
+     *
+     * @param routeVariableLookup lookup that receives the name inside the reference, including any Secret qualifier.
+     *                            A lookup result of {@code null} marks a name as unresolved. Pass {@code null}
+     *                            to skip variable substitution.
+     */
     public static ResourceBuildContext<Void> create(
             BuildInfo buildInfo,
             IntegrationServiceCatalog serviceCatalog,

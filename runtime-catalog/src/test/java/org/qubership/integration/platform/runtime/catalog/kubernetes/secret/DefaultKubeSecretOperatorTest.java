@@ -1,64 +1,87 @@
 package org.qubership.integration.platform.runtime.catalog.kubernetes.secret;
 
+import com.sun.net.httpserver.HttpServer;
 import io.kubernetes.client.openapi.ApiClient;
-import io.kubernetes.client.openapi.ApiException;
-import io.kubernetes.client.openapi.apis.CoreV1Api;
-import io.kubernetes.client.openapi.models.V1ObjectMeta;
-import io.kubernetes.client.openapi.models.V1Secret;
 import org.apache.commons.lang3.tuple.Pair;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class DefaultKubeSecretOperatorTest {
     private static final String NAMESPACE = "qip";
     private static final String SECRET_NAME = "payments";
+    private static final String SECRET_PATH = "/api/v1/namespaces/" + NAMESPACE + "/secrets/" + SECRET_NAME;
     private static final Pair<String, String> SECURED_LABEL = Pair.of("cip-variable-type", "secured");
 
-    private final CoreV1Api coreApi = mock(CoreV1Api.class);
-    private final CoreV1Api.APIreadNamespacedSecretRequest request =
-            mock(CoreV1Api.APIreadNamespacedSecretRequest.class);
+    private HttpServer server;
     private DefaultKubeSecretOperator operator;
 
     @BeforeEach
-    void setUp() {
-        operator = new DefaultKubeSecretOperator(new ApiClient(), NAMESPACE);
-        ReflectionTestUtils.setField(operator, "coreApi", coreApi);
-        when(coreApi.readNamespacedSecret(SECRET_NAME, NAMESPACE)).thenReturn(request);
+    void setUp() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.start();
+        ApiClient client = new ApiClient().setBasePath("http://127.0.0.1:" + server.getAddress().getPort());
+        operator = new DefaultKubeSecretOperator(client, NAMESPACE);
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0);
     }
 
     @Test
-    void readsDataFromASecretWithTheSecuredLabel() throws ApiException {
-        when(request.execute()).thenReturn(secretWithLabels(Map.of(SECURED_LABEL.getKey(), SECURED_LABEL.getValue())));
+    void readsDataFromASecretWithTheSecuredLabel() {
+        stubSecret("secured", "https://orders.example.com");
 
         assertEquals(Map.of("base", "https://orders.example.com"),
                 operator.getSecretByName(SECRET_NAME, SECURED_LABEL));
     }
 
     @Test
-    void ignoresDataFromSecretsWithoutTheSecuredLabel() throws ApiException {
-        when(request.execute()).thenReturn(secretWithLabels(Map.of(SECURED_LABEL.getKey(), "internal")));
+    void ignoresDataFromASecretWithADifferentLabelValue() {
+        stubSecret("internal", "https://orders.example.com");
 
         assertEquals(Map.of(), operator.getSecretByName(SECRET_NAME, SECURED_LABEL));
     }
 
     @Test
-    void returnsNoDataWhenTheSecretIsMissing() throws ApiException {
-        when(request.execute()).thenThrow(new ApiException(404, "Not Found"));
+    void returnsNoDataWhenTheSecretIsMissing() {
+        server.createContext(SECRET_PATH, exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(404, -1);
+            }
+        });
 
         assertEquals(Map.of(), operator.getSecretByName(SECRET_NAME, SECURED_LABEL));
     }
 
-    private V1Secret secretWithLabels(Map<String, String> labels) {
-        return new V1Secret()
-                .metadata(new V1ObjectMeta().name(SECRET_NAME).labels(labels))
-                .data(Map.of("base", "https://orders.example.com".getBytes(StandardCharsets.UTF_8)));
+    private void stubSecret(String labelValue, String url) {
+        String encodedUrl = Base64.getEncoder().encodeToString(url.getBytes(StandardCharsets.UTF_8));
+        byte[] response = """
+                {
+                  "apiVersion": "v1",
+                  "kind": "Secret",
+                  "metadata": {
+                    "name": "payments",
+                    "labels": {"cip-variable-type": "%s"}
+                  },
+                  "data": {"base": "%s"}
+                }
+                """.formatted(labelValue, encodedUrl).getBytes(StandardCharsets.UTF_8);
+        server.createContext(SECRET_PATH, exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            }
+        });
     }
 }

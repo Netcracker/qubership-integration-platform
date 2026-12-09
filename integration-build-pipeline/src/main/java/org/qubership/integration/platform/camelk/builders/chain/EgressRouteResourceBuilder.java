@@ -17,7 +17,9 @@ import org.qubership.integration.platform.camelk.services.RoutesGetterService;
 import org.qubership.integration.platform.camelk.util.GatewayDuration;
 import org.qubership.integration.platform.camelk.util.paths.EgressTarget;
 import org.qubership.integration.platform.camelk.util.paths.GatewayPathMatch;
+import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.Snapshot;
+import org.qubership.integration.platform.util.ElementUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,6 +35,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.SNAPSHOT_ID_LABEL;
+import static org.qubership.integration.platform.library.constants.CamelNames.GRAPHQL_SENDER_COMPONENT;
 
 @Component
 @ConditionalOnProperty(name = "cip.control-plane.mesh-type", havingValue = "Istio")
@@ -96,65 +99,140 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
 
     @Override
     public boolean enabled(ResourceBuildContext<List<Snapshot>> context) {
-        return collectRoutes(context).values().stream().anyMatch(routes -> !routes.isEmpty());
+        return context.getData().stream().anyMatch(snapshot -> !snapshotRoutes(context.updateTo(snapshot)).isEmpty());
     }
 
     @Override
     public String build(ResourceBuildContext<List<Snapshot>> context) throws Exception {
-        Map<String, List<Route>> routesBySnapshotId = collectRoutes(context);
-
         StringBuilder out = new StringBuilder();
+        List<EgressRoute> allRoutes = new ArrayList<>();
         for (Snapshot snapshot : context.getData()) {
-            appendEgressHttpRoute(out, context.updateTo(snapshot), routesBySnapshotId.get(snapshot.getId()));
+            ResourceBuildContext<Snapshot> snapshotContext = context.updateTo(snapshot);
+            List<EgressRoute> routes = snapshotRoutes(snapshotContext);
+            appendEgressHttpRoute(out, snapshotContext, routes);
+            allRoutes.addAll(routes);
         }
         if (hostResourcesEnabled) {
-            List<Route> routes = routesBySnapshotId.values().stream().flatMap(List::stream).toList();
-            appendHostResources(out, context, routes);
+            appendHostResources(out, context, allRoutes);
         }
         return out.toString();
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, List<Route>> collectRoutes(ResourceBuildContext<List<Snapshot>> context) {
-        Object cached = context.getBuildCache().get(ROUTES_CACHE_KEY);
-        if (cached != null) {
-            return (Map<String, List<Route>>) cached;
+    /** Returns the installed Service Call gateway prefixes for the snapshot, keyed by route variable name. */
+    public Map<String, String> serviceGatewayPrefixes(ResourceBuildContext<Snapshot> context) {
+        if (!enabled(context.updateTo(List.of(context.getData())))) {
+            return Map.of();
         }
+        return snapshotRoutes(context).stream()
+                .map(EgressRoute::route)
+                .filter(route -> route.getType() == RouteType.EXTERNAL_SERVICE && route.getVariableName() != null)
+                .collect(Collectors.toMap(Route::getVariableName, Route::getGatewayPrefix, (first, second) -> first));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<EgressRoute> snapshotRoutes(ResourceBuildContext<Snapshot> context) {
+        Snapshot snapshot = context.getData();
         Function<String, String> lookup = context.getRouteVariableLookup();
-        StringSubstitutor substitutor = lookup == null ? null : createRouteSubstitutor(lookup);
-        Map<String, List<Route>> routes = new LinkedHashMap<>();
-        context.getData().forEach(snapshot -> routes.put(snapshot.getId(),
+        String cacheKey = ROUTES_CACHE_KEY + ':' + snapshot.getId();
+        return (List<EgressRoute>) context.getBuildCache().computeIfAbsent(cacheKey, key ->
                 routesGetterService.getRoutes(snapshot, context.getServiceCatalog()).stream()
                         .filter(route -> route.getType() == RouteType.EXTERNAL_SENDER
                                 || route.getType() == RouteType.EXTERNAL_SERVICE)
-                        .map(route -> resolveRouteVariables(route, substitutor))
-                        .map(EgressServiceRouteFormatter::formatServiceRoute)
-                        .toList()));
-        context.getBuildCache().put(ROUTES_CACHE_KEY, routes);
-        return routes;
+                        .map(route -> prepareRoute(snapshot, route, lookup))
+                        .toList());
     }
 
-    private StringSubstitutor createRouteSubstitutor(Function<String, String> lookup) {
-        return new StringSubstitutor(lookup::apply)
+    private EgressRoute prepareRoute(Snapshot snapshot, Route route, Function<String, String> lookup) {
+        List<String> variableNames = new ArrayList<>();
+        String path = lookup == null ? route.getPath() : resolveRoutePath(snapshot, route, lookup, variableNames);
+        if (path == null) {
+            throw invalidDestination(snapshot, route, variableNames);
+        }
+
+        Route formattedRoute;
+        EgressTarget target;
+        try {
+            formattedRoute = EgressServiceRouteFormatter.formatServiceRoute(route.toBuilder().path(path).build());
+            target = EgressTarget.parse(formattedRoute.getPath());
+        } catch (IllegalArgumentException | ResourceBuildError e) {
+            throw invalidDestination(snapshot, route, variableNames);
+        }
+        if (target.host() == null || target.port() > 65535
+                || !("http".equalsIgnoreCase(target.scheme()) || "https".equalsIgnoreCase(target.scheme()))) {
+            throw invalidDestination(snapshot, route, variableNames);
+        }
+        return new EgressRoute(formattedRoute, target);
+    }
+
+    private String resolveRoutePath(
+            Snapshot snapshot, Route route, Function<String, String> lookup, List<String> variableNames
+    ) {
+        StringSubstitutor substitutor = new StringSubstitutor(name -> {
+            variableNames.add(name);
+            return lookupVariable(snapshot, route, lookup, name);
+        })
                 .setVariablePrefix("#{")
                 .setVariableSuffix("}")
                 .setPreserveEscapes(true)
                 .setEnableUndefinedVariableException(true)
                 .setDisableSubstitutionInValues(true)
                 .setEnableSubstitutionInVariables(false);
+
+        try {
+            return substitutor.replace(route.getPath());
+        } catch (IllegalArgumentException e) {
+            String field = destinationField(route);
+            throw new ResourceBuildError(
+                    "%s uses undefined variable '%s' in its %s. Define the variable or update the %s."
+                            .formatted(describeRouteOwner(snapshot, route), variableNames.getLast(), field, field));
+        }
     }
 
-    private Route resolveRouteVariables(Route route, StringSubstitutor substitutor) {
-        if (substitutor == null) {
-            return route;
+    private String lookupVariable(Snapshot snapshot, Route route, Function<String, String> lookup, String name) {
+        try {
+            return lookup.apply(name);
+        } catch (RuntimeException e) {
+            throw new ResourceBuildError(
+                    ("Could not read variable '%s' for %s (%s). "
+                            + "Check that the variable store is available and the catalog can read it.")
+                            .formatted(name, describeRouteOwner(snapshot, route), destinationField(route)));
         }
-        return route.toBuilder().path(substitutor.replace(route.getPath())).build();
+    }
+
+    private ResourceBuildError invalidDestination(Snapshot snapshot, Route route, List<String> variableNames) {
+        String field = destinationField(route);
+        String remedy = variableNames.isEmpty()
+                ? "Check the " + field + "."
+                : "Check the %s and the values of these variables (%s).".formatted(
+                        field, variableNames.stream().distinct().collect(Collectors.joining(", ")));
+        return new ResourceBuildError("Invalid HTTP or HTTPS destination for %s (%s). %s"
+                .formatted(describeRouteOwner(snapshot, route), field, remedy));
+    }
+
+    private String destinationField(Route route) {
+        return route.getType() == RouteType.EXTERNAL_SERVICE ? "environment address" : "URI";
+    }
+
+    private String describeRouteOwner(Snapshot snapshot, Route route) {
+        Element element = snapshot.getElements().stream()
+                .filter(candidate -> ElementUtils.buildRouteVariableName(candidate).equals(route.getVariableName()))
+                .findFirst()
+                .orElse(null);
+        String component = route.getType() == RouteType.EXTERNAL_SERVICE ? "Service Call" : "HTTP Sender";
+        if (element != null && GRAPHQL_SENDER_COMPONENT.equals(element.getType())) {
+            component = "GraphQL Sender";
+        }
+        String elementName = element == null ? route.getVariableName() : element.getName();
+        return "%s '%s' in chain '%s'".formatted(component, elementName, snapshot.getChain().getName());
+    }
+
+    private record EgressRoute(Route route, EgressTarget target) {
     }
 
     private void appendEgressHttpRoute(
             StringBuilder out,
             ResourceBuildContext<Snapshot> context,
-            List<Route> routes
+            List<EgressRoute> routes
     ) {
         if (routes.isEmpty()) {
             return;
@@ -184,8 +262,9 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
         appendYamlDocument(out, httpRoute, "egress HTTPRoute CR " + name);
     }
 
-    private ObjectNode buildRule(Route route) {
-        EgressTarget target = EgressTarget.parse(route.getPath());
+    private ObjectNode buildRule(EgressRoute egressRoute) {
+        Route route = egressRoute.route();
+        EgressTarget target = egressRoute.target();
         GatewayPathMatch pathMatch = GatewayPathMatch.forPath(route.getGatewayPrefix());
         ObjectNode rule = yamlMapper.createObjectNode();
 
@@ -218,7 +297,7 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
     }
 
     private void appendHostResources(
-            StringBuilder out, ResourceBuildContext<List<Snapshot>> context, List<Route> routes
+            StringBuilder out, ResourceBuildContext<List<Snapshot>> context, List<EgressRoute> routes
     ) {
         // Grouped by hostResourceName(), which is derived from the host alone: a ServiceEntry and a
         // DestinationRule are named after the host, so every port any route targets on that host
@@ -227,8 +306,8 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
         // under the same metadata.name, and applying them in sequence leaves only the last port in
         // the cluster while the egress HTTPRoute still holds a backendRef to the others.
         Map<String, Map<Integer, EgressTarget>> targetsByHostResource = new LinkedHashMap<>();
-        for (Route route : routes) {
-            EgressTarget target = EgressTarget.parse(route.getPath());
+        for (EgressRoute route : routes) {
+            EgressTarget target = route.target();
             targetsByHostResource
                     .computeIfAbsent(target.hostResourceName(), hostResourceName -> new LinkedHashMap<>())
                     .putIfAbsent(target.port(), target);

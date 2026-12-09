@@ -41,10 +41,17 @@ interface SenderFixtures extends CaseFixtures {
   engineKind: EngineKind;
 }
 
+// Playwright reads the destructured parameter names to select fixtures for each test.
+export function senderCase(scenario: (fixtures: SenderFixtures) => Promise<void>) {
+  return async ({ request, engineKind, catalog, env, microDomainState, folder, run }: SenderFixtures) => {
+    await scenario({ request, engineKind, catalog, env, microDomainState, folder, run });
+  };
+}
+
 interface ReceiverCase {
   deploy: (chains: SeedChain[]) => Promise<void>;
   commonVariable: (value: string) => Promise<string>;
-  callerChain: (step: ChainStep) => Promise<SeedChain>;
+  callerChain: (step: ChainStep, role?: string) => Promise<SeedChain>;
   httpCaller: (uri: string) => Promise<SeedChain>;
   serviceCall: (address: string) => Promise<SeedChain>;
   outbound: Env;
@@ -114,8 +121,8 @@ async function withReceiver(
     await deployClassic(catalog, [receiver], engine === "classic" ? env : undefined);
     const target = engine === "micro" ? tokenedDomain(run, what, fixtures.microDomainState) : undefined;
     const receiverPath = `/routes/${receiver.contextPath}`;
-    const callerChain = (step: ChainStep): Promise<SeedChain> => createStepsChain(catalog, run, {
-      what: `${what}-caller`,
+    const callerChain = (step: ChainStep, role = "caller"): Promise<SeedChain> => createStepsChain(catalog, run, {
+      what: `${what}-${role}`,
       parentId: folder.id,
       steps: [step],
       logging: {},
@@ -258,20 +265,39 @@ export async function routesVariableHost(fixtures: SenderFixtures): Promise<void
 export async function routesGraphqlBaseUrl(fixtures: SenderFixtures): Promise<void> {
   await withReceiver(fixtures, fixtures.engineKind, "graphql", async (setup) => {
     const variable = await setup.commonVariable(ENGINE_ADDRESS);
-    const caller = await setup.callerChain({
+    const uri = `#{${variable}}${setup.receiverPath}`;
+    const namedQuery = "query GetTicket { ticket } query GetOwner { owner }";
+    const singleQuery = "query { ticket }";
+    const namedCaller = await setup.callerChain({
       name: "GraphQL Sender",
       type: "graphql-sender",
       properties: {
-        uri: `#{${variable}}${setup.receiverPath}`,
-        query: "query { e2e }",
+        uri: `${uri}?tenant=blue`,
+        query: namedQuery,
+        operationName: "GetTicket",
         isExternalCall: true,
       },
     });
-    await setup.deploy([caller]);
+    const singleCaller = await setup.callerChain({
+      name: "GraphQL Sender",
+      type: "graphql-sender",
+      properties: {
+        uri: `${uri}?include=owner`,
+        query: singleQuery,
+        isExternalCall: true,
+      },
+    }, "single-caller");
+    await setup.deploy([namedCaller, singleCaller]);
 
-    await expectReceiver(fixtures.request, setup.outbound, caller, {
+    await expectReceiver(fixtures.request, setup.outbound, namedCaller, {
       target: "A",
-      body: { query: "query { e2e }" },
+      query: "tenant=blue",
+      body: { query: namedQuery, operationName: "GetTicket" },
+    });
+    await expectReceiver(fixtures.request, setup.outbound, singleCaller, {
+      target: "A",
+      query: "include=owner",
+      body: { query: singleQuery, operationName: null },
     });
     coversBehavior("graphql-sender", "external-common-base-url-variable");
   });
@@ -289,27 +315,42 @@ export async function routesServiceEnvironment(fixtures: SenderFixtures): Promis
 }
 
 export async function switchesOnRedeploy(fixtures: SenderFixtures): Promise<void> {
+  await checkRedeploy(fixtures, "refresh", (setup, reference) =>
+    setup.httpCaller(`${reference}${setup.receiverPath}?expand=items`), { query: "expand=items" });
+}
+
+export async function serviceCallSwitchesOnRedeploy(fixtures: SenderFixtures): Promise<void> {
+  await checkRedeploy(fixtures, "service", (setup, reference) => setup.serviceCall(reference), { body: {} });
+  coversBehavior("service-call", "http-environment-url-variable");
+}
+
+async function checkRedeploy(
+  fixtures: SenderFixtures,
+  scenario: string,
+  createCaller: (setup: ReceiverCase, reference: string) => Promise<SeedChain>,
+  expected: Record<string, unknown>,
+): Promise<void> {
   test.setTimeout(ENGINE_CASE_TIMEOUT + 3 * MICRO_READY_TIMEOUT);
-  await withReceiver(fixtures, "micro", "refresh", async (setup) => {
+  await withReceiver(fixtures, "micro", scenario, async (setup) => {
     const { target } = setup;
     if (!target) throw new Error("This case needs an isolated micro domain.");
     const variable = await setup.commonVariable(ENGINE_ADDRESS);
-    const caller = await setup.httpCaller(`#{${variable}}${setup.receiverPath}?expand=items`);
+    const caller = await createCaller(setup, `#{${variable}}`);
     const other = await receiverChain(fixtures, setup.built, `${setup.what}-alternate`, "B", setup.receiver.contextPath);
     await setup.deploy([caller, other]);
 
     await test.step("Route to the original address", async () => {
-      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { ...expected, target: "A" });
     });
     // The catalog programs the micro domain's egress routes when it deploys the chains.
     await test.step("Keep the original address after pod replacement", async () => {
       await fixtures.catalog.updateCommonVariable(variable, `http://${microServiceOf(target.domain)}:8080`);
       await target.env.restart("engine");
-      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "A", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { ...expected, target: "A" });
     });
     await test.step("Route to the new address after redeploy", async () => {
       await setup.deploy([caller, other]);
-      await expectReceiver(fixtures.request, setup.outbound, caller, { target: "B", query: "expand=items" });
+      await expectReceiver(fixtures.request, setup.outbound, caller, { ...expected, target: "B" });
     });
   });
 }

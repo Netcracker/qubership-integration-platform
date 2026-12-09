@@ -8,6 +8,7 @@
 import { test } from "../../support/fixtures.js";
 import { ENGINE_CASE_TIMEOUT } from "../../support/corpus.js";
 import {
+  senderCase,
   routesCommonBaseUrl,
   routesSecuredBaseUrl,
   routesVariableHost,
@@ -18,9 +19,9 @@ import {
 test.describe("external sender URL variables on classic", { tag: ["@catalog", "@engine", "@infra", "@slow"] }, () => {
   test.describe.configure({ mode: "default", timeout: ENGINE_CASE_TIMEOUT });
 
-  test("HTTP Sender routes a common base URL", routesCommonBaseUrl);
-  test("HTTP Sender routes a secured base URL", routesSecuredBaseUrl);
-  test("HTTP Sender routes a host variable after a literal scheme", routesVariableHost);
-  test("GraphQL Sender routes a common base URL", routesGraphqlBaseUrl);
-  test("Service Call routes an environment address variable", routesServiceEnvironment);
+  test("HTTP Sender routes a common base URL", senderCase(routesCommonBaseUrl));
+  test("HTTP Sender routes a secured base URL", senderCase(routesSecuredBaseUrl));
+  test("HTTP Sender routes a host variable after a literal scheme", senderCase(routesVariableHost));
+  test("GraphQL Sender routes a common base URL", senderCase(routesGraphqlBaseUrl));
+  test("Service Call routes an environment address variable", senderCase(routesServiceEnvironment));
 });

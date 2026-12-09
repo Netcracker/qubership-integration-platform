@@ -32,6 +32,13 @@ public interface KubeSecretOperator {
 
     Map<String, String> getSecretByName(String name, boolean failIfNotExist) throws KubeApiException;
 
+    /**
+     * Reads data from the named Secret. The Kubernetes operator requires the specified label.
+     * The in-memory operator matches by name.
+     *
+     * @return the Secret data, or an empty map if no matching Secret has data
+     * @throws KubeApiException if the Kubernetes API fails to read the Secret for a reason other than absence
+     */
     Map<String, String> getSecretByName(String name, Pair<String, String> label);
 
     void createSecret(String name, Pair<String, String> label, Map<String, String> data);

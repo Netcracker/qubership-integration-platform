@@ -1,6 +1,8 @@
 package org.qubership.integration.platform.camelk.sources.builders.xml;
 
 import com.ctc.wstx.stax.WstxOutputFactory;
+import org.apache.commons.text.StringEscapeUtils;
+import org.apache.commons.text.StringSubstitutor;
 import org.codehaus.stax2.XMLStreamWriter2;
 import org.qubership.integration.platform.camelk.sources.IntegrationSourceBuilder;
 import org.qubership.integration.platform.camelk.sources.SourceBuilderContext;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 import java.io.StringWriter;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class XmlIntegrationSourceBuilder implements IntegrationSourceBuilder {
@@ -49,7 +52,18 @@ public class XmlIntegrationSourceBuilder implements IntegrationSourceBuilder {
 
     @Override
     public String build(Snapshot snapshot, SourceBuilderContext context) throws Exception {
-        return buildContent(snapshot, context);
+        String content = buildContent(snapshot, context);
+        Map<String, String> prefixes = context.getDeployedServiceGatewayPrefixes();
+        if (prefixes.isEmpty()) {
+            return content;
+        }
+        return new StringSubstitutor(name -> StringEscapeUtils.escapeXml11(prefixes.get(name)))
+                .setVariablePrefix("%%{")
+                .setVariableSuffix("}")
+                .setValueDelimiterMatcher(null)
+                .setEscapeChar('\0')
+                .setDisableSubstitutionInValues(true)
+                .replace(content);
     }
 
     private String buildContent(Snapshot snapshot, SourceBuilderContext context) throws Exception {

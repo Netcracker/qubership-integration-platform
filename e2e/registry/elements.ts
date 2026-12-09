@@ -191,9 +191,8 @@ const R_MAAS_AGENT_ABSENT =
 // such property resolves through one mechanism: the engine substitutes the route XML at deploy.
 // `specs/runtime/placeholder.spec.ts` covers that class once — resolution, a change under a live
 // chain, and a variable missing at deploy.
-// The secured-variable placeholder is not covered, and the registry has no row to say so: engine's
-// `VariablesService.pollSecuredVariables()` reads secrets through `KubeOperator`, which returns
-// nothing on Compose, while the catalog keeps them in `LocalDevKubeSecretOperator`.
+// The Compose placeholder case covers common variables. Its engine cannot read the catalog's
+// in-memory Secrets. The Kubernetes HTTP Sender cases cover secured variables in egress URLs.
 
 const ENGINE: readonly string[] = ["@engine"];
 const CATALOG: readonly string[] = ["@catalog"];

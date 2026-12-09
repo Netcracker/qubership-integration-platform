@@ -283,16 +283,11 @@ describe("buildSequenceDiagram", () => {
       const diagram = await buildSequenceDiagram(chain, DiagramMode.FULL);
 
       expect(
-        diagram.participants.some(
-          (p) => p.name === "External service: #{ordersBase}:8080",
-        ),
-      ).toBe(true);
-      const messages = collectMessages(diagram.actions);
-      expect(
-        messages.some(
-          (m) => m.includes("POST") && m.includes("/v2/orders?expand=items"),
-        ),
-      ).toBe(true);
+        diagram.participants.map((participant) => participant.name),
+      ).toContain("External service: #{ordersBase}:8080");
+      expect(collectMessages(diagram.actions)).toContain(
+        "POST /v2/orders?expand=items",
+      );
     });
   });
 
