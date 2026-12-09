@@ -118,7 +118,7 @@ public class EgressRouteResourceBuilder implements ResourceBuilder<List<Snapshot
         return out.toString();
     }
 
-    /** Returns the installed Service Call gateway prefixes for the snapshot, keyed by route variable name. */
+    /** Returns the snapshot's Service Call gateway prefixes for the HTTPRoute, keyed by route variable name. */
     public Map<String, String> serviceGatewayPrefixes(ResourceBuildContext<Snapshot> context) {
         if (!enabled(context.updateTo(List.of(context.getData())))) {
             return Map.of();
