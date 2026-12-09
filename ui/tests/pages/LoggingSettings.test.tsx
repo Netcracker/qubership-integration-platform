@@ -4,44 +4,44 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { LoggingSettings } from "../../src/pages/LoggingSettings";
 import {
-  ChainLoggingProperties,
-  ChainLoggingSettings,
+  ChainRuntimeConfiguration,
+  ChainRuntimeConfigurations,
   LogLoggingLevel,
   LogPayload,
   SessionLogDetails,
   SessionsLoggingLevel,
 } from "../../src/api/apiTypes";
+import { UserPermissionsContext } from "../../src/permissions/UserPermissionsContext";
+import type { UserPermissions } from "../../src/permissions/types";
+import { renderPageWithChainHeader } from "../helpers/renderWithChainHeader";
 
-const mockGetLoggingSettings = jest.fn<
-  Promise<ChainLoggingSettings>,
+const mockGetRuntimeConfigurations = jest.fn<
+  Promise<ChainRuntimeConfigurations>,
   [string]
 >();
-const mockSetLoggingProperties = jest.fn<
+const mockUpdateRuntimeConfiguration = jest.fn<
   Promise<void>,
-  [string, ChainLoggingProperties]
+  [string, ChainRuntimeConfiguration]
 >();
-const mockDeleteLoggingSettings = jest.fn<Promise<void>, [string]>();
-const mockRequestFailed = jest.fn<void, unknown[]>();
-let mockCanUpdate = true;
+const mockNotificationService = { requestFailed: jest.fn() };
 
-jest.mock("../../src/api/api.ts", () => ({
+jest.mock("../../src/api/api", () => ({
   api: {
-    getLoggingSettings: (...args: [string]) => mockGetLoggingSettings(...args),
-    setLoggingProperties: (...args: [string, ChainLoggingProperties]) =>
-      mockSetLoggingProperties(...args),
-    deleteLoggingSettings: (...args: [string]) =>
-      mockDeleteLoggingSettings(...args),
+    getRuntimeConfigurations: (id: string) => mockGetRuntimeConfigurations(id),
+    updateRuntimeConfiguration: (
+      id: string,
+      configuration: ChainRuntimeConfiguration,
+    ) => mockUpdateRuntimeConfiguration(id, configuration),
   },
 }));
 
-const mockNotificationService = { requestFailed: mockRequestFailed };
-jest.mock("../../src/hooks/useNotificationService.tsx", () => ({
+jest.mock("../../src/hooks/useNotificationService", () => ({
   useNotificationService: () => mockNotificationService,
 }));
 
@@ -50,103 +50,258 @@ jest.mock("react-router", () => ({
   useParams: () => ({ chainId: "chain-1" }),
 }));
 
-jest.mock("../../src/permissions/usePermissions.tsx", () => ({
-  usePermissions: () => ({}),
-}));
+jest.mock("antd", () =>
+  jest
+    .requireActual<
+      typeof import("../helpers/antdMockWithLightweightTable")
+    >("tests/helpers/antdMockWithLightweightTable")
+    .antdMockWithLightweightTable(),
+);
 
-jest.mock("../../src/permissions/funcs.ts", () => ({
-  hasPermissions: () => mockCanUpdate,
-}));
-
-const properties: ChainLoggingProperties = {
+const configuration: ChainRuntimeConfiguration = {
   sessionsLoggingLevel: SessionsLoggingLevel.INFO,
   sessionLogDetails: SessionLogDetails.FULL,
   logLoggingLevel: LogLoggingLevel.INFO,
   logPayload: [LogPayload.HEADERS],
   dptEventsEnabled: false,
   maskingEnabled: true,
+  maskedFields: [{ name: "password" }, { name: "token" }],
 };
 
-const customSettings: ChainLoggingSettings = {
-  fallbackDefault: properties,
-  custom: properties,
+const permissions: UserPermissions = {
+  loggingSettings: ["update"],
+  maskedField: ["create", "update", "delete"],
 };
 
-const labels = [
-  "Override default properties",
-  "Session level",
-  "Session log details",
-  "Log level",
-  "Log payload",
-  "Produce DPT Events",
-  "Enable logging masking",
+const override = () =>
+  screen.getByRole("checkbox", { name: "Override default properties" });
+const apply = () =>
+  within(screen.getByTestId("chain-header-slot")).getByRole("button", {
+    name: "Apply",
+  });
+const fields = () => [
+  ...screen.getAllByRole("combobox"),
+  screen.getByLabelText("Produce DPT Events"),
+  screen.getByLabelText("Enable logging masking"),
 ];
 
-const fields = () => labels.map((label) => screen.getByLabelText(label));
-
-const submit = () =>
-  fireEvent.submit(document.getElementById("logging-settings-form")!);
-
-async function renderLoaded() {
-  mockGetLoggingSettings.mockResolvedValue(customSettings);
-  render(<LoggingSettings />);
-  await screen.findByText("Custom");
+function renderSettings(userPermissions = permissions) {
+  return renderPageWithChainHeader(
+    <UserPermissionsContext.Provider value={userPermissions}>
+      <LoggingSettings />
+    </UserPermissionsContext.Provider>,
+  );
 }
 
 describe("LoggingSettings", () => {
   beforeEach(() => {
-    mockCanUpdate = true;
+    mockGetRuntimeConfigurations.mockResolvedValue({ custom: configuration });
+    mockUpdateRuntimeConfiguration.mockResolvedValue(undefined);
   });
 
-  it("should disable every field while the custom settings save", async () => {
-    mockSetLoggingProperties.mockReturnValue(new Promise<void>(() => {}));
-    await renderLoaded();
+  it("should save masked fields and logging options together when Apply is clicked", async () => {
+    renderSettings();
+    await screen.findByText("Custom");
+    expect(mockGetRuntimeConfigurations).toHaveBeenCalledWith("chain-1");
+    expect(screen.getByTestId("masking-delete")).toBeDisabled();
+    const row = screen.getByRole("row", { name: /password/ });
+    fireEvent.click(within(row).getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("masking-delete"));
+    fireEvent.click(screen.getByLabelText("Produce DPT Events"));
+    expect(screen.queryByText("password")).not.toBeInTheDocument();
+    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
 
-    submit();
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        ...configuration,
+        maskedFields: [{ name: "token" }],
+        dptEventsEnabled: true,
+      }),
+    );
+  });
 
-    await waitFor(() => expect(mockSetLoggingProperties).toHaveBeenCalled());
+  it("should save a new masked field entered in a blank row", async () => {
+    mockGetRuntimeConfigurations.mockResolvedValue({
+      custom: { maskingEnabled: true },
+    });
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.click(screen.getByTestId("masking-create"));
+    const table = within(screen.getByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: "" }));
+    const editor = table.getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "authorization" } });
+    fireEvent.blur(editor);
+    await table.findByRole("button", { name: "authorization" });
+    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
+
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        maskingEnabled: true,
+        maskedFields: [{ name: "authorization" }],
+      }),
+    );
+  });
+
+  it("should preserve hidden masked fields when renaming a search result", async () => {
+    renderSettings();
+    await screen.findByText("Custom");
+    const search = screen.getByPlaceholderText("Search masked fields...");
+    fireEvent.change(search, { target: { value: "PASS" } });
+    expect(screen.queryByText("token")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "password" }));
+    const editor = within(screen.getByRole("table")).getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "passphrase" } });
+    fireEvent.blur(editor);
+    await screen.findByRole("button", { name: "passphrase" });
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        ...configuration,
+        maskedFields: [{ name: "passphrase" }, { name: "token" }],
+      }),
+    );
+  });
+
+  it("should show masked fields as text when only logging updates are permitted", async () => {
+    renderSettings({ loggingSettings: ["update"] });
+    await screen.findByText("password");
+    expect(
+      screen.queryByRole("button", { name: "password" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("masking-create")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("masking-delete")).not.toBeInTheDocument();
+    expect(apply()).toBeEnabled();
+  });
+
+  it.each<[string, ChainRuntimeConfigurations]>([
+    [
+      "Default (Consul)",
+      {
+        consulDefault: { maskedFields: [{ name: "inherited" }] },
+        fallbackDefault: configuration,
+      },
+    ],
+    [
+      "Default (Fallback)",
+      { fallbackDefault: { maskedFields: [{ name: "inherited" }] } },
+    ],
+  ])(
+    "should allow editing %s fields only after enabling the override",
+    async (source, settings) => {
+      mockGetRuntimeConfigurations.mockResolvedValue(settings);
+      renderSettings();
+      await screen.findByText("inherited");
+      expect(screen.getByText(source)).toBeInTheDocument();
+      expect(override()).not.toBeChecked();
+      fields().forEach((field) => expect(field).toBeDisabled());
+      expect(screen.getByTestId("masking-create")).toBeDisabled();
+
+      fireEvent.click(override());
+      expect(screen.getByText("Custom")).toBeInTheDocument();
+      fields().forEach((field) => expect(field).toBeEnabled());
+      expect(screen.getByRole("button", { name: "inherited" })).toBeEnabled();
+      expect(screen.getByTestId("masking-create")).toBeEnabled();
+    },
+  );
+
+  it("should keep custom settings read-only without logging update permission", async () => {
+    renderSettings({ ...permissions, loggingSettings: [] });
+    await screen.findByText("Custom");
+    expect(override()).toBeDisabled();
     fields().forEach((field) => expect(field).toBeDisabled());
+    expect(screen.getByText("password")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "password" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("masking-create")).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Apply" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("should disable every field while the custom settings are removed", async () => {
-    mockDeleteLoggingSettings.mockReturnValue(new Promise<void>(() => {}));
-    await renderLoaded();
-    fireEvent.click(screen.getByLabelText("Override default properties"));
-
-    submit();
-
-    await waitFor(() => expect(mockDeleteLoggingSettings).toHaveBeenCalled());
-    fields().forEach((field) => expect(field).toBeDisabled());
+  it("should clear the chain configuration when the override is turned off and applied", async () => {
+    mockGetRuntimeConfigurations.mockResolvedValue({
+      custom: configuration,
+      consulDefault: { maskedFields: [{ name: "shared-token" }] },
+    });
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.click(override());
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalled(),
+    );
+    expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {});
+    expect(await screen.findByText("shared-token")).toBeInTheDocument();
+    expect(screen.queryByText("password")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Enable logging masking")).not.toBeChecked();
   });
 
-  it("should disable every field of custom settings without the update permission", async () => {
-    mockCanUpdate = false;
-    await renderLoaded();
-
-    fields().forEach((field) => expect(field).toBeDisabled());
-  });
-
-  it("should disable every field while the settings load", async () => {
-    let finishLoad!: (settings: ChainLoggingSettings) => void;
-    mockGetLoggingSettings.mockReturnValue(
+  it("should disable the fields while loading the configuration", async () => {
+    let finishLoad!: (settings: ChainRuntimeConfigurations) => void;
+    mockGetRuntimeConfigurations.mockReturnValue(
       new Promise((resolve) => (finishLoad = resolve)),
     );
-    render(<LoggingSettings />);
-
+    renderSettings();
+    expect(override()).toBeDisabled();
     fields().forEach((field) => expect(field).toBeDisabled());
-    await act(async () => finishLoad(customSettings));
+    await act(async () => finishLoad({ custom: configuration }));
+    expect(override()).toBeChecked();
     fields().forEach((field) => expect(field).toBeEnabled());
   });
 
-  it("should notify when the settings fail to load", async () => {
+  it("should report a failed configuration request", async () => {
     const error = new Error("load failed");
-    mockGetLoggingSettings.mockRejectedValue(error);
-    render(<LoggingSettings />);
-
+    mockGetRuntimeConfigurations.mockRejectedValue(error);
+    renderSettings();
     await waitFor(() =>
-      expect(mockRequestFailed).toHaveBeenCalledWith(
-        "Failed to get logging settings",
+      expect(mockNotificationService.requestFailed).toHaveBeenCalledWith(
+        "Failed to get chain runtime configuration",
         error,
+      ),
+    );
+  });
+
+  it("should ignore another click when Apply shows the saving indicator", async () => {
+    let finishSave!: () => void;
+    mockUpdateRuntimeConfiguration.mockReturnValue(
+      new Promise((resolve) => (finishSave = resolve)),
+    );
+    renderSettings();
+    await screen.findByText("Custom");
+    const button = apply();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledTimes(1),
+    );
+    await within(button).findByRole("img", { name: "loading" });
+    fireEvent.click(button);
+    await act(async () => finishSave());
+    expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledTimes(1);
+  });
+
+  it("should report a failed update and allow retrying the edit", async () => {
+    const error = new Error("save failed");
+    mockUpdateRuntimeConfiguration.mockRejectedValueOnce(error);
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.click(screen.getByLabelText("Enable logging masking"));
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockNotificationService.requestFailed).toHaveBeenCalledWith(
+        "Failed to update chain runtime configuration",
+        error,
+      ),
+    );
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenNthCalledWith(
+        2,
+        "chain-1",
+        { ...configuration, maskingEnabled: false },
       ),
     );
   });

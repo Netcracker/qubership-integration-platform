@@ -99,7 +99,7 @@ func autoDocumentationCandidates(paths []string) []DocMapping {
 			page = "help/docs/00__Overview/2__General_Functions/readme.md"
 		case source == "ui/src/pages/Chains.tsx":
 			page = "help/docs/01__Chains/readme.md"
-		case source == "ui/src/pages/Masking.tsx":
+		case source == "ui/src/pages/logging/MaskedFields.tsx":
 			page = "help/docs/01__Chains/6__Masking/readme.md"
 		case source == "ui/src/pages/SessionPage.tsx" || source == "ui/src/pages/Sessions.tsx":
 			page = "help/docs/01__Chains/4__Sessions/readme.md"

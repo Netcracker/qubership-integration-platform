@@ -37,7 +37,6 @@ import { SessionsPage } from "./pages/SessionsPage.tsx";
 import Services from "./pages/Services.tsx";
 import { ServiceParametersPage } from "./components/services/detail/ServiceParametersPage.tsx";
 import AdminTools from "./pages/AdminTools.tsx";
-import { Masking } from "./pages/Masking.tsx";
 import { DocumentationPage } from "./pages/DocumentationPage.tsx";
 import {
   applyThemeToDOM,
@@ -243,7 +242,10 @@ const router = createBrowserRouter(
         <Route path="sessions" element={<Sessions />} />
         <Route path="sessions/:sessionId" element={<SessionPage />} />
         <Route path="logging-settings" element={<LoggingSettings />} />
-        <Route path="masking" element={<Masking />} />
+        <Route
+          path="masking"
+          element={<Navigate to="../logging-settings" replace />}
+        />
         <Route path="properties" element={<ChainProperties />} />
         <Route path="testing" element={<TestingGuard />}>
           <Route element={<TestingLayout />}>

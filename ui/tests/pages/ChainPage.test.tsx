@@ -112,6 +112,26 @@ describe("ChainPage", () => {
     expect(screen.queryByText("Testing")).not.toBeInTheDocument();
   });
 
+  it.each([false, true])(
+    "should omit the standalone Masking tab when isVsCode is %s",
+    (isVsCode) => {
+      mockIsVsCode = isVsCode;
+      render(<ChainPage />);
+      expect(
+        screen.queryByRole("tab", { name: "Masking" }),
+      ).not.toBeInTheDocument();
+      if (isVsCode) {
+        expect(
+          screen.queryByRole("tab", { name: "Logging" }),
+        ).not.toBeInTheDocument();
+      } else {
+        expect(
+          screen.getByRole("tab", { name: "Logging" }),
+        ).toBeInTheDocument();
+      }
+    },
+  );
+
   it("hides Unsaved changes tag in VS Code even when unsavedChanges is true", () => {
     mockIsVsCode = true;
     mockChain = { ...baseChain, unsavedChanges: true };

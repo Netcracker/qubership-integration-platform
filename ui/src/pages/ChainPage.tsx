@@ -189,7 +189,6 @@ const ChainPage = () => {
           },
           ...(isTestingAvailable ? [{ key: "testing", label: "Testing" }] : []),
         ]),
-    { key: "masking", label: "Masking" },
     { key: "properties", label: "Properties" },
   ];
 
