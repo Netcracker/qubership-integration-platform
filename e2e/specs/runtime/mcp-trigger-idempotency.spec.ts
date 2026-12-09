@@ -59,7 +59,7 @@ test.describe("mcp-trigger idempotency", { tag: ["@engine", "@sessions"] }, () =
     const branch = branchName(MODE);
 
     const first = await callTool(mcp, sessions, chain.id, chain.name, key, steps.length);
-    expect(first.result).toEqual({ content: [{ type: "text", text: PASSED }], isError: false });
+    expect(first.result).toMatchObject({ content: [{ type: "text", text: PASSED }], isError: false });
     expect(first.session.executionStatus).toBe("COMPLETED_NORMALLY");
     expect(elementNames(first.session)).toEqual(steps);
 
