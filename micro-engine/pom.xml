@@ -19,7 +19,7 @@
   </description>
 
   <properties>
-    <revision>1.8.0</revision>
+    <revision>1.9.0</revision>
     <changelist>-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
