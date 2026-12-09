@@ -384,14 +384,8 @@ public final class GeneratorReadinessEvaluator {
     if (!"service-call".equals(node.type())) {
       return false;
     }
-    if (!hasNonBlankProperty(node, "integrationSystemId")
-        || !hasNonBlankProperty(node, "integrationOperationId")) {
-      return true;
-    }
-    if (schemaService == null) {
-      return false;
-    }
-    return serviceCallSchemaFailureDetail(node).isPresent();
+    return !hasNonBlankProperty(node, "integrationSystemId")
+        || !hasNonBlankProperty(node, "integrationOperationId");
   }
 
   private Optional<String> serviceCallSchemaFailureDetail(ChainPlanNode node) {
@@ -400,10 +394,12 @@ public final class GeneratorReadinessEvaluator {
       if (node.label() != null && !node.label().isBlank()) {
         patch.put("name", node.label());
       }
+      // Keys the bundled schema does not declare (errorThrowing, connectionTimeout) are not judged here.
+      Set<String> schemaKeys = schemaService.allowedPatchPropertyKeys("service-call");
       ObjectNode properties = objectMapper.createObjectNode();
       if (node.properties() != null) {
         for (PlanProperty property : node.properties()) {
-          if (property.key() != null && !property.key().isBlank()) {
+          if (property.key() != null && schemaKeys.contains(property.key())) {
             properties.set(property.key(), propertyValueAsJson(property.value()));
           }
         }

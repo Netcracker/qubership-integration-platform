@@ -367,6 +367,22 @@ public class CompilerGraphPatchTool {
       graphPatch =
           withHopBodyMappingCoverage(conversationId, capabilityId, graphPatch, graphForGate);
 
+      if (!patch.isNotApplicable() && isEmptyGraphPatch(graphPatch)) {
+        var pending = feedbackStore.lastPatchFailure(conversationId, capabilityId);
+        if (pending.isPresent()) {
+          return finish(
+              conversationId,
+              startMs,
+              wrapValidationMessage(
+                  conversationId,
+                  capabilityId,
+                  "Empty graph patch does not resolve the previous rejection: "
+                      + pending.get().summary()
+                      + " Submit the corrected patch, or set notApplicable=true with a rationale"
+                      + " only if nothing needs to change."));
+        }
+      }
+
       CaptureKey key =
           CaptureKey.capability(CaptureSlot.GRAPH_PATCH, conversationId, capabilityId);
       String successMessage =
@@ -956,11 +972,16 @@ public class CompilerGraphPatchTool {
       JsonNode hook,
       HookMappingBindings.HookBinding binding) {
     if (binding == null) {
-      throw new IllegalArgumentException(
-          MAPPING_CAPTURE_PREFIX
-              + hookKey
-              + " mapper-2 hook has no approved mapping intent bound through elementIntent"
-              + " mappingIntentId");
+      if (hasRequirementBrief(context)) {
+        throw new IllegalArgumentException(
+            MAPPING_CAPTURE_PREFIX
+                + hookKey
+                + " mapper-2 hook has no approved mapping intent bound through elementIntent"
+                + " mappingIntentId");
+      }
+      // Edit flow has no brief, so no approved intent exists; the body must still parse.
+      parseMappingDescription(mappingDescriptionJson(hook));
+      return;
     }
     MappingIntent intent = requireIntent(context, binding.mappingIntentId());
     if (MappingMechanismSelector.select(intent).orElse(null) != MappingMechanism.MAPPER_2) {
@@ -971,8 +992,7 @@ public class CompilerGraphPatchTool {
               + "' does not resolve to mapper-2; implement it with SCRIPT");
     }
     MappingEnvelope envelope = requireEnvelope(conversationId, context, binding.mappingIntentId());
-    MappingDescriptionDocument captured =
-        parseMappingDescription(hook.path("mappingDescription").asText(null));
+    MappingDescriptionDocument captured = parseMappingDescription(mappingDescriptionJson(hook));
     mappingCaptureValidator.validateMapper2(envelope, intent, captured);
   }
 
@@ -983,7 +1003,7 @@ public class CompilerGraphPatchTool {
           MAPPING_CAPTURE_PREFIX + containerKey + ".mappingDescription is required");
     }
     JsonNode body = parseJsonValue(value, containerKey);
-    if (body == null || !hasNonBlankText(body.path("mappingDescription").asText(null))) {
+    if (body == null || !hasNonBlankText(mappingDescriptionJson(body))) {
       throw new IllegalArgumentException(
           MAPPING_CAPTURE_PREFIX + containerKey + ".mappingDescription is required");
     }
@@ -994,12 +1014,42 @@ public class CompilerGraphPatchTool {
       return new ObjectMapper().readTree(value);
     } catch (JsonProcessingException error) {
       throw new IllegalArgumentException(
-          MAPPING_CAPTURE_PREFIX + key + " must be a JSON value", error);
+          MAPPING_CAPTURE_PREFIX
+              + key
+              + " must be a JSON value: "
+              + error.getOriginalMessage()
+              + jsonErrorContext(value, error),
+          error);
     }
+  }
+
+  private static String jsonErrorContext(String value, JsonProcessingException error) {
+    if (error.getLocation() == null) {
+      return "";
+    }
+    int at = Math.min(Math.max(0, (int) error.getLocation().getCharOffset()), value.length());
+    int from = Math.max(0, at - 120);
+    int to = Math.min(value.length(), at + 40);
+    return " near ... " + value.substring(from, to) + " ...";
   }
 
   private static boolean hasNonBlankText(String value) {
     return value != null && !value.isBlank();
+  }
+
+  /** Hook mappingDescription may be a JSON object (asText() would yield ""), or a JSON string. */
+  private static String mappingDescriptionJson(JsonNode hook) {
+    JsonNode mappingDescription = hook.path("mappingDescription");
+    if (mappingDescription.isMissingNode() || mappingDescription.isNull()) {
+      return null;
+    }
+    return mappingDescription.isTextual()
+        ? mappingDescription.asText()
+        : mappingDescription.toString();
+  }
+
+  private static boolean hasRequirementBrief(GraphPatchExecutionContext context) {
+    return context != null && context.requirementBrief() != null;
   }
 
   private static String propertyValue(ChainPlanNode node, String key) {
@@ -1018,6 +1068,10 @@ public class CompilerGraphPatchTool {
       String conversationId, GraphPatchExecutionContext context, ChainPlanNode node) {
     if (!MappingExecutionSite.isMapper2(node)) {
       throw new IllegalArgumentException(MAPPING_CAPTURE_PREFIX + " node type must be mapper-2");
+    }
+    if (!hasRequirementBrief(context)) {
+      parseMappingDescription(MappingExecutionSite.mappingDescription(node));
+      return;
     }
     MappingIntent intent = requireIntent(context, MappingExecutionSite.mappingIntentId(node));
     MappingEnvelope envelope =
@@ -1269,6 +1323,13 @@ public class CompilerGraphPatchTool {
     }
     return touchesKey(graphPatch, MappingExecutionSite.SCRIPT_PROPERTY)
         || touchesKey(graphPatch, MappingExecutionSite.MAPPING_COVERAGE_PROPERTY);
+  }
+
+  private static boolean isEmptyGraphPatch(GraphPatch graphPatch) {
+    return (graphPatch.nodePatches() == null || graphPatch.nodePatches().isEmpty())
+        && (graphPatch.edgePatches() == null || graphPatch.edgePatches().isEmpty())
+        && (graphPatch.propertyPatches() == null || graphPatch.propertyPatches().isEmpty())
+        && (graphPatch.chainPatches() == null || graphPatch.chainPatches().isEmpty());
   }
 
   private static boolean touchesKey(GraphPatch graphPatch, String key) {

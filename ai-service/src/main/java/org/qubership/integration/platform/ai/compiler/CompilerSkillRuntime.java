@@ -1225,7 +1225,7 @@ public class CompilerSkillRuntime {
           "Patch apply failed: " + applyResult.validationResult().summary());
       return false;
     }
-    List<String> graphErrors = graphValidator.validate(applyResult.graph());
+    List<String> graphErrors = graphValidator.validate(applyResult.graph(), inputGraph);
     if (!graphErrors.isEmpty()) {
       captureSession.clearIfSame(key, patch);
       feedbackStore.recordPatchValidationFailure(

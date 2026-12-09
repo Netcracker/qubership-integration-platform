@@ -76,7 +76,7 @@ definitions:
       - $ref: "#/definitions/MetadataAware"
     properties:
       name:
-        const: null
+        const: "null"
   StringType:
     type: object
     allOf:
