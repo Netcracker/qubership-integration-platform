@@ -104,4 +104,17 @@ describe("GraphQLSpecificationParser", () => {
 
     expect(operations.map(({ id }) => id)).toEqual(["spec-1-health"]);
   });
+
+  it("names the failing companion file and line on syntax errors in selectArchiveRoot and parseGraphQLDocuments (F359)", async () => {
+    const docs = [
+      { path: "orders.graphql", content: "type Query {\n  order(id: ID!): Order\n}" },
+      { path: "types.graphql", content: "type Order {\n  id\n}" },
+    ];
+    expect(() => GraphQLSpecificationParser.selectArchiveRoot(docs)).toThrow(
+      /types\.graphql.*line 3/i,
+    );
+    await expect(GraphQLSpecificationParser.parseGraphQLDocuments(docs)).rejects.toThrow(
+      /types\.graphql.*line 3/i,
+    );
+  });
 });

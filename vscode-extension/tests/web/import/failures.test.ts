@@ -424,7 +424,7 @@ describe("a refused specification import", () => {
         serializedFile("broken.proto", 'syntax = "proto3"\nservice {{{ Oops\n'),
       ]);
 
-      const message = "illegal token 'service', ';' expected (line 2)";
+      const message = 'Invalid Protobuf in "broken.proto": illegal token \'service\', \';\' expected (line 2)';
       expect(result).toEqual({
         id: IMPORT_ID,
         specificationGroupId: GROUP_ID,

@@ -23,10 +23,13 @@ export class SpecificationTypeDetector {
     ApiSpecificationType
   > = {
     amqp: ApiSpecificationType.AMQP,
+    amqps: ApiSpecificationType.AMQP,
     rabbit: ApiSpecificationType.AMQP,
     rabbitmq: ApiSpecificationType.AMQP,
     mqtt: ApiSpecificationType.MQTT,
+    mqtts: ApiSpecificationType.MQTT,
     kafka: ApiSpecificationType.KAFKA,
+    "kafka-secure": ApiSpecificationType.KAFKA,
     "kafka-streams": ApiSpecificationType.KAFKA,
     redis: ApiSpecificationType.REDIS,
     nats: ApiSpecificationType.NATS,
@@ -190,7 +193,8 @@ export class SpecificationTypeDetector {
 
     const serverProtocols = new Map<string, string>();
     for (const [key, server] of Object.entries(servers)) {
-      const protocol = (server as any)?.protocol;
+      const resolved = this.resolveAsyncServer(content, server);
+      const protocol = resolved?.protocol;
       if (typeof protocol === "string" && protocol.trim().length > 0) {
         serverProtocols.set(key, protocol);
       }
@@ -232,12 +236,45 @@ export class SpecificationTypeDetector {
     }
     const declared = new Map<string, string>();
     for (const [key, server] of Object.entries(servers)) {
-      const protocol = (server as any)?.protocol;
+      const resolved = this.resolveAsyncServer(content, server);
+      const protocol = resolved?.protocol;
       if (typeof protocol === "string" && protocol.trim().length > 0) {
         declared.set(key, protocol);
       }
     }
     return Array.from(this.collectEligibleAsyncServerKeys(content, declared));
+  }
+
+  private static resolveAsyncServer(content: any, server: unknown): any {
+    const visited = new Set<string>();
+    let current: any = server;
+    while (current && typeof current === "object" && typeof current.$ref === "string") {
+      const ref: string = current.$ref;
+      if (!ref.startsWith("#/") || visited.has(ref)) {
+        return undefined;
+      }
+      visited.add(ref);
+      const segments = ref
+        .slice(2)
+        .split("/")
+        .map((segment) => {
+          try {
+            return decodeURIComponent(segment).replace(/~1/g, "/").replace(/~0/g, "~");
+          } catch {
+            return segment.replace(/~1/g, "/").replace(/~0/g, "~");
+          }
+        });
+      let node: any = content;
+      for (const segment of segments) {
+        if (node && typeof node === "object" && Object.prototype.hasOwnProperty.call(node, segment)) {
+          node = node[segment];
+        } else {
+          return undefined;
+        }
+      }
+      current = node;
+    }
+    return current && typeof current === "object" ? current : undefined;
   }
 
   private static collectEligibleAsyncServerKeys(

@@ -6,6 +6,7 @@ import type {
   WsdlQualifiedName,
   WsdlSchemaEntry,
 } from "./WsdlTypes";
+import { resolveElementXmlBase, resolveWorkspaceRelativePath } from "./xmlBase";
 
 interface SoapOperationSchemas {
   request?: Record<string, any>;
@@ -1024,7 +1025,13 @@ class XmlSchemaStore {
           if (child.namespaceURI !== XML_SCHEMA_NS || child.localName !== "include" || !location) {
             return;
           }
-          const included = byUri.get(new URL(location, entryUrl(entry.uri!)).href);
+          const baseUri = resolveElementXmlBase(child, entry.uri!);
+          const resolvedPath = baseUri !== null
+            ? resolveWorkspaceRelativePath(baseUri, location)
+            : null;
+          const included = resolvedPath
+            ? byUri.get(entryUrl(resolvedPath))
+            : byUri.get(new URL(location, entryUrl(entry.uri!)).href);
           if (included && (!included.targetNamespace || included.targetNamespace === namespace)) {
             index(included, namespace);
           }

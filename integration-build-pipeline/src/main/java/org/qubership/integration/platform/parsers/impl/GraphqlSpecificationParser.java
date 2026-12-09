@@ -41,6 +41,7 @@ import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -73,10 +74,29 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         return parseSources(first == null ? List.of() : List.of(first), first);
     }
 
+    public static boolean isGraphqlSource(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return false;
+        }
+        String lower = fileName.trim().toLowerCase(Locale.ROOT);
+        return lower.endsWith(".graphql") || lower.endsWith(".graphqls") || lower.endsWith(".gql");
+    }
+
+    public static <T> List<T> filterSdlSources(Collection<T> sources, Function<T, String> nameExtractor) {
+        if (sources == null || sources.isEmpty()) {
+            return List.of();
+        }
+        List<T> sdlSources = sources.stream()
+                .filter(source -> source != null && isGraphqlSource(nameExtractor.apply(source)))
+                .toList();
+        return sdlSources.isEmpty() ? sources.stream().filter(Objects::nonNull).toList() : sdlSources;
+    }
+
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
         try {
-            SpecificationSource root = selectRoot(sources);
-            return parseSources(orderedSources(sources, root), root);
+            List<SpecificationSource> sdlSources = filterSdlSources(sources, SpecificationSource::getName);
+            SpecificationSource root = selectRoot(sdlSources);
+            return parseSources(orderedSources(sdlSources, root), root);
         } catch (SpecificationParserException e) {
             throw e;
         } catch (Exception e) {
@@ -87,7 +107,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     private ParsedSystemModel parseSources(List<SpecificationSource> sources, SpecificationSource root) {
         try {
             List<Document> documents = sources.stream()
-                    .map(source -> parseDocument(source.getSource() == null ? "" : source.getSource()))
+                    .map(this::parseSourceDocument)
                     .toList();
             List<ParsedOperation> operationList = getParsedOperations(documents);
             return ParsedSystemModelImpl.builder()
@@ -101,12 +121,31 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         }
     }
 
+    private Document parseSourceDocument(SpecificationSource source) {
+        try {
+            return parseDocument(source.getSource() == null ? "" : source.getSource());
+        } catch (InvalidSyntaxException e) {
+            throw invalidSyntaxException(source.getName(), e);
+        }
+    }
+
+    private static SpecificationParserException invalidSyntaxException(String sourceName, InvalidSyntaxException e) {
+        String name = sourceName == null || sourceName.isBlank() ? "GraphQL source" : "'" + sourceName + "'";
+        var location = e.getLocation();
+        String position = location != null
+                ? " at line " + location.getLine() + ", column " + location.getColumn()
+                : "";
+        return new SpecificationParserException(
+                "Invalid GraphQL SDL in " + name + position + ": " + e.getMessage(), e);
+    }
+
     public static String selectUploadRoot(Collection<SpecificationSource> sources) {
-        List<SpecificationSource> candidates = sources.stream()
+        List<SpecificationSource> sdlSources = filterSdlSources(sources, SpecificationSource::getName);
+        List<SpecificationSource> candidates = sdlSources.stream()
                 .filter(SpecificationSource::isMainSource)
                 .toList();
         if (candidates.size() < 2) {
-            return candidates.stream().findFirst().or(() -> sources.stream().findFirst())
+            return candidates.stream().findFirst().or(() -> sdlSources.stream().findFirst())
                     .map(SpecificationSource::getName)
                     .orElseThrow(() -> new SpecificationParserException("Missing GraphQL source file"));
         }
@@ -125,8 +164,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
                         .build();
                 document = parser.parseDocument(environment);
             } catch (InvalidSyntaxException e) {
-                throw new SpecificationParserException(
-                        "Cannot parse GraphQL source " + candidate.getName() + ": " + e.getMessage(), e);
+                throw invalidSyntaxException(candidate.getName(), e);
             }
             boolean hasSchema = document.getDefinitions().stream()
                     .anyMatch(def -> def instanceof SchemaDefinition && !(def instanceof SchemaExtensionDefinition));
@@ -141,11 +179,11 @@ public class GraphqlSpecificationParser implements SpecificationParser {
                     continue;
                 }
                 String typeName = typeDef.getName();
-                if (QUERY_NAME.equalsIgnoreCase(typeName)) {
+                if ("Query".equals(typeName)) {
                     hasQuery = true;
-                } else if (MUTATION_NAME.equalsIgnoreCase(typeName)) {
+                } else if ("Mutation".equals(typeName)) {
                     hasMutation = true;
-                } else if (SUBSCRIPTION_NAME.equalsIgnoreCase(typeName)) {
+                } else if ("Subscription".equals(typeName)) {
                     hasSubscription = true;
                 }
             }
@@ -178,8 +216,16 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         if (sources == null || sources.isEmpty()) {
             return "";
         }
-        SpecificationSource root = selectRoot(sources);
-        return orderedSources(sources, root).stream()
+        List<SpecificationSource> sdlSources = filterSdlSources(sources, SpecificationSource::getName);
+        List<SpecificationSource> markedRoots = sdlSources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .toList();
+        if (markedRoots.size() > 1) {
+            String text = markedRoots.getFirst().getSource();
+            return text == null ? "" : text;
+        }
+        SpecificationSource root = markedRoots.isEmpty() ? sdlSources.getFirst() : markedRoots.getFirst();
+        return orderedSources(sdlSources, root).stream()
                 .map(SpecificationSource::getSource)
                 .filter(text -> text != null && !text.isBlank())
                 .collect(Collectors.joining("\n\n"));
@@ -221,9 +267,10 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     }
 
     public HistoricalFields historicalFields(Collection<SpecificationSource> sources) {
-        SpecificationSource root = selectRoot(sources);
-        var fields = orderedSources(sources, root).stream()
-                .map(source -> parseDocument(source.getSource() == null ? "" : source.getSource()))
+        List<SpecificationSource> sdlSources = filterSdlSources(sources, SpecificationSource::getName);
+        SpecificationSource root = selectRoot(sdlSources);
+        var fields = orderedSources(sdlSources, root).stream()
+                .map(this::parseSourceDocument)
                 .flatMap(document -> document.getDefinitionsOfType(ObjectTypeDefinition.class).stream())
                 .filter(definition -> QUERY_NAME.equalsIgnoreCase(definition.getName())
                         || MUTATION_NAME.equalsIgnoreCase(definition.getName()))

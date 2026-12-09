@@ -312,6 +312,50 @@ describe("CipSpecificationGenerator", () => {
     expect(postOp.specification.parameters.filter((p: any) => p.name === "limit")).toHaveLength(1);
   });
 
+  it("rewrites Swagger 2.0 operation-level #/parameters references to #/components/parameters (F336)", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Orders", version: "1.0.0" },
+        parameters: {
+          Limit: { in: "query", name: "limit", type: "integer" },
+          TraceHeader: { in: "header", name: "X-Trace-Id", type: "string" },
+        },
+        paths: {
+          "/orders": {
+            get: {
+              operationId: "listOrders",
+              parameters: [
+                { $ref: "#/parameters/Limit" },
+                { $ref: "#/parameters/TraceHeader" },
+              ],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "spec",
+      "spec-sw2-op-refs",
+    );
+
+    const op = spec.content.operations.find((o: any) => o.name === "listOrders");
+    expect(op).toBeDefined();
+    expect(op.specification.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          in: "query",
+          name: "limit",
+          schema: expect.objectContaining({ type: "integer" }),
+        }),
+        expect.objectContaining({
+          in: "header",
+          name: "X-Trace-Id",
+          schema: expect.objectContaining({ type: "string" }),
+        }),
+      ]),
+    );
+  });
+
   it("rejects content that is neither OpenAPI 3.x nor Swagger 2.0", () => {
     expect(() =>
       CipSpecificationGenerator.createCipSpecificationFromOpenApi(

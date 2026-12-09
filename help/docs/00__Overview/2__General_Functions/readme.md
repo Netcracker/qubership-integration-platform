@@ -77,7 +77,7 @@ for the supported formats and recovery steps.
 
 An API group lists the IDs of its API versions in `content.apis`. Each API belongs to one group. The
 `content.specifications[].filePath` value is relative to `resources/`. New exports normally place sources under
-`resources/source-{api_id}/` (for example `source-payments/openapi.yaml`), and re-export preserves the relative
+`resources/source-{api_id}/` (for example `source-payments/openapi.yaml`), and reexport preserves the relative
 paths recorded by an imported API.
 Existing projects can also contain `*.specification-group.cip.yaml` and `*.specification.cip.yaml` files, including
 groups that refer to API versions from both formats.

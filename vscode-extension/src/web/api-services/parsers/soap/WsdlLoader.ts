@@ -1,4 +1,5 @@
 import { DOMParser } from "@xmldom/xmldom";
+import { resolveElementXmlBase } from "./xmlBase";
 
 export interface WsdlResource {
   uri: string;
@@ -31,10 +32,12 @@ export class WsdlLoader {
     const resource: WsdlResource = { uri, content };
     visited.set(uri, resource);
 
-    const imports = this.extractImports(content);
+    const imports = this.extractImports(content, uri);
 
-    for (const importUri of imports) {
-      const resolved = await this.resolver(importUri, uri);
+    for (const { location: importUri, baseUri } of imports) {
+      const resolved = baseUri !== null
+        ? await this.resolver(importUri, baseUri)
+        : null;
       if (!resolved) {
         if (this.requireImports) {
           throw new Error(`Missing WSDL source "${importUri}" referenced by "${uri}"`);
@@ -52,9 +55,12 @@ export class WsdlLoader {
     }
   }
 
-  private extractImports(content: string): string[] {
+  private extractImports(
+    content: string,
+    documentUri: string,
+  ): Array<{ location: string; baseUri: string | null }> {
     const document = new DOMParser().parseFromString(content, "text/xml");
-    const imports: string[] = [];
+    const imports: Array<{ location: string; baseUri: string | null }> = [];
     for (const element of Array.from(document.getElementsByTagName("*"))) {
       let location: string | null = null;
       if (element.namespaceURI === "http://www.w3.org/2001/XMLSchema" &&
@@ -65,7 +71,10 @@ export class WsdlLoader {
         location = element.getAttribute("location");
       }
       if (location) {
-        imports.push(location);
+        imports.push({
+          location,
+          baseUri: resolveElementXmlBase(element, documentUri),
+        });
       }
     }
     return imports;

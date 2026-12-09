@@ -5,6 +5,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.asyncapi.AsyncApiV3Normalizer;
 import org.qubership.integration.platform.parsers.model.ParsedEnvironment;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
@@ -12,7 +13,9 @@ import org.qubership.integration.platform.parsers.model.asyncapi.AsyncapiSpecifi
 import org.qubership.integration.platform.parsers.model.asyncapi.Channel;
 import org.qubership.integration.platform.parsers.model.asyncapi.Info;
 import org.qubership.integration.platform.parsers.model.asyncapi.Server;
+import org.qubership.integration.platform.parsers.resolvers.async.AsyncApiSchemaResolver;
 import org.qubership.integration.platform.parsers.resolvers.async.AsyncApiSpecificationResolver;
+import org.qubership.integration.platform.parsers.resolvers.async.impl.AMQPSpecificationResolver;
 import org.qubership.integration.platform.parsers.resolvers.async.impl.KafkaSpecificationResolver;
 
 import java.io.IOException;
@@ -213,7 +216,7 @@ class AsyncapiSpecificationParserV3Test {
     }
 
     @Test
-    void resolveProtocolRejectsConflictingTransportsAcrossEligibleServers() throws IOException {
+    void resolveProtocolSelectsFirstServerWhenMixedServersAreUnrestricted() throws IOException {
         YAMLMapper yamlMapper = new YAMLMapper();
         String mixed = """
                 asyncapi: 3.0.0
@@ -237,11 +240,176 @@ class AsyncapiSpecificationParserV3Test {
                       $ref: '#/channels/orders'
                 """;
 
+        assertEquals("kafka", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(mixed)));
+    }
+
+    @Test
+    void resolveProtocolPrefersDeclaredServersOverInfoXProtocol() throws IOException {
+        YAMLMapper yamlMapper = new YAMLMapper();
+        String withXProtocol = """
+                asyncapi: '2.6.0'
+                info:
+                  title: Orders
+                  version: '1.0'
+                  x-protocol: amqp
+                servers:
+                  first:
+                    url: kafka.example.test:9092
+                    protocol: kafka
+                channels:
+                  orders:
+                    publish:
+                      operationId: sendOrder
+                """;
+        String withUnsupportedXProtocol = withXProtocol.replace("x-protocol: amqp", "x-protocol: mqtt");
+        String withoutServers = """
+                asyncapi: '2.6.0'
+                info:
+                  title: Orders
+                  version: '1.0'
+                  x-protocol: amqps
+                channels:
+                  orders:
+                    publish:
+                      operationId: sendOrder
+                """;
+
+        assertEquals("kafka", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(withXProtocol)));
+        assertEquals("kafka", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(withUnsupportedXProtocol)));
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(withoutServers)));
+    }
+
+    @Test
+    void resolveProtocolCanonicalizesPlainAndTlsAmqpIndependentOfOrder() throws IOException {
+        YAMLMapper yamlMapper = new YAMLMapper();
+        String tlsFirst = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  tls:
+                    host: amqps.example.test:5671
+                    protocol: amqps
+                  plain:
+                    host: amqp.example.test:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+        String plainFirst = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  plain:
+                    host: amqp.example.test:5672
+                    protocol: amqp
+                  tls:
+                    host: amqps.example.test:5671
+                    protocol: amqps
+                channels:
+                  orders:
+                    address: orders.queue
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(tlsFirst)));
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(plainFirst)));
+    }
+
+    @Test
+    void resolveProtocolRejectsConflictingReplyChannelTransport() throws IOException {
+        YAMLMapper yamlMapper = new YAMLMapper();
+        String conflictingReply = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  amqpBroker:
+                    host: amqp.example.test:5672
+                    protocol: amqp
+                  kafkaBroker:
+                    host: kafka.example.test:9092
+                    protocol: kafka
+                channels:
+                  orderRequests:
+                    address: orders.created
+                    servers:
+                      - $ref: '#/servers/amqpBroker'
+                  orderReplies:
+                    address: orders.replies
+                    servers:
+                      - $ref: '#/servers/kafkaBroker'
+                operations:
+                  requestOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orderRequests'
+                    reply:
+                      channel:
+                        $ref: '#/channels/orderReplies'
+                """;
+
         SpecificationParserException error = assertThrows(
                 SpecificationParserException.class,
-                () -> AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(mixed)));
-        assertTrue(error.getMessage().contains("kafka"));
+                () -> AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(conflictingReply)));
         assertTrue(error.getMessage().contains("amqp"));
+        assertTrue(error.getMessage().contains("kafka"));
+
+        String matchingReply = conflictingReply.replace("#/servers/kafkaBroker", "#/servers/amqpBroker");
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(matchingReply)));
+    }
+
+    @Test
+    void parseSpecificationUsesOnlyEligibleServersForEnvironments() {
+        AsyncApiSchemaResolver schemaResolver = new AsyncApiSchemaResolver();
+        AsyncapiSpecificationParser parser = parserWith(
+                new AMQPSpecificationResolver(schemaResolver), new KafkaSpecificationResolver(schemaResolver));
+        String amqpRestrictedWithKafkaFirst = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  other:
+                    host: kafka.example.test:9092
+                    protocol: kafka
+                  amqpServer:
+                    host: amqp.example.test:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.created
+                    servers:
+                      - $ref: '#/servers/amqpServer'
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+
+        ParsedSystemModel model = parser.parseSpecification(
+                "group-1",
+                List.of(new SpecificationSource("orders.yaml", amqpRestrictedWithKafkaFirst, true)),
+                ignored -> { });
+
+        assertEquals(1, model.getEnvironments().size());
+        assertEquals("amqpServer", model.getEnvironments().getFirst().getName());
+        assertEquals("amqp.example.test:5672", model.getEnvironments().getFirst().getAddress());
     }
 
     private AsyncapiSpecification specWithServers(Map<String, Server> servers) {

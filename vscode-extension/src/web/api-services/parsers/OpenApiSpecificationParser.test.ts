@@ -723,4 +723,225 @@ components:
     expect(resolveProp(response.properties.byAnchor)).toMatchObject({ type: "integer", minimum: 1 });
     expect(resolveProp(response.properties.byPath)).toMatchObject({ type: "integer" });
   });
+
+  it("resolves a relative $id in a companion schema once when following sibling and $defs references (F274)", async () => {
+    const valueSchema = JSON.stringify({ type: "integer", minimum: 1 });
+    const orderSchema = JSON.stringify({
+      $id: "schemas/order-id.json",
+      type: "object",
+      properties: {
+        amount: { $ref: "value.json" },
+      },
+      $defs: {
+        Details: {
+          type: "object",
+          properties: {
+            amount: { $ref: "value.json" },
+          },
+        },
+        Nested: {
+          $id: "nested/details.json",
+          type: "object",
+          properties: {
+            amount: { $ref: "../value.json" },
+          },
+        },
+      },
+    });
+    const root = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "getOrder",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        whole: { $ref: "schemas/order-id.json" },
+                        details: { $ref: "schemas/order-id.json#/$defs/Details" },
+                        nested: { $ref: "schemas/order-id.json#/$defs/Nested" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = await OpenApiSpecificationParser.parseOpenApiContent(
+      root,
+      [],
+      "openapi.json",
+      [
+        { path: "order.json", text: orderSchema },
+        { path: "schemas/value.json", text: valueSchema },
+      ],
+    );
+    const [op] = OpenApiSpecificationParser.createOperationsFromOpenApi(parsed, "orders");
+    const response = op.responseSchemas["200"]["application/json"];
+    const deref = (node: any): any =>
+      node?.$ref ? deref(response.definitions[node.$ref.replace("#/definitions/", "")]) : node;
+    expect(deref(deref(response.properties.whole).properties.amount)).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
+    expect(deref(deref(response.properties.details).properties.amount)).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
+    expect(deref(deref(response.properties.nested).properties.amount)).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
+  });
+
+  it("opens a healthy selected operation when another operation or unused component has an invalid $id (F347)", async () => {
+    const companion = JSON.stringify({ type: "integer", minimum: 1 });
+    const root = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "getOrder",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: { $ref: "./amount.json" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/inline": {
+          get: {
+            operationId: "getInline",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: { type: "integer" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        "/other": {
+          get: {
+            operationId: "getOther",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: { $id: "http://[invalid", type: "string" },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: {
+        schemas: {
+          UnusedBroken: { $id: "http://[invalid-component", type: "string" },
+        },
+      },
+    });
+
+    const parsedExternal = await OpenApiSpecificationParser.parseOpenApiContent(
+      root,
+      [],
+      "openapi.json",
+      [{ path: "amount.json", text: companion }],
+      { path: "/orders", method: "get" },
+    );
+    const [orderOp] = OpenApiSpecificationParser.createOperationsFromOpenApi(
+      parsedExternal,
+      "orders",
+      { path: "/orders", method: "get" },
+    );
+    expect(orderOp.responseSchemas["200"]["application/json"]).toMatchObject({
+      type: "integer",
+      minimum: 1,
+    });
+
+    const parsedInline = await OpenApiSpecificationParser.parseOpenApiContent(
+      root,
+      [],
+      "openapi.json",
+      [{ path: "amount.json", text: companion }],
+      { path: "/inline", method: "get" },
+    );
+    const [inlineOp] = OpenApiSpecificationParser.createOperationsFromOpenApi(
+      parsedInline,
+      "orders",
+      { path: "/inline", method: "get" },
+    );
+    expect(inlineOp.responseSchemas["200"]["application/json"]).toMatchObject({
+      type: "integer",
+    });
+
+    await expect(
+      OpenApiSpecificationParser.parseOpenApiContent(
+        root,
+        [],
+        "openapi.json",
+        [{ path: "amount.json", text: companion }],
+        { path: "/other", method: "get" },
+      ),
+    ).rejects.toThrow(/invalid \$id/i);
+  });
+
+  it("redacts userinfo and query parameters from unresolved external $ref diagnostics (F348)", async () => {
+    const root = JSON.stringify({
+      openapi: "3.0.3",
+      info: { title: "Orders", version: "1.0.0" },
+      paths: {
+        "/orders": {
+          get: {
+            operationId: "getOrder",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: {
+                      $ref: "https://alice:topsecret@api.example.com/schemas/order.yaml?token=secret123",
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    let thrown: Error | undefined;
+    try {
+      await OpenApiSpecificationParser.parseOpenApiContent(root, [], "openapi.yaml", []);
+    } catch (error) {
+      thrown = error as Error;
+    }
+    expect(thrown).toBeDefined();
+    expect(thrown!.message).toContain("https://api.example.com/schemas/order.yaml");
+    expect(thrown!.message).not.toContain("alice");
+    expect(thrown!.message).not.toContain("topsecret");
+    expect(thrown!.message).not.toContain("secret123");
+  });
 });

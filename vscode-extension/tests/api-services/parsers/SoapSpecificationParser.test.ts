@@ -77,3 +77,87 @@ describe("SoapSpecificationParser.createOperationsFromWsdl", () => {
     },
   );
 });
+
+describe("SoapSpecificationParser strict xml:base resolution (F343)", () => {
+  const orderXsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            targetNamespace="http://orders.qip.test/"
+            elementFormDefault="qualified">
+  <xsd:element name="Order" type="xsd:integer"/>
+</xsd:schema>`;
+
+  const buildWsdl = (schemaAttrs: string, includeAttrs: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="http://orders.qip.test/"
+                  targetNamespace="http://orders.qip.test/">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://orders.qip.test/" elementFormDefault="qualified"${schemaAttrs}>
+      <xsd:include${includeAttrs}/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="OrderReq"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:message name="OrderResp"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:portType name="OrdersPortType">
+    <wsdl:operation name="GetOrder">
+      <wsdl:input message="tns:OrderReq"/>
+      <wsdl:output message="tns:OrderResp"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="OrdersBinding" type="tns:OrdersPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetOrder">
+      <soap:operation soapAction="urn:GetOrder"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+</wsdl:definitions>`;
+
+  it("resolves xs:include against inherited xml:base on xs:schema in strict mode", async () => {
+    const parsed = await SoapSpecificationParser.parseWsdlContent(
+      buildWsdl(' xml:base="types/"', ' schemaLocation="order.xsd"'),
+      {
+        fileName: "orders.wsdl",
+        additionalDocuments: [{ uri: "types/order.xsd", content: orderXsd }],
+        requireImports: true,
+        strictRelativePaths: true,
+      },
+    );
+    const [op] = SoapSpecificationParser.createOperationsFromWsdl(parsed, "orders");
+    const xmlSchema = op.requestSchema["application/xml"];
+    const orderRef = xmlSchema.properties.Order.$ref.replace("#/definitions/", "");
+    expect(xmlSchema.definitions[orderRef]).toMatchObject({ type: "integer" });
+  });
+
+  it("resolves xml:base on xs:include itself and decodes %20 segments", async () => {
+    const parsed = await SoapSpecificationParser.parseWsdlContent(
+      buildWsdl("", ' xml:base="my%20types/" schemaLocation="order%20v1.xsd"'),
+      {
+        fileName: "orders.wsdl",
+        additionalDocuments: [{ uri: "my types/order v1.xsd", content: orderXsd }],
+        requireImports: true,
+        strictRelativePaths: true,
+      },
+    );
+    const [op] = SoapSpecificationParser.createOperationsFromWsdl(parsed, "orders");
+    const xmlSchema = op.requestSchema["application/xml"];
+    const orderRef = xmlSchema.properties.Order.$ref.replace("#/definitions/", "");
+    expect(xmlSchema.definitions[orderRef]).toMatchObject({ type: "integer" });
+  });
+
+  it("still rejects a companion at an unrelated path in strict mode", async () => {
+    await expect(
+      SoapSpecificationParser.parseWsdlContent(
+        buildWsdl("", ' schemaLocation="order.xsd"'),
+        {
+          fileName: "orders.wsdl",
+          additionalDocuments: [{ uri: "examples/order.xsd", content: orderXsd }],
+          requireImports: true,
+          strictRelativePaths: true,
+        },
+      ),
+    ).rejects.toThrow(/Missing WSDL source "order\.xsd" referenced by "orders\.wsdl"/);
+  });
+});

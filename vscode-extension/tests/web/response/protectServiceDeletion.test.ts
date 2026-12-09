@@ -175,3 +175,31 @@ it("emits only one error record when deleteSpecificationByUri rejects a typed AP
     consoleErrorSpy.mockRestore();
   }
 });
+
+it("names the chain file when non-array element children or a scalar chain blocks API deletion (F361)", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  const api = "services/example/v1.api.cip.yaml";
+  const brokenChain = "chains/orders.chain.cip.yaml";
+  const baseFiles = {
+    [service]: "id: example\nname: Example\ncontent: {}\n",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [v1] }\n",
+    [api]: "id: v1\nname: V1\ncontent: { specificationType: openapi, specifications: [], operations: [{ id: op1 }] }\n",
+  };
+
+  seedWorkspace({
+    ...baseFiles,
+    [brokenChain]: "id: orders-chain\nname: Orders\ncontent:\n  elements:\n    - id: e1\n      children:\n        nested: true\n",
+  });
+  await expect(deleteSpecificationModel(workspaceUri(service), "v1", true)).rejects.toThrow(
+    /chains\/orders\.chain\.cip\.yaml.*children/i,
+  );
+
+  seedWorkspace({
+    ...baseFiles,
+    [brokenChain]: "just-a-scalar\n",
+  });
+  await expect(deleteSpecificationModel(workspaceUri(service), "v1", true)).rejects.toThrow(
+    /chains\/orders\.chain\.cip\.yaml/i,
+  );
+});

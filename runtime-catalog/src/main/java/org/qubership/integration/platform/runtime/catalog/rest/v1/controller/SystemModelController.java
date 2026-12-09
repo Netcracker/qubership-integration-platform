@@ -88,7 +88,7 @@ public class SystemModelController {
     public String getSystemModelSource(
             @PathVariable @Parameter(description = "Specification id") String modelId,
             @RequestParam(required = false, defaultValue = "false")
-            @Parameter(description = "Return composed schema across companion sources when applicable")
+            @Parameter(description = "Defaults to false. When true, returns a composed schema across companion SDL sources for multi-file GraphQL definitions with a single marked root, and returns the main source text for other formats and historical multi-main GraphQL definitions.")
             boolean composed) {
         if (log.isDebugEnabled()) {
             log.debug("Request to get system model {} source (composed={})", modelId, composed);

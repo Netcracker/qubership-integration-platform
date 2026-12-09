@@ -212,5 +212,108 @@ describe("SpecificationTypeDetector", () => {
         }),
       ).toBe(ApiSpecificationType.AMQP);
     });
+
+    it("resolves direct and chained $ref entries in AsyncAPI 3 root servers (F332)", () => {
+      const spec = {
+        asyncapi: "3.0.0",
+        info: { title: "Orders", version: "1.0.0" },
+        servers: {
+          unusedKafka: { host: "kafka.example.test:9092", protocol: "kafka" },
+          amqpRef: { $ref: "#/components/servers/amqpAlias" },
+          cyclic: { $ref: "#/components/servers/cycleA" },
+        },
+        components: {
+          servers: {
+            amqpAlias: { $ref: "#/components/servers/amqpTarget" },
+            amqpTarget: { host: "amqp.example.test:5672", protocol: "amqp" },
+            cycleA: { $ref: "#/components/servers/cycleB" },
+            cycleB: { $ref: "#/components/servers/cycleA" },
+          },
+        },
+        channels: {
+          orders: {
+            address: "orders.created",
+            servers: [{ $ref: "#/servers/amqpRef" }],
+          },
+        },
+        operations: {
+          sendOrder: {
+            action: "send",
+            channel: { $ref: "#/channels/orders" },
+          },
+        },
+      };
+      expect(SpecificationTypeDetector.detectAsyncProtocol(spec)).toBe(
+        ApiSpecificationType.AMQP,
+      );
+      expect(SpecificationTypeDetector.extractEligibleAsyncServerKeys(spec)).toEqual([
+        "amqpRef",
+      ]);
+    });
+
+    it.each([
+      [
+        "amqp before amqps",
+        {
+          plain: { host: "amqp.example.test:5672", protocol: "amqp" },
+          tls: { host: "amqps.example.test:5671", protocol: "amqps" },
+        },
+        ApiSpecificationType.AMQP,
+      ],
+      [
+        "amqps before amqp",
+        {
+          tls: { host: "amqps.example.test:5671", protocol: "amqps" },
+          plain: { host: "amqp.example.test:5672", protocol: "amqp" },
+        },
+        ApiSpecificationType.AMQP,
+      ],
+      [
+        "only amqps",
+        {
+          tls: { host: "amqps.example.test:5671", protocol: "amqps" },
+        },
+        ApiSpecificationType.AMQP,
+      ],
+      [
+        "kafka and kafka-secure",
+        {
+          tls: { host: "kafka.example.test:9093", protocol: "kafka-secure" },
+          plain: { host: "kafka.example.test:9092", protocol: "kafka" },
+        },
+        ApiSpecificationType.KAFKA,
+      ],
+    ])("canonicalizes plain and TLS transports without conflict (%s) (F333)", (_label, servers, expected) => {
+      const spec = {
+        asyncapi: "3.0.0",
+        info: { title: "Orders", version: "1.0.0" },
+        servers,
+        channels: {
+          orders: {
+            address: "orders.created",
+            servers: Object.keys(servers).map((key) => ({ $ref: `#/servers/${key}` })),
+          },
+        },
+        operations: {
+          sendOrder: {
+            action: "send",
+            channel: { $ref: "#/channels/orders" },
+          },
+        },
+      };
+      expect(SpecificationTypeDetector.detectAsyncProtocol(spec)).toBe(expected);
+    });
+  });
+
+  describe("GraphQL file extensions (F352)", () => {
+    it.each([".graphql", ".graphqls", ".gql", ".GQL", ".GRAPHQL", ".GRAPHQLS"])(
+      "detects %s as GRAPHQL case-insensitively",
+      (ext) => {
+        const normalized = SpecificationTypeDetector.fileExtension(`orders${ext}`);
+        expect(SpecificationTypeDetector.detectByExtension(normalized)).toBe(
+          ApiSpecificationType.GRAPHQL,
+        );
+      },
+    );
   });
 });

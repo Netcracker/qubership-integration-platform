@@ -89,7 +89,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SERVICE_YAML_NAME_POSTFIX;
 
 /**
@@ -419,8 +418,8 @@ class ServiceDeserializerTest {
                 .isInstanceOf(ServiceFormatException.class)
                 .hasMessageContainingAll(
                         SYSTEM_ID, GROUP_ID, MODEL_ID,
-                        "Missing WSDL source 'types/order.xsd'",
-                        "Restore that source or correct its reference in the WSDL, then retry the export.")
+                        "Referenced WSDL source 'types/order.xsd' is missing",
+                        "Restore the source or update its import in main.wsdl.")
                 .hasMessageNotContaining("WSDL binding");
     }
 
@@ -1156,10 +1155,7 @@ class ServiceDeserializerTest {
                 writeYaml(specFile, exportedSpecification);
 
                 for (ExportedSpecificationSource source : exportedSpecification.getSpecificationSources()) {
-                    Path target = FALLBACK_SOURCE_NAME.equals(fileNameOf(source.getName()))
-                            ? archiveDir.resolve(source.getName())
-                            : archiveDir.resolve(source.getName().substring(RESOURCES_FOLDER_PREFIX.length()));
-                    writeFile(target, source.getSource());
+                    writeFile(archiveDir.resolve(source.getName()), source.getSource());
                 }
             }
         }

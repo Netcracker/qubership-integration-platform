@@ -188,17 +188,29 @@ public class SystemModelBaseService {
     }
 
     public byte[] compileGrpcLibrary(Collection<SpecificationSource> sources) {
-        return compileGrpcLibrary(null, sources);
+        return compileGrpcLibraryForUpload(null, sources);
     }
 
     public byte[] compileGrpcLibrary(String modelId, Collection<SpecificationSource> sources) {
         IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
         var group = SpecificationGroup.builder().system(system).build();
-        return generateJar(SystemModel.builder()
+        SystemModel model = SystemModel.builder()
                 .id(modelId)
                 .specificationGroup(group)
                 .specificationSources(List.copyOf(sources))
-                .build());
+                .build();
+        return generateJar(model, describeCompilationTarget(model, null, sources));
+    }
+
+    public byte[] compileGrpcLibraryForUpload(String specificationGroupId, Collection<SpecificationSource> sources) {
+        IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
+        var group = SpecificationGroup.builder().id(specificationGroupId).system(system).build();
+        SystemModel model = SystemModel.builder()
+                .id(null)
+                .specificationGroup(group)
+                .specificationSources(List.copyOf(sources))
+                .build();
+        return generateJar(model, describeCompilationTarget(model, specificationGroupId, sources));
     }
 
     public void attachCompiledLibrary(SystemModel model, byte[] data) {
@@ -235,19 +247,26 @@ public class SystemModelBaseService {
 
 
     private byte[] generateJar(SystemModel model) {
+        String groupId = model == null || model.getSpecificationGroup() == null
+                ? null : model.getSpecificationGroup().getId();
+        return generateJar(model, describeCompilationTarget(model, groupId,
+                model == null ? null : model.getSpecificationSources()));
+    }
+
+    private byte[] generateJar(SystemModel model, String targetLabel) {
         try {
             SystemModelCodeGenerator codeGenerator = getCodeGenerator(model);
             if (isNull(codeGenerator)) {
                 return null;
             }
-            log.debug("Generating library source code for system model with id {}", model.getId());
+            log.debug("Generating library source code for {}", targetLabel);
             CodegenSystemModel codegenModel = new SystemModelCodegenAdapter(model);
             Map<String, String> code = codeGenerator.generateCode(codegenModel);
             if (code.isEmpty()) {
-                log.debug("System model has no DTO classes: {}", model.getId());
+                log.debug("No DTO classes generated for {}", targetLabel);
             }
             Manifest manifest = codeGenerator.generateManifest(codegenModel);
-            log.debug("Compiling library for system model with id {}", model.getId());
+            log.debug("Compiling library for {}", targetLabel);
             Map<String, byte[]> compiledCode = code.isEmpty() ? Collections.emptyMap() : compilerService.compile(code);
             JarBuilder jarBuilder = new JarBuilder();
             try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -262,6 +281,34 @@ public class SystemModelBaseService {
         } catch (Exception exception) {
             throw new SystemModelLibraryGenerationException("Failed to generate source code.", exception);
         }
+    }
+
+    private static String describeCompilationTarget(
+            SystemModel model, String specificationGroupId, Collection<SpecificationSource> sources
+    ) {
+        if (model != null && StringUtils.isNotBlank(model.getId())) {
+            return "system model with id " + model.getId();
+        }
+        String sourceName = sources == null ? null : sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .map(SpecificationSource::getName)
+                .filter(StringUtils::isNotBlank)
+                .findFirst()
+                .orElseGet(() -> sources.stream()
+                        .map(SpecificationSource::getName)
+                        .filter(StringUtils::isNotBlank)
+                        .findFirst()
+                        .orElse(null));
+        if (StringUtils.isNotBlank(specificationGroupId) && sourceName != null) {
+            return "API group '" + specificationGroupId + "' from '" + sourceName + "'";
+        }
+        if (StringUtils.isNotBlank(specificationGroupId)) {
+            return "API group '" + specificationGroupId + "'";
+        }
+        if (sourceName != null) {
+            return "source '" + sourceName + "'";
+        }
+        return "uploaded specification";
     }
 
     private SystemModelCodeGenerator getCodeGenerator(SystemModel model) {

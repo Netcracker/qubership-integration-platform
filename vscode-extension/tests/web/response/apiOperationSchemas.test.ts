@@ -361,6 +361,8 @@ describe("operation details from existing API documents", () => {
     seedWorkspace({
       [`${BASE}/resources/source-orders/orders.wsdl`]:
         fixtureText("orders.wsdl"),
+      [`${BASE}/resources/source-orders/orders-types.xsd`]:
+        fixtureText("orders-types.xsd"),
       [`${BASE}/orders.api.cip.yaml`]: stringify({
         id: "orders",
         name: "Orders",
@@ -368,6 +370,7 @@ describe("operation details from existing API documents", () => {
           specificationType: "wsdl",
           specifications: [
             { filePath: "source-orders/orders.wsdl", isRoot: true },
+            { filePath: "source-orders/orders-types.xsd", isRoot: false },
           ],
           operations: [
             {
@@ -410,12 +413,17 @@ describe("operation details from existing API documents", () => {
       [`${BASE}/resources/source-orders/orders.wsdl`]: first
         .replace("</wsdl:binding>", `</wsdl:binding>\n${secondBinding}`)
         .replace("</wsdl:port>", `</wsdl:port>\n${secondPort}`),
+      [`${BASE}/resources/source-orders/orders-types.xsd`]:
+        fixtureText("orders-types.xsd"),
       [`${BASE}/orders.api.cip.yaml`]: stringify({
         id: "orders",
         name: "Orders",
         content: {
           specificationType: "wsdl",
-          specifications: [{ filePath: "source-orders/orders.wsdl", isRoot: true }],
+          specifications: [
+            { filePath: "source-orders/orders.wsdl", isRoot: true },
+            { filePath: "source-orders/orders-types.xsd", isRoot: false },
+          ],
           operations: ["OrdersBinding", "OtherBinding"].map((binding) => ({
             id: binding,
             type: "wsdl",
@@ -733,5 +741,127 @@ describe("operation details from existing API documents", () => {
         expect.objectContaining({ type: "string" }),
       );
     });
+  });
+
+  test("enforces strict WSDL relative paths on typed APIs and rejects broken schemaLocation instead of falling back (F338)", async () => {
+    const stringXsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            targetNamespace="http://orders.qip.test/"
+            elementFormDefault="qualified">
+  <xsd:element name="Order" type="xsd:string"/>
+</xsd:schema>`;
+    const integerXsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            targetNamespace="http://orders.qip.test/"
+            elementFormDefault="qualified">
+  <xsd:element name="Order" type="xsd:integer"/>
+</xsd:schema>`;
+    const makeWsdl = (schemaLocation: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="http://orders.qip.test/"
+                  targetNamespace="http://orders.qip.test/">
+  <wsdl:types>
+    <xsd:schema targetNamespace="http://orders.qip.test/" elementFormDefault="qualified">
+      <xsd:include schemaLocation="${schemaLocation}"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="OrderReq"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:message name="OrderResp"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:portType name="OrdersPortType">
+    <wsdl:operation name="GetOrder">
+      <wsdl:input message="tns:OrderReq"/>
+      <wsdl:output message="tns:OrderResp"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="OrdersBinding" type="tns:OrdersPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetOrder">
+      <soap:operation soapAction="urn:GetOrder"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+</wsdl:definitions>`;
+
+    const seedSoap = (schemaLocation: string) =>
+      seedWorkspace({
+        [`${BASE}/resources/source-orders/orders.wsdl`]: makeWsdl(schemaLocation),
+        [`${BASE}/resources/source-orders/types/order.xsd`]: stringXsd,
+        [`${BASE}/resources/source-orders/examples/order.xsd`]: integerXsd,
+        [`${BASE}/orders.api.cip.yaml`]: stringify({
+          id: "orders",
+          name: "Orders",
+          content: {
+            specificationType: "wsdl",
+            specifications: [
+              { filePath: "source-orders/orders.wsdl", isRoot: true },
+              { filePath: "source-orders/types/order.xsd", isRoot: false },
+              { filePath: "source-orders/examples/order.xsd", isRoot: false },
+            ],
+            operations: [
+              {
+                type: "wsdl",
+                id: "get-order",
+                name: "GetOrder",
+                protocol: "SOAP",
+                binding: "OrdersBinding",
+              },
+            ],
+          },
+        }),
+      });
+
+    seedSoap("types/order.xsd");
+    const valid = await getOperationInfo(service, "get-order");
+    const xmlSchema = (valid.requestSchema as any)["application/xml"];
+    const orderRef = xmlSchema.properties.Order.$ref.replace("#/definitions/", "");
+    expect(xmlSchema.definitions[orderRef]).toMatchObject({
+      type: "string",
+    });
+
+    seedSoap("retired/order.xsd");
+    await expect(getOperationInfo(service, "get-order")).rejects.toThrow(
+      /Missing WSDL source "retired\/order\.xsd" referenced by "orders\.wsdl"/,
+    );
+  });
+
+  test("names the failing GraphQL companion file and line when opening a stored multi-file operation (F359)", async () => {
+    seedWorkspace({
+      [`${BASE}/resources/source-gql/orders.graphql`]: "type Query {\n  order(id: ID!): Order\n}\n",
+      [`${BASE}/resources/source-gql/types.graphql`]: "type Order {\n  id\n}\n",
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders-gql",
+        name: "Orders GQL",
+        content: {
+          specificationType: "graphql",
+          specifications: [
+            { filePath: "source-gql/orders.graphql", isRoot: true },
+            { filePath: "source-gql/types.graphql", isRoot: false },
+          ],
+          operations: [
+            {
+              type: "graphql",
+              id: "get-order",
+              name: "order",
+              operationType: "query",
+              sdl: "order(id: ID!): Order",
+            },
+          ],
+        },
+      }),
+    });
+
+    let thrown: Error | undefined;
+    try {
+      await getOperationInfo(service, "get-order");
+    } catch (error) {
+      thrown = error as Error;
+    }
+    expect(thrown).toBeDefined();
+    expect(thrown!.message).toContain("types.graphql");
+    expect(thrown!.message).toMatch(/line 3/i);
+    expect(thrown!.message).not.toContain("orders.graphql");
   });
 });

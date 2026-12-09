@@ -23,9 +23,21 @@ const supportsReferenceSiblingsVersion = (version: unknown) =>
 const WORKSPACE_URL = "https://cip-workspace.invalid/";
 const sourceUrl = (path: string) =>
   new URL(path.split("/").map(encodeURIComponent).join("/"), WORKSPACE_URL).href;
-const displayPath = (url: string) => url.startsWith(WORKSPACE_URL)
-  ? decodeURIComponent(new URL(url).pathname.slice(1))
-  : url;
+const sanitizeDisplayReference = (raw: string): string => {
+  if (raw.startsWith(WORKSPACE_URL)) {
+    return decodeURIComponent(new URL(raw).pathname.slice(1));
+  }
+  try {
+    const parsed = new URL(raw);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    return parsed.href;
+  } catch {
+    return raw.replace(/\?[^#]*/, "");
+  }
+};
+const displayPath = (url: string) => sanitizeDisplayReference(url);
 
 export interface OpenApiSourceCache {
   readonly files: Map<string, string>;
@@ -81,7 +93,7 @@ export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSo
       }
       const fileResources = new Map<string, SchemaResource>();
       try {
-        indexSchemaResources(entry.value, "schema", fileUrl, swagger, fileResources);
+        indexSchemaResources(entry.value, "schema", fileUrl, swagger, fileResources, [], undefined, new WeakSet(), true);
         for (const [id, location] of fileResources) {
           if (!resources.has(id)) {
             resources.set(id, location);
@@ -236,21 +248,31 @@ function indexSchemaResources(
   path: string[] = [],
   resource?: string,
   ancestors = new WeakSet<object>(),
+  ignoreInvalidIds = false,
+  resourceResolved = false,
 ): void {
   if (!node || typeof node !== "object" || ancestors.has(node)) {
     return;
   }
   ancestors.add(node);
-  if (context === "schema" && typeof (node as Document).$id === "string") {
-    resource = schemaBase(node as Document, resource, url)!;
-    if (!resources.has(resource)) {
-      resources.set(resource, { url, path });
+  if (context === "schema" && typeof (node as Document).$id === "string" && !resourceResolved) {
+    try {
+      resource = schemaBase(node as Document, resource, url)!;
+      if (!resources.has(resource)) {
+        resources.set(resource, { url, path });
+      }
+    } catch (error) {
+      ancestors.delete(node);
+      if (!ignoreInvalidIds) {
+        throw error;
+      }
+      return;
     }
   }
   for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
     if (!literal) {
       indexSchemaResources(child, next, url, swagger, resources, [...path, key],
-        next === "schema" || next === "schemaMap" ? resource : undefined, ancestors);
+        next === "schema" || next === "schemaMap" ? resource : undefined, ancestors, ignoreInvalidIds, false);
     }
   }
   ancestors.delete(node);
@@ -272,8 +294,14 @@ function findSchemaAnchor(
     }
     if (context === "schema" && !Array.isArray(node)) {
       const schema = node as Document;
-      if (path.length && schemaBase(schema, rootResource, url) !== rootResource) {
-        return undefined;
+      if (path.length) {
+        try {
+          if (schemaBase(schema, rootResource, url) !== rootResource) {
+            return undefined;
+          }
+        } catch {
+          return undefined;
+        }
       }
       if (schema.$anchor === anchor) {
         return path;
@@ -318,7 +346,7 @@ function readReferencedSources(
   let companionResources: Map<string, SchemaResource> | undefined;
   let companionResourceErrors: Map<string, Error> | undefined;
   if (supportsReferenceSiblings) {
-    indexSchemaResources(root, "object", rootUrl, swagger, resources);
+    indexSchemaResources(root, "object", rootUrl, swagger, resources, [], undefined, new WeakSet(), true);
     const companion = cache.getCompanionResources(swagger);
     companionResources = companion.resources;
     companionResourceErrors = companion.errors;
@@ -335,18 +363,31 @@ function readReferencedSources(
     initialNode = root.paths;
     initialContext = "pathMap";
   }
-  const pending: Array<{ node: unknown; url: string; context: ScanContext; resource?: string }> = [
+  const pending: Array<{
+    node: unknown;
+    url: string;
+    context: ScanContext;
+    resource?: string;
+    resourceResolved?: boolean;
+  }> = [
     { node: initialNode, url: rootUrl, context: initialContext },
   ];
   let hasExternal = false;
-  for (const { node, url, context, resource } of pending) {
-    function scan(value: unknown, context: ScanContext, resource?: string): void {
+  for (const { node, url, context, resource, resourceResolved } of pending) {
+    function scan(
+      value: unknown,
+      context: ScanContext,
+      resource?: string,
+      entryResourceResolved = false,
+    ): void {
       if (!value || typeof value !== "object" || alreadyVisited(value, context, visited)) {
         return;
       }
       if (supportsReferenceSiblings && context === "schema" && !Array.isArray(value)) {
         const object = value as Document;
-        resource = schemaBase(object, resource, url);
+        if (!entryResourceResolved) {
+          resource = schemaBase(object, resource, url);
+        }
         const reference = typeof object.$ref === "string" ? object.$ref : undefined;
         if (!discoverRoot && reference !== undefined && Object.keys(object).length > 1) {
           // Append the reference so JSON Pointers into allOf keep their targets.
@@ -412,7 +453,7 @@ function readReferencedSources(
             sources.set(sourceUrl, source);
             if (supportsReferenceSiblings) {
               indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
-                sourceUrl, swagger, resources);
+                sourceUrl, swagger, resources, [], undefined, new WeakSet(), true);
             }
             if (discoverRoot) {
               pending.push({ node: source, url: sourceUrl, context: "object" });
@@ -434,8 +475,9 @@ function readReferencedSources(
           if (!pointer) {
             target = undefined;
           } else {
-            for (const segment of pointer) {
-              if (supportsReferenceSiblings && context === "schema" && target) {
+            for (let index = 0; index < pointer.length; index++) {
+              const segment = pointer[index];
+              if (supportsReferenceSiblings && context === "schema" && target && !(embedded && index === 0)) {
                 targetResource = schemaBase(target, targetResource, sourceUrl);
               }
               target = target && Object.prototype.hasOwnProperty.call(target, segment) ? target[segment] : undefined;
@@ -456,7 +498,7 @@ function readReferencedSources(
               continue;
             }
             if (context !== "example") {
-              throw new Error(`Cannot resolve OpenAPI reference "${child}" in "${displayPath(url)}". Define the target or correct the reference in that file.`);
+              throw new Error(`Cannot resolve OpenAPI reference "${sanitizeDisplayReference(child)}" in "${displayPath(url)}". Define the target or correct the reference in that file.`);
             }
             unresolvedExamples.add(value);
             continue;
@@ -467,18 +509,25 @@ function readReferencedSources(
             pathSources.add(sourceUrl);
           }
           if (pointer?.length || external || embedded) {
+            const entryResourceResolved = Boolean(embedded && (pointer?.length ?? 0) === 0);
             if (supportsReferenceSiblings && context === "schema") {
               indexSchemaResources(target, context, sourceUrl, swagger, resources,
-                [...(embedded?.path ?? []), ...(pointer ?? [])], targetResource);
+                [...(embedded?.path ?? []), ...(pointer ?? [])], targetResource, new WeakSet(), true, entryResourceResolved);
             }
-            pending.push({ node: target, url: sourceUrl, context, resource: targetResource });
+            pending.push({
+              node: target,
+              url: sourceUrl,
+              context,
+              resource: targetResource,
+              resourceResolved: entryResourceResolved,
+            });
           }
         } else if (!literal) {
           scan(child, next, next === "schema" || next === "schemaMap" ? resource : undefined);
         }
       }
     }
-    scan(node, context, resource);
+    scan(node, context, resource, Boolean(resourceResolved));
   }
   return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs };
 }

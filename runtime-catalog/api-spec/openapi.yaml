@@ -3594,6 +3594,13 @@ paths:
               schema:
                 type: object
           description: OK
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDTO"
+          description: A selected service or API version cannot be represented in
+            the requested export format
       tags:
       - system-export-import-controller
     post:
@@ -3625,6 +3632,13 @@ paths:
               schema:
                 type: object
           description: OK
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDTO"
+          description: A selected service or API version cannot be represented in
+            the requested export format
       tags:
       - system-export-import-controller
   /v1/folders:
@@ -4340,7 +4354,10 @@ paths:
         required: true
         schema:
           type: string
-      - description: Return composed schema across companion sources when applicable
+      - description: "Defaults to false. When true, returns a composed schema across\
+          \ companion SDL sources for multi-file GraphQL definitions with a single\
+          \ marked root, and returns the main source text for other formats and historical\
+          \ multi-main GraphQL definitions."
         in: query
         name: composed
         required: false
@@ -8595,6 +8612,18 @@ components:
         lastEventId:
           type: string
           description: Last event id sent in this bulk
+    ExceptionDTO:
+      type: object
+      properties:
+        details:
+          type: object
+          additionalProperties: {}
+        errorDate:
+          type: string
+        errorMessage:
+          type: string
+        serviceName:
+          type: string
     FilterRequestDTO:
       type: object
       description: Filter request object

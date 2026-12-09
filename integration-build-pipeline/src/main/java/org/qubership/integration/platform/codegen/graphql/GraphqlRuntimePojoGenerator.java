@@ -32,6 +32,7 @@ import org.apache.velocity.runtime.resource.loader.ClasspathResourceLoader;
 import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 
 import java.io.StringWriter;
 import java.lang.reflect.InvocationTargetException;
@@ -82,7 +83,8 @@ public class GraphqlRuntimePojoGenerator {
             throw new Exception(message);
         }
 
-        List<CodegenSpecificationSource> sources = model.getSpecificationSources();
+        List<CodegenSpecificationSource> sources = GraphqlSpecificationParser.filterSdlSources(
+                model.getSpecificationSources(), CodegenSpecificationSource::getName);
         if (sources.isEmpty()) {
             String message = String.format("System model %s specification sources are empty", model.getId());
             throw new Exception(message);

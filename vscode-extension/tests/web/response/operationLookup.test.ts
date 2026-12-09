@@ -308,4 +308,60 @@ content:
       }
     },
   );
+
+  test.each([
+    ["FileNotFound", "FileNotFound"],
+    ["Unavailable", "Unavailable"],
+  ])(
+    "opens a historical UUID-prefixed operation when an unrelated sibling service fails with %s after discovery (F345)",
+    async (_label, errorCode) => {
+      const targetServiceId = "11111111-1111-4111-8111-111111111111";
+      seedWorkspace({
+        "services/a-target/target.service.cip.yaml": `id: ${targetServiceId}\nname: Target\ncontent: {}\n`,
+        "services/a-target/target.specification.cip.yaml": `id: target-v1
+content:
+  operations:
+    - id: read-order
+      method: GET
+      specification: { summary: Historical order }
+`,
+        "services/z-sibling/sibling.service.cip.yaml": "id: sibling-svc\nname: Sibling\ncontent: {}\n",
+      });
+
+      const siblingDir = workspaceUri("services/z-sibling");
+      const originalReadDirectory = workspace.fs.readDirectory.bind(workspace.fs);
+      let siblingReads = 0;
+      const readDirSpy = jest.spyOn(workspace.fs, "readDirectory").mockImplementation((uri) => {
+        if (uri.path === siblingDir.path) {
+          siblingReads++;
+          // First read happens during findFiles; second happens during findOperation.
+          if (siblingReads >= 2) {
+            return Promise.reject(
+              Object.assign(new Error(`Cannot read ${uri.path}`), { code: errorCode }),
+            );
+          }
+        }
+        return originalReadDirectory(uri);
+      });
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await expect(
+          getApiResponse(
+            {
+              type: "getOperationInfo",
+              requestId: "lookup-historical",
+              payload: `${targetServiceId}-read-order`,
+            },
+            workspaceUri(CHAIN),
+          ),
+        ).resolves.toMatchObject({
+          id: "read-order",
+          specification: { summary: "Historical order" },
+        });
+      } finally {
+        readDirSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    },
+  );
 });

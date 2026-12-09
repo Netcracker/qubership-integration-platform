@@ -49,6 +49,7 @@ const SUPPORTED_EXTENSIONS = [
   ".xsd",
   ".graphql",
   ".graphqls",
+  ".gql",
   ".proto",
   ".zip",
 ];

@@ -187,7 +187,7 @@ export class VSCodeFileApi implements FileApi {
 
   async findAndBuildChainsRecursively<T>(
     folderUri: Uri,
-    chainBuilder: (chainContent: any) => T | undefined,
+    chainBuilder: (chainContent: any, fileUri?: Uri) => T | undefined,
     result: T[],
     onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void> {
@@ -207,7 +207,7 @@ export class VSCodeFileApi implements FileApi {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
         try {
           const chainYaml = await this.parseFile(fileUri);
-          const chain = chainBuilder(chainYaml);
+          const chain = chainBuilder(chainYaml, fileUri);
           if (chain) {
             result.push(chain);
           }

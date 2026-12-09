@@ -77,7 +77,7 @@ public class SpecificationImportService {
     private static final String IMPORT_SESSION_NOT_FOUND_MESSAGE = "Import session with specified id not found";
     private static final String SET_IMPORT_SESSION_STATUS_MESSAGE = "Unable to set import session status";
     private static final Pattern WSDL_EXTENSION_PATTERN = Pattern.compile("^.*\\.(WSDL)$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern GRAPHQL_EXTENSION_PATTERN = Pattern.compile(".*\\.(?:graphql|graphqls)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern GRAPHQL_EXTENSION_PATTERN = Pattern.compile(".*\\.(?:graphql|graphqls|gql)$", Pattern.CASE_INSENSITIVE);
 
     private final OperationParserService operationParserService;
     private final SpecificationGroupRepository specificationGroupRepository;
@@ -300,18 +300,28 @@ public class SpecificationImportService {
             Collection<MultipartFile> files
     ) {
         List<SpecificationSource> specificationSources = files.stream().map(file -> {
+            byte[] bytes;
             try {
-                byte[] bytes = file.getBytes();
-                String content = protocol == OperationProtocol.SOAP && XmlSourceEncoding.isXmlFile(file.getOriginalFilename())
-                        ? XmlSourceEncoding.fromBytes(bytes) : new String(bytes, StandardCharsets.UTF_8);
-                return SpecificationSource.builder()
-                        .name(file.getOriginalFilename())
-                        .isMainSource(isMainSpecificationSource(protocol, file, content))
-                        .source(content)
-                        .build();
+                bytes = file.getBytes();
             } catch (IOException exception) {
                 throw new SpecificationImportException(ExportImportConstants.INVALID_INPUT_FILE_ERROR_MESSAGE, exception);
             }
+            String content;
+            if (protocol == OperationProtocol.SOAP && XmlSourceEncoding.isXmlFile(file.getOriginalFilename())) {
+                try {
+                    content = XmlSourceEncoding.fromBytes(bytes);
+                } catch (IOException exception) {
+                    throw new SpecificationImportException(
+                            xmlEncodingErrorMessage(file.getOriginalFilename(), bytes), exception);
+                }
+            } else {
+                content = new String(bytes, StandardCharsets.UTF_8);
+            }
+            return SpecificationSource.builder()
+                    .name(file.getOriginalFilename())
+                    .isMainSource(isMainSpecificationSource(protocol, file, content))
+                    .source(content)
+                    .build();
         }).collect(Collectors.toList());
         List<SpecificationSource> mainSources = specificationSources.stream()
                 .filter(SpecificationSource::isMainSource)
@@ -332,6 +342,30 @@ public class SpecificationImportService {
             specificationSources.getFirst().setMainSource(true);
         }
         return specificationSources;
+    }
+
+    private static String xmlEncodingErrorMessage(String fileName, byte[] bytes) {
+        String name = fileName == null || fileName.isBlank() ? "XML source" : fileName;
+        String declared = extractDeclaredXmlEncoding(bytes);
+        String encoding = declared != null ? declared : StandardCharsets.UTF_8.name();
+        return "Cannot read '" + name + "' as " + encoding
+                + ". Save the file in its declared encoding and upload the archive again.";
+    }
+
+    private static String extractDeclaredXmlEncoding(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            return null;
+        }
+        int prefixLength = Math.min(bytes.length, 256);
+        String prefix = new String(bytes, 0, prefixLength, StandardCharsets.ISO_8859_1);
+        var matcher = org.apache.commons.io.input.XmlStreamReader.ENCODING_PATTERN.matcher(prefix);
+        if (matcher.find()) {
+            String value = matcher.group(1);
+            if (value != null && value.length() >= 2) {
+                return value.substring(1, value.length() - 1);
+            }
+        }
+        return null;
     }
 
     private static void selectOpenApiRoot(List<SpecificationSource> sources) {

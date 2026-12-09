@@ -166,6 +166,53 @@ describe("Test schemas over samples", () => {
     })).toBe(false);
   });
 
+  test("rejects blank specification filePath values", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const apiDoc = (filePath: string) => ({
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "openapi",
+        specifications: [{ filePath, isRoot: true }],
+        operations: [],
+      },
+    });
+
+    expect(ajv.validate(schema, apiDoc(""))).toBe(false);
+    expect(ajv.validate(schema, apiDoc("   "))).toBe(false);
+    expect(ajv.validate(schema, apiDoc("source-orders/openapi.yaml"))).toBe(true);
+  });
+
+  test("requires an explicit isRoot specification for multi-source AsyncAPI documents", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const asyncApiDoc = (specifications: Array<Record<string, unknown>>) => ({
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "asyncapi",
+        specificationVersion: "3.0.0",
+        specifications,
+        operations: [],
+      },
+    });
+
+    expect(ajv.validate(schema, asyncApiDoc([{ filePath: "orders.yaml" }]))).toBe(true);
+    expect(ajv.validate(schema, asyncApiDoc([
+      { filePath: "orders.yaml", isRoot: true },
+      { filePath: "schemas/order.yaml" },
+    ]))).toBe(true);
+    expect(ajv.validate(schema, asyncApiDoc([
+      { filePath: "orders.yaml" },
+      { filePath: "schemas/order.yaml" },
+    ]))).toBe(false);
+    expect(ajv.validate(schema, asyncApiDoc([
+      { filePath: "orders.yaml", isRoot: false },
+      { filePath: "schemas/order.yaml", isRoot: false },
+    ]))).toBe(false);
+  });
+
   test.each(
     getSamples().map((document) => {
       const content = parseYaml(document.content);

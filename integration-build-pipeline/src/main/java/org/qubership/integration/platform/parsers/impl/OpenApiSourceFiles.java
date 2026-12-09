@@ -488,7 +488,9 @@ final class OpenApiSourceFiles {
     }
 
     private static List<Reference> documentReferences(JsonNode document, boolean swagger) {
-        return references(document, swagger, NodeKind.OBJECT, null).stream().filter(ref -> !ref.isScopedFragment()).toList();
+        List<Reference> refs = new ArrayList<>();
+        findReferences(document, swagger, NodeKind.OBJECT, null, null, refs, null, null, false);
+        return refs.stream().filter(ref -> !ref.isScopedFragment()).toList();
     }
 
     private static List<Reference> operationReferences(
@@ -527,23 +529,37 @@ final class OpenApiSourceFiles {
             JsonNode node, boolean swagger, NodeKind kind, Set<String> methods, URI resourceBase,
             Map<URI, JsonPointer> resourceLocations, JsonPointer location) {
         List<Reference> refs = new ArrayList<>();
-        findReferences(node, swagger, kind, methods, resourceBase, refs, resourceLocations, location);
+        findReferences(node, swagger, kind, methods, resourceBase, refs, resourceLocations, location, true);
         return refs;
     }
 
     private static void findReferences(
             JsonNode node, boolean swagger, NodeKind kind, Set<String> methods, URI resourceBase,
-            List<Reference> refs, Map<URI, JsonPointer> resourceLocations, JsonPointer location) {
-        URI resource = !swagger && kind == NodeKind.SCHEMA
-                ? resolveSchemaBase(resourceBase, node) : resourceBase;
-        if (location != null && kind == NodeKind.SCHEMA && node.path("$id").isTextual()) {
+            List<Reference> refs, Map<URI, JsonPointer> resourceLocations, JsonPointer location,
+            boolean strictSchemaIds) {
+        URI resource = resourceBase;
+        boolean validSchemaId = false;
+        if (!swagger && kind == NodeKind.SCHEMA && node.path("$id").isTextual()) {
+            if (!strictSchemaIds) {
+                URI resolved = tryResolveSchemaBase(resourceBase, node);
+                if (resolved != null) {
+                    resource = resolved;
+                    validSchemaId = true;
+                }
+            } else {
+                resource = resolveSchemaBase(resourceBase, node);
+                validSchemaId = true;
+            }
+        }
+        if (location != null && validSchemaId) {
             resourceLocations.putIfAbsent(resource, location);
         }
         if (node.isArray()) {
             NodeKind itemKind = kind == NodeKind.NAMED_MAP ? NodeKind.OBJECT : kind;
             for (int i = 0; i < node.size(); i++) {
                 JsonPointer itemLocation = location == null ? null : location.appendIndex(i);
-                findReferences(node.get(i), swagger, itemKind, methods, resource, refs, resourceLocations, itemLocation);
+                findReferences(node.get(i), swagger, itemKind, methods, resource, refs, resourceLocations,
+                        itemLocation, strictSchemaIds);
             }
             return;
         }
@@ -567,7 +583,8 @@ final class OpenApiSourceFiles {
                 NodeKind child = kind.child(name);
                 URI childBase = child == NodeKind.SCHEMA || child == NodeKind.SCHEMA_MAP ? resource : null;
                 JsonPointer childLocation = location == null ? null : location.appendProperty(name);
-                findReferences(value, swagger, child, methods, childBase, refs, resourceLocations, childLocation);
+                findReferences(value, swagger, child, methods, childBase, refs, resourceLocations,
+                        childLocation, strictSchemaIds);
             }
         }
     }
@@ -581,7 +598,7 @@ final class OpenApiSourceFiles {
     private static Map<URI, JsonPointer> schemaResourceLocations(JsonNode document) {
         Map<URI, JsonPointer> locations = new HashMap<>();
         NodeKind rootKind = document.has("openapi") || document.has("swagger") ? NodeKind.OBJECT : NodeKind.SCHEMA;
-        findReferences(document, false, rootKind, null, null, null, locations, JsonPointer.empty());
+        findReferences(document, false, rootKind, null, null, null, locations, JsonPointer.empty(), false);
         return locations;
     }
 
@@ -764,10 +781,6 @@ final class OpenApiSourceFiles {
             DocumentReference next = pending.remove();
             Path path = next.document();
             Reference current = next.reference();
-            // Fragment references inside a JSON Schema resource use that resource's root.
-            if (current.isScopedFragment()) {
-                continue;
-            }
             String reference = current.value();
             URI originalUri = URI.create(reference);
             URI lookupBase = null;
@@ -775,7 +788,13 @@ final class OpenApiSourceFiles {
             if (openApi31 && current.kind() == NodeKind.SCHEMA) {
                 lookupBase = (current.resourceBase() == null
                         ? documentUri(path) : documentUri(path).resolve(current.resourceBase())).normalize();
-                resolvedUri = lookupBase.resolve(originalUri).normalize();
+                if (originalUri.getScheme() == null && originalUri.getRawAuthority() == null
+                        && (originalUri.getRawPath() == null || originalUri.getRawPath().isEmpty())
+                        && originalUri.getRawQuery() == null && originalUri.getRawFragment() != null) {
+                    resolvedUri = URI.create(withoutFragment(lookupBase) + "#" + originalUri.getRawFragment());
+                } else {
+                    resolvedUri = lookupBase.resolve(originalUri).normalize();
+                }
             }
             boolean example = current.kind() == NodeKind.EXAMPLE;
             boolean local = false;
@@ -784,18 +803,21 @@ final class OpenApiSourceFiles {
             String pointer = null;
             boolean resolvedByResourceIndex = false;
             boolean missingPhysical = false;
-            if (openApi31 && current.kind() == NodeKind.SCHEMA && !reference.startsWith("#")) {
+            if (openApi31 && current.kind() == NodeKind.SCHEMA
+                    && (!reference.startsWith("#") || current.isScopedFragment())) {
                 Map<URI, IndexedSchemaResource> embeddedResources = documentSchemaResources.computeIfAbsent(
                         path, key -> indexDocumentSchemaResources(key, documents.get(key)));
                 URI resourceId = withoutFragment(resolvedUri);
                 IndexedSchemaResource embedded = embeddedResources.get(resourceId);
-                if (!resourceId.equals(lookupBase) && embedded != null) {
+                if (embedded != null && (!embedded.pointer().matches()
+                        || current.isScopedFragment() || !resourceId.equals(lookupBase))) {
                     String resolvedPointer = resolveIndexedPointer(embedded, resolvedUri.getFragment());
                     if (resolvedPointer != null) {
                         IndexedSchemaResource enclosing = current.resourceBase() == null
                                 ? null : embeddedResources.get(lookupBase);
-                        String localRef = enclosing == null ? null : referenceWithinSchemaResource(
-                                enclosing.pointer(), JsonPointer.compile(resolvedPointer), null);
+                        String localRef = current.isScopedFragment() || enclosing == null ? null
+                                : referenceWithinSchemaResource(
+                                        enclosing.pointer(), JsonPointer.compile(resolvedPointer), null);
                         if (localRef != null) {
                             reachable.add(current.node());
                             if (!discoveringRoot) {
@@ -818,13 +840,13 @@ final class OpenApiSourceFiles {
                 if (current.resourceBase() != null) {
                     URI scoped = current.resourceBase().resolve(originalUri).normalize();
                     if (scoped.equals(current.resourceBase()) || withoutFragment(scoped).equals(current.resourceBase())) {
+                        reference = "#" + Objects.toString(scoped.getRawFragment(), "");
+                        uri = URI.create(reference);
                         if (!discoveringRoot) {
-                            current.node().put("$ref", "#" + Objects.toString(scoped.getRawFragment(), ""));
+                            current.node().put("$ref", reference);
                             rewrittenDocuments.add(path);
                         }
-                        continue;
-                    }
-                    if (!scoped.isAbsolute() && scoped.getAuthority() == null && !scoped.getPath().startsWith("/")) {
+                    } else if (!scoped.isAbsolute() && scoped.getAuthority() == null && !scoped.getPath().startsWith("/")) {
                         reference = scoped.toString();
                         uri = scoped;
                         if (!discoveringRoot) {
@@ -872,8 +894,8 @@ final class OpenApiSourceFiles {
                     continue;
                 }
                 if (target == null) {
-                    throw new SpecificationParserException("Reference '" + reference + "' in '" + path
-                            + "' must point to an uploaded source file");
+                    throw new SpecificationParserException("Reference '" + sanitizeReferenceForMessage(reference)
+                            + "' in '" + path + "' must point to an uploaded source file");
                 }
                 throw new SpecificationParserException("Missing OpenAPI source file '" + target + "' referenced by '" + path + "'");
             }
@@ -882,7 +904,15 @@ final class OpenApiSourceFiles {
                 JsonNode document = parsedCompanions.get(resolvedTarget);
                 if (document == null) {
                     String source = available.get(resolvedTarget);
-                    document = DeserializationUtils.deserializeIntoTree(source, resolvedTarget.toString());
+                    try {
+                        document = DeserializationUtils.deserializeIntoTree(source, resolvedTarget.toString());
+                    } catch (RuntimeException e) {
+                        if (example && !discoveringRoot) {
+                            unresolvedExamples.add(current.node());
+                            continue;
+                        }
+                        throw e;
+                    }
                 }
                 if (document == null || document.isNull()) {
                     if (example && !discoveringRoot) {
@@ -926,7 +956,8 @@ final class OpenApiSourceFiles {
                     continue;
                 }
                 if (!example) {
-                    throw new SpecificationParserException("Cannot resolve OpenAPI reference '" + reference + "' in '" + path + "'");
+                    throw new SpecificationParserException("Cannot resolve OpenAPI reference '"
+                            + sanitizeReferenceForMessage(reference) + "' in '" + path + "'");
                 }
                 unresolvedExamples.add(current.node());
                 continue;
@@ -1012,6 +1043,73 @@ final class OpenApiSourceFiles {
         }
         URI id = URI.create(schema.path("$id").asText());
         return withoutFragment((parent == null ? id : parent.resolve(id)).normalize());
+    }
+
+    private static URI tryResolveSchemaBase(URI parent, JsonNode schema) {
+        try {
+            return resolveSchemaBase(parent, schema);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    static String sanitizeReferenceForMessage(String reference) {
+        if (reference == null || reference.isEmpty()) {
+            return reference;
+        }
+        try {
+            URI uri = URI.create(reference);
+            if (uri.getRawUserInfo() == null && uri.getRawQuery() == null) {
+                return reference;
+            }
+            StringBuilder sanitized = new StringBuilder();
+            if (uri.getScheme() != null) {
+                sanitized.append(uri.getScheme()).append(':');
+            }
+            if (uri.getRawAuthority() != null) {
+                sanitized.append("//");
+                if (uri.getHost() != null) {
+                    sanitized.append(uri.getHost());
+                    if (uri.getPort() != -1) {
+                        sanitized.append(':').append(uri.getPort());
+                    }
+                } else {
+                    String authority = uri.getRawAuthority();
+                    int at = authority.lastIndexOf('@');
+                    sanitized.append(at >= 0 ? authority.substring(at + 1) : authority);
+                }
+            }
+            if (uri.getRawPath() != null) {
+                sanitized.append(uri.getRawPath());
+            }
+            if (uri.getRawFragment() != null) {
+                sanitized.append('#').append(uri.getRawFragment());
+            }
+            return sanitized.toString();
+        } catch (IllegalArgumentException e) {
+            int hash = reference.indexOf('#');
+            String beforeFragment = hash >= 0 ? reference.substring(0, hash) : reference;
+            String fragment = hash >= 0 ? reference.substring(hash) : "";
+            int query = beforeFragment.indexOf('?');
+            if (query >= 0) {
+                beforeFragment = beforeFragment.substring(0, query);
+            }
+            int schemeEnd = beforeFragment.indexOf("://");
+            if (schemeEnd >= 0) {
+                int authorityStart = schemeEnd + 3;
+                int pathStart = beforeFragment.indexOf('/', authorityStart);
+                String authority = pathStart >= 0
+                        ? beforeFragment.substring(authorityStart, pathStart)
+                        : beforeFragment.substring(authorityStart);
+                int at = authority.lastIndexOf('@');
+                if (at >= 0) {
+                    beforeFragment = beforeFragment.substring(0, authorityStart)
+                            + authority.substring(at + 1)
+                            + (pathStart >= 0 ? beforeFragment.substring(pathStart) : "");
+                }
+            }
+            return beforeFragment + fragment;
+        }
     }
 
     private static URI withoutFragment(URI uri) {
@@ -1102,7 +1200,7 @@ final class OpenApiSourceFiles {
             JsonPointer location, Map<URI, IndexedSchemaResource> indexed) {
         URI activeBase = base;
         Map<String, JsonPointer> activeAnchors = anchors;
-        if (kind == NodeKind.SCHEMA && node.isObject()) {
+        if ((kind == NodeKind.SCHEMA || kind == NodeKind.OBJECT) && node.isObject()) {
             if (node.path("$id").isTextual()) {
                 try {
                     URI resolved = withoutFragment(base.resolve(URI.create(node.path("$id").asText())).normalize());

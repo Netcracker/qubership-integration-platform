@@ -351,7 +351,17 @@ export class SpecificationProcessorService {
     if (specData.asyncapi) {
       const initialCandidateCount = candidates.length;
       if (specData.servers && typeof specData.servers === "object") {
-        Object.entries(specData.servers).forEach(
+        const eligibleKeys =
+          SpecificationTypeDetector.extractEligibleAsyncServerKeys(specData);
+        const serverEntries =
+          eligibleKeys.length > 0
+            ? eligibleKeys
+                .filter((key) =>
+                  Object.prototype.hasOwnProperty.call(specData.servers, key),
+                )
+                .map((key): [string, any] => [key, specData.servers[key]])
+            : Object.entries(specData.servers);
+        serverEntries.forEach(
           ([key, value]: [string, any]) => {
             const normalizedAddress = this.normalizeEnvironmentAddress(
               value?.url,
@@ -666,22 +676,29 @@ export class SpecificationProcessorService {
                 SpecificationTypeDetector.fileExtension(candidate.name),
               ) === ApiSpecificationType.GRAPHQL,
           );
-          let combined = content;
+          let graphqlData;
           if (graphqlFiles.length > 1) {
             const sorted = [...graphqlFiles].sort((a, b) =>
               normalizePath(a.name).localeCompare(normalizePath(b.name)),
             );
-            const parts = await Promise.all(
-              sorted.map(async (candidate) =>
-                candidate === file
-                  ? content
-                  : (await this.getFileContentWithCache(candidate, contentCache)) ?? "",
-              ),
+            const documents = await Promise.all(
+              sorted.map(async (candidate) => ({
+                path: normalizePath(candidate.name),
+                content:
+                  candidate === file
+                    ? content
+                    : (await this.getFileContentWithCache(candidate, contentCache)) ?? "",
+              })),
             );
-            combined = parts.join("\n\n");
+            graphqlData =
+              await GraphQLSpecificationParser.parseGraphQLDocuments(documents);
+          } else {
+            graphqlData =
+              await GraphQLSpecificationParser.parseGraphQLContent(
+                content,
+                normalizePath(file.name),
+              );
           }
-          const graphqlData =
-            await GraphQLSpecificationParser.parseGraphQLContent(combined);
           return GraphQLSpecificationParser.createOperationsFromGraphQL(
             graphqlData,
             specificationId,
@@ -746,8 +763,9 @@ export class SpecificationProcessorService {
     const entries = await Promise.all(
       files.map(async (file) => {
         const text = (await this.getFileContentWithCache(file, cache)) ?? "";
-        const { imports } = ProtoSpecificationParser.describeSource(text);
-        return { file, path: normalizePath(file.name), text, imports };
+        const path = normalizePath(file.name);
+        const { imports } = ProtoSpecificationParser.describeSource(text, path);
+        return { file, path, text, imports };
       }),
     );
 
@@ -801,7 +819,7 @@ export class SpecificationProcessorService {
     const rpcFiles: File[] = [];
     for (const file of files) {
       const text = await this.getFileContentWithCache(file, cache) ?? "";
-      const { imports, hasRpc } = ProtoSpecificationParser.describeSource(text);
+      const { imports, hasRpc } = ProtoSpecificationParser.describeSource(text, normalizePath(file.name));
       if (hasRpc) {
         rpcFiles.push(file);
       }

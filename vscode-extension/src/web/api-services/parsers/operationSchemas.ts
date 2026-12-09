@@ -115,6 +115,8 @@ export async function extractOperationSchemas(
     };
     const location = protocol === ApiSpecificationType.HTTP && typeof path === "string" && method
       ? { path, method: method.toLowerCase() } : undefined;
+    const strictWsdl = isApiFile(api) && protocol === ApiSpecificationType.SOAP;
+    const requireWsdlImports = strictWsdl && files.length > 1;
     const parsed = await processor.createOperationsFromFile(
       main,
       protocol,
@@ -123,6 +125,9 @@ export async function extractOperationSchemas(
       undefined,
       undefined,
       location,
+      requireWsdlImports,
+      undefined,
+      strictWsdl,
     );
     const candidates = parsed.filter(
       (candidate) => candidate.method?.toLowerCase() === method?.toLowerCase(),
@@ -210,9 +215,14 @@ export async function extractOperationSchemas(
       responseSchemas: match.responseSchemas ?? {},
     };
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.startsWith("Invalid GraphQL SDL in ")) {
+      throw new Error(
+        `Cannot extract schemas for operation ${operation.id}: ${message}`,
+      );
+    }
     throw new Error(
-      `Cannot extract schemas from "${root.path}" for operation ${operation.id}` +
-        `: ${error instanceof Error ? error.message : String(error)}`,
+      `Cannot extract schemas from "${root.path}" for operation ${operation.id}: ${message}`,
     );
   }
 }

@@ -2,17 +2,58 @@ import {
   DefinitionNode,
   DocumentNode,
   FieldDefinitionNode,
+  GraphQLError,
   Kind,
   ObjectTypeDefinitionNode,
+  Source,
   parse,
   print,
 } from "graphql";
 import { GraphQLData, GraphQLType } from "./parserTypes";
 
 export class GraphQLSpecificationParser {
-  static async parseGraphQLContent(content: string): Promise<GraphQLData> {
-    const document = parse(content);
+  static async parseGraphQLContent(
+    content: string,
+    path?: string,
+  ): Promise<GraphQLData> {
+    const document = this.parseGraphQLSource(content, path);
+    return this.buildGraphQLData(document);
+  }
 
+  static async parseGraphQLDocuments(
+    documents: Array<{ path: string; content: string }>,
+  ): Promise<GraphQLData> {
+    const parsedDocs = documents.map((doc) =>
+      this.parseGraphQLSource(doc.content, doc.path),
+    );
+    const combined: DocumentNode = {
+      kind: Kind.DOCUMENT,
+      definitions: parsedDocs.flatMap((doc) => doc.definitions),
+    };
+    return this.buildGraphQLData(combined);
+  }
+
+  private static parseGraphQLSource(
+    content: string,
+    path?: string,
+  ): DocumentNode {
+    try {
+      return path ? parse(new Source(content, path)) : parse(content);
+    } catch (error) {
+      if (path && error instanceof GraphQLError) {
+        const location = error.locations?.[0];
+        const position = location
+          ? ` at line ${location.line}, column ${location.column}`
+          : "";
+        throw new Error(
+          `Invalid GraphQL SDL in "${path}"${position}: ${error.message}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private static buildGraphQLData(document: DocumentNode): GraphQLData {
     const schema = this.extractSchemaSDL(document);
     const rootTypes = this.resolveRootTypes(document);
     const operations = this.collectOperations(document, rootTypes);
@@ -66,7 +107,7 @@ export class GraphQLSpecificationParser {
     const sorted = [...documents].sort((a, b) => a.path.localeCompare(b.path));
     const parsedDocs = sorted.map((doc) => ({
       path: doc.path,
-      document: parse(doc.content),
+      document: this.parseGraphQLSource(doc.content, doc.path),
     }));
 
     const combinedDoc: DocumentNode = {

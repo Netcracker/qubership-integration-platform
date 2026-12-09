@@ -53,6 +53,7 @@ import java.util.Set;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.NO_MAIN_SOURCE_ERROR_MESSAGE;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
@@ -108,6 +109,7 @@ public class ServiceSerializer {
         }
         Map<String, String> resources = new HashMap<>();
         Map<String, String> sourceOwners = new HashMap<>();
+        Map<String, String> legacyMetadataEntries = legacy ? collectLegacyMetadataEntries(system, selectedVersionIds) : Map.of();
         List<ObjectNode> groups = new ArrayList<>();
         List<ObjectNode> versions = new ArrayList<>();
         for (SpecificationGroup group : system.getSpecificationGroups()) {
@@ -118,7 +120,7 @@ public class ServiceSerializer {
             }
             groups.add(yamlMapper.valueToTree(specificationGroupDtoMapper.toExternalEntity(group)));
             for (SystemModel model : selected) {
-                versions.add(prepareVersion(model, legacy, resources, sourceOwners));
+                versions.add(prepareVersion(model, legacy, resources, sourceOwners, legacyMetadataEntries));
             }
         }
 
@@ -139,8 +141,30 @@ public class ServiceSerializer {
         return exported.getSpecificationGroups().getFirst().getSpecifications().getFirst();
     }
 
+    private static Map<String, String> collectLegacyMetadataEntries(
+            IntegrationSystem system, Set<String> selectedVersionIds
+    ) {
+        Map<String, String> entries = new HashMap<>();
+        entries.put(ServiceFileUtil.generateMainSystemFileExportName(system.getId(), true), "service metadata");
+        for (SpecificationGroup group : system.getSpecificationGroups()) {
+            List<SystemModel> selected = group.getSystemModels().stream()
+                    .filter(model -> selectedVersionIds == null || selectedVersionIds.contains(model.getId())).toList();
+            if (selectedVersionIds != null && selected.isEmpty()) {
+                continue;
+            }
+            entries.put(ServiceFileUtil.generateSpecificationGroupFileExportName(group.getId(), true),
+                    "API group metadata");
+            for (SystemModel model : selected) {
+                entries.put(ServiceFileUtil.generateSpecificationFileExportName(model.getId(), true),
+                        "API metadata");
+            }
+        }
+        return entries;
+    }
+
     private ObjectNode prepareVersion(
-            SystemModel model, boolean legacy, Map<String, String> resources, Map<String, String> sourceOwners) {
+            SystemModel model, boolean legacy, Map<String, String> resources, Map<String, String> sourceOwners,
+            Map<String, String> legacyMetadataEntries) {
         ObjectNode node = yamlMapper.valueToTree(systemModelDtoMapper.toExternalEntity(model));
         if (!legacy && model.isApi() && model.getSpecificationSources().isEmpty()) {
             throw formatFailure(model, "Missing API source files", RESTORE_SOURCE);
@@ -164,6 +188,12 @@ public class ServiceSerializer {
                 validateLegacySource(model, source);
             }
             String path = sourcePath(ExportImportUtils.getFullSpecificationFileName(source), legacy);
+            if (legacy && legacyMetadataEntries.containsKey(path)) {
+                throw formatFailure(model,
+                        "Legacy export would write both " + legacyMetadataEntries.get(path)
+                                + " and an API source to '" + path + "'",
+                        "Rename the source file or export in the current format.");
+            }
             String previous = resources.putIfAbsent(path, source.getSource());
             if (previous != null && !previous.equals(source.getSource())) {
                 throw formatFailure(model,
@@ -290,11 +320,7 @@ public class ServiceSerializer {
             }
         } catch (SpecificationImportException | SpecificationParserException e) {
             log.warn("Cannot read WSDL binding data for {}", sources.getFirst().getName(), e);
-            throw formatFailure(
-                    model,
-                    rootCauseMessage(e),
-                    "Restore that source or correct its reference in the WSDL, then retry the export.",
-                    e);
+            throw wsdlBindingFailure(model, sources, e);
         }
         Map<String, JsonNode> bindings = new HashMap<>();
         for (JsonNode operation : missing) {
@@ -369,6 +395,38 @@ public class ServiceSerializer {
                 SwaggerSpecificationParser.alignComponentReferences(operationObject.path(SPECIFICATION), extracted.specification());
             }
         }
+    }
+
+    private static ServiceFormatException wsdlBindingFailure(
+            SystemModel model, List<SpecificationSource> sources, Exception e
+    ) {
+        String cause = rootCauseMessage(e);
+        if (NO_MAIN_SOURCE_ERROR_MESSAGE.equals(cause)) {
+            return formatFailure(
+                    model,
+                    "No WSDL source is marked as the root",
+                    "Mark the root source or export in the legacy format.",
+                    e);
+        }
+        String missingPrefix = "Missing WSDL source ";
+        if (cause != null && cause.startsWith(missingPrefix)) {
+            String location = cause.substring(missingPrefix.length());
+            String rootName = sources.stream()
+                    .filter(SpecificationSource::isMainSource)
+                    .map(SpecificationSource::getName)
+                    .findFirst()
+                    .orElse("the WSDL");
+            return formatFailure(
+                    model,
+                    "Referenced WSDL source " + location + " is missing",
+                    "Restore the source or update its import in " + rootName + ".",
+                    e);
+        }
+        return formatFailure(
+                model,
+                cause,
+                "Fix the XML syntax in the WSDL source and retry the export.",
+                e);
     }
 
     private static ServiceFormatException formatFailure(SystemModel model, String reason, String action) {

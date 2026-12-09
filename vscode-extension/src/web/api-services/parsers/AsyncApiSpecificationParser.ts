@@ -175,6 +175,7 @@ export class AsyncApiSpecificationParser {
     const normalized = protocol.toLowerCase();
     return (
       normalized === "amqp" ||
+      normalized === "amqps" ||
       normalized === "rabbit" ||
       normalized === "rabbitmq"
     );

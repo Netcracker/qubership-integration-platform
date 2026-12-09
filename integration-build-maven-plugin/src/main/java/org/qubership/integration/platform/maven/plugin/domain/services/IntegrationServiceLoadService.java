@@ -65,7 +65,7 @@ public class IntegrationServiceLoadService {
             return paths
                 .filter(path -> !isInDirectory(path, outputDirectory))
                 .filter(Files::isRegularFile)
-                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(file.getFileName().toString()))
+                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(directory.toPath().relativize(file).toString()))
                 .map(Path::toFile)
                 .toList();
         }

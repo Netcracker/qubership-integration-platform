@@ -37,7 +37,9 @@ class IntegrationServiceLoadServiceTest {
         "service-payments.yaml",
         "service-payments.yml",
         "payments.service.yaml",
-        "payments.service.yml"})
+        "payments.service.yml",
+        "chain-payments.service.cip.yaml",
+        "specification-payments.service.cip.yaml"})
     void addsAServiceFileOfEitherNamingFormToTheCatalog(String fileName) throws IOException {
         serviceFile(sourceRoot, fileName, "system-1");
 
@@ -76,6 +78,9 @@ class IntegrationServiceLoadServiceTest {
         Files.writeString(sourceRoot.resolve("service-payments-v1.api.cip.yaml"), "");
         Files.writeString(sourceRoot.resolve("uuid-checkout.service.eu.api-group.cip.yaml"), "");
         Files.writeString(sourceRoot.resolve("specGroup-uuid-checkout.service.eu.yaml"), "");
+        Path resourcesDir = sourceRoot.resolve("services/orders/resources");
+        Files.createDirectories(resourcesDir);
+        Files.writeString(resourcesDir.resolve("orders.service.cip.yaml"), "");
 
         loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
 

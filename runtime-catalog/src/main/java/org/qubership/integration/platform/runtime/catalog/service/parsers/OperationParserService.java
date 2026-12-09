@@ -150,7 +150,7 @@ public class OperationParserService {
                 specificationSources.forEach(source -> source.setMainSource(rootSourceName.equals(source.getName())));
             }
             byte[] grpcLibrary = protocol == OperationProtocol.GRPC
-                    ? systemModelBaseService.compileGrpcLibrary(specificationSources) : null;
+                    ? systemModelBaseService.compileGrpcLibraryForUpload(specificationGroupId, specificationSources) : null;
 
             return transactionHandler.supplyInNewTransaction(() -> {
                 SpecificationGroup specificationGroup = specificationGroupRepository.findByIdForUpdate(specificationGroupId)

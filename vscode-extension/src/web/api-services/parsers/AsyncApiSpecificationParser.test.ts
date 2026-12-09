@@ -748,4 +748,46 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
     expect(ops[0].name).toBe("orders.exchange");
     expect(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(normalized)).toBe("rabbit:5672");
   });
+
+  it("parses AsyncAPI 3.0 operations using $ref-defined AMQP and amqps servers (F332, F333)", async () => {
+    const v3Spec = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        unusedKafka: { host: "kafka:9092", protocol: "kafka" },
+        brokerTls: { $ref: "#/components/servers/amqpTls" },
+        brokerPlain: { host: "rabbit:5672", protocol: "amqp" },
+      },
+      components: {
+        servers: {
+          amqpTls: { host: "rabbit-tls:5671", protocol: "amqps" },
+        },
+      },
+      channels: {
+        orders: {
+          address: "orders.created",
+          bindings: { amqp: { queue: { name: "orders.created" } } },
+          servers: [{ $ref: "#/servers/brokerTls" }, { $ref: "#/servers/brokerPlain" }],
+          messages: {
+            OrderCreated: { payload: { type: "object", properties: { id: { type: "string" } } } },
+          },
+        },
+      },
+      operations: {
+        publishOrder: {
+          action: "send",
+          channel: { $ref: "#/channels/orders" },
+        },
+      },
+    };
+    const normalized = await AsyncApiSpecificationParser.parseAsyncApiContent(
+      JSON.stringify(v3Spec),
+    );
+    const ops = AsyncApiSpecificationParser.createOperationsFromAsyncApi(normalized, "spec-1");
+    expect(ops).toHaveLength(1);
+    expect(ops[0].specification).toMatchObject({ queue: "orders.created" });
+    expect(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(normalized)).toBe(
+      "rabbit-tls:5671",
+    );
+  });
 });

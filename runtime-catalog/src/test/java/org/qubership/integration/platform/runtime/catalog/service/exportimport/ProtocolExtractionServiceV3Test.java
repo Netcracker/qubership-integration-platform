@@ -283,7 +283,7 @@ class ProtocolExtractionServiceV3Test {
     }
 
     @Test
-    void rejectsAsyncApiWithConflictingEligibleServerTransports() {
+    void selectsFirstServerForUnrestrictedMixedAsyncApiServers() {
         String yaml = """
                 asyncapi: 3.0.0
                 info:
@@ -308,11 +308,89 @@ class ProtocolExtractionServiceV3Test {
         MockMultipartFile file = new MockMultipartFile("spec", "mixed.yaml", null,
                 yaml.getBytes(StandardCharsets.UTF_8));
 
+        assertEquals(OperationProtocol.KAFKA, service.getOperationProtocol(List.of(file)));
+    }
+
+    @Test
+    void detectsAmqpForPlainAndTlsServersIndependentOfOrder() {
+        String tlsFirst = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  tls:
+                    host: amqps.example.test:5671
+                    protocol: amqps
+                  plain:
+                    host: amqp.example.test:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+        MockMultipartFile file = new MockMultipartFile("spec", "tls.yaml", null,
+                tlsFirst.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.AMQP, service.getOperationProtocol(List.of(file)));
+    }
+
+    @Test
+    void rejectsAsyncApiWithConflictingReplyChannelTransport() {
+        String yaml = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  amqpBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                  kafkaBroker:
+                    host: kafka:9092
+                    protocol: kafka
+                channels:
+                  req:
+                    address: orders.req
+                    servers:
+                      - $ref: '#/servers/amqpBroker'
+                  rep:
+                    address: orders.rep
+                    servers:
+                      - $ref: '#/servers/kafkaBroker'
+                operations:
+                  requestOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/req'
+                    reply:
+                      channel:
+                        $ref: '#/channels/rep'
+                """;
+        MockMultipartFile file = new MockMultipartFile("spec", "reply.yaml", null,
+                yaml.getBytes(StandardCharsets.UTF_8));
+
         SpecificationImportException error = assertThrows(
                 SpecificationImportException.class,
                 () -> service.getOperationProtocol(List.of(file)));
-        assertTrue(error.getMessage().contains("kafka"));
         assertTrue(error.getMessage().contains("amqp"));
+        assertTrue(error.getMessage().contains("kafka"));
+    }
+
+    @Test
+    void detectsGraphqlForLowercaseAndUppercaseGqlFiles() {
+        MockMultipartFile lower = new MockMultipartFile(
+                "spec", "orders.gql", null, "type Query { find: String }".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile upper = new MockMultipartFile(
+                "spec", "orders.GQL", null, "type Query { find: String }".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.GRAPHQL, service.getOperationProtocol(List.of(lower)));
+        assertEquals(OperationProtocol.GRAPHQL, service.getOperationProtocol(List.of(upper)));
     }
 
     private byte[] readResourceBytes(String path) throws IOException {

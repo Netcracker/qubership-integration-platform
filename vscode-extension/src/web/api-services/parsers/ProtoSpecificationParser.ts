@@ -34,12 +34,27 @@ export class ProtoSpecificationParser {
     );
   }
 
-  static describeSource(content: string): { imports: string[]; hasRpc: boolean } {
-    const parsed = protobuf.parse(content, { keepCase: true });
-    return {
-      imports: [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])],
-      hasRpc: this.collectServices(parsed.root).some((service) => service.methodsArray.length > 0),
-    };
+  static describeSource(
+    content: string,
+    filename?: string,
+  ): { imports: string[]; hasRpc: boolean } {
+    try {
+      const parsed = protobuf.parse(content, { keepCase: true });
+      return {
+        imports: [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])],
+        hasRpc: this.collectServices(parsed.root).some((service) => service.methodsArray.length > 0),
+      };
+    } catch (error) {
+      throw this.formatParseError(error, filename);
+    }
+  }
+
+  private static formatParseError(error: unknown, filename?: string): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!filename || message.includes(filename)) {
+      return error instanceof Error ? error : new Error(message);
+    }
+    return new Error(`Invalid Protobuf in "${filename}": ${message}`);
   }
 
   static async parseProtoContent(
@@ -96,7 +111,7 @@ export class ProtoSpecificationParser {
 
     for (const [filename, text] of documents) {
       const fileRoot = new protobuf.Root();
-      const { parsed, owner } = this.parseFile(text, fileRoot);
+      const { parsed, owner } = this.parseFile(text, fileRoot, filename);
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
       const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
       for (const imported of imports) {
@@ -164,11 +179,20 @@ export class ProtoSpecificationParser {
     return paths;
   }
 
-  private static parseFile(text: string, root: protobuf.Root): { parsed: protobuf.IParserResult; owner: ProtoFilePackage } {
-    const parsed = protobuf.parse(normalizeJavaPackageEscapes(text), root, {
-      keepCase: true,
-      alternateCommentMode: true,
-    });
+  private static parseFile(
+    text: string,
+    root: protobuf.Root,
+    filename?: string,
+  ): { parsed: protobuf.IParserResult; owner: ProtoFilePackage } {
+    let parsed: protobuf.IParserResult;
+    try {
+      parsed = protobuf.parse(normalizeJavaPackageEscapes(text), root, {
+        keepCase: true,
+        alternateCommentMode: true,
+      });
+    } catch (error) {
+      throw this.formatParseError(error, filename);
+    }
     const packageName = parsed.package ?? "";
     return { parsed, owner: { packageName, javaPackage: this.readJavaPackage(root, packageName) } };
   }

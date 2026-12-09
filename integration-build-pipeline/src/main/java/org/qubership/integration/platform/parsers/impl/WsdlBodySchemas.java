@@ -454,10 +454,10 @@ final class WsdlBodySchemas {
                     }
                     case "pattern" -> schema.put("pattern", value);
                     case "minLength", "maxLength" -> numericFacet(schema, facet.getLocalName(), value);
-                    case "minInclusive" -> numericFacet(schema, "minimum", value);
-                    case "maxInclusive" -> numericFacet(schema, "maximum", value);
-                    case "minExclusive" -> numericFacet(schema, "exclusiveMinimum", value);
-                    case "maxExclusive" -> numericFacet(schema, "exclusiveMaximum", value);
+                    case "minInclusive" -> numericBoundFacet(schema, enumerationType, "minimum", value);
+                    case "maxInclusive" -> numericBoundFacet(schema, enumerationType, "maximum", value);
+                    case "minExclusive" -> numericBoundFacet(schema, enumerationType, "exclusiveMinimum", value);
+                    case "maxExclusive" -> numericBoundFacet(schema, enumerationType, "exclusiveMaximum", value);
                     default -> { }
                 }
             });
@@ -506,11 +506,21 @@ final class WsdlBodySchemas {
         };
     }
 
+    private static void numericBoundFacet(ObjectNode schema, String schemaType, String field, String value) {
+        if (!"integer".equals(schemaType) && !"number".equals(schemaType)) {
+            return;
+        }
+        numericFacet(schema, field, value);
+    }
+
     private static void numericFacet(ObjectNode schema, String field, String value) {
+        if (value == null) {
+            return;
+        }
         try {
             schema.put(field, new BigDecimal(value.trim()));
         } catch (NumberFormatException ignored) {
-            schema.putNull(field);
+            // Omit non-numeric or non-finite values instead of emitting invalid null bounds.
         }
     }
 

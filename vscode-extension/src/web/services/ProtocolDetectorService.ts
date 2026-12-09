@@ -96,7 +96,11 @@ export class ProtocolDetectorService {
       return ApiSpecificationType.SOAP;
     } else if (extension === ".xml") {
       return ApiSpecificationType.SOAP;
-    } else if (extension === ".graphql" || extension === ".graphqls") {
+    } else if (
+      extension === ".graphql" ||
+      extension === ".graphqls" ||
+      extension === ".gql"
+    ) {
       return ApiSpecificationType.GRAPHQL;
     } else if (extension === ".proto") {
       return ApiSpecificationType.GRPC;
@@ -270,7 +274,7 @@ export class ProtocolDetectorService {
     const extensionMap: Record<ApiSpecificationType, string[]> = {
       [ApiSpecificationType.HTTP]: [".json", ".yaml", ".yml"],
       [ApiSpecificationType.SOAP]: [".wsdl", ".xsd"],
-      [ApiSpecificationType.GRAPHQL]: [".graphql", ".graphqls", ".json"],
+      [ApiSpecificationType.GRAPHQL]: [".graphql", ".graphqls", ".gql", ".json"],
       [ApiSpecificationType.GRPC]: [".proto"],
       [ApiSpecificationType.ASYNC]: [".json", ".yaml", ".yml"],
       [ApiSpecificationType.KAFKA]: [".json", ".yaml", ".yml"],

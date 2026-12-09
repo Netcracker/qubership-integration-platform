@@ -3,6 +3,7 @@ import { WsdlDocumentRegistry } from "./soap/WsdlDocumentRegistry";
 import type { WsdlBoundOperation, WsdlParseResult } from "./soap/WsdlTypes";
 import { WsdlLoader, type WsdlResource } from "./soap/WsdlLoader";
 import { SoapSchemaGenerator } from "./soap/SoapSchemaGenerator";
+import { resolveElementXmlBase, resolveWorkspaceRelativePath } from "./soap/xmlBase";
 
 const wsdlParser = new WsdlParser();
 
@@ -78,7 +79,8 @@ export class SoapSpecificationParser {
           continue;
         }
         const location = element.getAttribute("location");
-        const dependency = location ? resolve(location, uri) : null;
+        const baseUri = location ? resolveElementXmlBase(element, uri) : null;
+        const dependency = location && baseUri !== null ? resolve(location, baseUri) : null;
         if (dependency && dependency.uri !== uri) {
           paths.push(dependency.uri);
           referenced.add(dependency.uri);
@@ -201,22 +203,7 @@ export class SoapSpecificationParser {
   }
 
   private static resolveRelativePath(baseUri: string, importUri: string): string | null {
-    const baseDirectory = this.getDirectory(baseUri);
-    const segments = baseDirectory ? baseDirectory.split("/") : [];
-    for (const segment of importUri.replace(/\\/g, "/").split("/")) {
-      if (!segment || segment === ".") {
-        continue;
-      }
-      if (segment === "..") {
-        if (segments.length === 0) {
-          return null;
-        }
-        segments.pop();
-      } else {
-        segments.push(segment);
-      }
-    }
-    return segments.join("/");
+    return resolveWorkspaceRelativePath(baseUri, importUri);
   }
 
   private static getDirectory(uri: string): string {

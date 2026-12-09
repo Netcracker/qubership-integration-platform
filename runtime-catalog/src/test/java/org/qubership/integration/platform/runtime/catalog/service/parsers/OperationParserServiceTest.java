@@ -364,14 +364,14 @@ class OperationParserServiceTest {
                 message Order { string id = 1; }
                 service Orders { rpc Read (Order) returns (Order); }
                 """));
-        when(systemModelBaseService.compileGrpcLibrary(sources)).thenReturn(library);
+        when(systemModelBaseService.compileGrpcLibraryForUpload(GROUP_ID, sources)).thenReturn(library);
         OperationParserService service = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
 
         SystemModel result = service.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC,
                 Set.of(), messages::add).get();
 
         var order = inOrder(systemModelBaseService, specificationGroupRepository, entityManager);
-        order.verify(systemModelBaseService).compileGrpcLibrary(sources);
+        order.verify(systemModelBaseService).compileGrpcLibraryForUpload(GROUP_ID, sources);
         order.verify(specificationGroupRepository).findByIdForUpdate(GROUP_ID);
         order.verify(systemModelBaseService).attachCompiledLibrary(result, library);
         order.verify(entityManager).persist(result);

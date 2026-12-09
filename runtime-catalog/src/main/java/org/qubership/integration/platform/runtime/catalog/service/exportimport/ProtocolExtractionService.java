@@ -52,9 +52,10 @@ public class ProtocolExtractionService {
     private static final String JSON_EXTENSION = "json";
     private static final String GRAPHQL_EXTENSION = "graphql";
     private static final String GRAPHQLS_EXTENSION = "graphqls";
+    private static final String GQL_EXTENSION = "gql";
     private static final Set<String> SUPPORTED_API_EXTENSIONS = Set.of(
             YAML_EXTENSION, YML_EXTENSION, JSON_EXTENSION, WSDL_EXTENSION, XSD_EXTENSION,
-            PROTOBUF_EXTENSION, GRAPHQL_EXTENSION, GRAPHQLS_EXTENSION);
+            PROTOBUF_EXTENSION, GRAPHQL_EXTENSION, GRAPHQLS_EXTENSION, GQL_EXTENSION);
     private static final String SWAGGER = "swagger";
     private static final String OPENAPI = "openapi";
     private static final String ASYNCAPI = "asyncapi";
@@ -155,7 +156,9 @@ public class ProtocolExtractionService {
         if (WSDL_EXTENSION.equalsIgnoreCase(fileExtension) || XSD_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.SOAP;
         }
-        if (GRAPHQL_EXTENSION.equalsIgnoreCase(fileExtension) || GRAPHQLS_EXTENSION.equalsIgnoreCase(fileExtension)) {
+        if (GRAPHQL_EXTENSION.equalsIgnoreCase(fileExtension)
+                || GRAPHQLS_EXTENSION.equalsIgnoreCase(fileExtension)
+                || GQL_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.GRAPHQL;
         }
         if (PROTOBUF_EXTENSION.equalsIgnoreCase(fileExtension)) {

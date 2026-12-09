@@ -1,7 +1,5 @@
 package org.qubership.integration.platform.io.readers.system;
 
-import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
-
 import java.util.List;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.*;
@@ -27,25 +25,39 @@ public final class ServiceFileUtil {
     private ServiceFileUtil() {}
 
     public static boolean isIntegrationSystemFile(String fileName) {
-        if (!fileName.endsWith(".yaml") && !fileName.endsWith(".yml")) {
+        String normalized = fileName.replace('\\', '/');
+        int lastSlash = normalized.lastIndexOf('/');
+        if (lastSlash >= 0) {
+            String dirPath = "/" + normalized.substring(0, lastSlash) + "/";
+            if (dirPath.contains("/resources/")) {
+                return false;
+            }
+            normalized = normalized.substring(lastSlash + 1);
+        }
+        if (!normalized.endsWith(".yaml") && !normalized.endsWith(".yml")) {
             return false;
         }
-        for (String prefix : NON_SERVICE_DOCUMENT_PREFIXES) {
-            if (fileName.startsWith(prefix)) {
-                return false;
-            }
+        if (hasDocumentKind(normalized, SERVICE_YAML_NAME_POSTFIX)) {
+            return true;
         }
         for (String kind : NON_SERVICE_DOCUMENT_KINDS) {
-            if (hasDocumentKind(fileName, kind)) {
+            if (hasDocumentKind(normalized, kind)) {
                 return false;
             }
         }
-        return hasDocumentKind(fileName, SERVICE_YAML_NAME_POSTFIX)
-                || fileName.startsWith(SERVICE_YAML_NAME_PREFIX);
+        for (String prefix : NON_SERVICE_DOCUMENT_PREFIXES) {
+            if (normalized.startsWith(prefix)) {
+                return false;
+            }
+        }
+        return normalized.startsWith(SERVICE_YAML_NAME_PREFIX);
     }
 
     private static boolean hasDocumentKind(String fileName, String kind) {
-        return ServiceDocument.fileKindStart(fileName, kind) >= 0
+        return fileName.endsWith(kind + EXPORT_FILE_APP_NAME + ".yaml")
+                || fileName.endsWith(kind + EXPORT_FILE_APP_NAME + ".yml")
+                || fileName.endsWith(kind + "qip.yaml")
+                || fileName.endsWith(kind + "qip.yml")
                 || fileName.endsWith(kind + "yaml")
                 || fileName.endsWith(kind + "yml");
     }

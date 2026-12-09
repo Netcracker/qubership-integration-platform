@@ -790,9 +790,13 @@ export class CipSpecificationGenerator {
     const formParams = operation.parameters.filter(
       (p: any) => p.in === "formData",
     );
-    const nonBodyParams = operation.parameters.filter(
-      (p: any) => p.in !== "body" && p.in !== "formData",
-    );
+    const nonBodyParams = operation.parameters
+      .filter((p: any) => p.in !== "body" && p.in !== "formData")
+      .map((param: any) => {
+        const cloned = JSON.parse(JSON.stringify(param));
+        this.convertRefsInSchema(cloned);
+        return cloned;
+      });
 
     if (bodyParams.length > 0) {
       this.convertBodyParameters(bodyParams, openApiOperation);

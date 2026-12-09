@@ -107,7 +107,7 @@ export class AsyncApiV3Normalizer {
         "x-protocol": v3.info?.["x-protocol"],
       },
       components: v3.components ?? {},
-      servers: this.normalizeServers(v3.servers),
+      servers: this.normalizeServers(v3.servers, v3),
       channels,
     };
   }
@@ -290,13 +290,18 @@ export class AsyncApiV3Normalizer {
   }
 
   private static normalizeServers(
-    v3Servers?: Record<string, AsyncApiV3Server>,
+    v3Servers: Record<string, AsyncApiV3Server> | undefined,
+    root: AsyncApiV3Data,
   ): AsyncApiData["servers"] {
     if (!v3Servers) {
       return {};
     }
     const servers: AsyncApiData["servers"] = {};
-    for (const [key, v3Server] of Object.entries(v3Servers)) {
+    for (const [key, rawServer] of Object.entries(v3Servers)) {
+      const v3Server = this.resolveServer(rawServer, root);
+      if (!v3Server) {
+        continue;
+      }
       servers[key] = {
         url: `${v3Server.host ?? ""}${v3Server.pathname ?? ""}`,
         protocol: v3Server.protocol ?? "",
@@ -306,6 +311,41 @@ export class AsyncApiV3Normalizer {
       };
     }
     return servers;
+  }
+
+  private static resolveServer(
+    server: AsyncApiV3Server | undefined,
+    root: AsyncApiV3Data,
+  ): AsyncApiV3Server | undefined {
+    const visited = new Set<string>();
+    let current: any = server;
+    while (isObject(current) && typeof current.$ref === "string") {
+      const ref: string = current.$ref;
+      if (!ref.startsWith("#/") || visited.has(ref)) {
+        return undefined;
+      }
+      visited.add(ref);
+      const segments = ref
+        .slice(2)
+        .split("/")
+        .map((segment) => {
+          try {
+            return decodeURIComponent(segment).replace(/~1/g, "/").replace(/~0/g, "~");
+          } catch {
+            return segment.replace(/~1/g, "/").replace(/~0/g, "~");
+          }
+        });
+      let node: any = root;
+      for (const segment of segments) {
+        if (isObject(node) && Object.prototype.hasOwnProperty.call(node, segment)) {
+          node = node[segment];
+        } else {
+          return undefined;
+        }
+      }
+      current = node;
+    }
+    return isObject(current) ? (current as AsyncApiV3Server) : undefined;
   }
 
   private static validateAction(operationKey: string, action?: string): void {

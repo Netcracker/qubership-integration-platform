@@ -385,6 +385,19 @@ public final class V103ServiceFileMigration {
                         "Cannot determine a unique WSDL binding for operation " + operation.path(ID).asText());
             }
         }
+        if ("asyncapi".equals(type)) {
+            String serviceProtocol = documents.service().path(CONTENT).path("protocol")
+                    .asText(documents.service().path("protocol").textValue());
+            try {
+                validateAsyncApi(id, serviceProtocol, operations, sources);
+            } catch (ApiOwnershipException | SpecificationParserException e) {
+                String message = e.getMessage();
+                if (message != null && message.endsWith(".")) {
+                    message = message.substring(0, message.length() - 1);
+                }
+                throw formatException(documents, group, id, message);
+            }
+        }
     }
 
     private static ServiceFormatException formatException(ServiceDocuments documents, ObjectNode group, String versionId, String reason) {

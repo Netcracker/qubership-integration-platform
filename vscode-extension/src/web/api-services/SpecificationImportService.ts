@@ -1,4 +1,4 @@
-import { Uri } from "vscode";
+import { Uri, workspace } from "vscode";
 import * as yaml from "yaml";
 import { SpecificationTypeDetector, type SourceProtocol } from "../services/SpecificationTypeDetector";
 import {
@@ -27,7 +27,7 @@ import { SoapSpecificationParser } from "./parsers/SoapSpecificationParser";
 import { LabelUtils } from "./LabelUtils";
 import type { API, SpecificationResource } from "@netcracker/qip-schemas";
 import { toTypedApiOperation, type WritableOperation } from "./typedApiOperation";
-import { resourceUri } from "../response/file/serviceFiles";
+import { isFileNotFound, resourceUri } from "../response/file/serviceFiles";
 import { withServiceChange } from "../response/file/writeYamlChanges";
 import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
 import { CIP_DOCUMENT_SCHEMA_URLS } from "../services/cipSchemas";
@@ -456,11 +456,18 @@ export class SpecificationImportService {
         files: [first, ...rest] satisfies [File, ...File[]],
       };
     });
+    const reservedSourceDirs = new Set<string>();
     for (const { api, files, sourceFile, specificationType, specificationVersion, operations } of versions) {
       const fileUri = Uri.joinPath(baseFolder, `${api.id}${FILE_EXTENSIONS.api}`);
+      const sourceDir = await this.allocateSourceDirectory(
+        fileUri,
+        `source-${api.id}`,
+        files.map((file) => normalizePath(file.name)),
+        reservedSourceDirs,
+      );
       const prepareResource = (file: File): { bytes: Uint8Array; entry: SpecificationResource } => {
         const { bytes, hash } = documents.get(file)!;
-        const filePath = `source-${api.id}/${normalizePath(file.name)}`;
+        const filePath = `${sourceDir}/${normalizePath(file.name)}`;
         const entry = {
           id: crypto.randomUUID(),
           name: file.name,
@@ -497,6 +504,57 @@ export class SpecificationImportService {
         aliasDuplicateObjects: false,
       })));
       created.push(fileUri);
+    }
+  }
+
+  private async allocateSourceDirectory(
+    fileUri: Uri,
+    baseName: string,
+    relativePaths: string[],
+    reservedDirs: Set<string>,
+  ): Promise<string> {
+    let candidate = baseName;
+    let suffix = 2;
+    while (await this.isSourceDirectoryOccupied(fileUri, candidate, relativePaths, reservedDirs)) {
+      candidate = `${baseName}-${suffix}`;
+      suffix++;
+    }
+    reservedDirs.add(candidate);
+    return candidate;
+  }
+
+  private async isSourceDirectoryOccupied(
+    fileUri: Uri,
+    directoryName: string,
+    relativePaths: string[],
+    reservedDirs: Set<string>,
+  ): Promise<boolean> {
+    if (reservedDirs.has(directoryName)) {
+      return true;
+    }
+    if (await this.pathExists(resourceUri(fileUri, directoryName))) {
+      return true;
+    }
+    for (const relativePath of relativePaths) {
+      if (await this.pathExists(resourceUri(fileUri, `${directoryName}/${relativePath}`))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async pathExists(uri: Uri): Promise<boolean> {
+    if (!workspace?.fs?.stat) {
+      return false;
+    }
+    try {
+      await workspace.fs.stat(uri);
+      return true;
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        return false;
+      }
+      throw error;
     }
   }
 

@@ -198,6 +198,10 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
             WSDLParserContext wsdlParserContext = new WSDLParserContext();
             wsdlParserContext.setInput(new ByteArrayInputStream(mainSource.getSource().getBytes(StandardCharsets.UTF_8)));
+            String baseDir = parentDirectory(mainSource.getName());
+            if (!baseDir.isEmpty()) {
+                wsdlParserContext.setBaseDir(baseDir);
+            }
 
             Definitions definitions = parser.parse(wsdlParserContext);
             List<WsdlEndpoint> endpoints = collectSOAEndpoints(definitions);
@@ -350,16 +354,44 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 } else if (input instanceof String s) {
                     location = s;
                 }
-                return Optional.ofNullable(location)
+                String resolvedLocation = location == null ? null : resolveRelativeLocation(location, baseDir);
+                return Optional.ofNullable(resolvedLocation)
                         .<Object>flatMap(l -> resolveLocation(l, sources))
                         .orElseGet(() -> {
                             if (storedSourcesOnly) {
-                                throw missingWsdlSource(Objects.toString(input));
+                                throw missingWsdlSource(resolvedLocation != null ? resolvedLocation : Objects.toString(input));
                             }
                             return super.resolve(input, baseDir);
                         });
             }
         };
+    }
+
+    private static String parentDirectory(String name) {
+        if (name == null) {
+            return "";
+        }
+        String normalized = name.replace('\\', '/');
+        int slash = normalized.lastIndexOf('/');
+        return slash < 0 ? "" : normalized.substring(0, slash + 1);
+    }
+
+    private static String resolveRelativeLocation(String location, Object baseDir) {
+        String normalizedLocation = location.replace('\\', '/');
+        if (normalizedLocation.contains("://") || normalizedLocation.startsWith("/")) {
+            return normalizedLocation;
+        }
+        String base = baseDir == null ? "" : baseDir.toString().replace('\\', '/');
+        while (base.startsWith("/")) {
+            base = base.substring(1);
+        }
+        if (base.isEmpty() || ".".equals(base) || "./".equals(base)) {
+            return Path.of(normalizedLocation).normalize().toString().replace('\\', '/');
+        }
+        if (!base.endsWith("/")) {
+            base = base + "/";
+        }
+        return Path.of(base + normalizedLocation).normalize().toString().replace('\\', '/');
     }
 
     private static List<SpecificationSource> orderedSources(Collection<SpecificationSource> sources) {
@@ -370,9 +402,10 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
     private static Optional<SpecificationSource> resolveSource(String location, Collection<SpecificationSource> sources) {
         String path = location.replace('\\', '/');
+        boolean absoluteOrUri = path.startsWith("/") || path.contains("://") || path.startsWith("file:");
         return sources.stream().filter(source -> {
             String name = source.getName().replace('\\', '/');
-            return path.equals(name) || path.endsWith("/" + name);
+            return path.equals(name) || (absoluteOrUri && path.endsWith("/" + name));
         }).findFirst();
     }
 

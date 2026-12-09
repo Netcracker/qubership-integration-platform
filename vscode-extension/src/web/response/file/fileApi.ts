@@ -25,7 +25,7 @@ export interface FileApi {
 
   findAndBuildChainsRecursively<T>(
     folderUri: Uri,
-    chainBuilder: (chainContent: any) => T | undefined,
+    chainBuilder: (chainContent: any, fileUri?: Uri) => T | undefined,
     result: T[],
     onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void>;

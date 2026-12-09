@@ -456,7 +456,11 @@ export async function getOperationInfo(
     }
   }
 
-  async function findOperation(file: Uri, historicalOnly = false): Promise<OperationInfo | undefined> {
+  async function findOperation(
+    file: Uri,
+    historicalOnly = false,
+    ignoreEnumerationErrors = false,
+  ): Promise<OperationInfo | undefined> {
     let serviceId: string | undefined;
     let serviceIdResolved = false;
     const resolveServiceId = async (): Promise<string | undefined> => {
@@ -468,7 +472,22 @@ export async function getOperationInfo(
       }
       return serviceId;
     };
-    for await (const api of serviceOperationFiles(file)) {
+    const iterator = serviceOperationFiles(file)[Symbol.asyncIterator]();
+    while (true) {
+      let next: IteratorResult<ServiceFile>;
+      try {
+        next = await iterator.next();
+      } catch (error) {
+        if (ignoreEnumerationErrors) {
+          console.warn(`Skipping unreadable service directory ${file.path}:`, error);
+          return undefined;
+        }
+        throw error;
+      }
+      if (next.done) {
+        break;
+      }
+      const api = next.value;
       const typed = isApiFile(api);
       if (typed && historicalOnly) {
         continue;
@@ -522,7 +541,7 @@ export async function getOperationInfo(
       .catch(() => undefined);
     if (hintedService && !visited.has(hintedService.toString())) {
       visited.add(hintedService.toString());
-      const match = await findOperation(hintedService);
+      const match = await findOperation(hintedService, false, true);
       if (match) {
         return match;
       }
@@ -533,7 +552,7 @@ export async function getOperationInfo(
       continue;
     }
     visited.add(service.toString());
-    const match = await findOperation(service);
+    const match = await findOperation(service, false, true);
     if (match) {
       return match;
     }
@@ -668,14 +687,38 @@ interface ChainUsageIndex {
   forOperation(versionId: string, operationId: string): BaseEntity[];
 }
 
-async function scanWorkspaceChains(strict: boolean): Promise<any[]> {
+interface ScannedChain {
+  document: any;
+  uri?: Uri;
+  root?: Uri;
+}
+
+function formatChainLocation(uri?: Uri, root?: Uri): string | undefined {
+  if (!uri) {
+    return undefined;
+  }
+  if (root) {
+    const rootPrefix = root.path.endsWith("/") ? root.path : `${root.path}/`;
+    if (uri.path.startsWith(rootPrefix)) {
+      return uri.path.slice(rootPrefix.length);
+    }
+  }
+  return uri.path;
+}
+
+async function scanWorkspaceChains(strict: boolean): Promise<ScannedChain[]> {
   const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
-  const chains: any[] = [];
+  const chains: ScannedChain[] = [];
   const onError = strict ? undefined : (uri: Uri, error: unknown) => {
     console.warn(`Skipping unreadable chain ${uri.path}:`, error);
   };
   for (const root of roots) {
-    await fileApi.findAndBuildChainsRecursively(root, (chain: any) => chain, chains, onError);
+    await fileApi.findAndBuildChainsRecursively(
+      root,
+      (document: any, uri?: Uri) => ({ document, uri, root }),
+      chains,
+      onError,
+    );
   }
   return chains;
 }
@@ -690,21 +733,32 @@ function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: 
 }
 
 function indexChainReferences(
-  chain: any,
+  entry: ScannedChain,
   serviceId: string | undefined,
   byGroup: Map<string, BaseEntity[]>,
   byVersion: Map<string, BaseEntity[]>,
   byOperation: Map<string, BaseEntity[]>,
 ): void {
+  const isWrapped = entry !== null && typeof entry === "object" && "document" in entry;
+  const chain = isWrapped ? entry.document : entry;
+  const location = isWrapped ? formatChainLocation(entry.uri, entry.root) : undefined;
   if (!chain || typeof chain !== "object") {
-    throw new Error("Chain document must be an object");
+    throw new Error(
+      location
+        ? `Chain file "${location}" must contain a YAML object. Fix the file and retry.`
+        : "Chain document must be an object",
+    );
   }
   const elements = chain.content?.elements;
   if (elements === undefined) {
     return;
   }
   if (!Array.isArray(elements)) {
-    throw new Error(`Chain "${chain.id ?? ""}" has non-array elements`);
+    throw new Error(
+      location
+        ? `Chain file "${location}" has an elements field that is not a list. Fix the field and retry.`
+        : `Chain "${chain.id ?? ""}" has non-array elements`,
+    );
   }
   const groupIds = new Set<string>();
   const versionIds = new Set<string>();
@@ -726,7 +780,11 @@ function indexChainReferences(
       const children = element?.children;
       if (children !== undefined) {
         if (!Array.isArray(children)) {
-          throw new Error(`Chain "${chain.id ?? ""}" has non-array element children`);
+          throw new Error(
+            location
+              ? `Chain file "${location}" has an element whose children field is not a list. Fix the field and retry.`
+              : `Chain "${chain.id ?? ""}" has non-array element children`,
+          );
         }
         visit(children);
       }
@@ -780,35 +838,48 @@ export async function findChainsReferencingApi(
   const operations = new Set(operationIds);
   const chains = await scanWorkspaceChains(true);
   const result: BaseEntity[] = [];
-  for (const chain of chains) {
+  for (const entry of chains) {
+    const chain = entry.document;
+    const location = formatChainLocation(entry.uri, entry.root);
     if (!chain || typeof chain !== "object") {
-      throw new Error("Chain document must be an object");
+      throw new Error(
+        location
+          ? `Chain file "${location}" must contain a YAML object. Fix the file and retry.`
+          : "Chain document must be an object",
+      );
     }
     const elements = chain.content?.elements;
     if (elements === undefined) {
       continue;
     }
     if (!Array.isArray(elements)) {
-      throw new Error(`Chain "${chain.id ?? ""}" has non-array elements`);
+      throw new Error(
+        location
+          ? `Chain file "${location}" has an elements field that is not a list. Fix the field and retry.`
+          : `Chain "${chain.id ?? ""}" has non-array elements`,
+      );
     }
+    const matches = (element: any): boolean => {
+      const props = element?.properties;
+      const children = element?.children;
+      if (children !== undefined && !Array.isArray(children)) {
+        throw new Error(
+          location
+            ? `Chain file "${location}" has an element whose children field is not a list. Fix the field and retry.`
+            : "Chain element has non-array children",
+        );
+      }
+      return Boolean(
+        props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
+        (includeService && props.integrationSystemId === serviceId || groups.has(props.integrationSpecificationGroupId) ||
+          versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
+      ) || Boolean(children?.some(matches));
+    };
     if (elements.some(matches)) {
       result.push({ id: chain.id, name: chain.name, description: chain.content.description });
     }
   }
   return result;
-
-  function matches(element: any): boolean {
-    const props = element?.properties;
-    const children = element?.children;
-    if (children !== undefined && !Array.isArray(children)) {
-      throw new Error("Chain element has non-array children");
-    }
-    return Boolean(
-      props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
-      (includeService && props.integrationSystemId === serviceId || groups.has(props.integrationSpecificationGroupId) ||
-        versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
-    ) || Boolean(children?.some(matches));
-  }
 }
 
 export async function getServices(

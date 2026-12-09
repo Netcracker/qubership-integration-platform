@@ -112,4 +112,11 @@ service RootService {
       collectSpy.mockRestore();
     }
   });
+
+  it("reports filename and line number when describeSource encounters a syntax error (F360)", () => {
+    const invalid = `syntax = "proto3";\nmessage Event {\n  string id = ;\n}`;
+    expect(() => ProtoSpecificationParser.describeSource(invalid, "events.proto")).toThrow(
+      /events\.proto.*line 3/i,
+    );
+  });
 });

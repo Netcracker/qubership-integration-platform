@@ -48,6 +48,30 @@ allOf:
       properties:
         content:
           type: object
+          required: [specificationType, specifications]
+          properties:
+            specificationType:
+              const: asyncapi
+            specifications:
+              type: array
+              minItems: 2
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            specifications:
+              type: array
+              contains:
+                type: object
+                required: [isRoot]
+                properties:
+                  isRoot:
+                    const: true
+  - if:
+      properties:
+        content:
+          type: object
           required: [specificationType]
           properties:
             specificationType:
@@ -215,6 +239,7 @@ definitions:
     properties:
       filePath:
         type: string
+        pattern: "\\S"
         subtype: resourceReference
         title: File Path
         description: >

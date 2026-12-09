@@ -29,6 +29,8 @@ class ServiceFileUtilTest {
         "service-petstore.yaml",
         "service-petstore.yml",
         "service-payments.service.cip.yaml",
+        "chain-payments.service.cip.yaml",
+        "specification-payments.service.cip.yaml",
         "1acc68e3-fa98-4b67-95a5-60e3e26ba744.service.qip.yaml",
         "1acc68e3-fa98-4b67-95a5-60e3e26ba744.service.qip.yml",
         "payments.service.yaml",
@@ -51,7 +53,10 @@ class ServiceFileUtilTest {
         "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu.specification-group.cip.yaml",
         "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.specification.cip.yaml",
         "specGroup-1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu.yaml",
-        "specification-1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.yaml"
+        "specification-1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.yaml",
+        "foo.service.bar.api-group.cip.yaml",
+        "resources/orders.service.cip.yaml",
+        "services/orders/resources/orders.service.cip.yaml"
     })
     void rejectsNonServiceDocumentsWhoseIdsMatchServicePatterns(String fileName) {
         assertFalse(ServiceFileUtil.isIntegrationSystemFile(fileName));

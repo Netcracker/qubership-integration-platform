@@ -443,7 +443,7 @@ public class IntegrationSystemReader {
         boolean api = ServiceDocument.hasSchema(document, ServiceDocument.API);
         List<ImportSpecificationSource> sources = api
                 ? V103ServiceFileMigration.readApi(document, serviceProtocol,
-                        path -> resources.computeIfAbsent(path, key -> readSpecificationSource(key, key, archiveDirectory)))
+                        path -> resources.computeIfAbsent(path, key -> readApiResourceSource(key, archiveDirectory)))
                 : List.of();
         JsonNode content = document.path(CONTENT);
         if (api && "graphql".equals(content.path(SPECIFICATION_TYPE).textValue())) {
@@ -542,6 +542,23 @@ public class IntegrationSystemReader {
         if (!Files.exists(sourcePath) && !fileName.startsWith(RESOURCES_FOLDER_PREFIX)) {
             sourcePath = directory.resolve(RESOURCES_FOLDER_PREFIX + fileName).normalize();
         }
+        return readSourceFile(sourcePath, fileName, sourceName);
+    }
+
+    private String readApiResourceSource(String fileName, File archiveDirectory) {
+        String normalized = fileName.replace('\\', '/');
+        String resourceRelative = normalized.startsWith(RESOURCES_FOLDER_PREFIX)
+                ? normalized.substring(RESOURCES_FOLDER_PREFIX.length())
+                : normalized;
+        Path resourcesDir = archiveDirectory.toPath().toAbsolutePath().normalize().resolve("resources").normalize();
+        Path sourcePath = resourcesDir.resolve(resourceRelative).normalize();
+        if (!sourcePath.startsWith(resourcesDir)) {
+            throw new IllegalArgumentException("Specification source is outside the service resources directory: " + fileName);
+        }
+        return readSourceFile(sourcePath, fileName, fileName);
+    }
+
+    private String readSourceFile(Path sourcePath, String fileName, String sourceName) {
         if (!Files.exists(sourcePath)) {
             log.warn("Specification source file not found: {}", fileName);
             return null;

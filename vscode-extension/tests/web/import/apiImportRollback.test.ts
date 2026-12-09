@@ -156,3 +156,79 @@ it("distinguishes rollback failure guidance for a newly created group vs an exis
     deleteSpy.mockRestore();
   }
 });
+
+it("allocates an unoccupied source directory and preserves existing files on success and rollback (F324)", async () => {
+  resetImportWorkspace("review-resource-collision");
+  const serviceDir = "services/orders";
+  const servicePath = `${serviceDir}/orders.service.cip.yaml`;
+  const groupPath = `${serviceDir}/orders-Orders.api-group.cip.yaml`;
+  const v1ApiPath = `${serviceDir}/orders-Orders-1.0.0.api.cip.yaml`;
+  const occupiedSourcePath = `${serviceDir}/resources/source-orders-Orders-2.0.0/openapi.yaml`;
+  const originalSource = `openapi: "3.0.3"\ninfo: { title: Orders, version: "1.0.0" }\npaths:\n  /orders:\n    get: { operationId: listV1, responses: { "200": { description: OK } } }\n`;
+
+  const seedExport = () =>
+    seedWorkspace({
+      [servicePath]: "id: orders\nname: Orders\ncontent: { integrationSystemType: EXTERNAL, protocol: HTTP }\n",
+      [groupPath]: "id: orders-Orders\nname: Orders\ncontent: { parentId: orders, apis: [orders-Orders-1.0.0] }\n",
+      [v1ApiPath]: `id: orders-Orders-1.0.0
+name: 1.0.0
+content:
+  version: "1.0.0"
+  specificationType: openapi
+  specifications:
+    - id: src-1
+      name: openapi.yaml
+      filePath: source-orders-Orders-2.0.0/openapi.yaml
+      isRoot: true
+  operations:
+    - id: op-1
+      type: http
+      method: GET
+      path: /orders
+`,
+      [occupiedSourcePath]: originalSource,
+    });
+
+  const v2Spec = `openapi: "3.0.3"\ninfo: { title: Orders, version: "2.0.0" }\npaths:\n  /orders:\n    get: { operationId: listV2, responses: { "200": { description: OK } } }\n`;
+  const uri = workspaceUri(servicePath);
+
+  // 1. Successful import allocates an unoccupied directory and leaves existing bytes intact.
+  seedExport();
+  const successResult = await postImportGroup(uri, {
+    systemId: "orders",
+    name: "Orders",
+    files: [serializedFile("openapi.yaml", v2Spec)],
+  });
+  expect(successResult.errorMessage).toBeUndefined();
+  const treeAfterSuccess = workspaceTree();
+  expect(treeAfterSuccess[occupiedSourcePath]).toBe(originalSource);
+  expect(treeAfterSuccess[`${serviceDir}/resources/source-orders-Orders-2.0.0-2/openapi.yaml`]).toBe(v2Spec);
+  expect(treeAfterSuccess[`${serviceDir}/orders-Orders-2.0.0.api.cip.yaml`]).toContain(
+    "source-orders-Orders-2.0.0-2/openapi.yaml",
+  );
+
+  // 2. Failed API document write rolls back only newly created files and preserves the existing source.
+  resetImportWorkspace("review-resource-collision-rollback");
+  seedExport();
+  const originalWrite = workspace.fs.writeFile.bind(workspace.fs);
+  const writeSpy = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (file, bytes) => {
+    if (file.path.endsWith("orders-Orders-2.0.0.api.cip.yaml")) {
+      throw new Error("Simulated API write failure");
+    }
+    await originalWrite(file, bytes);
+  });
+  try {
+    const failedResult = await postImportGroup(uri, {
+      systemId: "orders",
+      name: "Orders",
+      files: [serializedFile("openapi.yaml", v2Spec)],
+    });
+    expect(failedResult.errorMessage).toContain("Simulated API write failure");
+    const treeAfterRollback = workspaceTree();
+    expect(treeAfterRollback[occupiedSourcePath]).toBe(originalSource);
+    expect(treeAfterRollback[`${serviceDir}/resources/source-orders-Orders-2.0.0-2/openapi.yaml`]).toBeUndefined();
+    expect(treeAfterRollback[v1ApiPath]).toBeDefined();
+  } finally {
+    writeSpy.mockRestore();
+  }
+});

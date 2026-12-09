@@ -265,4 +265,62 @@ describe("SpecificationProcessorService", () => {
       parseSpy.mockRestore();
     }
   });
+
+  it("derives AsyncAPI environment candidates only from eligible operation servers (F334)", () => {
+    const service = new SpecificationProcessorService();
+    const specData = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        unusedKafka: { url: "kafka.example.test:9092", protocol: "kafka" },
+        activeAmqp: { url: "amqp.example.test:5672", protocol: "amqp" },
+      },
+      channels: {
+        "orders.created": {
+          servers: ["activeAmqp"],
+          publish: { operationId: "publishOrder" },
+        },
+      },
+    };
+    const candidates = service.extractEnvironmentCandidates(specData);
+    expect(candidates).toEqual([
+      { name: "activeAmqp", address: "amqp.example.test:5672", protocol: "AMQP" },
+    ]);
+  });
+
+  it("includes failing filename and line number on Protobuf syntax errors in multi-file uploads (F360)", async () => {
+    const service = new SpecificationProcessorService();
+    const group: any = { id: "g1", name: "Orders", specifications: [] };
+    const validService = new File(
+      [
+        `syntax = "proto3";\npackage orders;\nimport "events.proto";\nservice Orders { rpc Send (Event) returns (Event); }`,
+      ],
+      "orders.proto",
+    );
+    const brokenCompanion = new File(
+      [`syntax = "proto3";\npackage orders;\nmessage Event {\n  string id = ;\n}`],
+      "events.proto",
+    );
+    await expect(
+      service.processSpecificationFilesWithSources(
+        group,
+        [validService, brokenCompanion],
+        "sys1",
+        undefined,
+        undefined,
+        { archiveUpload: true },
+      ),
+    ).rejects.toThrow(/events\.proto.*line 4|line 4.*events\.proto/i);
+
+    await expect(
+      service.processSpecificationFilesWithSources(
+        group,
+        [validService, brokenCompanion],
+        "sys1",
+        undefined,
+        undefined,
+        { archiveUpload: false },
+      ),
+    ).rejects.toThrow(/events\.proto.*line 4|line 4.*events\.proto/i);
+  });
 });
