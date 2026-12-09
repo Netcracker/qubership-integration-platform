@@ -26,11 +26,19 @@ echo "OK: enable without public URL fails"
 ENABLE_RENDERED="$(mktemp)"
 TAG_OUTPUT="$(mktemp)"
 trap 'rm -f "$RENDERED" "$ENABLE_RENDERED" "$TAG_OUTPUT"' EXIT
-REF_NAME=main VERSION=1.2.3 GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
-if ! grep -Fxq 'list=1.2.3,latest' "$TAG_OUTPUT"; then
-    echo "Expected main release tags 1.2.3,latest, got $(cat "$TAG_OUTPUT")" >&2
-    exit 1
-fi
+assert_image_tags() {
+    local branch="$1" version="$2" expected="$3" actual
+    : > "$TAG_OUTPUT"
+    REF_NAME="$branch" VERSION="$version" GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
+    actual="$(cat "$TAG_OUTPUT")"
+    if [[ "$actual" != "list=$expected" ]]; then
+        echo "Expected $branch to produce list=$expected, got $actual" >&2
+        exit 1
+    fi
+}
+assert_image_tags main 1.2.3 '1.2.3,latest'
+assert_image_tags release/0.5 0.5.7 '0.5.7,release-0.5'
+
 helm template qip-dev "$CHART" \
     --set global.qip.ai.a2aEnabled=true \
     --set global.qip.ai.a2aPublicBaseUrl=https://ai.example.com \
