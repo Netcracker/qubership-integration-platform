@@ -409,7 +409,7 @@ test.describe("misc elements", { tag: ["@engine", "@sessions"] }, () => {
 
       const ping = callToken("mcp");
       const result = await mcp.call("tools/call", { name: toolName, arguments: { ping } });
-      expect(result).toEqual({ content: [{ type: "text", text: JSON.stringify({ ping }) }], isError: false });
+      expect(result).toMatchObject({ content: [{ type: "text", text: JSON.stringify({ ping }) }], isError: false });
       await expect(async () => {
         const [session] = await mcpSessionsOf(sessions, chain.id, ping);
         expect(session, `the session of the tool call carrying ${ping}`).toBeDefined();

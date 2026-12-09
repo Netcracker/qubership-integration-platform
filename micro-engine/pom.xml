@@ -36,7 +36,6 @@
     <!-- Quarkus-related dependencies -->
     <camel-k-runtime.version>3.15.3</camel-k-runtime.version>
     <quarkiverse.loggingjson.version>3.5.0</quarkiverse.loggingjson.version>
-    <quarkus-mcp-server.version>2.0.4</quarkus-mcp-server.version>
 
     <!-- Non-Quarkus dependencies -->
     <atlasmap.version>2.5.2</atlasmap.version>
@@ -79,13 +78,6 @@
         <groupId>${quarkus.platform.group-id}</groupId>
         <artifactId>quarkus-camel-bom</artifactId>
         <version>${quarkus.platform.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>io.quarkiverse.mcp</groupId>
-        <artifactId>quarkus-mcp-server-bom</artifactId>
-        <version>${quarkus-mcp-server.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
