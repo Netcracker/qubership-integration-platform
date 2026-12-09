@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** Schema-derived element type facts from {@code qip-schemas/element-index.json}. */
@@ -48,6 +49,14 @@ public class ChainElementCatalog {
     return entry != null && entry.deprecated();
   }
 
+  /** The display name the product shows for a type, when the index carries one. */
+  public Optional<String> title(String type) {
+    ElementEntry entry = type == null ? null : elementsByType.get(type.trim());
+    return entry == null || entry.title() == null || entry.title().isBlank()
+        ? Optional.empty()
+        : Optional.of(entry.title().trim());
+  }
+
   public Set<String> allTypes() {
     return elementsByType.keySet();
   }
@@ -68,6 +77,7 @@ public class ChainElementCatalog {
     return elementsByType.values().stream()
         .filter(entry -> !entry.deprecated())
         .map(ElementEntry::type)
+        .sorted()
         .toList();
   }
 

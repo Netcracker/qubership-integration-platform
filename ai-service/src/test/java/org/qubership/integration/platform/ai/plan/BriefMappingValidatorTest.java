@@ -308,7 +308,7 @@ class BriefMappingValidatorTest {
   }
 
   @Test
-  void groovyExpressionDoesNotBlockWhenMapper2IsOff() {
+  void groovyExpressionDoesNotBlock() {
     Optional<MappingIntent> intent =
         BriefMappingValidator.validateBoundary(
             "map-init",
@@ -439,7 +439,7 @@ class BriefMappingValidatorTest {
   }
 
   @Test
-  void freeFormExpressionOnAKnownTargetIsNotUnsupportedWhileMapper2IsOff() {
+  void freeFormExpressionOnAKnownTargetIsNotUnsupported() {
     MappingContract target =
         MappingContract.of(new MappingContract.Field("$.fullName", "string", true));
     MappingContractEvaluation evaluated =
@@ -462,9 +462,6 @@ class BriefMappingValidatorTest {
     assertFalse(evaluated.blocked());
     assertTrue(
         evaluated.findings().stream()
-            .noneMatch(finding -> finding.code() == MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION));
-    assertTrue(
-        evaluated.findings().stream()
             .noneMatch(finding -> finding.code() == MappingFindingCode.MAPPING_UNKNOWN_TARGET));
     assertTrue(
         evaluated.findings().stream()
@@ -472,7 +469,7 @@ class BriefMappingValidatorTest {
   }
 
   @Test
-  void mapper2PreferenceKeepsOffHopSourceAndFreeFormExpressionAccepted() {
+  void mapper2PreferenceRejectsAnOffHopSourceAndKeepsFreeFormExpressionAccepted() {
     MappingContractEvaluation offHop =
         BriefMappingValidator.evaluateBoundary(
             "response-result",
@@ -502,15 +499,11 @@ class BriefMappingValidatorTest {
             SOURCE,
             MappingContract.of(new MappingContract.Field("$.fullName", "string", true)),
             "MAPPER_2");
-    assertFalse(offHop.blocked());
+    assertTrue(offHop.blocked(), offHop.findings().toString());
     assertTrue(
         offHop.findings().stream()
-            .noneMatch(finding -> finding.code() == MappingFindingCode.MAPPING_INVALID_SOURCE));
+            .anyMatch(finding -> finding.code() == MappingFindingCode.MAPPING_INVALID_SOURCE));
     assertFalse(expression.blocked());
-    assertTrue(
-        expression.findings().stream()
-            .noneMatch(
-                finding -> finding.code() == MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION));
   }
 
   @Test

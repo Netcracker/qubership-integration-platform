@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanEdge;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanNode;
@@ -26,7 +27,13 @@ public final class MappingStructurePhase {
       throw new IllegalArgumentException("graph is required");
     }
     List<MappingIntent> intents = brief == null ? List.of() : brief.mappingIntents();
-    ChainPlanGraph reconciled = reconcileMappings(graph, intents);
+    Set<String> hookBound = HookMappingBindings.boundMappingIntentIds(brief);
+    ChainPlanGraph reconciled =
+        reconcileMappings(
+            graph,
+            intents.stream()
+                .filter(intent -> intent == null || !hookBound.contains(intent.mappingIntentId()))
+                .toList());
     return CopyRetentionStructurePhase.placeApproved(reconciled, brief, (ref, port) -> ref);
   }
 

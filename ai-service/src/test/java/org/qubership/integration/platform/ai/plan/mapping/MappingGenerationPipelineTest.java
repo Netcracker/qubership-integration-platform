@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockito.Mockito;
 import org.qubership.integration.platform.ai.catalog.binding.ResolvedServiceCallBinding;
 import org.qubership.integration.platform.ai.compiler.CompilerSkillContextBuilder;
@@ -93,12 +92,7 @@ class MappingGenerationPipelineTest {
             """);
   }
 
-  static boolean mapper2Enabled() {
-    return MappingMechanismSelector.mapper2Enabled();
-  }
-
   @Test
-  @EnabledIf("mapper2Enabled")
   void identityMapper2FakeCapturePassesValidator() {
     persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
     persistSide("call-1", MappingPort.REQUEST, orderSchema);
@@ -125,6 +119,102 @@ class MappingGenerationPipelineTest {
 
     new MappingCaptureValidator().validateMapper2(envelope, intent, captured);
     assertTrue(skillCalled.get());
+  }
+
+  @Test
+  void hookMappingFreezesAnEnvelopeForTheServiceCallGenerator() throws Exception {
+    persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
+    persistSide("call-1", MappingPort.REQUEST, orderSchema);
+    MappingIntent intent = identityOrderId();
+    RequirementBrief brief = hookBrief(intent, "fact-hook");
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+            revisionWith(intent),
+            List.of(binding()),
+            completeTaskContext(completeTaskGraph(), brief));
+
+    assertFalse(prepared.blocked(), prepared.blockedMessage());
+    assertFalse(prepared.mappingGenerationContext().isBlank());
+    assertEquals(1, prepared.envelopeRefs().size());
+    assertTrue(prepared.context().consumedArtifacts().contains(prepared.envelopeRefs().getFirst()));
+  }
+
+  @Test
+  void hookMappingStaysOutOfTheOtherGenerators() throws Exception {
+    persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
+    persistSide("call-1", MappingPort.REQUEST, orderSchema);
+    MappingIntent intent = identityOrderId();
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            TRANSFORMATION_SKILL,
+            revisionWith(intent),
+            List.of(binding()),
+            completeTaskContext(completeTaskGraph(), hookBrief(intent, "fact-hook")));
+
+    assertFalse(prepared.blocked(), prepared.blockedMessage());
+    assertTrue(prepared.envelopeRefs().isEmpty());
+    assertTrue(prepared.mappingGenerationContext().isBlank());
+  }
+
+  @Test
+  void hookMappingBlocksOnAnUnknownTargetLikeAStandaloneMapper() throws Exception {
+    persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
+    persistSide(
+        "call-1",
+        MappingPort.REQUEST,
+        MAPPER.readTree(
+            """
+            {
+              "type": "object",
+              "properties": { "invoiceId": { "type": "string" } }
+            }
+            """));
+    MappingIntent intent =
+        new MappingIntent(
+            "map-init",
+            "trigger-http",
+            MappingPort.OUTPUT,
+            "node-call",
+            MappingPort.REQUEST,
+            List.of(
+                new MappingIntentRule(
+                    "$.orderId", "$.notARealTargetField", null, MappingRuleStatus.PROPOSED)));
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+            revisionWith(intent),
+            List.of(binding()),
+            completeTaskContext(completeTaskGraph(), hookBrief(intent, "fact-hook")));
+
+    assertTrue(prepared.blocked(), prepared.blockedMessage());
+    assertEquals("MAPPING_UNKNOWN_TARGET", prepared.findings().getFirst().code());
+    assertEquals(List.of(), artifacts.history(COMPILATION_ID, Kind.MAPPING_ENVELOPE));
+  }
+
+  @Test
+  void hookMappingBlocksOnAnOpenSchema() throws Exception {
+    persistSide("trigger-http", MappingPort.OUTPUT, MAPPER.readTree("{\"type\": \"object\"}"));
+    persistSide("call-1", MappingPort.REQUEST, MAPPER.readTree("{\"type\": \"object\"}"));
+    MappingIntent intent = identityOrderId();
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+            revisionWith(intent),
+            List.of(binding()),
+            completeTaskContext(completeTaskGraph(), hookBrief(intent, "fact-hook")));
+
+    assertTrue(prepared.blocked(), prepared.blockedMessage());
+    assertEquals("MAPPING_UNRESOLVED_SOURCE", prepared.findings().getFirst().code());
+    assertEquals(List.of(), artifacts.history(COMPILATION_ID, Kind.MAPPING_ENVELOPE));
   }
 
   @Test
@@ -172,7 +262,7 @@ class MappingGenerationPipelineTest {
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
             COMPILATION_ID,
-            SCRIPT_SKILL,
+            TRANSFORMATION_SKILL,
             revisionWith(intent),
             List.of(binding()),
             sampleContext(List.of(), List.of(intent)));
@@ -286,7 +376,7 @@ class MappingGenerationPipelineTest {
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
             COMPILATION_ID,
-            SCRIPT_SKILL,
+            TRANSFORMATION_SKILL,
             revisionWith(intent),
             List.of(binding()),
             sampleContext(List.of(pinnedSourceRef()), List.of(intent)));
@@ -409,7 +499,7 @@ class MappingGenerationPipelineTest {
   }
 
   @Test
-  void legacyOffHopProcessIdCannotReachTheScriptGenerator() throws Exception {
+  void unconfirmedOffHopProcessIdCannotBeGenerated() throws Exception {
     JsonNode salesforceResponse =
         MAPPER.readTree(
             """
@@ -446,7 +536,7 @@ class MappingGenerationPipelineTest {
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
             COMPILATION_ID,
-            SCRIPT_SKILL,
+            TRANSFORMATION_SKILL,
             chainedScriptRevision(List.of(intent)),
             List.of(
                 binding("node-call-a", "call-a", "op-a"),
@@ -534,7 +624,7 @@ class MappingGenerationPipelineTest {
   }
 
   @Test
-  void typedCopyShellRemainsRequiredUntilItsBodyIsFilled() {
+  void typedCopyShellIsRoutedToTheTransformationGenerator() {
     var intent = identityOrderId();
     var graph = new ChainPlanGraph("1.0", new ChainSection("id", "Orders"), List.of(
         new ChainPlanNode("typed-copy", "script", "Copy", null, 1,
@@ -542,10 +632,21 @@ class MappingGenerationPipelineTest {
     var brief = new RequirementBrief("Typed copy", List.of(), List.of(), List.of(), List.of(), "summary")
         .withMappingIntents(List.of(intent));
     var context = completeTaskContext(graph, brief);
-    assertEquals(List.of("typed-copy"), pipeline.requiredBlankScriptNodeIds(
+    persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
+    persistSide("call-1", MappingPort.REQUEST, orderSchema);
+
+    var script =
+        pipeline.prepare(COMPILATION_ID, SCRIPT_SKILL, revisionWith(intent), List.of(binding()), context);
+    var mapper =
+        pipeline.prepare(
+            COMPILATION_ID, TRANSFORMATION_SKILL, revisionWith(intent), List.of(binding()), context);
+
+    assertFalse(script.blocked(), script.blockedMessage());
+    assertTrue(script.mappingGenerationContext().isBlank());
+    assertEquals(List.of(), pipeline.requiredBlankScriptNodeIds(
         SCRIPT_SKILL, revisionWith(intent), graph, context));
-    assertEquals(List.of(), pipeline.requiredBlankScriptNodeIds(SCRIPT_SKILL, revisionWith(intent),
-        graph.withNodeProperty("typed-copy", "script", "return 1"), context));
+    assertFalse(mapper.blocked(), mapper.blockedMessage());
+    assertFalse(mapper.mappingGenerationContext().isBlank());
   }
 
   @Test
@@ -869,6 +970,40 @@ class MappingGenerationPipelineTest {
         graph,
         GraphPatchOwnershipPolicy.denyAll(),
         "");
+  }
+
+  private static RequirementBrief hookBrief(MappingIntent intent, String factId) {
+    return new RequirementBrief("Orders", List.of(), List.of(), List.of(), List.of(), "summary")
+        .withMappingIntents(List.of(intent))
+        .withFacts(
+            List.of(
+                new RequirementFact(
+                    factId,
+                    RequirementFactPolarity.POSITIVE,
+                    RequirementFactKind.BEHAVIOR,
+                    null,
+                    "Map the hop inside the service call.",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    List.of("node-call"),
+                    null,
+                    new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
+                        "hook-" + factId,
+                        "mapper-2",
+                        org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.AFTER_HOOK,
+                        "node-call",
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        List.of(),
+                        null,
+                        intent.mappingIntentId()))));
   }
 
   private static CompilerSkillContextBuilder contextBuilder() {

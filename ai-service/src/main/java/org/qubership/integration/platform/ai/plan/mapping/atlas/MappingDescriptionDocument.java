@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -72,10 +74,20 @@ public record MappingDescriptionDocument(
     @JsonSubTypes.Type(value = BooleanType.class, name = "boolean"),
     @JsonSubTypes.Type(value = ArrayType.class, name = "array"),
     @JsonSubTypes.Type(value = ObjectType.class, name = "object"),
-    @JsonSubTypes.Type(value = ReferenceType.class, name = "reference")
+    @JsonSubTypes.Type(value = ReferenceType.class, name = "reference"),
+    @JsonSubTypes.Type(value = CompoundType.class, name = "allOf"),
+    @JsonSubTypes.Type(value = CompoundType.class, name = "anyOf"),
+    @JsonSubTypes.Type(value = CompoundType.class, name = "oneOf")
   })
   public sealed interface DataType
-      permits NullType, StringType, NumberType, BooleanType, ArrayType, ObjectType, ReferenceType {
+      permits NullType,
+          StringType,
+          NumberType,
+          BooleanType,
+          ArrayType,
+          ObjectType,
+          ReferenceType,
+          CompoundType {
 
     String name();
   }
@@ -173,6 +185,21 @@ public record MappingDescriptionDocument(
     }
   }
 
+  /** {@code allOf}, {@code anyOf} and {@code oneOf}: the mapper keeps every alternative. */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record CompoundType(
+      String name,
+      List<DataType> types,
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<TypeDefinition> definitions)
+      implements DataType {
+
+    public CompoundType {
+      types = types == null ? List.of() : List.copyOf(types);
+      definitions = definitions == null ? List.of() : List.copyOf(definitions);
+    }
+  }
+
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record TypeDefinition(String id, String name, DataType type) {}
 
@@ -198,10 +225,11 @@ public record MappingDescriptionDocument(
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Transformation(String name, List<String> parameters) {
 
     public Transformation {
-      parameters = parameters == null ? List.of() : List.copyOf(parameters);
+      parameters = nullable(parameters);
     }
   }
 
@@ -292,7 +320,13 @@ public record MappingDescriptionDocument(
   public record ValueGenerator(String name, List<String> parameters) {
 
     public ValueGenerator {
-      parameters = parameters == null ? List.of() : List.copyOf(parameters);
+      parameters = nullable(parameters);
     }
+  }
+
+  // A null element marks an unused parameter slot, as in the currentDateTime generator's missing
+  // input format, so reading a stored mapper must not copy it through List.copyOf.
+  private static List<String> nullable(List<String> values) {
+    return values == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(values));
   }
 }

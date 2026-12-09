@@ -16,6 +16,7 @@ import org.qubership.integration.platform.ai.compiler.contract.CompilerContract;
 import org.qubership.integration.platform.ai.compiler.contract.CompilerContract.ContainmentRole;
 import org.qubership.integration.platform.ai.compiler.contract.CompilerContract.ElementContract;
 import org.qubership.integration.platform.ai.compiler.contract.CompilerContract.TopologyContract;
+import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
 import org.qubership.integration.platform.ai.plan.mapping.ScriptExecutionAuthority;
 import org.qubership.integration.platform.ai.plan.BriefMappingValidator;
 import org.qubership.integration.platform.ai.plan.RequirementBriefCoverageValidator;
@@ -966,12 +967,23 @@ public class DefaultChainSemanticRevisionValidator implements ChainSemanticRevis
       sitesByIntent.computeIfAbsent(edge.mappingId(), ignored -> new ArrayList<>()).add(edge);
     }
     Set<String> intentIds = new HashSet<>();
+    Set<String> hookBound = HookMappingBindings.boundMappingIntentIds(brief);
+    validateHookSites(brief, revision, errors);
     for (MappingIntent intent : revision.mappingBodies(brief)) {
       if (!intentIds.add(intent.mappingIntentId())) {
         errors.add("Duplicate mapping intent: " + intent.mappingIntentId());
       }
       if (legacyReferences) {
         validateMappingRefs(intent, revision, index, errors);
+      }
+      if (hookBound.contains(intent.mappingIntentId())) {
+        if (sitesByIntent.containsKey(intent.mappingIntentId())) {
+          errors.add(
+              "Hook-bound mapping intent '"
+                  + intent.mappingIntentId()
+                  + "' also has a standalone mapping site");
+        }
+        continue;
       }
       validateMappingSite(
           intent.mappingIntentId(),
@@ -982,6 +994,41 @@ public class DefaultChainSemanticRevisionValidator implements ChainSemanticRevis
     for (Map.Entry<String, List<SemanticExecutionEdge>> entry : sitesByIntent.entrySet()) {
       if (!intentIds.contains(entry.getKey())) {
         errors.add("Unknown mapping id '" + entry.getKey() + "'");
+      }
+    }
+  }
+
+  private static void validateHookSites(
+      RequirementBrief brief, ChainSemanticRevision revision, List<String> errors) {
+    if (brief == null) {
+      return;
+    }
+    Set<String> slots = new HashSet<>();
+    for (HookMappingBindings.HookBinding hook : HookMappingBindings.mapperHooks(brief)) {
+      String owner = hook.intent().ownerInteractionId();
+      if (owner == null || owner.isBlank()) {
+        errors.add("Mapper hook '" + hook.mappingIntentId() + "' has no owner service call");
+        continue;
+      }
+      if (!slots.add(hook.intent().placement() + "@" + owner)) {
+        errors.add(
+            "Mapper hook slot "
+                + hook.intent().placement()
+                + " on service call '"
+                + owner
+                + "' appears more than once");
+      }
+      boolean ownerPresent =
+          revision.nodes().stream()
+              .anyMatch(
+                  node -> node instanceof SemanticNode.ServiceCall && owner.equals(node.nodeId()));
+      if (!ownerPresent) {
+        errors.add(
+            "Mapper hook '"
+                + hook.mappingIntentId()
+                + "' points at '"
+                + owner
+                + "', which is not a service call of the revision");
       }
     }
   }

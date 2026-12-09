@@ -1270,9 +1270,23 @@ public class DefaultCompilerDagExecutionEngine implements CompilerDagExecutionEn
       SkillWorkspace workspace,
       ResolvedCompilerNode node,
       GraphPatchExecutionContext executionContext) {
-    if (mappingGenerationPipeline == null
-        || node == null
-        || !mappingGenerationPipeline.isMappingGenerator(node.skillId())) {
+    if (mappingGenerationPipeline == null || node == null) {
+      return executionContext;
+    }
+    if (MappingGenerationPipeline.SERVICE_CALL_GENERATOR.equals(node.skillId())) {
+      MappingGenerationPipeline.Result prepared =
+          mappingGenerationPipeline.prepareHookMappings(
+              request.conversationId(),
+              node.skillId(),
+              semanticRevision(workspace),
+              serviceCallBindings(workspace),
+              executionContext);
+      if (prepared.blocked()) {
+        throw new MappingContractBlockedException(prepared.blockedMessage(), prepared.findings());
+      }
+      return prepared.context() == null ? executionContext : prepared.context();
+    }
+    if (!mappingGenerationPipeline.isMappingGenerator(node.skillId())) {
       return executionContext;
     }
     MappingGenerationPipeline.Result prepared =

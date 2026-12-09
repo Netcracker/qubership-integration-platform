@@ -107,7 +107,7 @@ class ScriptMappingCompileTest {
   }
 
   @Test
-  void scriptPreferenceWithNonWhitelistExpressionUsesScriptWhileMapper2IsDisabled() {
+  void scriptPreferenceUsesScriptForAnyExpression() {
     MappingIntent intent =
         new MappingIntent(
             "map-init",

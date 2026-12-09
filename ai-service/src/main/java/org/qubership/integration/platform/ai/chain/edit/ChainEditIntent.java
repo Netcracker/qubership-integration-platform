@@ -214,6 +214,20 @@ public record ChainEditIntent(
         && disposition != ChainEditDisposition.ATTACH;
   }
 
+  ChainEditIntent withRequestedElementType(String elementType) {
+    return new ChainEditIntent(
+        action,
+        targetNodeIds,
+        requestedChange,
+        externalBindingQuery,
+        elementType,
+        cronExpression,
+        propertyKeys,
+        unresolvedAmbiguities,
+        disposition,
+        reconnectNeighbors);
+  }
+
   ChainEditIntent withTargets(List<String> targets) {
     return new ChainEditIntent(
         action,

@@ -36,14 +36,21 @@ import org.qubership.integration.platform.ai.compiler.policy.CompilerGeneratorPo
 import org.qubership.integration.platform.ai.logging.AiTraceLog;
 import org.qubership.integration.platform.ai.logging.ToolTraceLog;
 import org.qubership.integration.platform.ai.plan.ChainPlanStore;
+import org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement;
+import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
+import org.qubership.integration.platform.ai.plan.mapping.Mapper2ContractValidator;
 import org.qubership.integration.platform.ai.plan.mapping.MappingCaptureValidator;
 import org.qubership.integration.platform.ai.plan.mapping.MappingExecutionSite;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanism;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanismSelector;
 import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument;
+import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument.MessageSchema;
 import org.qubership.integration.platform.ai.plan.mapping.envelope.MappingEnvelope;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanNode;
 import org.qubership.integration.platform.ai.plan.model.PlanProperty;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief;
 import org.qubership.integration.platform.ai.qipknowledge.pack.CipKnowledgePackRepository;
 import org.qubership.integration.platform.ai.qipknowledge.patch.ChainPatch;
 import org.qubership.integration.platform.ai.qipknowledge.patch.GraphPatch;
@@ -77,6 +84,9 @@ public class CompilerGraphPatchTool {
 
   private static final String TRANSFORMATION_GENERATOR = "cip-transformation-generator";
   private static final String SCRIPT_GENERATOR = "cip-script-generator";
+  private static final String SERVICE_CALL_GENERATOR = "cip-service-call-generator";
+  private static final String VALIDATION_GENERATOR = "cip-validation-generator";
+  private static final String CHAIN_FAILURE_GENERATOR = "cip-chain-failure-handler-generator";
   private static final String MAPPING_CAPTURE_PREFIX = "Mapping capture:";
 
   private static final Logger LOG = Logger.getLogger(CompilerGraphPatchTool.class);
@@ -359,6 +369,22 @@ public class CompilerGraphPatchTool {
       }
       graphPatch =
           withHopBodyMappingCoverage(conversationId, capabilityId, graphPatch, graphForGate);
+
+      if (!patch.isNotApplicable() && isEmptyGraphPatch(graphPatch)) {
+        var pending = feedbackStore.lastPatchFailure(conversationId, capabilityId);
+        if (pending.isPresent()) {
+          return finish(
+              conversationId,
+              startMs,
+              wrapValidationMessage(
+                  conversationId,
+                  capabilityId,
+                  "Empty graph patch does not resolve the previous rejection: "
+                      + pending.get().summary()
+                      + " Submit the corrected patch, or set notApplicable=true with a rationale"
+                      + " only if nothing needs to change."));
+        }
+      }
 
       CaptureKey key =
           CaptureKey.capability(CaptureSlot.GRAPH_PATCH, conversationId, capabilityId);
@@ -824,7 +850,11 @@ public class CompilerGraphPatchTool {
       String capabilityId,
       GraphPatch graphPatch,
       ChainPlanGraph graphForGate) {
-    if (!TRANSFORMATION_GENERATOR.equals(capabilityId) && !SCRIPT_GENERATOR.equals(capabilityId)) {
+    if (!TRANSFORMATION_GENERATOR.equals(capabilityId)
+        && !SCRIPT_GENERATOR.equals(capabilityId)
+        && !SERVICE_CALL_GENERATOR.equals(capabilityId)
+        && !VALIDATION_GENERATOR.equals(capabilityId)
+        && !CHAIN_FAILURE_GENERATOR.equals(capabilityId)) {
       return Optional.empty();
     }
     if (!touchesMappingCaptureKeys(capabilityId, graphPatch)) {
@@ -855,6 +885,27 @@ public class CompilerGraphPatchTool {
                     graphPatch, nodeId, MappingExecutionSite.MAPPING_COVERAGE_PROPERTY))) {
           validateScriptCapture(conversationId, context, node, graphPatch, nodeId);
         }
+        if (SERVICE_CALL_GENERATOR.equals(capabilityId)
+            && "service-call".equals(node.type())) {
+          if (nodeTouchesKey(graphPatch, nodeId, "before")) {
+            validateHookMapperCapture(
+                conversationId, context, node, "before",
+                Placement.BEFORE_HOOK);
+          }
+          if (nodeTouchesKey(graphPatch, nodeId, "after")) {
+            validateAfterHookMapperCaptures(conversationId, context, node);
+          }
+        }
+        if (VALIDATION_GENERATOR.equals(capabilityId)
+            && "mapper-2".equals(MappingExecutionSite.propertyValue(node, "handleValidationAction"))
+            && nodeTouchesKey(graphPatch, nodeId, "handlerContainer")) {
+          validateHookContainer(node, "handlerContainer");
+        }
+        if (CHAIN_FAILURE_GENERATOR.equals(capabilityId)
+            && "mapper-2".equals(MappingExecutionSite.propertyValue(node, "handleChainFailureAction"))
+            && nodeTouchesKey(graphPatch, nodeId, "chainFailureHandlerContainer")) {
+          validateHookContainer(node, "chainFailureHandlerContainer");
+        }
       }
       return Optional.empty();
     } catch (IllegalArgumentException e) {
@@ -862,10 +913,151 @@ public class CompilerGraphPatchTool {
     }
   }
 
+  private void validateHookMapperCapture(
+      String conversationId,
+      GraphPatchExecutionContext context,
+      ChainPlanNode node,
+      String hookKey,
+      Placement placement) {
+    String value = MappingExecutionSite.propertyValue(node, hookKey);
+    if (value == null || value.isBlank()) {
+      return;
+    }
+    JsonNode hook = parseJsonValue(value, hookKey);
+    if (hook == null || !"mapper-2".equals(hook.path("type").asText())) {
+      return;
+    }
+    HookMappingBindings.HookBinding binding =
+        HookMappingBindings.hookFor(context == null ? null : context.requirementBrief(),
+            node.nodeId(), placement);
+    validateBoundMapperHook(conversationId, context, hookKey, hook, binding);
+  }
+
+  private void validateAfterHookMapperCaptures(
+      String conversationId, GraphPatchExecutionContext context, ChainPlanNode node) {
+    String value = MappingExecutionSite.propertyValue(node, "after");
+    if (value == null || value.isBlank()) {
+      return;
+    }
+    JsonNode after = parseJsonValue(value, "after");
+    if (after == null) {
+      return;
+    }
+    for (JsonNode item : after.isArray() ? after : List.of(after)) {
+      if (!"mapper-2".equals(item.path("type").asText())) {
+        continue;
+      }
+      String itemId = item.path("id").asText("");
+      HookMappingBindings.HookBinding binding =
+          hookByItemId(context == null ? null : context.requirementBrief(), itemId);
+      validateBoundMapperHook(conversationId, context, "after", item, binding);
+    }
+  }
+
+  private static HookMappingBindings.HookBinding hookByItemId(
+      RequirementBrief brief, String itemId) {
+    if (brief == null || itemId == null || itemId.isBlank()) {
+      return null;
+    }
+    for (HookMappingBindings.HookBinding hook : HookMappingBindings.mapperHooks(brief)) {
+      if (itemId.equals(HookMappingBindings.hookItemId(hook))) {
+        return hook;
+      }
+    }
+    return null;
+  }
+
+  private void validateBoundMapperHook(
+      String conversationId,
+      GraphPatchExecutionContext context,
+      String hookKey,
+      JsonNode hook,
+      HookMappingBindings.HookBinding binding) {
+    if (binding == null) {
+      if (hasRequirementBrief(context)) {
+        throw new IllegalArgumentException(
+            MAPPING_CAPTURE_PREFIX
+                + " "
+                + hookKey
+                + " mapper-2 hook has no approved mapping intent bound through elementIntent"
+                + " mappingIntentId");
+      }
+      // Edit flow has no brief, so no approved intent exists; the stored contract is still checked.
+      Mapper2ContractValidator.validateStored(
+          parseMappingDescription(HookMappingBindings.mappingDescriptionJson(hook)), hookTarget(hook));
+      return;
+    }
+    MappingIntent intent = requireIntent(context, binding.mappingIntentId());
+    if (MappingMechanismSelector.select(intent).orElse(null) != MappingMechanism.MAPPER_2) {
+      throw new IllegalArgumentException(
+          MAPPING_CAPTURE_PREFIX
+              + " mapping intent '"
+              + binding.mappingIntentId()
+              + "' does not resolve to mapper-2; implement it with SCRIPT");
+    }
+    MappingEnvelope envelope = requireEnvelope(conversationId, context, binding.mappingIntentId());
+    MappingDescriptionDocument captured =
+        parseMappingDescription(HookMappingBindings.mappingDescriptionJson(hook));
+    mappingCaptureValidator.validateMapper2(envelope, intent, captured);
+  }
+
+  private void validateHookContainer(ChainPlanNode node, String containerKey) {
+    String value = MappingExecutionSite.propertyValue(node, containerKey);
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(
+          MAPPING_CAPTURE_PREFIX + " " + containerKey + ".mappingDescription is required");
+    }
+    JsonNode body = parseJsonValue(value, containerKey);
+    if (body == null || !HookMappingBindings.hasMappingDescription(body)) {
+      throw new IllegalArgumentException(
+          MAPPING_CAPTURE_PREFIX + " " + containerKey + ".mappingDescription is required");
+    }
+    Mapper2ContractValidator.validateStored(
+        parseMappingDescription(HookMappingBindings.mappingDescriptionJson(body)), null);
+  }
+
+  private MessageSchema hookTarget(JsonNode hook) {
+    JsonNode target = hook.path("target");
+    return target.isObject() ? objectMapper.convertValue(target, MessageSchema.class) : null;
+  }
+
+  private JsonNode parseJsonValue(String value, String key) {
+    try {
+      return objectMapper.readTree(value);
+    } catch (JsonProcessingException error) {
+      throw new IllegalArgumentException(
+          MAPPING_CAPTURE_PREFIX
+              + key
+              + " must be a JSON value: "
+              + error.getOriginalMessage()
+              + jsonErrorContext(value, error),
+          error);
+    }
+  }
+
+  private static String jsonErrorContext(String value, JsonProcessingException error) {
+    if (error.getLocation() == null) {
+      return "";
+    }
+    int at = Math.min(Math.max(0, (int) error.getLocation().getCharOffset()), value.length());
+    int from = Math.max(0, at - 120);
+    int to = Math.min(value.length(), at + 40);
+    return " near ... " + value.substring(from, to) + " ...";
+  }
+
+  private static boolean hasRequirementBrief(GraphPatchExecutionContext context) {
+    return context != null && context.requirementBrief() != null;
+  }
+
   private void validateMapper2Capture(
       String conversationId, GraphPatchExecutionContext context, ChainPlanNode node) {
     if (!MappingExecutionSite.isMapper2(node)) {
       throw new IllegalArgumentException(MAPPING_CAPTURE_PREFIX + " node type must be mapper-2");
+    }
+    if (!hasRequirementBrief(context)) {
+      Mapper2ContractValidator.validateStored(
+          parseMappingDescription(MappingExecutionSite.mappingDescription(node)), null);
+      return;
     }
     MappingIntent intent = requireIntent(context, MappingExecutionSite.mappingIntentId(node));
     MappingEnvelope envelope =
@@ -942,16 +1134,23 @@ public class CompilerGraphPatchTool {
     throw new IllegalArgumentException(MAPPING_CAPTURE_PREFIX + " mapping envelope is required");
   }
 
-  private MappingDescriptionDocument parseMappingDescription(String json) {
+  MappingDescriptionDocument parseMappingDescription(String json) {
     if (json == null || json.isBlank()) {
       throw new IllegalArgumentException(
-          MAPPING_CAPTURE_PREFIX + " cannot parse mappingDescription");
+          MAPPING_CAPTURE_PREFIX + " mappingDescription is required");
     }
     try {
       return objectMapper.readValue(json, MappingDescriptionDocument.class);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException(
+          MAPPING_CAPTURE_PREFIX
+              + " cannot parse mappingDescription: "
+              + e.getOriginalMessage()
+              + jsonErrorContext(json, e),
+          e);
     } catch (Exception e) {
       throw new IllegalArgumentException(
-          MAPPING_CAPTURE_PREFIX + " cannot parse mappingDescription", e);
+          MAPPING_CAPTURE_PREFIX + " cannot parse mappingDescription: " + e.getMessage(), e);
     }
   }
 
@@ -1106,8 +1305,24 @@ public class CompilerGraphPatchTool {
     if (TRANSFORMATION_GENERATOR.equals(capabilityId)) {
       return touchesKey(graphPatch, MappingExecutionSite.MAPPING_DESCRIPTION_PROPERTY);
     }
+    if (SERVICE_CALL_GENERATOR.equals(capabilityId)) {
+      return touchesKey(graphPatch, "before") || touchesKey(graphPatch, "after");
+    }
+    if (VALIDATION_GENERATOR.equals(capabilityId)) {
+      return touchesKey(graphPatch, "handlerContainer");
+    }
+    if (CHAIN_FAILURE_GENERATOR.equals(capabilityId)) {
+      return touchesKey(graphPatch, "chainFailureHandlerContainer");
+    }
     return touchesKey(graphPatch, MappingExecutionSite.SCRIPT_PROPERTY)
         || touchesKey(graphPatch, MappingExecutionSite.MAPPING_COVERAGE_PROPERTY);
+  }
+
+  private static boolean isEmptyGraphPatch(GraphPatch graphPatch) {
+    return (graphPatch.nodePatches() == null || graphPatch.nodePatches().isEmpty())
+        && (graphPatch.edgePatches() == null || graphPatch.edgePatches().isEmpty())
+        && (graphPatch.propertyPatches() == null || graphPatch.propertyPatches().isEmpty())
+        && (graphPatch.chainPatches() == null || graphPatch.chainPatches().isEmpty());
   }
 
   private static boolean touchesKey(GraphPatch graphPatch, String key) {

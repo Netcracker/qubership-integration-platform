@@ -764,9 +764,7 @@ public class RequirementCaptureTools {
     var source = store.bodySource(conversationId);
     String authoredText = document == null ? authorText : AuthorSourceEvidence.authoredPacket(document).inputs().stream()
         .map(AuthorSourceEvidence.Input::text).collect(Collectors.joining("\n"));
-    RequirementElementConstraints.issues(input, authoredText).stream()
-        .filter(issue -> !RequirementElementConstraints.EXPLICIT_UNSUPPORTED_ELEMENT.equals(issue.code()))
-        .forEach(issues::add);
+    issues.addAll(RequirementElementConstraints.issues(input, authoredText));
     var bodyOwners = input.facts().stream().filter(Objects::nonNull).map(FactInput::elementIntent)
         .filter(Objects::nonNull).toList();
     for (FactInput fact : input.facts()) {

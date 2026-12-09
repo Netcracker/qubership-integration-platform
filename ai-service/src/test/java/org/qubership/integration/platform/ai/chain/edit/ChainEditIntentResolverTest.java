@@ -629,6 +629,57 @@ class ChainEditIntentResolverTest {
         .resolve(graph(), userRequest);
   }
 
+  @Test
+  void routesAnAdditionCapturedByItsPaletteNameByTheCatalogType() {
+    var intent =
+        resolve(
+            graph(),
+            capture(
+                ChainEditAction.ADD_ELEMENTS,
+                List.of("call-orders"),
+                "Add a Mapper after the Call orders element",
+                null,
+                "mapper",
+                null,
+                List.of()));
+    org.junit.jupiter.api.Assertions.assertAll(
+        () -> assertTrue(intent.resolved(), intent.unresolvedAmbiguities().toString()),
+        () -> assertEquals("mapper-2", intent.requestedElementType()));
+  }
+
+  @Test
+  void keepsAnElementTypeNoCatalogEntryMatchesForTheOwnershipPolicyToRefuse() {
+    var intent =
+        resolve(
+            graph(),
+            capture(
+                ChainEditAction.ADD_ELEMENTS,
+                List.of("call-orders"),
+                "Add a Warp element after the Call orders element",
+                null,
+                "warp-field",
+                null,
+                List.of()));
+    assertEquals("warp-field", intent.requestedElementType());
+  }
+
+  @Test
+  void tellsTheReaderWhichElementTypesTheCatalogAccepts() {
+    var requests = new ArrayList<String>();
+    new ChainEditIntentResolver(
+            (elements, transcript, failure, input) -> {
+              requests.add(input);
+              return capture(ChainEditAction.NO_CHANGE, List.of(), "Nothing to change");
+            })
+        .resolve(graph(), "Add a Mapper element after the Call orders element");
+    assertTrue(
+        requests.getFirst().contains("mapper-2"),
+        () -> "Reader never saw the catalog spelling: " + requests.getFirst());
+    assertFalse(
+        requests.getFirst().contains("loop-expression"),
+        () -> "A retired type was offered to the reader: " + requests.getFirst());
+  }
+
   private static ChainEditIntent resolve(ChainPlanGraph graph, ChainEditCapture capture) {
     return new ChainEditIntentResolver((elements, transcriptWindow, pinnedFailure, request) -> capture)
         .resolve(graph, "change something");

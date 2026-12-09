@@ -16,6 +16,7 @@ import org.qubership.integration.platform.ai.plan.model.ChainPlanEdge;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanNode;
 import org.qubership.integration.platform.ai.plan.model.PlanProperty;
+import org.qubership.integration.platform.ai.schema.ChainElementCatalog;
 import org.qubership.integration.platform.ai.schema.ChainElementPropertyKeys;
 
 /**
@@ -46,17 +47,24 @@ public class ChainEditIntentResolver {
 
   private final ChainEditIntentAgent agent;
   private final ChainElementPropertyKeys propertyKeys;
+  private final ChainElementCatalog elementCatalog;
 
   @Inject
   public ChainEditIntentResolver(
-      ChainEditIntentAgent agent, ChainElementPropertyKeys propertyKeys) {
+      ChainEditIntentAgent agent,
+      ChainElementPropertyKeys propertyKeys,
+      ChainElementCatalog elementCatalog) {
     this.agent = Objects.requireNonNull(agent, "agent");
     this.propertyKeys = Objects.requireNonNull(propertyKeys, "propertyKeys");
+    this.elementCatalog = Objects.requireNonNull(elementCatalog, "elementCatalog");
   }
 
-  /** Test helper that reads property keys from the packaged schemas. */
+  /** Test helper that reads property keys and element types from the packaged schemas. */
   ChainEditIntentResolver(ChainEditIntentAgent agent) {
-    this(agent, new ChainElementPropertyKeys());
+    this(
+        agent,
+        new ChainElementPropertyKeys(),
+        new ChainElementCatalog(new com.fasterxml.jackson.databind.ObjectMapper()));
   }
 
   public ChainEditIntent resolve(ChainPlanGraph graph, String userRequest) {
@@ -86,7 +94,7 @@ public class ChainEditIntentResolver {
   }
 
   private ChainEditIntent captureWithRepair(ChainPlanGraph graph, String request, String transcript, String failure) {
-    String original = request == null ? "" : request;
+    String original = addableElementTypes(request == null ? "" : request);
     String feedback = "";
     String elements = renderElements(graph);
     ChainEditIntent result = unresolved(List.of("The edit capture could not be read. Retry the same request."));
@@ -94,7 +102,7 @@ public class ChainEditIntentResolver {
       try {
         var capture = agent.resolve(elements, transcript == null ? "" : transcript,
             failure == null ? "" : failure, original + feedback);
-        result = fromCapture(capture, graph);
+        result = withCatalogElementType(fromCapture(capture, graph));
         if (result.resolved()) return result;
         feedback = "\n\nCAPTURE VALIDATION FEEDBACK\nRejected capture: " + JSON.valueToTree(capture)
             + "\nFindings: " + result.unresolvedAmbiguities()
@@ -108,6 +116,33 @@ public class ChainEditIntentResolver {
       }
     }
     return result;
+  }
+
+  /**
+   * Names the element types an addition may use, in the catalog's spellings. The capture asks for a
+   * catalog type without listing any, and ownership routing matches the name exactly, so a guessed
+   * spelling left the author with a refusal they could not act on.
+   */
+  private String addableElementTypes(String request) {
+    List<String> types = elementCatalog.availableTypeLines();
+    if (types.isEmpty()) {
+      return request;
+    }
+    return request
+        + "\n\nADDABLE ELEMENT TYPES\nWrite elementType as one of these, exactly: "
+        + String.join(", ", types)
+        + '.';
+  }
+
+  /** Routes an addition by the catalog's spelling when the reader wrote the palette's. */
+  private ChainEditIntent withCatalogElementType(ChainEditIntent intent) {
+    String requested = intent.requestedElementType();
+    String resolved = ChainEditElementTypes.resolve(elementCatalog, requested);
+    if (Objects.equals(resolved, requested)) {
+      return intent;
+    }
+    LOG.infof("Chain edit: adding the element as catalog type '%s', captured as '%s'", resolved, requested);
+    return intent.withRequestedElementType(resolved);
   }
 
   static String composeResumeRequest(ChainEditIntent held, String question, String answer) {

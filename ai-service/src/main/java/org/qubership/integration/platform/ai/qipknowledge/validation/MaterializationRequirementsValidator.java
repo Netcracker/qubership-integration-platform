@@ -22,6 +22,12 @@ import org.qubership.integration.platform.ai.plan.model.PlanProperty;
 import org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement;
 import org.qubership.integration.platform.ai.plan.RequirementFact;
 import org.qubership.integration.platform.ai.plan.RequirementFactPolarity;
+import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
+import org.qubership.integration.platform.ai.plan.mapping.MappingExecutionSite;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanism;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanismSelector;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief;
 
 /**
  * Validates required materialization properties from {@link CompilerContract.ElementContract}.
@@ -60,18 +66,31 @@ public class MaterializationRequirementsValidator {
         continue;
       }
       ElementContract element = contract.elements().get(elementType);
-      if (element == null || element.requiredProperties().isEmpty()) {
+      if (element == null) {
         continue;
       }
       ElementRequirement overlayRequirement = overlay.elementRequirements().get(elementType);
       if ("service-call".equals(elementType) && node.properties() != null) {
         for (PlanProperty property : node.properties()) {
-          if (("before".equals(property.key()) || "after".equals(property.key()))
-              && hasMissingHookBody(property.value())) {
-            issues.add(materializationBlocker(issueCounter++, node, elementType,
-                property.key() + ".script", overlayRequirement));
+          if ("before".equals(property.key()) || "after".equals(property.key())) {
+            String missing = missingHookBodyKey(property.value());
+            if (missing != null) {
+              issues.add(materializationBlocker(issueCounter++, node, elementType,
+                  property.key() + "." + missing, overlayRequirement));
+            }
           }
         }
+      }
+      if (isMapper2ContainerMissing(node, "handleValidationAction", "handlerContainer")) {
+        issues.add(materializationBlocker(issueCounter++, node, elementType,
+            "handlerContainer.mappingDescription", overlayRequirement));
+      }
+      if (isMapper2ContainerMissing(node, "handleChainFailureAction", "chainFailureHandlerContainer")) {
+        issues.add(materializationBlocker(issueCounter++, node, elementType,
+            "chainFailureHandlerContainer.mappingDescription", overlayRequirement));
+      }
+      if (element.requiredProperties().isEmpty()) {
+        continue;
       }
       for (String propertyKey : element.requiredProperties()) {
         if (hasNonBlankProperty(node, propertyKey)) {
@@ -89,50 +108,160 @@ public class MaterializationRequirementsValidator {
     return List.copyOf(issues);
   }
 
-  private static boolean hasMissingHookBody(String value) {
+  /** Returns the missing body key of a hook: {@code script}, {@code mappingDescription}, or null. */
+  private static String missingHookBodyKey(String value) {
     try {
       JsonNode hooks = MAPPER.readTree(value);
       if (hooks == null) {
-        return false;
+        return null;
       }
       for (JsonNode hook : hooks.isArray() ? hooks : List.of(hooks)) {
-        if ("script".equals(hook.path("type").asText())
+        String type = hook.path("type").asText("");
+        if ("script".equals(type)
             && !ScriptBodyPromptRedaction.isPresentScriptBody(hook.path("script").asText(null))) {
-          return true;
+          return "script";
+        }
+        if ("mapper-2".equals(type) && !HookMappingBindings.hasMappingDescription(hook)) {
+          return "mappingDescription";
         }
       }
+      return null;
+    } catch (JsonProcessingException | IllegalArgumentException error) {
+      return "script";
+    }
+  }
+
+  /** A mapper-2 handler container carries its own mapping body; only its shape is checked. */
+  private static boolean isMapper2ContainerMissing(
+      ChainPlanNode node, String actionKey, String containerKey) {
+    if (node.properties() == null
+        || !"mapper-2".equals(MappingExecutionSite.propertyValue(node, actionKey))) {
       return false;
+    }
+    String container = MappingExecutionSite.propertyValue(node, containerKey);
+    if (container == null || container.isBlank()) {
+      return true;
+    }
+    try {
+      JsonNode body = MAPPER.readTree(container);
+      return body == null
+          || !"mapper-2".equals(body.path("type").asText("mapper-2"))
+          || !HookMappingBindings.hasMappingDescription(body);
     } catch (JsonProcessingException | IllegalArgumentException error) {
       return true;
     }
   }
 
   public static List<ValidationIssue> validateRequestedHooks(
-      ChainPlanGraph graph, List<RequirementFact> facts) {
+      ChainPlanGraph graph, RequirementBrief brief) {
     List<ValidationIssue> issues = new ArrayList<>();
-    for (var fact : facts) {
+    if (graph == null || graph.nodes() == null || brief == null || brief.facts() == null) {
+      return List.of();
+    }
+    for (var fact : brief.facts()) {
       var intent = fact.elementIntent();
       if (intent == null || fact.polarity() != RequirementFactPolarity.POSITIVE
           || intent.placement() != Placement.BEFORE_HOOK && intent.placement() != Placement.AFTER_HOOK) {
         continue;
       }
       String key = intent.placement() == Placement.BEFORE_HOOK ? "before" : "after";
+      boolean mapper = HookMappingBindings.isMapperHook(intent);
+      if (mapper) {
+        ValidationIssue bindingIssue = unboundMapperHookIssue(brief, fact, key);
+        if (bindingIssue != null) {
+          issues.add(bindingIssue);
+          continue;
+        }
+      }
       var owner = graph.nodes().stream().filter(node -> node.nodeId().equals(intent.ownerInteractionId()))
           .findFirst().orElse(null);
       boolean implemented = owner != null && owner.properties().stream()
           .filter(property -> key.equals(property.key()))
-          .anyMatch(property -> hasExecutableScriptHook(property.value(), intent));
+          .anyMatch(property -> mapper
+              ? hasExecutableMapperHook(property.value())
+              : hasExecutableScriptHook(property.value(), intent));
       if (!implemented) {
+        String bodyKey = mapper ? "mappingDescription" : "script";
         issues.add(new ValidationIssue("requested-hook-" + fact.sourceFactId(), ValidationSeverity.BLOCKER,
             "Node '" + intent.ownerInteractionId() + "' is missing the approved inline " + key
-                + " script (sourceFactId=" + fact.sourceFactId() + ").",
+                + " " + (mapper ? "mapper mappingDescription" : "script") + " (sourceFactId="
+                + fact.sourceFactId() + ").",
             "cip-service-call-generator", List.of(intent.ownerInteractionId()), List.of(),
-            "Implement this fact in the owner's native " + key + " hook with a complete Groovy script and its approved values."
-                + " A standalone Script does not satisfy this hook.",
-            "MISSING_REQUIRED_PROPERTY", intent.ownerInteractionId(), "/properties/" + key + ".script"));
+            mapper
+                ? "Implement this fact in the owner's native " + key
+                    + " hook with a complete mapper mappingDescription and its approved values."
+                    + " A standalone Mapper does not satisfy this hook."
+                : "Implement this fact in the owner's native " + key
+                    + " hook with a complete Groovy script and its approved values."
+                    + " A standalone Script does not satisfy this hook.",
+            "MISSING_REQUIRED_PROPERTY", intent.ownerInteractionId(),
+            "/properties/" + key + "." + bodyKey));
       }
     }
     return List.copyOf(issues);
+  }
+
+  private static boolean hasExecutableMapperHook(String value) {
+    try {
+      JsonNode hooks = MAPPER.readTree(value);
+      if (hooks == null) {
+        return false;
+      }
+      for (JsonNode hook : hooks.isArray() ? hooks : List.of(hooks)) {
+        if ("mapper-2".equals(hook.path("type").asText())
+            && HookMappingBindings.hasMappingDescription(hook)) {
+          return true;
+        }
+      }
+    } catch (JsonProcessingException | IllegalArgumentException error) {
+      return false;
+    }
+    return false;
+  }
+
+  /**
+   * A mapper hook implements an approved mapping intent, so a hook whose binding is missing or
+   * resolves to SCRIPT would scaffold nothing; the owner generator is told instead.
+   */
+  private static ValidationIssue unboundMapperHookIssue(
+      RequirementBrief brief, RequirementFact fact, String key) {
+    var intent = fact.elementIntent();
+    String mappingIntentId = intent.mappingIntentId();
+    String problem;
+    if (mappingIntentId == null || mappingIntentId.isBlank()) {
+      problem = "has no mappingIntentId";
+    } else {
+      MappingIntent bound = HookMappingBindings.boundIntent(brief, mappingIntentId);
+      if (bound == null) {
+        problem = "names unknown mapping intent '" + mappingIntentId + "'";
+      } else if (MappingMechanismSelector.select(bound).orElse(null) != MappingMechanism.MAPPER_2) {
+        problem = "binds mapping intent '"
+            + mappingIntentId
+            + "', which does not resolve to mapper-2";
+      } else {
+        return null;
+      }
+    }
+    return new ValidationIssue(
+        "requested-hook-binding-" + fact.sourceFactId(),
+        ValidationSeverity.BLOCKER,
+        "Mapper hook on node '"
+            + intent.ownerInteractionId()
+            + "' ("
+            + key
+            + " hook) "
+            + problem
+            + " (sourceFactId="
+            + fact.sourceFactId()
+            + ").",
+        "cip-service-call-generator",
+        List.of(intent.ownerInteractionId()),
+        List.of(),
+        "Bind the hook to the approved mapping intent through elementIntent mappingIntentId, or"
+            + " implement the hook as a Groovy script hook when the intent requires SCRIPT.",
+        "MAPPING_HOOK_UNBOUND",
+        fact.sourceFactId(),
+        "/elementIntent/mappingIntentId");
   }
 
   private static boolean hasExecutableScriptHook(String value) {
@@ -184,14 +313,7 @@ public class MaterializationRequirementsValidator {
       String elementType,
       String propertyKey,
       ElementRequirement overlayRequirement) {
-    String owner =
-        "before.script".equals(propertyKey) || "after.script".equals(propertyKey)
-            ? "cip-service-call-generator"
-            : overlayRequirement != null
-                && overlayRequirement.ownerGenerator() != null
-                && !overlayRequirement.ownerGenerator().isBlank()
-            ? overlayRequirement.ownerGenerator()
-            : CompilerPlanValidator.OWNER_CAPABILITY_ID;
+    String owner = ownerFor(propertyKey, overlayRequirement);
     String example =
         overlayRequirement != null ? overlayRequirement.examples().get(propertyKey) : null;
     String message =
@@ -202,18 +324,7 @@ public class MaterializationRequirementsValidator {
             + ") is missing required materialization property '"
             + propertyKey
             + "'";
-    String suggestedFix =
-        "before.script".equals(propertyKey) || "after.script".equals(propertyKey)
-            ? "Include the complete Groovy script body inside the native before/after hook through " + owner
-            : example != null && !example.isBlank()
-            ? "Add "
-                + propertyKey
-                + " through "
-                + owner
-                + ", for example '"
-                + example
-                + "'"
-            : "Add " + propertyKey + " through " + owner;
+    String suggestedFix = suggestedFix(propertyKey, owner, example);
     return new ValidationIssue(
         "materialization-" + issueCounter,
         ValidationSeverity.BLOCKER,
@@ -225,6 +336,47 @@ public class MaterializationRequirementsValidator {
         "MISSING_REQUIRED_PROPERTY",
         node.nodeId(),
         "/properties/" + propertyKey.replace("~", "~0").replace("/", "~1"));
+  }
+
+  private static String ownerFor(String propertyKey, ElementRequirement overlayRequirement) {
+    if (propertyKey.startsWith("before.") || propertyKey.startsWith("after.")) {
+      return "cip-service-call-generator";
+    }
+    if (propertyKey.startsWith("handlerContainer.")) {
+      return "cip-validation-generator";
+    }
+    if (propertyKey.startsWith("chainFailureHandlerContainer.")) {
+      return "cip-chain-failure-handler-generator";
+    }
+    if (overlayRequirement != null
+        && overlayRequirement.ownerGenerator() != null
+        && !overlayRequirement.ownerGenerator().isBlank()) {
+      return overlayRequirement.ownerGenerator();
+    }
+    return CompilerPlanValidator.OWNER_CAPABILITY_ID;
+  }
+
+  private static String suggestedFix(String propertyKey, String owner, String example) {
+    if (propertyKey.endsWith(".script")
+        && (propertyKey.startsWith("before.") || propertyKey.startsWith("after."))) {
+      return "Include the complete Groovy script body inside the native before/after hook through "
+          + owner;
+    }
+    if (propertyKey.endsWith(".mappingDescription")
+        && (propertyKey.startsWith("before.") || propertyKey.startsWith("after."))) {
+      return "Include a complete mapper mappingDescription inside the native before/after hook"
+          + " through "
+          + owner;
+    }
+    if (propertyKey.endsWith(".mappingDescription")) {
+      return "Include a complete mapper mappingDescription in "
+          + propertyKey
+          + " through "
+          + owner;
+    }
+    return example != null && !example.isBlank()
+        ? "Add " + propertyKey + " through " + owner + ", for example '" + example + "'"
+        : "Add " + propertyKey + " through " + owner;
   }
 
   private static String normalizeType(String type) {

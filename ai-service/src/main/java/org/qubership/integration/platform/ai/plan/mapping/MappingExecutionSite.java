@@ -154,7 +154,7 @@ public final class MappingExecutionSite {
         List.copyOf(properties));
   }
 
-  private static String propertyValue(ChainPlanNode node, String key) {
+  public static String propertyValue(ChainPlanNode node, String key) {
     if (node == null || node.properties() == null) {
       return null;
     }

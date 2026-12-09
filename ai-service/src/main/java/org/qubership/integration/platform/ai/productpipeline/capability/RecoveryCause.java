@@ -285,7 +285,6 @@ public record RecoveryCause(
               "MAPPING_UNKNOWN_TARGET",
               "MAPPING_MISSING_REQUIRED_TARGET",
               "MAPPING_INVALID_SOURCE",
-              "MAPPING_UNSUPPORTED_EXPRESSION",
               "MAPPING_UNRESOLVED_RULE" ->
           RecoveryCauseCode.MAPPING_CONTRACT;
       default -> null;

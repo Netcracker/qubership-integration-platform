@@ -6,78 +6,57 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingCondition;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntentRule;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingRuleStatus;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingSource;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingValue;
 
 class MappingMechanismSelectorTest {
 
   @Test
-  void copyAndConstantRulesUseScriptWhileMapper2IsDisabled() {
+  void copyAndConstantRulesUseMapper2WithoutPreference() {
     MappingIntent intent =
-        new MappingIntent(
-            "name-to-subject",
-            "onTaskStart",
-            MappingPort.OUTPUT,
-            "createTask",
-            MappingPort.REQUEST,
+        intent(
             List.of(
-                new MappingIntentRule("name", "Subject", null),
-                new MappingIntentRule("priority", "Priority", null)));
+                new MappingIntentRule("$.name", "$.subject", null),
+                new MappingIntentRule("\"HIGH\"", "$.priority", null)),
+            null);
 
-    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent).orElse(null));
+    assertEquals(MappingMechanism.MAPPER_2, MappingMechanismSelector.select(intent).orElse(null));
+    assertTrue(MappingMechanismSelector.clarification(intent).isEmpty());
   }
 
   @Test
-  void mapper2PreferenceFallsBackToScriptWhileMapper2IsDisabled() {
+  void mapper2PreferenceKeepsMapper2ForDeclaredCopies() {
+    MappingIntent intent = intent(List.of(new MappingIntentRule("$.name", "$.subject", null)), "MAPPER_2");
+
+    assertEquals(MappingMechanism.MAPPER_2, MappingMechanismSelector.select(intent).orElse(null));
+    assertTrue(MappingMechanismSelector.clarification(intent).isEmpty());
+  }
+
+  @Test
+  void proseExpressionWithoutPreferenceUsesScript() {
     MappingIntent intent =
-        new MappingIntent(
-            "name-to-subject",
-            "onTaskStart",
-            MappingPort.OUTPUT,
-            "createTask",
-            MappingPort.REQUEST,
-            List.of(new MappingIntentRule("name", "Subject", null)),
-            "MAPPER_2");
+        intent(
+            List.of(new MappingIntentRule("$.priority", "$.priority", "high or urgent maps to High")),
+            null);
 
     assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent).orElse(null));
     assertTrue(MappingMechanismSelector.clarification(intent).isEmpty());
   }
 
   @Test
-  void complexRulesWithoutPreferenceUseScriptWhileMapper2IsDisabled() {
-    MappingIntent intent =
-        new MappingIntent(
-            "om-task-to-salesforce-task",
-            "onTaskStart",
-            MappingPort.OUTPUT,
-            "createTask",
-            MappingPort.REQUEST,
-            List.of(
-                new MappingIntentRule(
-                    "priority", "Priority", "high or urgent or critical maps to High")));
-
-    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent).orElse(null));
+  void emptyRulesUseScript() {
+    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent(List.of(), null)).orElse(null));
   }
 
   @Test
-  void emptyRulesUseScriptWhileMapper2IsDisabled() {
-    MappingIntent intent =
-        new MappingIntent(
-            "om-task-to-salesforce-task",
-            "onTaskStart",
-            MappingPort.OUTPUT,
-            "createTask",
-            MappingPort.REQUEST,
-            List.of());
-
-    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent).orElse(null));
-  }
-
-  @Test
-  void mapper2ElementTypeBecomesScriptWhileMapper2IsDisabled() {
-    assertEquals("script", MappingMechanismSelector.canonicalTransformElementType("mapper-2"));
-    assertEquals("script", MappingMechanismSelector.canonicalTransformElementType(" mapper-2 "));
+  void canonicalTransformElementTypeNormalizesWithoutDowngradingMapper2() {
+    assertEquals("mapper-2", MappingMechanismSelector.canonicalTransformElementType("mapper-2"));
+    assertEquals("mapper-2", MappingMechanismSelector.canonicalTransformElementType(" mapper-2 "));
     assertEquals("condition", MappingMechanismSelector.canonicalTransformElementType("condition"));
   }
 
@@ -89,44 +68,90 @@ class MappingMechanismSelectorTest {
 
     assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(english).orElse(null));
     assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(variant).orElse(null));
-    assertEquals(
-        MappingMechanism.SCRIPT, MappingMechanismSelector.select(languageNeutral).orElse(null));
-    assertEquals(
-        MappingMechanismSelector.select(english), MappingMechanismSelector.select(variant));
-    assertEquals(
-        MappingMechanismSelector.select(english),
-        MappingMechanismSelector.select(languageNeutral));
+    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(languageNeutral).orElse(null));
+    assertEquals(MappingMechanismSelector.select(english), MappingMechanismSelector.select(variant));
+    assertEquals(MappingMechanismSelector.select(english), MappingMechanismSelector.select(languageNeutral));
   }
 
   @Test
-  void mapper2EraExpressionWhitelistIsNotTheCompilerGateWhileMapper2IsOff() {
-    assertFalse(MappingMechanismSelector.mapper2Enabled());
-    assertFalse(MappingMechanismSelector.isSupportedScriptExpression("concat first and last"));
-    assertTrue(MappingMechanismSelector.scriptAcceptsExpression("concat first and last"));
-    assertTrue(MappingMechanismSelector.allowsOffHopSource("MAPPER_2"));
-    assertTrue(MappingMechanismSelector.allowsOffHopSource("SCRIPT"));
-  }
+  void offerscriptWhenNoPreferenceAndExpressionIsNotMappable() {
+    MappingIntent joinRecords = intent(List.of(new MappingIntentRule("$.id", "$.id", "join records from two systems")), null);
 
-  @Test
-  void scriptCompatibilityDoesNotRequireEnglishExpressionWords() {
-    MappingIntent joinRecords =
-        scriptPreference("join records from two systems");
-
-    assertEquals(
-        MappingMechanism.SCRIPT, MappingMechanismSelector.select(joinRecords).orElse(null));
+    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(joinRecords).orElse(null));
     assertTrue(MappingMechanismSelector.clarification(joinRecords).isEmpty());
-    assertTrue(MappingMechanismSelector.scriptAcceptsExpression("normalize the identifier"));
-    assertTrue(MappingMechanismSelector.scriptAcceptsExpression("mettre l'identifiant en majuscules"));
+  }
+
+  @Test
+  void offHopCopyUsesScriptWithoutPreferenceAndBlocksMapper2Preference() {
+    MappingIntent withoutPreference = offHopIntent(null);
+    MappingIntent mapper2 = offHopIntent("MAPPER_2");
+
+    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(withoutPreference).orElse(null));
+    assertEquals(null, MappingMechanismSelector.select(mapper2).orElse(null));
+    String clarification = MappingMechanismSelector.clarification(mapper2).orElseThrow();
+    assertTrue(clarification.contains("off-hop source"), clarification);
+    assertTrue(clarification.contains("upstream"), clarification);
+  }
+
+  @Test
+  void retainedContextCopyBlocksMapper2Preference() {
+    MappingIntent intent =
+        intentWithValue(
+            new MappingValue.Copy(new MappingSource.Context("retained")),
+            "MAPPER_2");
+
+    assertEquals(null, MappingMechanismSelector.select(intent).orElse(null));
+    assertTrue(
+        MappingMechanismSelector.clarification(intent).orElseThrow().contains("retained context"));
+  }
+
+  @Test
+  void ruleWithoutTargetBlocksPlanningWithoutPreference() {
+    MappingIntent intent = intent(List.of(new MappingIntentRule("$.name", "", null)), null);
+
+    assertEquals(null, MappingMechanismSelector.select(intent).orElse(null));
+    String clarification = MappingMechanismSelector.clarification(intent).orElseThrow();
+    assertTrue(clarification.contains("(missing target)"), clarification);
+    assertTrue(clarification.contains("target path"), clarification);
+  }
+
+  @Test
+  void offHopSourceIsAllowedOnlyWithoutMapper2Preference() {
+    assertTrue(MappingMechanismSelector.allowsOffHopSource("SCRIPT"));
+    assertTrue(MappingMechanismSelector.allowsOffHopSource(null));
+    assertFalse(MappingMechanismSelector.allowsOffHopSource("MAPPER_2"));
   }
 
   private static MappingIntent scriptPreference(String expression) {
+    return intent(List.of(new MappingIntentRule("$.name", "$.subject", expression)), "SCRIPT");
+  }
+
+  private static MappingIntent offHopIntent(String preference) {
+    return intentWithValue(
+        new MappingValue.Copy(new MappingSource.Message("upstream", MappingPort.OUTPUT, "$.name")),
+        preference);
+  }
+
+  private static MappingIntent intent(List<MappingIntentRule> rules, String preference) {
     return new MappingIntent(
         "map-init",
         "onTaskStart",
         MappingPort.OUTPUT,
         "createTask",
         MappingPort.REQUEST,
-        List.of(new MappingIntentRule("name", "Subject", expression)),
-        "SCRIPT");
+        rules,
+        preference);
+  }
+
+  private static MappingIntent intentWithValue(MappingValue value, String preference) {
+    MappingIntentRule rule =
+        new MappingIntentRule(
+            "rule-1",
+            List.of(),
+            "$.subject",
+            value,
+            MappingCondition.always(),
+            MappingRuleStatus.AUTO);
+    return intent(List.of(rule), preference);
   }
 }

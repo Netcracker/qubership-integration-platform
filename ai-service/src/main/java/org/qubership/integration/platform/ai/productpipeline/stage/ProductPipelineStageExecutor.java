@@ -1141,13 +1141,6 @@ public final class ProductPipelineStageExecutor implements StageExecutor {
           null,
           emitted);
     }
-    if (!catalogHasBeenWritten(doc.run().runId()) && "design-input".equals(stage.stageId())
-        && cause.causeCode() == RecoveryCauseCode.BRIEF_CONTRACT
-        && cause.findings().stream().anyMatch(finding ->
-            org.qubership.integration.platform.ai.plan.RequirementElementConstraints.EXPLICIT_UNSUPPORTED_ELEMENT
-                .equals(finding.code()))) {
-      return waitEditableBriefRecovery(doc, stage, refs, cause, evidence, committedDraftOwner(doc), emitted);
-    }
     Optional<ReportedDraftDefect> reportedDraftOwner = producerRepairAllowed
         ? reportedDraftOwner(doc, stage, refs, cause) : Optional.empty();
     if (cause.sourceReview() != null && cause.sourceReview().omissions().stream().anyMatch(report -> report.kind()

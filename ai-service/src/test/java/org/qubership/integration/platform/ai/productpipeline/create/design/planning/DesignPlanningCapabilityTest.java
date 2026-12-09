@@ -740,7 +740,7 @@ class DesignPlanningCapabilityTest {
 
     assertTrue(
         input.contains(
-            "targetKind=MAPPING_INTENT targetId=map-init producer=cip-script-generator"),
+            "targetKind=MAPPING_INTENT targetId=map-init producer=cip-transformation-generator"),
         input);
     assertFalse(input.contains("mappingIntentId=<id>"), input);
     assertFalse(input.contains("serviceCallRole="), input);

@@ -127,7 +127,7 @@ final class RequirementProjectionCorrection {
         || !Objects.equals(resolved.binding(), intent.bodyBinding())) return candidate;
     var normalized = new RequirementElementIntent(intent.elementRef(), intent.elementType(), intent.placement(),
         intent.ownerInteractionId(), intent.successorElementRef(), intent.predecessorElementRef(), intent.parentElementRef(),
-        intent.requestedName(), intent.requestedProperties(), intent.exactValues(), null);
+        intent.requestedName(), intent.requestedProperties(), intent.exactValues(), null, intent.mappingIntentId());
     var facts = candidate.facts().stream().map(value -> value == fact
         ? new RequirementCaptureInput.FactInput(value.sourceFactId(), value.interactionIds(), value.kind(), value.polarity(),
             value.text(), value.fieldMapping(), value.policyConflict(), normalized, value.evidence()) : value).toList();

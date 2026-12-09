@@ -50,7 +50,12 @@ public final class CopyRetentionStructurePhase {
     if (brief == null) return graph;
     ChainPlanGraph preview = org.qubership.integration.platform.ai.qipknowledge.validation.RequestedElementValues
         .seedBodies(graph, brief.facts());
-    return place(graph, CopyMappingMaterializationValidator.ordinaryMappings(brief, preview), resolveRef);
+    List<MappingIntent> scriptIntents = CopyMappingMaterializationValidator
+        .ordinaryMappings(brief, preview).stream()
+        .filter(intent -> MappingMechanismSelector.select(intent)
+            .orElse(MappingMechanism.SCRIPT) == MappingMechanism.SCRIPT)
+        .toList();
+    return place(graph, scriptIntents, resolveRef);
   }
 
   public static ChainPlanGraph place(ChainPlanGraph graph, List<MappingIntent> intents,

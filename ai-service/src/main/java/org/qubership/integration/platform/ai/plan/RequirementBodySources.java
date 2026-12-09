@@ -51,7 +51,8 @@ public final class RequirementBodySources {
     if (properties.equals(intent.requestedProperties())) return fact;
     var authored = new RequirementElementIntent(intent.elementRef(), intent.elementType(), intent.placement(),
         intent.ownerInteractionId(), intent.successorElementRef(), intent.predecessorElementRef(),
-        intent.parentElementRef(), intent.requestedName(), properties, intent.exactValues(), binding);
+        intent.parentElementRef(), intent.requestedName(), properties, intent.exactValues(), binding,
+        intent.mappingIntentId());
     return new RequirementFact(fact.sourceFactId(), fact.polarity(), fact.kind(), fact.capabilityKey(), fact.text(),
         fact.participant(), fact.operation(), fact.topic(), fact.httpMethod(), fact.path(), fact.serviceCallId(),
         fact.interactionIds(), fact.policyConflict(), authored, fact.httpMode());
@@ -73,7 +74,7 @@ public final class RequirementBodySources {
       var bound = new RequirementElementIntent(intent.elementRef(), intent.elementType(), intent.placement(),
           intent.ownerInteractionId(), intent.successorElementRef(), intent.predecessorElementRef(),
           intent.parentElementRef(), intent.requestedName(), intent.requestedProperties(), intent.exactValues(),
-          resolved.binding());
+          resolved.binding(), intent.mappingIntentId());
       return new RequirementCaptureInput.FactInput(fact.sourceFactId(), fact.interactionIds(), fact.kind(),
           fact.polarity(), fact.text(), fact.fieldMapping(), fact.policyConflict(), bound, fact.evidence());
     }).toList();

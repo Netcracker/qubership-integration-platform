@@ -500,7 +500,8 @@ class MaterializationCapabilityTest {
         : new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntentRule(null, "$.processId", "Read the saved original processId");
     var mapping = new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent("copy",
         "approved-entry", org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort.OUTPUT,
-        "target", org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort.REQUEST, List.of(rule));
+        "target", org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort.REQUEST,
+        List.of(rule), "SCRIPT");
     var sourceSide = new org.qubership.integration.platform.ai.plan.mapping.schema.MappingSchemaSide(
         "1", "approved-entry", "op-entry", org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort.REQUEST,
         "application/json", null, sourceHash, "catalog-source", sourceJson);

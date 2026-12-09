@@ -830,8 +830,8 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode mapping map-a (cip-script-generator mappingIntentId=map-a)
-        4. Encode mapping map-b (cip-script-generator mappingIntentId=map-b)
+        3. Encode mapping map-a (cip-transformation-generator mappingIntentId=map-a)
+        4. Encode mapping map-b (cip-transformation-generator mappingIntentId=map-b)
         5. Generate execution structure (cip-structure-generator)
         6. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
         7. Validate the assembled chain (cip-chain-validator)
@@ -855,7 +855,7 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode mapping map-init (cip-script-generator mappingIntentId=map-init)
+        3. Encode mapping map-init (cip-transformation-generator mappingIntentId=map-init)
         4. Generate execution structure (cip-structure-generator)
         5. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
         6. Validate the assembled chain (cip-chain-validator)
@@ -877,8 +877,8 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode request mapping (cip-script-generator)
-        4. Encode response mapping (cip-script-generator)
+        3. Encode request mapping (cip-transformation-generator)
+        4. Encode response mapping (cip-transformation-generator)
         5. Generate execution structure (cip-structure-generator)
         6. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
         7. Validate the assembled chain (cip-chain-validator)
@@ -898,8 +898,8 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode request mapping (cip-script-generator)
-        4. Encode response mapping (cip-script-generator)
+        3. Encode request mapping (cip-transformation-generator)
+        4. Encode response mapping (cip-transformation-generator)
         5. Encode leftover mapping (cip-script-generator)
         6. Generate execution structure (cip-structure-generator)
         7. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
@@ -924,8 +924,8 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode mapping map-a (cip-script-generator mappingIntentId=map-a)
-        4. Encode mapping map-b (cip-script-generator mappingIntentId=map-b)
+        3. Encode mapping map-a (cip-transformation-generator mappingIntentId=map-a)
+        4. Encode mapping map-b (cip-transformation-generator mappingIntentId=map-b)
         5. Encode process-instance-to-process-id mapping (cip-script-generator mappingIntentId=process-instance-to-process-id)
         6. Generate execution structure (cip-structure-generator)
         7. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
@@ -971,26 +971,30 @@ class DesignPlanProjectorTest {
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode mapping map-init (cip-transformation-generator mappingIntentId=map-init)
+        3. Encode mapping map-init (cip-script-generator mappingIntentId=map-init)
         4. Generate execution structure (cip-structure-generator)
         5. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
         6. Validate the assembled chain (cip-chain-validator)
         If you agree, reply **Agree** or **Execute plan** to proceed.
         """
             .trim();
-    assertThrows(
-        PlannerContractException.class,
-        () -> projector.project(new DesignPlanReport("1", report), revision, pin(revision), briefFrom(revision)));
+    PlannerContractException thrown =
+        assertThrows(
+            PlannerContractException.class,
+            () -> projector.project(
+                new DesignPlanReport("1", report), revision, pin(revision), briefFrom(revision)));
+
+    assertTrue(thrown.getMessage().contains("requires cip-transformation-generator"), thrown.getMessage());
   }
 
   @Test
-  void rejectsTransformationGeneratorWhileMapper2IsOff() {
+  void rejectsDuplicateCoverageOfOneMappingIntent() {
     ChainSemanticRevision revision = SemanticFixtures.linearOrdersWithMapping();
     String report =
         """
         1. Generate HTTP Trigger element (cip-trigger-generator)
         2. Generate Service Call element (cip-service-call-generator)
-        3. Encode mapping map-init (cip-script-generator mappingIntentId=map-init)
+        3. Encode mapping map-init (cip-transformation-generator mappingIntentId=map-init)
         4. Encode mapping map-init (cip-transformation-generator mappingIntentId=map-init)
         5. Generate execution structure (cip-structure-generator)
         6. Assemble generated-chain.cip.yaml + scripts (cip-chain-assembler)
@@ -1004,14 +1008,12 @@ class DesignPlanProjectorTest {
             PlannerContractException.class,
             () -> projector.project(new DesignPlanReport("1", report), revision, pin(revision), briefFrom(revision)));
 
-    assertTrue(
-        thrown.getMessage().contains("cip-transformation-generator"), thrown.getMessage());
-    assertTrue(thrown.getMessage().contains("mapper-2 is off"), thrown.getMessage());
-    assertTrue(thrown.getMessage().contains("cip-script-generator"), thrown.getMessage());
+    assertTrue(thrown.getMessage().contains("appears more than once"), thrown.getMessage());
+    assertTrue(thrown.getMessage().contains("map-init"), thrown.getMessage());
   }
 
   @Test
-  void keepsTransformationGeneratorForNonMappingStepsWhileMapper2IsOff() {
+  void keepsTransformationGeneratorForNonMappingSteps() {
     ChainSemanticRevision revision = SemanticFixtures.linearOrders();
     String report =
         """

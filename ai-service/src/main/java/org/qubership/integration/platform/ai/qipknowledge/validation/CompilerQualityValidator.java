@@ -85,7 +85,7 @@ public class CompilerQualityValidator {
       org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief brief) {
     List<ValidationIssue> issues = new ArrayList<>();
     if (brief != null && graph != null) {
-      issues.addAll(MaterializationRequirementsValidator.validateRequestedHooks(graph, brief.facts()));
+      issues.addAll(MaterializationRequirementsValidator.validateRequestedHooks(graph, brief));
       for (var fact : brief.facts()) {
         var missing = RequiredLiteralBindings.missingScriptLiterals(fact, graph);
         if (!missing.isEmpty()) issues.add(new ValidationIssue(

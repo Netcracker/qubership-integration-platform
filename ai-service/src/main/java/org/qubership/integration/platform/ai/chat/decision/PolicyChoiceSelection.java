@@ -308,7 +308,8 @@ public class PolicyChoiceSelection {
       }
     }
     var intent = new RequirementElementIntent(after.elementRef(), after.elementType(), after.placement(), after.ownerInteractionId(),
-        after.successorElementRef(), after.predecessorElementRef(), after.parentElementRef(), after.requestedName(), properties, after.exactValues(), after.bodyBinding());
+        after.successorElementRef(), after.predecessorElementRef(), after.parentElementRef(), after.requestedName(), properties, after.exactValues(), after.bodyBinding(),
+        after.mappingIntentId());
     return new FactInput(candidate.sourceFactId(), candidate.interactionIds(), candidate.kind(), candidate.polarity(), candidate.text(),
         candidate.fieldMapping(), candidate.policyConflict(), intent);
   }

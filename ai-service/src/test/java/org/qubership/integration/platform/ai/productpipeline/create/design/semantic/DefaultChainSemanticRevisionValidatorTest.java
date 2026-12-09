@@ -151,6 +151,83 @@ class DefaultChainSemanticRevisionValidatorTest {
     assertTrue(error.getMessage().contains("ELEMENT_INTENT_REALIZATION"), error.getMessage());
   }
 
+  @Test
+  void rejectsAMapperHookWhoseOwnerIsNotAServiceCall() {
+    ChainSemanticRevision revision = SemanticFixtures.linearOrders();
+    RequirementBrief brief =
+        new RequirementBrief("Orders", List.of(), List.of(), List.of(), List.of(), "summary")
+            .withMappingIntents(List.of(hookMappingIntent()))
+            .withFacts(List.of(hookFact("fact-hook", "node-other", "map-hook")));
+
+    SemanticRevisionValidationException error =
+        assertThrows(
+            SemanticRevisionValidationException.class,
+            () -> validator.validate(revision, CONTRACT, brief));
+
+    assertTrue(
+        error.getMessage().contains("not a service call of the revision"), error.getMessage());
+  }
+
+  @Test
+  void rejectsTwoMapperHooksOnTheSameSlot() {
+    ChainSemanticRevision revision = SemanticFixtures.linearOrders();
+    RequirementBrief brief =
+        new RequirementBrief("Orders", List.of(), List.of(), List.of(), List.of(), "summary")
+            .withMappingIntents(List.of(hookMappingIntent()))
+            .withFacts(
+                List.of(
+                    hookFact("fact-a", "node-call", "map-hook"),
+                    hookFact("fact-b", "node-call", "map-hook")));
+
+    SemanticRevisionValidationException error =
+        assertThrows(
+            SemanticRevisionValidationException.class,
+            () -> validator.validate(revision, CONTRACT, brief));
+
+    assertTrue(error.getMessage().contains("appears more than once"), error.getMessage());
+  }
+
+  private static MappingIntent hookMappingIntent() {
+    return new MappingIntent(
+        "map-hook",
+        "node-call",
+        MappingPort.RESPONSE,
+        "node-call",
+        MappingPort.REQUEST,
+        List.of(new MappingIntentRule("id", "orderId", null)));
+  }
+
+  private static RequirementFact hookFact(
+      String factId, String ownerInteractionId, String mappingIntentId) {
+    return new RequirementFact(
+        factId,
+        RequirementFactPolarity.POSITIVE,
+        RequirementFactKind.BEHAVIOR,
+        "",
+        "Map the hop inside the service call.",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        List.of(ownerInteractionId),
+        null,
+        new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
+            "hook-" + factId,
+            "mapper-2",
+            org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.BEFORE_HOOK,
+            ownerInteractionId,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            mappingIntentId));
+  }
+
   private static RequirementFact splitConfigurationFact() {
     var intent = new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
         "split-1", "split-2", org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.LOCAL_NODE,

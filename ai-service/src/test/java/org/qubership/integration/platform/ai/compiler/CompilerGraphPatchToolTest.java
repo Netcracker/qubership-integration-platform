@@ -38,6 +38,13 @@ import org.qubership.integration.platform.ai.chat.ChatMdc;
 import org.qubership.integration.platform.ai.chat.ToolSession;
 import org.qubership.integration.platform.ai.chat.activity.ToolInvocationSink;
 import org.qubership.integration.platform.ai.plan.ChainPlanStore;
+import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
+import org.qubership.integration.platform.ai.plan.RequirementElementIntent;
+import org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement;
+import org.qubership.integration.platform.ai.plan.RequirementFact;
+import org.qubership.integration.platform.ai.plan.RequirementFactKind;
+import org.qubership.integration.platform.ai.plan.RequirementFactPolarity;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingRuleFixtures;
 import org.qubership.integration.platform.ai.plan.mapping.MappingExecutionSite;
 import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument;
 import org.qubership.integration.platform.ai.plan.mapping.atlas.MappingDescriptionDocument.Attribute;
@@ -2126,6 +2133,219 @@ class CompilerGraphPatchToolTest {
   }
 
   @Test
+  void beforeHookMapperWithoutApprovedIntentFailsCapture() throws Exception {
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), identityBrief(), List.of(), hookOwnership());
+    GraphPatchCapture patch =
+        hookPropertyPatch("before", mapperHookBody(unknownTransformationCapture(orderEnvelope())));
+
+    String result = tool.captureGraphPatch(patch);
+
+    assertTrue(result.contains("has no approved mapping intent"), result);
+    assertFalse(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+  }
+
+  @Test
+  void beforeHookMapperWithoutBriefFallsBackToTheStoredContract() throws Exception {
+    bindHookContext(SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), null, List.of(), hookOwnership());
+    GraphPatchCapture broken =
+        hookPropertyPatch("before", mapperHookBody(unknownTransformationCapture(orderEnvelope())));
+
+    assertTrue(tool.captureGraphPatch(broken).contains("Mapping contract:"));
+    assertFalse(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+
+    GraphPatchCapture valid =
+        hookPropertyPatch("before", mapperHookBody(identityCapture(orderEnvelope())));
+    assertThrows(CaptureValidationException.class, () -> tool.captureGraphPatch(valid));
+    assertTrue(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+  }
+
+  // The capture schema names most shape errors first; a stored mapper skips it, so the parse
+  // message is the only reason the model sees.
+  @Test
+  void unreadableMappingDescriptionNamesTheReasonJacksonReported() {
+    String json =
+        """
+        {"source":{"headers":[],"properties":[],"body":{"name":"blob"}},\
+        "target":{"headers":[],"properties":[],"body":{"name":"string"}},"actions":[]}
+        """;
+
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> tool.parseMappingDescription(json));
+
+    assertTrue(error.getMessage().contains("cannot parse mappingDescription: "), error.getMessage());
+    assertTrue(error.getMessage().contains("blob"), error.getMessage());
+    assertTrue(error.getMessage().contains(" near ... "), error.getMessage());
+  }
+
+  @Test
+  void blankMappingDescriptionIsReportedAsMissing() {
+    IllegalArgumentException error =
+        assertThrows(IllegalArgumentException.class, () -> tool.parseMappingDescription(" "));
+
+    assertTrue(error.getMessage().contains("mappingDescription is required"), error.getMessage());
+  }
+
+  @Test
+  void afterHookMapperIsCheckedAgainstTheIntentOfItsOwnItem() throws Exception {
+    MappingEnvelope envelope = orderEnvelope().withMappingIntentId("map-hook");
+    HookMappingBindings.HookBinding binding = hookBinding("fact-after", Placement.AFTER_HOOK);
+    RequirementBrief brief =
+        identityBrief()
+            .withFacts(List.of(hookFact(binding)))
+            .withMappingIntents(
+                List.of(identityOrderId().withMappingIntentId(binding.mappingIntentId())));
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), brief, List.of(envelope), hookOwnership());
+
+    GraphPatchCapture patch =
+        afterHookPatch(HookMappingBindings.hookItemId(binding), identityCapture(envelope));
+
+    CaptureValidationException captured =
+        assertThrows(CaptureValidationException.class, () -> tool.captureGraphPatch(patch));
+
+    assertTrue(captured.getMessage().contains("Graph patch captured"), captured.getMessage());
+    assertTrue(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+  }
+
+  @Test
+  void afterHookItemWithoutMatchingFactFailsCapture() throws Exception {
+    MappingEnvelope envelope = orderEnvelope().withMappingIntentId("map-hook");
+    HookMappingBindings.HookBinding binding = hookBinding("fact-after", Placement.AFTER_HOOK);
+    RequirementBrief brief = identityBrief().withFacts(List.of(hookFact(binding)));
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), brief, List.of(envelope), hookOwnership());
+
+    String result =
+        tool.captureGraphPatch(
+            afterHookPatch("mapper-unrelated", identityCapture(envelope)));
+
+    assertTrue(result.contains("has no approved mapping intent"), result);
+  }
+
+  @Test
+  void validationHandlerContainerRequiresAMappingDescription() throws Exception {
+    bindHookContext(
+        "cip-validation-generator",
+        validationSite(),
+        null,
+        List.of(),
+        containerOwnership("validation", "handlerContainer"));
+
+    assertTrue(
+        tool.captureGraphPatch(containerPatch("handlerContainer", emptyContainer()))
+                .contains("handlerContainer.mappingDescription is required"));
+    assertFalse(graphCaptured("cip-validation-generator"));
+
+    CaptureValidationException captured =
+        assertThrows(
+            CaptureValidationException.class,
+            () ->
+                tool.captureGraphPatch(
+                    containerPatch(
+                        "handlerContainer", handlerContainer(identityCapture(orderEnvelope())))));
+
+    assertTrue(captured.getMessage().contains("Graph patch captured"), captured.getMessage());
+    assertTrue(graphCaptured("cip-validation-generator"));
+  }
+
+  @Test
+  void chainFailureHandlerContainerIsCheckedThroughTheStoredContract() throws Exception {
+    bindHookContext(
+        "cip-chain-failure-handler-generator",
+        chainFailureSite(),
+        null,
+        List.of(),
+        containerOwnership("http-trigger", "chainFailureHandlerContainer"));
+
+    String result =
+        tool.captureGraphPatch(
+            containerPatch(
+                "chainFailureHandlerContainer",
+                handlerContainer(unknownTransformationCapture(orderEnvelope()))));
+
+    assertTrue(result.contains("Mapping contract:"), result);
+    assertFalse(graphCaptured("cip-chain-failure-handler-generator"));
+  }
+
+  @Test
+  void mapperCaptureWithoutBriefIsCheckedAgainstItsOwnSchemas() throws Exception {
+    bindHookContext(
+        TRANSFORMATION_CAPABILITY_ID,
+        mapper2Site(),
+        null,
+        List.of(),
+        mapperOwnership());
+
+    String result =
+        tool.captureGraphPatch(
+            mappingDescriptionPatch(
+                TRANSFORMATION_CAPABILITY_ID, unknownTransformationCapture(orderEnvelope())));
+
+    assertTrue(result.contains("Mapping contract:"), result);
+  }
+
+  @Test
+  void hookMapperForAnIntentThatResolvesToScriptFailsCapture() throws Exception {
+    MappingEnvelope envelope = orderEnvelope().withMappingIntentId("map-hook");
+    HookMappingBindings.HookBinding binding = hookBinding("fact-before", Placement.BEFORE_HOOK);
+    RequirementBrief brief =
+        identityBrief()
+            .withFacts(List.of(hookFact(binding)))
+            .withMappingIntents(
+                List.of(
+                    new MappingIntent(
+                        "map-hook",
+                        "trigger-http",
+                        MappingPort.OUTPUT,
+                        "call-1",
+                        MappingPort.REQUEST,
+                        List.of(
+                            MappingRuleFixtures.context(
+                                "$.orderId", "saved-execution", MappingRuleStatus.USER_DEFINED)))));
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), brief, List.of(envelope), hookOwnership());
+
+    String result =
+        tool.captureGraphPatch(
+            hookPropertyPatch("before", mapperHookBody(identityCapture(envelope))));
+
+    assertTrue(result.contains("does not resolve to mapper-2"), result);
+    assertFalse(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+  }
+
+  @Test
+  void hookMapperBoundToAnUnknownMappingIntentFailsCapture() throws Exception {
+    MappingEnvelope envelope = orderEnvelope().withMappingIntentId("map-hook");
+    HookMappingBindings.HookBinding binding = hookBinding("fact-before", Placement.BEFORE_HOOK);
+    RequirementBrief brief = identityBrief().withFacts(List.of(hookFact(binding)));
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), brief, List.of(envelope), hookOwnership());
+
+    String result =
+        tool.captureGraphPatch(
+            hookPropertyPatch("before", mapperHookBody(identityCapture(envelope))));
+
+    assertTrue(result.contains("mapping intent 'map-hook' is required"), result);
+    assertFalse(graphCaptured(SERVICE_CALL_CAPABILITY_ID));
+  }
+
+  @Test
+  void compoundTargetBodyOfAStructuredHookIsStillReadable() throws Exception {
+    bindHookContext(
+        SERVICE_CALL_CAPABILITY_ID, serviceCallSite(), null, List.of(), hookOwnership());
+
+    CaptureValidationException captured =
+        assertThrows(
+            CaptureValidationException.class,
+            () ->
+                tool.captureGraphPatch(
+                    hookPropertyPatch("before", compoundBodyHookBody())));
+
+    assertTrue(captured.getMessage().contains("Graph patch captured"), captured.getMessage());
+  }
+
+  @Test
   void twoMapper2IntentsValidateAgainstOwnEnvelopes() throws Exception {
     MappingEnvelope order = orderEnvelope().withMappingIntentId("map-order");
     MappingEnvelope customer = customerEnvelope().withMappingIntentId("map-customer");
@@ -2764,6 +2984,217 @@ class CompilerGraphPatchToolTest {
       pathIds.add("missing-" + jsonPath.replace("$.", ""));
     }
     return new AttributeReference("body", pathIds);
+  }
+
+  private boolean graphCaptured(String capabilityId) {
+    return captureSession
+        .get(
+            CaptureKey.capability(CaptureSlot.GRAPH_PATCH, CONVERSATION_ID, capabilityId),
+            GraphPatch.class)
+        .isPresent();
+  }
+
+  private void bindHookContext(
+      String capabilityId,
+      ChainPlanNode site,
+      RequirementBrief brief,
+      List<MappingEnvelope> envelopes,
+      GraphPatchOwnershipPolicy ownership) {
+    MDC.put(CompilerSkillMdc.CAPABILITY_ID, capabilityId);
+    ChainPlanGraph graph =
+        new ChainPlanGraph(
+            "1.0", new ChainSection("Orders", "Orders"), List.of(site), List.of());
+    planStore.put(CONVERSATION_ID, graph);
+    var references =
+        envelopes.stream()
+            .map(
+                envelope ->
+                    compilationArtifacts
+                        .append(
+                            new CompilationArtifacts.AppendCommand(
+                                CONVERSATION_ID,
+                                CompilationArtifacts.Kind.MAPPING_ENVELOPE,
+                                "1",
+                                "test",
+                                "1",
+                                envelope,
+                                List.of(),
+                                null))
+                        .reference())
+            .toList();
+    executionContextStore.set(
+        new GraphPatchExecutionContext(
+            "run-hook",
+            capabilityId,
+            "req-1",
+            null,
+            "compiler-1",
+            "24.4",
+            brief,
+            references,
+            graph,
+            ownership,
+            ""));
+  }
+
+  private GraphPatchCapture hookPropertyPatch(String hookKey, String hookJson) throws Exception {
+    return singlePropertyPatch(
+        SERVICE_CALL_CAPABILITY_ID, "call-1", hookKey, objectMapper.readTree(hookJson));
+  }
+
+  private GraphPatchCapture afterHookPatch(
+      String itemId, MappingDescriptionDocument captured) throws Exception {
+    return hookPropertyPatch(
+        "after",
+        "[{\"id\":\""
+            + itemId
+            + "\",\"type\":\"mapper-2\",\"mappingDescription\":"
+            + objectMapper.valueToTree(captured)
+            + "}]");
+  }
+
+  private GraphPatchCapture containerPatch(String containerKey, JsonNode container) {
+    return switch (containerKey) {
+      case "handlerContainer" ->
+          singlePropertyPatch("cip-validation-generator", "validate-1", containerKey, container);
+      default ->
+          singlePropertyPatch(
+              "cip-chain-failure-handler-generator", "trigger-http", containerKey, container);
+    };
+  }
+
+  private GraphPatchCapture singlePropertyPatch(
+      String capabilityId, String nodeId, String key, JsonNode value) {
+    return new GraphPatchCapture(
+        "hook-capture",
+        capabilityId,
+        List.of(),
+        List.of(),
+        List.of(new PropertyPatchCapture(GraphPatchOperation.ADD, nodeId, key, value)),
+        List.of(),
+        List.of(),
+        "Mapper-2 mapping inside a host element");
+  }
+
+  private static String compoundBodyHookBody() {
+    return """
+        {"type":"mapper-2","mappingDescription":{\
+        "source":{"headers":[],"properties":[],"body":{"name":"object","schema":{"id":"source-body","attributes":[{"id":"amount","name":"amount","type":{"name":"string"}}]}}},\
+        "target":{"headers":[],"properties":[],"body":{"name":"oneOf","types":[{"name":"object","schema":{"id":"target-body","attributes":[{"id":"total","name":"total","type":{"name":"string"}}]}}]}},\
+        "actions":[{"id":"action-1","sources":[{"type":"attribute","kind":"body","path":["amount"]}],"target":{"type":"attribute","kind":"body","path":["total"]}}]}}
+        """;
+  }
+
+  private String mapperHookBody(MappingDescriptionDocument captured) {
+    return "{\"type\":\"mapper-2\",\"mappingDescription\":"
+        + objectMapper.valueToTree(captured)
+        + "}";
+  }
+
+  private JsonNode emptyContainer() {
+    return JsonNodeFactory.instance.objectNode();
+  }
+
+  private JsonNode handlerContainer(MappingDescriptionDocument captured) {
+    ObjectNode container = JsonNodeFactory.instance.objectNode();
+    container.set("mappingDescription", objectMapper.valueToTree(captured));
+    return container;
+  }
+
+  private static MappingDescriptionDocument unknownTransformationCapture(MappingEnvelope envelope) {
+    return identityCapture(envelope)
+        .withActions(List.of(identityAction(envelope).withTransformation("shout", List.of())));
+  }
+
+  private static ChainPlanNode serviceCallSite() {
+    return new ChainPlanNode(
+        "call-1",
+        "service-call",
+        "Call",
+        null,
+        null,
+        List.of(
+            new PlanProperty("systemType", "EXTERNAL"),
+            new PlanProperty("integrationSystemId", "sys-1"),
+            new PlanProperty("integrationSpecificationGroupId", "group-1"),
+            new PlanProperty("integrationSpecificationId", "spec-1"),
+            new PlanProperty("integrationOperationId", "op-1"),
+            new PlanProperty("integrationOperationProtocolType", "http"),
+            new PlanProperty("integrationOperationMethod", "GET"),
+            new PlanProperty("integrationOperationPath", "/store/inventory")));
+  }
+
+  private static ChainPlanNode validationSite() {
+    return new ChainPlanNode(
+        "validate-1",
+        "validation",
+        "Validate",
+        null,
+        null,
+        List.of(new PlanProperty("handleValidationAction", "mapper-2")));
+  }
+
+  private static ChainPlanNode chainFailureSite() {
+    return new ChainPlanNode(
+        "trigger-http",
+        "http-trigger",
+        "Trigger",
+        null,
+        null,
+        List.of(new PlanProperty("handleChainFailureAction", "mapper-2")));
+  }
+
+  private static GraphPatchOwnershipPolicy hookOwnership() {
+    return new GraphPatchOwnershipPolicy(
+        false, false, Set.of("service-call"), Set.of(),
+        Map.of("service-call", Set.of("before", "after")));
+  }
+
+  private static GraphPatchOwnershipPolicy containerOwnership(String elementType, String key) {
+    return new GraphPatchOwnershipPolicy(
+        false, false, Set.of(elementType), Set.of(), Map.of(elementType, Set.of(key)));
+  }
+
+  private static GraphPatchOwnershipPolicy mapperOwnership() {
+    return new GraphPatchOwnershipPolicy(
+        false, false, Set.of(MappingExecutionSite.ELEMENT_TYPE), Set.of(),
+        Map.of(MappingExecutionSite.ELEMENT_TYPE, Set.of("mappingDescription")));
+  }
+
+  private static HookMappingBindings.HookBinding hookBinding(String factId, Placement placement) {
+    RequirementElementIntent intent =
+        new RequirementElementIntent(
+            "hook-" + factId,
+            MappingExecutionSite.ELEMENT_TYPE,
+            placement,
+            "call-1",
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            "map-hook");
+    return new HookMappingBindings.HookBinding(factId, intent, "map-hook");
+  }
+
+  private static RequirementFact hookFact(HookMappingBindings.HookBinding binding) {
+    return new RequirementFact(
+        binding.sourceFactId(),
+        RequirementFactPolarity.POSITIVE,
+        RequirementFactKind.BEHAVIOR,
+        null,
+        "Map the hop before the call.",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        List.of(binding.intent().ownerInteractionId()),
+        null,
+        binding.intent());
   }
 
   private static MessageSchema tamperedSource(MappingEnvelope envelope) {

@@ -11,8 +11,6 @@ public enum MappingFindingCode {
   MAPPING_MISSING_REQUIRED_TARGET,
   /** Source violates the selected mechanism's existing source rules. */
   MAPPING_INVALID_SOURCE,
-  /** Expression is rejected by the existing mechanism policy. */
-  MAPPING_UNSUPPORTED_EXPRESSION,
   /** Captured unresolved rule has no more specific established reason. */
   MAPPING_UNRESOLVED_RULE
 }

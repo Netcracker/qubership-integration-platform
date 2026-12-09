@@ -181,6 +181,14 @@ public class CompilerSkillContextBuilder {
               formatGraph(
                   withTruncatedScriptBodies(snapshot.chainPlanGraph(), document.capabilityId())))
           .append("\n\n");
+      String mapperIds =
+          MapperHookIdListing.render(
+              snapshot.chainPlanGraph(),
+              executionContext == null ? null : executionContext.ownership().properties().keySet(),
+              objectMapper);
+      if (!mapperIds.isBlank()) {
+        body.append("Current mapper-2 attribute ids:\n").append(mapperIds).append('\n');
+      }
 
       if (document.phase() == CipKnowledgeCapabilityPhase.GENERATOR && executionContext != null) {
         body.append("Current generator ownership:\n");

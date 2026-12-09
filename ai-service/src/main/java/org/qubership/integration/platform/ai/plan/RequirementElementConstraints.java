@@ -10,12 +10,9 @@ import org.qubership.integration.platform.ai.plan.RequirementCaptureEditor.Issue
 import org.qubership.integration.platform.ai.plan.RequirementCaptureInput.DraftInput;
 import org.qubership.integration.platform.ai.plan.RequirementCaptureInput.Polarity;
 import org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement;
-import org.qubership.integration.platform.ai.plan.mapping.MappingMechanismSelector;
 
 /** Finds element settings that cannot be carried into a chain design. */
 public final class RequirementElementConstraints {
-
-  public static final String EXPLICIT_UNSUPPORTED_ELEMENT = "EXPLICIT_UNSUPPORTED_ELEMENT";
 
   private static final String TIMEOUT_SETTING =
       "(?iu)\\b(?:connectTimeout|connection[ \t]+timeout|\u0442\u0430\u0439\u043c[- ]?\u0430\u0443\u0442[ \t]+\u0441\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u044f)"
@@ -34,18 +31,6 @@ public final class RequirementElementConstraints {
       if (fact == null || fact.polarity() != Polarity.POSITIVE || fact.elementIntent() == null) continue;
       var intent = fact.elementIntent();
       String path = "/draft/facts/" + fact.sourceFactId() + "/elementIntent";
-      if (intent.placement() == Placement.LOCAL_NODE && intent.elementType() != null
-          && !intent.elementType().equals(MappingMechanismSelector.canonicalTransformElementType(intent.elementType()))) {
-        boolean explicit = mentionsElementType(authorText, intent.elementType())
-            || authorText == null && fact.evidence() != null
-                && mentionsElementType(fact.evidence().quote(), intent.elementType());
-        issues.add(new Issue(explicit ? EXPLICIT_UNSUPPORTED_ELEMENT : "DERIVED_UNSUPPORTED_ELEMENT", path,
-            fact.sourceFactId(), explicit
-                ? "The request mentions '" + intent.elementType()
-                    + "', which is disabled. Edit the requirements to choose a supported implementation."
-                : "Keep this behavior and its source evidence. Remove the element intent for '"
-                    + intent.elementType() + "'. Choose a supported implementation during design."));
-      }
       if (intent.parentElementRef() != null && chainRefs.contains(intent.parentElementRef())) {
         issues.add(new Issue("CHAIN_IS_NOT_AN_ELEMENT_PARENT", path + "/parentElementRef", fact.sourceFactId(),
             "Keep the top-level element and its execution order. Clear parentElementRef because the chain is not a container element."));
@@ -71,12 +56,6 @@ public final class RequirementElementConstraints {
       literal += "|" + seconds + "[ \t]*(?:seconds?|secs?|s|\u0441\u0435\u043a\u0443\u043d\u0434\\p{L}*|\u0441)";
     }
     return Pattern.compile(TIMEOUT_SETTING + "(?<![\\p{L}\\p{N}])(?:" + literal + ")(?![\\p{L}\\p{N}])")
-        .matcher(text).find();
-  }
-
-  private static boolean mentionsElementType(String text, String type) {
-    if (text == null) return false;
-    return Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_-])" + Pattern.quote(type) + "(?![\\p{L}\\p{N}_-])")
         .matcher(text).find();
   }
 }

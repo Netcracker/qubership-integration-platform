@@ -253,7 +253,8 @@ services:
 
   minio:
     profiles: [ai]
-    image: minio/minio:latest
+    platform: linux/amd64
+    image: pgsty/minio:latest
     container_name: minio
     environment:
       - MINIO_ROOT_USER=minioadmin

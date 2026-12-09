@@ -79,7 +79,10 @@ public class CopyMappingMaterializationValidator {
       }
       SecureGroovyMappingCompiler.compile(bodies.getFirst().value());
     }
-    List<MappingIntent> ordinary = ordinaryMappings(brief, graph);
+    List<MappingIntent> ordinary = ordinaryMappings(brief, graph).stream()
+        .filter(intent -> MappingMechanismSelector.select(intent)
+            .orElse(MappingMechanism.SCRIPT) == MappingMechanism.SCRIPT)
+        .toList();
     if (ordinary.isEmpty()) {
       if (graph.nodes().stream().anyMatch(CopyMappingPlanner::nativeRetentionSite)) {
         throw new IllegalArgumentException("Retention site has no current ordinary COPY owner");

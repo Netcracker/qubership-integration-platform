@@ -28,14 +28,26 @@ public record RequirementElementIntent(
         + " author source; use null on new captures. Submitted metadata cannot override source classification."
         + " VERBATIM_SOURCE_BODY binds the complete original code value, its owner, native key, generation,"
         + " turn, UTF-16 offsets, and encoding; preserve every body character. Never downgrade an author body to generated.")
-    RequirementBodyBinding bodyBinding) {
+    RequirementBodyBinding bodyBinding,
+    @NullableCaptureValue(description = "Approved mapping intent this mapper-2 hook implements. Set only for"
+        + " BEFORE_HOOK and AFTER_HOOK element intents with elementType mapper-2; the named mapping intent stays"
+        + " the single source of the hook's rules and frozen schema envelope. Null for standalone elements.")
+    String mappingIntentId) {
+
+  public RequirementElementIntent(
+      String elementRef, String elementType, Placement placement, String ownerInteractionId,
+      String successorElementRef, String predecessorElementRef, String parentElementRef, String requestedName,
+      List<PlanProperty> requestedProperties, List<String> exactValues, RequirementBodyBinding bodyBinding) {
+    this(elementRef, elementType, placement, ownerInteractionId, successorElementRef, predecessorElementRef,
+        parentElementRef, requestedName, requestedProperties, exactValues, bodyBinding, null);
+  }
 
   public RequirementElementIntent(
       String elementRef, String elementType, Placement placement, String ownerInteractionId,
       String successorElementRef, String predecessorElementRef, String parentElementRef, String requestedName,
       List<PlanProperty> requestedProperties, List<String> exactValues) {
     this(elementRef, elementType, placement, ownerInteractionId, successorElementRef, predecessorElementRef,
-        parentElementRef, requestedName, requestedProperties, exactValues, null);
+        parentElementRef, requestedName, requestedProperties, exactValues, null, null);
   }
 
   public RequirementElementIntent(
@@ -49,7 +61,7 @@ public record RequirementElementIntent(
       List<PlanProperty> requestedProperties,
       List<String> exactValues) {
     this(elementRef, elementType, placement, ownerInteractionId, successorElementRef,
-        predecessorElementRef, null, requestedName, requestedProperties, exactValues);
+        predecessorElementRef, null, requestedName, requestedProperties, exactValues, null, null);
   }
 
   public enum Placement { ANCHOR, LOCAL_NODE, BEFORE_HOOK, AFTER_HOOK, CHAIN }

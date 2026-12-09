@@ -29,7 +29,7 @@ class MappingSiteReconciliationTest {
         MappingStructurePhase.placeShells(passThroughGraph(), briefWith(List.of(copyIntent())));
 
     ChainPlanNode site = requireSite(graph, "map-init");
-    assertEquals("script", site.type());
+    assertEquals("mapper-2", site.type());
     assertTrue(hasEdge(graph, "trigger-1", site.nodeId()));
     assertTrue(hasEdge(graph, site.nodeId(), "call-1"));
     assertFalse(hasEdge(graph, "trigger-1", "call-1"));
@@ -174,8 +174,8 @@ class MappingSiteReconciliationTest {
   }
 
   @Test
-  void changedMappingClearsGeneratedScriptInsteadOfMergingFragments() {
-    ChainPlanGraph configured = configuredSiteGraph("target['obsolete'] = source['old']\n");
+  void changedMappingClearsTheGeneratedMappingInsteadOfMergingFragments() {
+    ChainPlanGraph configured = configuredSiteGraph("{\"actions\":[{\"id\":\"obsolete\"}]}");
 
     ChainPlanGraph reconciled =
         MappingStructurePhase.placeShells(configured, briefWith(List.of(copyIntent())));
@@ -184,8 +184,8 @@ class MappingSiteReconciliationTest {
     assertEquals("transform-map-init", site.nodeId());
     assertFalse(MappingExecutionSite.isConfigured(site));
     assertTrue(
-        MappingExecutionSite.scriptBody(site) == null
-            || MappingExecutionSite.scriptBody(site).isBlank());
+        MappingExecutionSite.mappingDescription(site) == null
+            || MappingExecutionSite.mappingDescription(site).isBlank());
     assertNull(MappingExecutionSite.mappingCoverage(site));
   }
 
@@ -322,8 +322,8 @@ class MappingSiteReconciliationTest {
         new ChainSection("orders", "Orders"),
         List.of(
             new ChainPlanNode("trigger-1", "http-trigger", "Trigger", null, null, List.of()),
-            new ChainPlanNode("script-a", "script", "A", null, null, List.of()),
-            new ChainPlanNode("script-b", "script", "B", null, null, List.of()),
+            new ChainPlanNode("script-a", "mapper-2", "A", null, null, List.of()),
+            new ChainPlanNode("script-b", "mapper-2", "B", null, null, List.of()),
             new ChainPlanNode("call-1", "service-call", "Call", null, null, List.of())),
         List.of(
             new ChainPlanEdge("e1", "trigger-1", "script-a", null),
@@ -338,7 +338,7 @@ class MappingSiteReconciliationTest {
         new ChainSection("orders", "Orders"),
         List.of(
             new ChainPlanNode("trigger-1", "http-trigger", "Trigger", null, null, List.of()),
-            taggedScript("transform-map-init", "map-init"),
+            taggedMapper2("transform-map-init", "map-init"),
             new ChainPlanNode("call-1", "service-call", "Call", null, null, List.of()),
             new ChainPlanNode("call-2", "service-call", "Next", null, null, List.of())),
         List.of(
@@ -392,7 +392,7 @@ class MappingSiteReconciliationTest {
             new ChainPlanEdge("e2", "transform-map-init", "call-1", null)));
   }
 
-  private static ChainPlanGraph configuredSiteGraph(String script) {
+  private static ChainPlanGraph configuredSiteGraph(String mappingDescription) {
     return new ChainPlanGraph(
         "1.0",
         new ChainSection("orders", "Orders"),
@@ -400,15 +400,15 @@ class MappingSiteReconciliationTest {
             new ChainPlanNode("trigger-1", "http-trigger", "Trigger", null, null, List.of()),
             new ChainPlanNode(
                 "transform-map-init",
-                "script",
-                "Script map-init",
+                "mapper-2",
+                "Mapper map-init",
                 null,
                 null,
                 List.of(
                     new PlanProperty(MappingExecutionSite.MAPPING_INTENT_ID_PROPERTY, "map-init"),
                     new PlanProperty(MappingExecutionSite.MAPPING_SOURCE_PORT_PROPERTY, "OUTPUT"),
                     new PlanProperty(MappingExecutionSite.MAPPING_TARGET_PORT_PROPERTY, "REQUEST"),
-                    new PlanProperty(MappingExecutionSite.SCRIPT_PROPERTY, script),
+                    new PlanProperty(MappingExecutionSite.MAPPING_DESCRIPTION_PROPERTY, mappingDescription),
                     new PlanProperty(
                         MappingExecutionSite.MAPPING_COVERAGE_PROPERTY, "[\"$.obsolete\"]"))),
             new ChainPlanNode("call-1", "service-call", "Call", null, null, List.of())),
@@ -422,6 +422,16 @@ class MappingSiteReconciliationTest {
         nodeId,
         "script",
         "Script",
+        null,
+        null,
+        List.of(new PlanProperty(MappingExecutionSite.MAPPING_INTENT_ID_PROPERTY, mappingIntentId)));
+  }
+
+  private static ChainPlanNode taggedMapper2(String nodeId, String mappingIntentId) {
+    return new ChainPlanNode(
+        nodeId,
+        "mapper-2",
+        "Mapper",
         null,
         null,
         List.of(new PlanProperty(MappingExecutionSite.MAPPING_INTENT_ID_PROPERTY, mappingIntentId)));

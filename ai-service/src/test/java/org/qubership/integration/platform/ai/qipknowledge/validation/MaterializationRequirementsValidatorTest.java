@@ -20,6 +20,14 @@ import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanNode;
 import org.qubership.integration.platform.ai.plan.model.ChainSection;
 import org.qubership.integration.platform.ai.plan.model.PlanProperty;
+import org.qubership.integration.platform.ai.plan.RequirementElementIntent;
+import org.qubership.integration.platform.ai.plan.RequirementFact;
+import org.qubership.integration.platform.ai.plan.RequirementFactKind;
+import org.qubership.integration.platform.ai.plan.RequirementFactPolarity;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntentRule;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief;
 import org.qubership.integration.platform.ai.qipknowledge.CipKnowledgePackFixturePaths;
 import org.qubership.integration.platform.ai.qipknowledge.pack.CipKnowledgePackBuildGenerator;
 
@@ -161,7 +169,157 @@ class MaterializationRequirementsValidatorTest {
   }
 
   @Test
+  void acceptsMapperHookWhoseMappingBodyIsAnObject() {
+    ChainPlanGraph graph = serviceCallGraph(
+        "{\"type\":\"mapper-2\",\"mappingDescription\":{\"actions\":[]}}");
+
+    assertTrue(validator.validate(graph).isEmpty(), validator.validate(graph).toString());
+  }
+
+  @Test
+  void flagsMapperHookWhoseMappingBodyIsMissing() {
+    ChainPlanGraph graph = serviceCallGraph("{\"type\":\"mapper-2\"}");
+
+    var issues = validator.validate(graph);
+    assertEquals(1, issues.size());
+    assertEquals("cip-service-call-generator", issues.get(0).ownerCapabilityId());
+    assertTrue(issues.get(0).message().contains("before.mappingDescription"));
+  }
+
+  @Test
+  void acceptsMapperHookBoundToAMapper2Intent() {
+    var issues =
+        MaterializationRequirementsValidator.validateRequestedHooks(
+            serviceCallGraph("{\"type\":\"mapper-2\",\"mappingDescription\":{\"actions\":[]}}"),
+            brief(hookFact("map-init"), copyIntent()));
+
+    assertTrue(issues.isEmpty(), issues.toString());
+  }
+
+  @Test
+  void flagsMapperHookWithoutAnApprovedMappingIntent() {
+    var issues =
+        MaterializationRequirementsValidator.validateRequestedHooks(
+            serviceCallGraph("{\"type\":\"mapper-2\",\"mappingDescription\":{\"actions\":[]}}"),
+            brief(hookFact(null), copyIntent()));
+
+    assertEquals(1, issues.size());
+    assertEquals("MAPPING_HOOK_UNBOUND", issues.get(0).findingCode());
+    assertTrue(issues.get(0).message().contains("has no mappingIntentId"), issues.get(0).message());
+  }
+
+  @Test
+  void flagsMapperHookBoundToAnIntentThatRequiresScript() {
+    var issues =
+        MaterializationRequirementsValidator.validateRequestedHooks(
+            serviceCallGraph("{\"type\":\"mapper-2\",\"mappingDescription\":{\"actions\":[]}}"),
+            brief(hookFact("map-init"), expressionIntent()));
+
+    assertEquals(1, issues.size());
+    assertEquals("MAPPING_HOOK_UNBOUND", issues.get(0).findingCode());
+    assertTrue(
+        issues.get(0).message().contains("does not resolve to mapper-2"),
+        issues.get(0).message());
+  }
+
+  @Test
+  void flagsMapperHookBoundToAnUnknownMappingIntent() {
+    var issues =
+        MaterializationRequirementsValidator.validateRequestedHooks(
+            serviceCallGraph("{\"type\":\"mapper-2\",\"mappingDescription\":{\"actions\":[]}}"),
+            brief(hookFact("map-other"), copyIntent()));
+
+    assertEquals(1, issues.size());
+    assertTrue(issues.get(0).message().contains("unknown mapping intent"), issues.get(0).message());
+  }
+
+  @Test
+  void flagsMapperHookWithoutExecutableBodyWhenTheBindingIsApproved() {
+    var issues =
+        MaterializationRequirementsValidator.validateRequestedHooks(
+            serviceCallGraph("{\"type\":\"mapper-2\"}"), brief(hookFact("map-init"), copyIntent()));
+
+    assertEquals(1, issues.size());
+    assertEquals("MISSING_REQUIRED_PROPERTY", issues.get(0).findingCode());
+    assertEquals("/properties/before.mappingDescription", issues.get(0).fieldPointer());
+  }
+
+  @Test
   void nullGraphFailsClosedWhenContractIsPresent() {
     assertThrows(IllegalStateException.class, () -> validator.validate(null));
+  }
+
+  private static ChainPlanGraph serviceCallGraph(String beforeHook) {
+    return new ChainPlanGraph(
+        "1.0",
+        new ChainSection("demo", null),
+        List.of(
+            new ChainPlanNode(
+                "node-call",
+                "service-call",
+                "Call",
+                null,
+                null,
+                List.of(
+                    new PlanProperty("integrationOperationId", "operation-id"),
+                    new PlanProperty("before", beforeHook)))),
+        List.of());
+  }
+
+  private static RequirementBrief brief(
+      RequirementFact fact, MappingIntent mappingIntent) {
+    return new RequirementBrief("Orders", List.of(), List.of(), List.of(), List.of(), "summary")
+        .withFacts(List.of(fact))
+        .withMappingIntents(List.of(mappingIntent));
+  }
+
+  private static RequirementFact hookFact(String mappingIntentId) {
+    return new RequirementFact(
+        "hook-fact",
+        RequirementFactPolarity.POSITIVE,
+        RequirementFactKind.BEHAVIOR,
+        null,
+        "Map the outbound request.",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        List.of("node-call"),
+        null,
+        new RequirementElementIntent(
+            "before-hook",
+            "mapper-2",
+            RequirementElementIntent.Placement.BEFORE_HOOK,
+            "node-call",
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            mappingIntentId));
+  }
+
+  private static MappingIntent copyIntent() {
+    return new MappingIntent(
+        "map-init",
+        "node-call",
+        MappingPort.RESPONSE,
+        "node-call",
+        MappingPort.REQUEST,
+        List.of(new MappingIntentRule("$.orderId", "$.orderId", null)));
+  }
+
+  private static MappingIntent expressionIntent() {
+    return new MappingIntent(
+        "map-init",
+        "node-call",
+        MappingPort.RESPONSE,
+        "node-call",
+        MappingPort.REQUEST,
+        List.of(new MappingIntentRule("$.orderId", "$.orderId", "uppercase the order id")));
   }
 }

@@ -526,10 +526,21 @@ class DirectFieldMappingScriptTest {
     var pinned = new org.qubership.integration.platform.ai.plan.BriefCopyMappingValidator(loader, JSON)
         .validateAndPin(unpinned);
     assertEquals(List.of(), pinned.issues());
-    var brief = pinned.brief();
-    var intent = brief.mappingIntents().getFirst();
+    var pinnedBrief = pinned.brief();
+    var intent = pinnedBrief.mappingIntents().getFirst();
     assertEquals("response", intent.targetRef());
     assertEquals(MappingPort.OUTPUT, intent.targetPort());
+    var brief =
+        pinnedBrief.withMappingIntents(
+            List.of(
+                new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent(
+                    intent.mappingIntentId(),
+                    intent.sourceRef(),
+                    intent.sourcePort(),
+                    intent.targetRef(),
+                    intent.targetPort(),
+                    intent.rules(),
+                    "SCRIPT")));
     var source = side("call", MappingPort.RESPONSE, schemaHash(sourceSchema), sourceSchema.toString());
     var revision = new ChainSemanticRevision(ChainSemanticRevision.CURRENT_SCHEMA_VERSION, "revision", "chain", "1",
         List.of(), List.of(new SemanticNode.Trigger("entry", "entry", "http-trigger", null),

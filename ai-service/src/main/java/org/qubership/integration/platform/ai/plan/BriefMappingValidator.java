@@ -140,7 +140,6 @@ public final class BriefMappingValidator {
       String implementationPreference) {
     MappingContract source = sourceContract == null ? MappingContract.unknown() : sourceContract;
     MappingContract target = targetContract == null ? MappingContract.unknown() : targetContract;
-    boolean scriptPreferred = MappingMechanismSelector.isScriptPreference(implementationPreference);
     boolean allowOffHopSource =
         MappingMechanismSelector.allowsOffHopSource(implementationPreference);
     List<MappingIntentRule> input = expandCommaSeparatedRules(candidates);
@@ -152,7 +151,7 @@ public final class BriefMappingValidator {
       MappingIntentRule normalized = canonicalRule(candidate);
       byTarget.put(
           normalized.targetPath(),
-          classifyOne(normalized, source, target, scriptPreferred, allowOffHopSource));
+          classifyOne(normalized, source, target, allowOffHopSource));
     }
     if (target.known()) {
       for (MappingContract.Field field : target.fields()) {
@@ -225,7 +224,6 @@ public final class BriefMappingValidator {
     }
     MappingContract source = sourceContract == null ? MappingContract.unknown() : sourceContract;
     MappingContract target = targetContract == null ? MappingContract.unknown() : targetContract;
-    boolean scriptPreferred = MappingMechanismSelector.isScriptPreference(implementationPreference);
     boolean allowOffHopSource =
         MappingMechanismSelector.allowsOffHopSource(implementationPreference);
     List<MappingRuleFinding> findings = new ArrayList<>();
@@ -233,8 +231,7 @@ public final class BriefMappingValidator {
       if (rule == null || rule.targetPath().isBlank()) {
         continue;
       }
-      MappingFindingCode reason =
-          reasonFor(rule, source, target, scriptPreferred, allowOffHopSource);
+      MappingFindingCode reason = reasonFor(rule, source, target, allowOffHopSource);
       if (reason != null) {
         findings.add(finding(reason, intent, rule, source, target));
       }
@@ -246,7 +243,6 @@ public final class BriefMappingValidator {
       MappingIntentRule rule,
       MappingContract source,
       MappingContract target,
-      boolean scriptPreferred,
       boolean allowOffHopSource) {
     if (rule.status() != MappingRuleStatus.UNRESOLVED) {
       return null;
@@ -259,9 +255,6 @@ public final class BriefMappingValidator {
     }
     if (target.known() && target.field(rule.targetPath()).isEmpty()) {
       return MappingFindingCode.MAPPING_UNKNOWN_TARGET;
-    }
-    if (rule.expression() != null && !expressionSupported(rule.expression(), scriptPreferred)) {
-      return MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION;
     }
     if (target.known()
         && target.field(rule.targetPath()).filter(MappingContract.Field::required).isPresent()) {
@@ -309,9 +302,6 @@ public final class BriefMappingValidator {
       return "Source must be a field on this hop or a supported context read. Known fields: "
           + fieldList(source);
     }
-    if (code == MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION) {
-      return "Expression must stay within the selected mapping mechanism policy.";
-    }
     return "";
   }
 
@@ -325,9 +315,6 @@ public final class BriefMappingValidator {
     }
     if (code == MappingFindingCode.MAPPING_INVALID_SOURCE) {
       return "Source path " + sourcePath;
-    }
-    if (code == MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION) {
-      return "Expression " + (rule.expression() == null ? "" : rule.expression());
     }
     return "Unresolved rule for " + targetPath;
   }
@@ -371,10 +358,6 @@ public final class BriefMappingValidator {
           "Source path is not valid for this mapping mechanism"
               + (intent.isBlank() ? "." : " in mapping intent '" + intent + "'.")
               + " Correct the source or use the supported context mechanism.";
-      case MAPPING_UNSUPPORTED_EXPRESSION ->
-          "Expression is not supported by the selected mapping mechanism"
-              + (intent.isBlank() ? "." : " in mapping intent '" + intent + "'.")
-              + " Rewrite the expression within that policy.";
       case MAPPING_UNRESOLVED_RULE ->
           "Mapping rule for "
               + targetPath
@@ -388,10 +371,9 @@ public final class BriefMappingValidator {
       MappingIntentRule candidate,
       MappingContract source,
       MappingContract target,
-      boolean scriptPreferred,
       boolean allowOffHopSource) {
     if (candidate.status() == MappingRuleStatus.USER_DEFINED) {
-        return validateKnownPaths(candidate, scriptPreferred);
+      return candidate;
     }
     if (candidate.status() == MappingRuleStatus.UNRESOLVED) {
       return candidate;
@@ -407,22 +389,11 @@ public final class BriefMappingValidator {
     if (target.known() && !target.field(candidate.targetPath()).isPresent()) {
       return candidate.withStatus(MappingRuleStatus.UNRESOLVED);
     }
-    if (candidate.expression() != null && !expressionSupported(candidate.expression(), scriptPreferred)) {
-      return candidate.withStatus(MappingRuleStatus.UNRESOLVED);
-    }
     MappingRuleStatus status = inferStatus(candidate);
     if (status == MappingRuleStatus.AUTO && !typesCompatible(candidate, source, target)) {
       return candidate.withStatus(MappingRuleStatus.PROPOSED);
     }
     return candidate.withStatus(status);
-  }
-
-  private static MappingIntentRule validateKnownPaths(
-      MappingIntentRule candidate, boolean scriptPreferred) {
-    if (candidate.expression() != null && !expressionSupported(candidate.expression(), scriptPreferred)) {
-      return candidate.withStatus(MappingRuleStatus.UNRESOLVED);
-    }
-    return candidate;
   }
 
   private static MappingRuleStatus inferStatus(MappingIntentRule rule) {
@@ -494,16 +465,5 @@ public final class BriefMappingValidator {
 
   private static MappingIntentRule canonicalRule(MappingIntentRule candidate) {
     return candidate.withTargetPath(MappingContract.canonicalPath(candidate.targetPath()));
-  }
-
-  /**
-   * Non-blank expressions stay unresolved only when mapper-2 is on and SCRIPT generation cannot
-   * write that expression.
-   */
-  private static boolean expressionSupported(String expression, boolean scriptPreferred) {
-    if (MappingMechanismSelector.scriptAcceptsExpression(expression)) {
-      return true;
-    }
-    return scriptPreferred && MappingMechanismSelector.isSupportedScriptExpression(expression);
   }
 }
