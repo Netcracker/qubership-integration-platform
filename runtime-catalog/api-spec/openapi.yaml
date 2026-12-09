@@ -3075,47 +3075,6 @@ paths:
           description: OK
       tags:
       - logging-properties-controller
-  /v1/chains/{chainId}/runtime-configuration:
-    get:
-      description: Get runtime configuration for a specified chain
-      operationId: getRuntimeConfiguration
-      parameters:
-      - description: Chain ID
-        in: path
-        name: chainId
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            '*/*':
-              schema:
-                $ref: "#/components/schemas/ChainRuntimeConfigurationsDTO"
-          description: OK
-      tags:
-      - chain-runtime-configuration-controller
-    put:
-      description: Update the runtime configuration of a specified chain
-      operationId: updateRuntimeConfiguration
-      parameters:
-      - description: Chain ID
-        in: path
-        name: chainId
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
-        required: true
-      responses:
-        "200":
-          description: OK
-      tags:
-      - chain-runtime-configuration-controller
   /v1/chains/{systemId}/model/{modelId}:
     get:
       description: Find chains (without elements) which elements is using specified
@@ -5873,6 +5832,47 @@ paths:
           description: OK
       tags:
       - secured-variable-controller-v-2
+  /v3/chains/{chainId}/runtime-configuration:
+    get:
+      description: Get runtime configuration for a specified chain
+      operationId: getRuntimeConfiguration
+      parameters:
+      - description: Chain ID
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChainRuntimeConfigurationsDTO"
+          description: OK
+      tags:
+      - chain-runtime-configuration-controller
+    put:
+      description: Update the runtime configuration of a specified chain
+      operationId: updateRuntimeConfiguration
+      parameters:
+      - description: Chain ID
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - chain-runtime-configuration-controller
   /v3/import:
     get:
       description: Get import sessions
