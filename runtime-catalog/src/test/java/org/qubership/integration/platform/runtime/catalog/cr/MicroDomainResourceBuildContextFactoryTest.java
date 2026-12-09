@@ -36,6 +36,8 @@ import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObjec
 import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.ResourceBuildRequest;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.User;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.SnapshotRepository;
+import org.qubership.integration.platform.runtime.catalog.service.variables.CommonVariablesService;
+import org.qubership.integration.platform.runtime.catalog.service.variables.SecuredVariableService;
 import org.springframework.data.domain.AuditorAware;
 
 import java.util.LinkedHashMap;
@@ -58,6 +60,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.CHAIN_ID_LABEL;
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.SNAPSHOT_ID_LABEL;
@@ -66,12 +69,15 @@ class MicroDomainResourceBuildContextFactoryTest {
 
     private static final String DOMAIN = "payments";
     private static final String BUILD_NAME = "build-name";
+    private static final String NAMESPACE = "qip-catalog";
 
     private SnapshotRepository snapshotRepository;
     private BuildInfoFactory buildInfoFactory;
     private MicroDomainService microDomainService;
     private IntegrationConfigurationSerdes integrationConfigurationSerdes;
     private IntegrationServiceCatalog integrationServiceCatalog;
+    private CommonVariablesService commonVariablesService;
+    private SecuredVariableService securedVariableService;
     private SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy;
     private AuditorAware<User> auditor;
     private MicroDomainResourceBuildContextFactory factory;
@@ -84,6 +90,8 @@ class MicroDomainResourceBuildContextFactoryTest {
         microDomainService = mock(MicroDomainService.class);
         integrationConfigurationSerdes = mock(IntegrationConfigurationSerdes.class);
         integrationServiceCatalog = mock(IntegrationServiceCatalog.class);
+        commonVariablesService = mock(CommonVariablesService.class);
+        securedVariableService = mock(SecuredVariableService.class);
         sourceDslConfigMapNamingStrategy = mock(SourceDslConfigMapNamingStrategy.class);
         auditor = mock(AuditorAware.class);
         when(auditor.getCurrentAuditor()).thenReturn(Optional.empty());
@@ -104,9 +112,12 @@ class MicroDomainResourceBuildContextFactoryTest {
                 integrationConfigurationSerdes,
                 buildInfoFactory,
                 integrationServiceCatalog,
+                commonVariablesService,
+                securedVariableService,
                 sourceDslConfigMapNamingStrategy,
                 auditor,
-                hostResourcesEnabled);
+                hostResourcesEnabled,
+                NAMESPACE);
     }
 
     private ResourceBuildRequest request(ResourceBuildOptions options) {
@@ -181,6 +192,61 @@ class MicroDomainResourceBuildContextFactoryTest {
                 factory.createResourceBuildContext(request(options()), false).context();
 
         assertSame(integrationServiceCatalog, context.getServiceCatalog());
+    }
+
+    @Test
+    void createsContextWithoutReadingVariables() {
+        factory.createResourceBuildContext(request(options()), false);
+
+        verifyNoInteractions(commonVariablesService, securedVariableService);
+    }
+
+    @Test
+    void resolvesCommonAndDefaultSecretValuesWithDefaultSecretPrecedence() {
+        when(commonVariablesService.getVariables()).thenReturn(Map.of(
+                "commonUrl", "https://common.example.com",
+                "shared", "common-value"));
+        when(securedVariableService.getDefaultVariablesForResolution()).thenReturn(Map.of(
+                "shared", "secured-value"));
+
+        ResourceBuildContext<List<Snapshot>> context =
+                factory.createResourceBuildContext(request(options()), false).context();
+
+        assertEquals("https://common.example.com", context.getRouteVariableLookup().apply("commonUrl"));
+        assertEquals("secured-value", context.getRouteVariableLookup().apply("shared"));
+        assertNull(context.getRouteVariableLookup().apply("missing"));
+        verify(commonVariablesService).getVariables();
+        verify(securedVariableService).getDefaultVariablesForResolution();
+        verify(securedVariableService, never()).getNamedVariablesForResolution(anyString());
+    }
+
+    @Test
+    void namedSecretReferencesReadOnlyTheReferencedSecret() {
+        when(securedVariableService.getNamedVariablesForResolution("payments")).thenReturn(Map.of(
+                "ordersBase", "https://orders.example.com",
+                "refundsBase", "https://refunds.example.com"));
+
+        ResourceBuildContext<List<Snapshot>> context =
+                factory.createResourceBuildContext(request(options()), false).context();
+
+        assertEquals("https://orders.example.com", context.getRouteVariableLookup().apply("payments:ordersBase"));
+        assertEquals("https://refunds.example.com", context.getRouteVariableLookup().apply("payments:refundsBase"));
+        verify(securedVariableService).getNamedVariablesForResolution("payments");
+        verify(securedVariableService, never()).getDefaultVariablesForResolution();
+        verifyNoInteractions(commonVariablesService);
+    }
+
+    @Test
+    void resolvesNamespaceWithoutReadingCommonVariables() {
+        when(securedVariableService.getDefaultVariablesForResolution()).thenReturn(Map.of());
+        when(commonVariablesService.getVariables()).thenReturn(Map.of("namespace", "user-supplied"));
+
+        ResourceBuildContext<List<Snapshot>> context =
+                factory.createResourceBuildContext(request(options().toBuilder().namespace("build-namespace").build()),
+                        false).context();
+
+        assertEquals(NAMESPACE, context.getRouteVariableLookup().apply("namespace"));
+        verifyNoInteractions(commonVariablesService);
     }
 
     @DisplayName("Stamps the requesting user onto the build, since a micro domain keeps no deployment row to audit")

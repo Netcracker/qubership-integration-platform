@@ -93,6 +93,14 @@ public class K8sSecretServiceTest {
     @Autowired
     private K8sSecretService secretService;
 
+    @Test
+    void readsSecuredSecretDataUsingTheConfiguredLabel() {
+        Pair<String, String> label = Pair.of(SECRET_LABEL_NAME, K8sSecretService.SECURED_LABEL_VALUE);
+        doReturn(Map.of("base", "https://orders.example.com")).when(operator).getSecretByName(SECRET_NAME, label);
+
+        assertThat(secretService.getSecuredSecretData(SECRET_NAME), equalTo(Map.of("base", "https://orders.example.com")));
+    }
+
     @DisplayName("Creating a secret should do nothing and return false when the secret already exists")
     @Test
     void creatingASecretShouldDoNothingAndReturnFalseWhenSecretExists() {

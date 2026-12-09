@@ -20,10 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RequestFilterProcessorTest {
 
     private static final String REQUEST_FILTER_PROPERTY_NAME =
-            CamelConstants.INTERNAL_PROPERTY_PREFIX + "requestFilterHeader";
+            CamelConstants.INTERNAL_PROPERTY_PREFIX + "requestFilterHeaderAllowlist";
 
-    private final RequestFilterProcessor processor =
-            new RequestFilterProcessor("requestFilterHeader");
+    private final RequestFilterProcessor processor = new RequestFilterProcessor();
 
     @Test
     void shouldDoNothingWhenHeaderAllowListAbsent() throws Exception {

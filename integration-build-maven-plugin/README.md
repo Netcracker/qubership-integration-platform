@@ -203,6 +203,8 @@ Depending on the chains and options, a domain yields:
 - `HTTPRoute` resources for the public, private, and engine routes, and for egress an `HTTPRoute`,
   `ServiceEntry`, and `DestinationRule`, all with `controlPlaneType` set to `ISTIO`.
 
+For Istio egress, supply a literal destination hostname in the input to `build-crs`. The plugin generates these routes without reading common or secured design-time variables from the catalog. Deploy through the catalog when a variable supplies the external hostname or base URL.
+
 Some values are Helm template expressions, such as `{{ .Values.monitoring.interval | default "30s" }}`
 for a blank monitoring interval. The files are meant to go into a Helm chart's `templates/` directory, not
 straight to `kubectl apply`.

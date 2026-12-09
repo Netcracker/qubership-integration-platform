@@ -167,6 +167,20 @@ public class DefaultKubeSecretOperator implements KubeSecretOperator {
     }
 
     @Override
+    public Map<String, String> getSecretByName(String name, Pair<String, String> label) {
+        V1Secret secret = getSecretObjectByName(name);
+        if (secret == null || secret.getMetadata() == null || secret.getMetadata().getLabels() == null
+                || !label.getValue().equals(secret.getMetadata().getLabels().get(label.getKey()))
+                || secret.getData() == null) {
+            return Map.of();
+        }
+
+        Map<String, String> data = new HashMap<>();
+        secret.getData().forEach((key, value) -> data.put(key, new String(value)));
+        return data;
+    }
+
+    @Override
     public void createSecret(String name, Pair<String, String> label, Map<String, String> data) {
         try {
             Map<String, byte[]> dataByte = data == null ? Collections.emptyMap() : data.entrySet().stream()

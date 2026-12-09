@@ -53,7 +53,7 @@ public class QuartzSchedulerProvider {
         properties.put("org.quartz.jobStore.isClustered", "true");
         properties.put("org.quartz.dataSource.configs.connectionProvider.class", QuartzSchedulerConnectionProvider.class.getName());
         properties.put("org.quartz.jobStore.clusterCheckinInterval", "15000");
-        properties.put("org.quartz.jobStore.class", "org.quartz.impl.jdbcjobstore.JobStoreTX");
+        properties.put("org.quartz.jobStore.class", StandbyAwareJobStore.class.getName());
         return properties;
     }
 }

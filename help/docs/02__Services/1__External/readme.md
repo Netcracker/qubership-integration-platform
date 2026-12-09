@@ -244,7 +244,7 @@ There are several environments might be created for single service, but **only o
 2. Specify the **Name** - suitable name for environment (e.g. QA).
 3. Specify the **Labels** - optional parameters which allows to define the necessary label(s) for environment using (e.g. Development, Production, etc.).
 4. Only for **kafka** or **amqp** protocol, choose **Source type:** **MaaS** or **Manual**.
-5. Specify environment **Address**, which defines the URL for the current environment. This field is disabled, when Source type is "MaaS" or route registration on **Egress** is disabled in global environment settings.
+5. Specify environment **Address**, which defines the URL for the current environment. For an external HTTP service, you can enter a design-time variable such as `#{API_BASE}`. See [Variables](../../03__Admin_Tools/2__Variables/readme.md) for secured references and when to redeploy. This field is disabled, when Source type is "MaaS" or route registration on **Egress** is disabled in global environment settings.
 6. Add **properties**:
   - To add new property, click the icon ![right](img/right.svg) near the section **"Properties"**, press button ![plus](img/plus.svg), enter suitable data and click **`Enter`**.
   - To bulk create/update of environment properties, turn on the slider **"Show as key-value"**, put pairs of property name and value and click **`Enter`**. See the format below:

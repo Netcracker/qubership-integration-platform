@@ -191,9 +191,8 @@ const R_MAAS_AGENT_ABSENT =
 // such property resolves through one mechanism: the engine substitutes the route XML at deploy.
 // `specs/runtime/placeholder.spec.ts` covers that class once — resolution, a change under a live
 // chain, and a variable missing at deploy.
-// The secured-variable placeholder is not covered, and the registry has no row to say so: engine's
-// `VariablesService.pollSecuredVariables()` reads secrets through `KubeOperator`, which returns
-// nothing on Compose, while the catalog keeps them in `LocalDevKubeSecretOperator`.
+// The Compose placeholder case covers common variables. Its engine cannot read the catalog's
+// in-memory Secrets. The Kubernetes HTTP Sender cases cover secured variables in egress URLs.
 
 const ENGINE: readonly string[] = ["@engine"];
 const CATALOG: readonly string[] = ["@catalog"];
@@ -404,6 +403,7 @@ export const elementRegistry: RegistryEntry[] = [
   { family: "graphql-sender", kind: "axis", axisPath: "propagateContext", value: false, status: "covered", tags: ENGINE },
   { family: "graphql-sender", kind: "axis", axisPath: "receiveCorrelationId", value: true, status: NOT_COVERED, reason: R_RECEIVE_CORRELATION_ID, tags: ENGINE },
   { family: "graphql-sender", kind: "axis", axisPath: "receiveCorrelationId", value: false, status: NOT_COVERED, reason: R_RECEIVE_CORRELATION_ID, tags: ENGINE },
+  { family: "graphql-sender", kind: "behavior", behavior: "external-common-base-url-variable", status: "covered", tags: ENGINE, target: "k8s" },
   { family: "header-modification", kind: "element", status: "covered", tags: ENGINE },
   { family: "http-sender", kind: "element", status: "covered", tags: ENGINE },
   { family: "http-sender", kind: "axis", axisPath: "correlationIdPosition", value: "header", status: "covered", tags: ENGINE },
@@ -421,6 +421,8 @@ export const elementRegistry: RegistryEntry[] = [
   { family: "http-sender", kind: "axis", axisPath: "receiveCorrelationId", value: false, status: NOT_COVERED, reason: R_RECEIVE_CORRELATION_ID, tags: ENGINE },
   { family: "http-sender", kind: "behavior", behavior: "response-timeout", status: "covered", tags: ENGINE },
   { family: "http-sender", kind: "behavior", behavior: "optional-channel-request-id", status: "covered", tags: ENGINE },
+  { family: "http-sender", kind: "behavior", behavior: "external-common-base-url-variable", status: "covered", tags: ENGINE, target: "k8s" },
+  { family: "http-sender", kind: "behavior", behavior: "external-secured-base-url-variable", status: "covered", tags: ENGINE, target: "k8s" },
   { family: "http-trigger", kind: "element", status: "covered", tags: ENGINE },
   { family: "http-trigger", kind: "axis", axisPath: "abacParameters/resourceDataType", value: "String", status: "covered", tags: CATALOG },
   { family: "http-trigger", kind: "axis", axisPath: "abacParameters/resourceDataType", value: "Map", status: "covered", tags: CATALOG },
@@ -780,6 +782,7 @@ export const elementRegistry: RegistryEntry[] = [
   { family: "service-call", kind: "behavior", behavior: "retry", status: "covered", tags: ENGINE },
   { family: "service-call", kind: "behavior", behavior: "unhandled-response", status: "covered", tags: ENGINE },
   { family: "service-call", kind: "behavior", behavior: "default-handler", status: "covered", tags: ENGINE },
+  { family: "service-call", kind: "behavior", behavior: "http-environment-url-variable", status: "covered", tags: ENGINE, target: "k8s" },
   { family: "sftp-download", kind: "element", status: "covered", tags: ENGINE },
   { family: "sftp-trigger-2", kind: "element", status: "covered", tags: ENGINE },
   { family: "sftp-upload", kind: "element", status: "covered", tags: ENGINE },

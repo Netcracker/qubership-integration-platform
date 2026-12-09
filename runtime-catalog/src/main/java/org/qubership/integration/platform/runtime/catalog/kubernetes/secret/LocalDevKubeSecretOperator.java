@@ -71,6 +71,11 @@ public class LocalDevKubeSecretOperator implements KubeSecretOperator {
     }
 
     @Override
+    public Map<String, String> getSecretByName(String name, Pair<String, String> label) {
+        return Map.copyOf(getSecretByName(name, false));
+    }
+
+    @Override
     public void createSecret(String name, Pair<String, String> label, Map<String, String> data) {
         if (nonNull(secrets.putIfAbsent(name, isNull(data) ? new ConcurrentHashMap<>() : new ConcurrentHashMap<>(data)))) {
             throw new SecretAlreadyExists("Secret with name " + name + " already exists");

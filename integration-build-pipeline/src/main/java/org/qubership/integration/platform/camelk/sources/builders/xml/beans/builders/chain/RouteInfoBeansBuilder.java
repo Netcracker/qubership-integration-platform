@@ -23,7 +23,10 @@ public class RouteInfoBeansBuilder implements SnapshotBeanBuilder {
     public void build(XMLStreamWriter2 streamWriter, Snapshot snapshot, SourceBuilderContext context) throws Exception {
         Collection<Route> routes = routesGetterService.getRoutes(snapshot, context.getIntegrationServiceCatalog());
         for (Route route : routes) {
-            addRouteRegistrationInfoBean(streamWriter, snapshot, route);
+            if (route.getVariableName() == null
+                    || !context.getDeployedServiceGatewayPrefixes().containsKey(route.getVariableName())) {
+                addRouteRegistrationInfoBean(streamWriter, snapshot, route);
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.ai.productpipeline.create.design.planning;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,6 +10,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.smallrye.mutiny.Multi;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
+import java.time.Duration;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -20,12 +23,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.ai.chat.ChatEvent;
+import org.qubership.integration.platform.ai.chat.ToolSession;
 import org.qubership.integration.platform.ai.chat.activity.ToolInvocationSink;
 import org.qubership.integration.platform.ai.compiler.artifact.CompilationArtifacts;
 import org.qubership.integration.platform.ai.compiler.artifact.CompilationArtifacts.AppendCommand;
@@ -150,13 +159,17 @@ class DesignPlanningCapabilityTest {
             .filter(candidate -> candidate.kind() == Kind.IMPLEMENTATION_PLAN).findFirst().orElseThrow().payload()));
   }
 
-  @Test
-  void workerThreadToolsReachTheTurnSink() {
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "previous-conversation")
+  void workerThreadToolsReachTheTurnSink(String previousConversationId) throws Exception {
     List<ChatEvent> out = new ArrayList<>();
+    AtomicReference<String> plannerConversation = new AtomicReference<>();
     ToolInvocationSink.bind(out::add, null, "conv-1");
     CipDesignPlannerAdapter planner =
         new CipDesignPlannerAdapter(
             (conversationId, skillId, input, formatFailure, repairEvidence, pinnedSkillHash) -> {
+              plannerConversation.set(ToolSession.resolveConversationId());
               ToolInvocationSink.onInvoke("runOnce");
               ToolInvocationSink.onComplete("runOnce");
               return validReport();
@@ -168,29 +181,37 @@ class DesignPlanningCapabilityTest {
             new DesignPlanProjector(),
             new DesignImplementationPlanRenderer(),
             artifactStore);
-    try {
-      capability.execute(sampleContext()).collect().asList().await().indefinitely();
-    } finally {
-      ToolInvocationSink.unbind();
-    }
+    var previousExecutor = Infrastructure.getDefaultExecutor();
+    try (var worker = Executors.newSingleThreadScheduledExecutor()) {
+      Infrastructure.setDefaultExecutor(worker, false);
+      try {
+        worker.submit(() -> {
+          ToolSession.clear();
+          if (previousConversationId != null) ToolSession.bind(previousConversationId);
+        }).get(5, TimeUnit.SECONDS);
 
-    assertTrue(
-        out.stream()
-            .anyMatch(
-                event ->
-                    event instanceof ChatEvent.Step step
-                        && "skill".equals(step.kind())
-                        && "Planning the implementation".equals(step.label())
-                        && "running".equals(step.status())),
-        () -> "expected cip-design-planner running on the turn sink, got: " + out);
-    assertTrue(
-        out.stream()
-            .anyMatch(
-                event ->
-                    event instanceof ChatEvent.Step step
-                        && "tool".equals(step.kind())
-                        && "Running run once".equals(step.label())),
-        () -> "expected worker tool steps on the turn sink, got: " + out);
+        capability.execute(sampleContext()).collect().asList().await().atMost(Duration.ofSeconds(10));
+        String restoredConversation = worker.submit(ToolSession::resolveConversationId)
+            .get(5, TimeUnit.SECONDS);
+
+        assertAll(
+            () -> assertEquals("conv-1", plannerConversation.get(), "planner conversation"),
+            () -> assertEquals(previousConversationId, restoredConversation, "restored worker conversation"),
+            () -> assertEquals(
+                List.of(
+                    ChatEvent.skillStep(CipDesignPlannerAdapter.SKILL_ID, "running"),
+                    ChatEvent.step("tool:runOnce", "tool", "running", "runOnce",
+                        "skill:" + CipDesignPlannerAdapter.SKILL_ID),
+                    ChatEvent.step("tool:runOnce", "tool", "completed", "runOnce",
+                        "skill:" + CipDesignPlannerAdapter.SKILL_ID)),
+                out,
+                "turn activity"));
+      } finally {
+        Infrastructure.setDefaultExecutor(previousExecutor, false);
+        ToolInvocationSink.unbind();
+        worker.submit(ToolSession::clear).get(5, TimeUnit.SECONDS);
+      }
+    }
   }
 
   @Test

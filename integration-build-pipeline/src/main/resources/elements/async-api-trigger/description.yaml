@@ -50,7 +50,7 @@ properties:
       title: Json Request Schema
       description: Schema for input message validation
       type: string
-    - name: ${filter-header-allowlist-name}
+    - name: requestFilterHeaderAllowlist
       title: Filter Header Allowlist
       description: List of header names which will be used to filter incoming messages
       type: string
