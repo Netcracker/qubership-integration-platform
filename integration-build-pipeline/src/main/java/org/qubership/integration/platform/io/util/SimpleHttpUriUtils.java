@@ -21,19 +21,27 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class SimpleHttpUriUtils {
-    private static final String PROTOCOL_DOMAIN_REGEX = "^https?://[^:/]+(:\\d{1,5})?";
+    private static final String PROTOCOL_DOMAIN_REGEX = "^https?://(?:#\\{[a-zA-Z0-9:._-]+\\}|[^:/?#])++(:\\d{1,5})?";
+    private static final String VARIABLE_AUTHORITY_REGEX = "^#\\{[a-zA-Z0-9:._-]+\\}";
     private static final String PROTOCOL_ADDRESS_REGEX = "^[^:/]+(:\\d{1,5})?";
     private static final Pattern PROTOCOL_DOMAIN_PATTERN = Pattern.compile(PROTOCOL_DOMAIN_REGEX);
+    private static final Pattern VARIABLE_AUTHORITY_PATTERN = Pattern.compile(VARIABLE_AUTHORITY_REGEX);
     private static final Pattern PROTOCOL_ADDRESS_PATTERN = Pattern.compile(PROTOCOL_ADDRESS_REGEX);
 
     /**
      * This method extracts path and query without validation
      *
-     * @param uri only in format http(s)://domain(:port)/path?query
+     * @param uri with a literal HTTP authority or a leading design-time variable reference
      * @return path + query string
      */
     public static String extractPathAndQueryFromUri(String uri) {
-        return uri == null ? null : uri.replaceFirst(PROTOCOL_DOMAIN_REGEX, "");
+        if (uri == null) {
+            return null;
+        }
+        if (PROTOCOL_DOMAIN_PATTERN.matcher(uri).find()) {
+            return uri.replaceFirst(PROTOCOL_DOMAIN_REGEX, "");
+        }
+        return uri.replaceFirst(VARIABLE_AUTHORITY_REGEX, "");
     }
 
     public static String extractProtocolAndDomainWithPort(String uri) throws MalformedURLException {
@@ -46,11 +54,16 @@ public class SimpleHttpUriUtils {
             return matcher.group();
         }
 
+        matcher = VARIABLE_AUTHORITY_PATTERN.matcher(uri);
+        if (matcher.find()) {
+            return matcher.group();
+        }
+
         throw new MalformedURLException("URI " + uri + " invalid, failed to extract protocol and domain");
     }
 
     public static boolean isValidProtocolAndDomainWithPort(String uri) {
-        return PROTOCOL_DOMAIN_PATTERN.matcher(uri).find();
+        return PROTOCOL_DOMAIN_PATTERN.matcher(uri).find() || VARIABLE_AUTHORITY_PATTERN.matcher(uri).find();
     }
 
     public static String formatUri(String uri) throws MalformedURLException {

@@ -115,6 +115,33 @@ public class SecuredVariablesServiceTest {
         verify(defaultSecretPolicyService, never()).filterSecretsForList(any());
     }
 
+    @DisplayName("getAllVariablesForResolution uses engine variable names for each secret")
+    @Test
+    void getAllVariablesForResolutionUsesEngineVariableNames() {
+        Map<String, Map<String, String>> secrets = Map.of(
+                DEFAULT_SECRET_NAME, Map.of("foo", "bar"),
+                "fiz", Map.of("quux", "gee"));
+        doReturn(secrets).when(secretService).getAllSecretsData();
+        doReturn(secrets).when(defaultSecretPolicyService).filterSecretsForList(secrets);
+
+        assertThat(securedVariableService.getAllVariablesForResolution(),
+                equalTo(Map.of("foo", "bar", "fiz:quux", "gee")));
+        verify(defaultSecretPolicyService).filterSecretsForList(secrets);
+    }
+
+    @Test
+    void getAllVariablesForResolutionOmitsSecretsFilteredByPolicy() {
+        Map<String, Map<String, String>> allSecrets = Map.of(
+                DEFAULT_SECRET_NAME, Map.of("foo", "bar"),
+                "fiz", Map.of("quux", "gee"));
+        Map<String, Map<String, String>> accessibleSecrets = Map.of("fiz", Map.of("quux", "gee"));
+        doReturn(allSecrets).when(secretService).getAllSecretsData();
+        doReturn(accessibleSecrets).when(defaultSecretPolicyService).filterSecretsForList(allSecrets);
+
+        assertThat(securedVariableService.getAllVariablesForResolution(),
+                equalTo(Map.of("fiz:quux", "gee")));
+    }
+
     @DisplayName("deleteVariables should return early when variable name set is empty")
     @Test
     void deleteVariablesShouldReturnEarlyWhenVariableNamesEmpty() {

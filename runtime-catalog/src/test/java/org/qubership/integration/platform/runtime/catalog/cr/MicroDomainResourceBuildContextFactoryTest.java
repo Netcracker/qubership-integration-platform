@@ -36,6 +36,8 @@ import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObjec
 import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.ResourceBuildRequest;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.User;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.SnapshotRepository;
+import org.qubership.integration.platform.runtime.catalog.service.variables.CommonVariablesService;
+import org.qubership.integration.platform.runtime.catalog.service.variables.SecuredVariableService;
 import org.springframework.data.domain.AuditorAware;
 
 import java.util.LinkedHashMap;
@@ -59,6 +61,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.qubership.integration.platform.camelk.builders.chain.EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY;
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.CHAIN_ID_LABEL;
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.SNAPSHOT_ID_LABEL;
 
@@ -72,6 +75,8 @@ class MicroDomainResourceBuildContextFactoryTest {
     private MicroDomainService microDomainService;
     private IntegrationConfigurationSerdes integrationConfigurationSerdes;
     private IntegrationServiceCatalog integrationServiceCatalog;
+    private CommonVariablesService commonVariablesService;
+    private SecuredVariableService securedVariableService;
     private SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy;
     private AuditorAware<User> auditor;
     private MicroDomainResourceBuildContextFactory factory;
@@ -84,6 +89,10 @@ class MicroDomainResourceBuildContextFactoryTest {
         microDomainService = mock(MicroDomainService.class);
         integrationConfigurationSerdes = mock(IntegrationConfigurationSerdes.class);
         integrationServiceCatalog = mock(IntegrationServiceCatalog.class);
+        commonVariablesService = mock(CommonVariablesService.class);
+        securedVariableService = mock(SecuredVariableService.class);
+        when(commonVariablesService.getVariables()).thenReturn(Map.of());
+        when(securedVariableService.getAllVariablesForResolution()).thenReturn(Map.of());
         sourceDslConfigMapNamingStrategy = mock(SourceDslConfigMapNamingStrategy.class);
         auditor = mock(AuditorAware.class);
         when(auditor.getCurrentAuditor()).thenReturn(Optional.empty());
@@ -104,6 +113,8 @@ class MicroDomainResourceBuildContextFactoryTest {
                 integrationConfigurationSerdes,
                 buildInfoFactory,
                 integrationServiceCatalog,
+                commonVariablesService,
+                securedVariableService,
                 sourceDslConfigMapNamingStrategy,
                 auditor,
                 hostResourcesEnabled);
@@ -181,6 +192,24 @@ class MicroDomainResourceBuildContextFactoryTest {
                 factory.createResourceBuildContext(request(options()), false).context();
 
         assertSame(integrationServiceCatalog, context.getServiceCatalog());
+    }
+
+    @Test
+    void cachesCommonAndSecuredVariableValuesForEgressRoutes() {
+        when(commonVariablesService.getVariables()).thenReturn(Map.of(
+                "commonUrl", "https://common.example.com",
+                "shared", "common-value"));
+        when(securedVariableService.getAllVariablesForResolution()).thenReturn(Map.of(
+                "secret:securedUrl", "https://secured.example.com",
+                "shared", "secured-value"));
+
+        ResourceBuildContext<List<Snapshot>> context =
+                factory.createResourceBuildContext(request(options()), false).context();
+
+        assertEquals(Map.of(
+                "commonUrl", "https://common.example.com",
+                "secret:securedUrl", "https://secured.example.com",
+                "shared", "secured-value"), context.getBuildCache().get(ROUTE_VARIABLES_CACHE_KEY));
     }
 
     @DisplayName("Stamps the requesting user onto the build, since a micro domain keeps no deployment row to audit")

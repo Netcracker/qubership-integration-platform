@@ -21,6 +21,8 @@ import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.Resourc
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeUtil;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.User;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.SnapshotRepository;
+import org.qubership.integration.platform.runtime.catalog.service.variables.CommonVariablesService;
+import org.qubership.integration.platform.runtime.catalog.service.variables.SecuredVariableService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +32,7 @@ import org.springframework.stereotype.Component;
 import java.util.*;
 
 import static java.util.Objects.isNull;
+import static org.qubership.integration.platform.camelk.builders.chain.EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY;
 import static org.qubership.integration.platform.camelk.builders.chain.EgressRouteResourceBuilder.destinationRuleCacheKey;
 import static org.qubership.integration.platform.camelk.builders.chain.EgressRouteResourceBuilder.serviceEntryCacheKey;
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.CHAIN_ID_LABEL;
@@ -44,6 +47,8 @@ public class MicroDomainResourceBuildContextFactory {
     private final IntegrationConfigurationSerdes integrationConfigurationSerdes;
     private final BuildInfoFactory buildInfoFactory;
     private final IntegrationServiceCatalog integrationServiceCatalog;
+    private final CommonVariablesService commonVariablesService;
+    private final SecuredVariableService securedVariableService;
     private final SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy;
     private final AuditorAware<User> auditor;
     private final boolean hostResourcesEnabled;
@@ -55,6 +60,8 @@ public class MicroDomainResourceBuildContextFactory {
             IntegrationConfigurationSerdes integrationConfigurationSerdes,
             BuildInfoFactory buildInfoFactory,
             IntegrationServiceCatalog integrationServiceCatalog,
+            CommonVariablesService commonVariablesService,
+            SecuredVariableService securedVariableService,
 
             @Qualifier("sourceDslConfigMapNamingStrategy")
             SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy,
@@ -68,6 +75,8 @@ public class MicroDomainResourceBuildContextFactory {
         this.integrationConfigurationSerdes = integrationConfigurationSerdes;
         this.buildInfoFactory = buildInfoFactory;
         this.integrationServiceCatalog = integrationServiceCatalog;
+        this.commonVariablesService = commonVariablesService;
+        this.securedVariableService = securedVariableService;
         this.sourceDslConfigMapNamingStrategy = sourceDslConfigMapNamingStrategy;
         this.auditor = auditor;
         this.hostResourcesEnabled = hostResourcesEnabled;
@@ -98,6 +107,7 @@ public class MicroDomainResourceBuildContextFactory {
         BuildInfo buildInfo = buildInfoFactory.createBuildInfo(options, createdBy);
         ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext.create(buildInfo, integrationServiceCatalog)
                 .updateTo(snapshots);
+        putRouteVariablesToBuildCache(context);
 
         Map<ResourceKey, V1ObjectMeta> observations = new LinkedHashMap<>();
 
@@ -114,6 +124,12 @@ public class MicroDomainResourceBuildContextFactory {
         }
 
         return new BuildContextWithObservations(context, observations);
+    }
+
+    private void putRouteVariablesToBuildCache(ResourceBuildContext<List<Snapshot>> context) {
+        Map<String, String> variables = new HashMap<>(commonVariablesService.getVariables());
+        variables.putAll(securedVariableService.getAllVariablesForResolution());
+        context.getBuildCache().put(ROUTE_VARIABLES_CACHE_KEY, variables);
     }
 
     /**

@@ -64,11 +64,13 @@ class EgressRouteResourceBuilderTest {
     }
 
     private ResourceBuildContext<List<Snapshot>> contextWithSnapshots(Snapshot... snapshots) {
-        return ResourceBuildContext.create(BuildInfo.builder()
+        ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext.create(BuildInfo.builder()
                         .options(ResourceBuildOptions.builder().name("my-domain").build())
                         .build(),
                         mock(IntegrationServiceCatalog.class))
                 .updateTo(List.of(snapshots));
+        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of());
+        return context;
     }
 
     private Snapshot snapshot(String snapshotId) {
@@ -138,6 +140,63 @@ class EgressRouteResourceBuilderTest {
         assertTrue(result.contains("api.example.com"));
         assertTrue(result.contains("kind: DestinationRule"));
         assertTrue(result.contains("mode: SIMPLE"));
+    }
+
+    @Test
+    void buildResolvesVariablesForSenderAndExternalServiceTargets() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("#{ordersBase}").gatewayPrefix("/http-sender/elem-a/hash")
+                        .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build(),
+                Route.builder().path("#{serviceBase}/api").gatewayPrefix("/system/elem-b")
+                        .variableName("service-b").type(RouteType.EXTERNAL_SERVICE).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
+        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of(
+                "ordersBase", "https://orders.example.com:9443",
+                "serviceBase", "http://service.example.com:8080"));
+
+        String result = builder.build(context);
+
+        assertTrue(result.contains("orders.example.com"));
+        assertTrue(result.contains("number: 9443"));
+        assertTrue(result.contains("service.example.com"));
+        assertTrue(result.contains("replacePrefixMatch: /api"));
+        assertTrue(result.contains("number: 8080"));
+    }
+
+    @Test
+    void buildResolvesSecuredHttpsUrlAndHostVariableControl() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("#{e2e-secret-fixture:ordersBase}/v3/orders?expand=items")
+                        .gatewayPrefix("/http-sender/secured/hash")
+                        .variableName("secured-sender").type(RouteType.EXTERNAL_SENDER).build(),
+                Route.builder().path("https://#{ordersHost}/v3/orders?expand=items")
+                        .gatewayPrefix("/http-sender/literal-scheme/hash")
+                        .variableName("common-host-sender").type(RouteType.EXTERNAL_SENDER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
+        context.getBuildCache().put(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY, Map.of(
+                "e2e-secret-fixture:ordersBase", "https://e2e-secured-orders.invalid:9443",
+                "ordersHost", "e2e-literal-orders.invalid"));
+
+        String result = builder.build(context);
+
+        assertTrue(result.contains("e2e-secured-orders.invalid"));
+        assertTrue(result.contains("e2e-literal-orders.invalid"));
+        assertTrue(result.contains("number: 9443"));
+        assertTrue(result.contains("number: 443"));
+        assertTrue(result.contains("replacePrefixMatch: /v3/orders"));
+    }
+
+    @Test
+    void buildHandlesContextsWithoutRouteVariablesCache() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://api.example.com/v2").gatewayPrefix("/http-sender/elem-a/hash")
+                        .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshot("snap-1");
+        context.getBuildCache().remove(EgressRouteResourceBuilder.ROUTE_VARIABLES_CACHE_KEY);
+
+        String result = builder.build(context);
+
+        assertTrue(result.contains("api.example.com"));
     }
 
     @Test

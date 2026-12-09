@@ -89,6 +89,26 @@ public class SecuredVariableService {
         }
     }
 
+    public Map<String, String> getAllVariablesForResolution() {
+        lock.lock();
+        try {
+            Map<String, Map<String, String>> allSecrets = new HashMap<>();
+            secretService.getAllSecretsData().forEach((secretName, values) ->
+                    allSecrets.put(secretName, values));
+
+            Map<String, Map<String, String>> accessibleSecrets =
+                    defaultSecretPolicyService.filterSecretsForList(allSecrets);
+            Map<String, String> variables = new HashMap<>();
+            for (Map.Entry<String, Map<String, String>> secret : accessibleSecrets.entrySet()) {
+                String prefix = secretService.isDefaultSecret(secret.getKey()) ? "" : secret.getKey() + ":";
+                secret.getValue().forEach((name, value) -> variables.put(prefix + name, value));
+            }
+            return variables;
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public Set<String> getVariablesForDefaultSecret(boolean failIfSecretNotExist) {
         return getVariablesForSecret(secretService.getDefaultSecretName(), failIfSecretNotExist);
     }
