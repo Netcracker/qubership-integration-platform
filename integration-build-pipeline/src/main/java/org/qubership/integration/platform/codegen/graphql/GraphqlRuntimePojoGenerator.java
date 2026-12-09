@@ -36,6 +36,7 @@ import org.qubership.integration.platform.io.model.exportimport.system.Operation
 import java.io.StringWriter;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,15 +88,22 @@ public class GraphqlRuntimePojoGenerator {
             throw new Exception(message);
         }
 
-        CodegenSpecificationSource source = sources.stream()
+        CodegenSpecificationSource root = sources.stream()
                 .filter(CodegenSpecificationSource::isMainSource)
                 .findFirst()
                 .orElse(sources.getFirst());
-        return generateCode(source.getSource());
+        List<String> orderedSources = new ArrayList<>(sources.size());
+        orderedSources.add(root.getSource() == null ? "" : root.getSource());
+        for (CodegenSpecificationSource source : sources) {
+            if (source != null && source != root) {
+                orderedSources.add(source.getSource() == null ? "" : source.getSource());
+            }
+        }
+        return generateCode(orderedSources);
     }
 
-    private Map<String, String> generateCode(String specificationSource) throws Exception {
-        parser.parseSchema(specificationSource);
+    private Map<String, String> generateCode(List<String> specificationSources) throws Exception {
+        parser.parseSchemas(specificationSources);
 
         Map<String, String> result = new HashMap<>();
 

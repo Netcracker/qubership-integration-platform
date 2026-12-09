@@ -274,15 +274,30 @@ export async function getApiSpecifications(
   const groups = files.groups.filter(({ document }) =>
     ((document.content.parentId ?? document.parentId) === serviceId),
   );
-  return await Promise.all(groups.map(async ({ document }) => ({
-    id: document.id,
-    name: document.name,
-    specifications: await readGroupSpecifications(files, serviceId, document.id),
-    synchronization: document.content.synchronization ?? false,
-    labels: LabelUtils.toEntityLabels(document.content.labels || []),
-    chains: await getChainsUsingSpecificationGroup(serviceId, document.id),
-    systemId: serviceId,
-  })));
+  if (groups.length === 0) {
+    return [];
+  }
+  const chainUsage = await scanChainUsage(serviceId);
+  const projected = await Promise.all(groups.map(async ({ document, uri }) => {
+    try {
+      return {
+        id: document.id,
+        name: document.name,
+        specifications: await readGroupSpecifications(files, serviceId, document.id, chainUsage),
+        synchronization: document.content.synchronization ?? false,
+        labels: LabelUtils.toEntityLabels(document.content.labels || []),
+        chains: chainUsage.forGroup(document.id),
+        systemId: serviceId,
+      };
+    } catch (error) {
+      console.error(
+        `Error reading API group "${document.id}" (${uri.path}):`,
+        error,
+      );
+      return undefined;
+    }
+  }));
+  return projected.filter((group) => group !== undefined);
 }
 
 export async function getLatestApiSpecification(
@@ -334,11 +349,17 @@ async function readGroupSpecifications(
   files: Awaited<ReturnType<typeof readServiceFiles>>,
   serviceId: string,
   groupId: string,
+  chainUsage?: ChainUsageIndex,
 ): Promise<Specification[]> {
-  const specifications = await Promise.all(files.apis.filter((api) => {
+  const matchingApis = files.apis.filter((api) => {
     const owners = files.owners(api);
     return owners.length === 1 && owners[0].document.id === groupId;
-  }).map(async (api) => {
+  });
+  if (matchingApis.length === 0) {
+    return [];
+  }
+  const usage = chainUsage ?? await scanChainUsage(serviceId);
+  const specifications = await Promise.all(matchingApis.map(async (api) => {
     const { document, uri, version } = api;
     try {
       let createdWhen: number | undefined;
@@ -360,8 +381,8 @@ async function readGroupSpecifications(
         specificationGroupId: groupId,
         source: document.content.content ?? "",
         systemId: serviceId,
-        operations: await parseOperations(api),
-        chains: await getChainsUsingSpecification(serviceId, document.id),
+        operations: await parseOperations(api, usage),
+        chains: usage.forVersion(document.id),
         createdWhen,
       };
     } catch (error) {
@@ -525,7 +546,10 @@ async function readHistoricalOperationInfo(api: ServiceFile, operation: Historic
   };
 }
 
-async function parseOperations(api: ServiceFile | undefined): Promise<SystemOperation[]> {
+async function parseOperations(
+  api: ServiceFile | undefined,
+  chainUsage?: ChainUsageIndex,
+): Promise<SystemOperation[]> {
   if (!api) {
     return [];
   }
@@ -545,12 +569,7 @@ async function parseOperations(api: ServiceFile | undefined): Promise<SystemOper
       !deriveMethodPath(operation).path)
     ? await readGraphqlPaths(api)
     : undefined;
-  const chains: any[] = [];
-  await fileApi.findAndBuildChainsRecursively(
-    fileApi.getRootDirectory(),
-    (chainYaml: any) => chainYaml,
-    chains,
-  );
+  const usage = chainUsage ?? await scanChainUsage(undefined);
 
   return operations.map((op) => {
     const typed = isTypedOperation(op) ? op : undefined;
@@ -572,19 +591,7 @@ async function parseOperations(api: ServiceFile | undefined): Promise<SystemOper
       path: sourcePath ?? path ?? "",
       ...(typed?.type === "asyncapi" ? { channel: typed.channel } : {}),
       modelId: modelId,
-      chains: chains
-        .filter((chainYaml) =>
-          chainYaml.content?.elements?.some(
-            (element: any) =>
-              element?.properties?.integrationOperationId === op.id &&
-              element?.properties?.integrationSpecificationId === modelId,
-          ),
-        )
-        .map((chainYaml) => ({
-          id: chainYaml.id,
-          name: chainYaml.name,
-          description: chainYaml.content.description,
-        })),
+      chains: usage.forOperation(modelId, op.id),
     };
   });
 }
@@ -619,12 +626,115 @@ async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | u
   }
 }
 
-async function getChainsUsingSpecificationGroup(serviceId: string, groupId: string): Promise<BaseEntity[]> {
-  return await findChainsReferencingApi(serviceId, [groupId], []);
+interface ChainUsageIndex {
+  forGroup(groupId: string): BaseEntity[];
+  forVersion(versionId: string): BaseEntity[];
+  forOperation(versionId: string, operationId: string): BaseEntity[];
+  errors: Array<{ uri?: Uri; error: unknown }>;
 }
 
-async function getChainsUsingSpecification(serviceId: string, specificationId: string): Promise<BaseEntity[]> {
-  return await findChainsReferencingApi(serviceId, [], [specificationId]);
+async function scanWorkspaceChains(
+  strict: boolean,
+): Promise<{ chains: any[]; errors: Array<{ uri?: Uri; error: unknown }> }> {
+  const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
+  const chains: any[] = [];
+  const errors: Array<{ uri?: Uri; error: unknown }> = [];
+  const onError = strict ? undefined : (uri: Uri, error: unknown) => {
+    errors.push({ uri, error });
+  };
+  for (const root of roots) {
+    await fileApi.findAndBuildChainsRecursively(root, (chain: any) => chain, chains, onError);
+  }
+  return { chains, errors };
+}
+
+function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: BaseEntity): void {
+  const list = map.get(key);
+  if (list) {
+    list.push(entity);
+  } else {
+    map.set(key, [entity]);
+  }
+}
+
+function indexChainReferences(
+  chain: any,
+  serviceId: string | undefined,
+  byGroup: Map<string, BaseEntity[]>,
+  byVersion: Map<string, BaseEntity[]>,
+  byOperation: Map<string, BaseEntity[]>,
+): void {
+  if (!chain || typeof chain !== "object") {
+    throw new Error("Chain document must be an object");
+  }
+  const elements = chain.content?.elements;
+  if (elements === undefined) {
+    return;
+  }
+  if (!Array.isArray(elements)) {
+    throw new Error(`Chain "${chain.id ?? ""}" has non-array elements`);
+  }
+  const groupIds = new Set<string>();
+  const versionIds = new Set<string>();
+  const operationKeys = new Set<string>();
+  const visit = (items: any[]): void => {
+    for (const element of items) {
+      const props = element?.properties;
+      if (props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId)) {
+        if (typeof props.integrationSpecificationGroupId === "string") {
+          groupIds.add(props.integrationSpecificationGroupId);
+        }
+        if (typeof props.integrationSpecificationId === "string") {
+          versionIds.add(props.integrationSpecificationId);
+          if (typeof props.integrationOperationId === "string") {
+            operationKeys.add(`${props.integrationSpecificationId}\0${props.integrationOperationId}`);
+          }
+        }
+      }
+      const children = element?.children;
+      if (children !== undefined) {
+        if (!Array.isArray(children)) {
+          throw new Error(`Chain "${chain.id ?? ""}" has non-array element children`);
+        }
+        visit(children);
+      }
+    }
+  };
+  visit(elements);
+  const entity: BaseEntity = {
+    id: chain.id,
+    name: chain.name,
+    description: chain.content?.description,
+  };
+  for (const groupId of groupIds) {
+    addChainReference(byGroup, groupId, entity);
+  }
+  for (const versionId of versionIds) {
+    addChainReference(byVersion, versionId, entity);
+  }
+  for (const operationKey of operationKeys) {
+    addChainReference(byOperation, operationKey, entity);
+  }
+}
+
+async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsageIndex> {
+  const { chains, errors } = await scanWorkspaceChains(false);
+  const byGroup = new Map<string, BaseEntity[]>();
+  const byVersion = new Map<string, BaseEntity[]>();
+  const byOperation = new Map<string, BaseEntity[]>();
+  for (const chain of chains) {
+    try {
+      indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation);
+    } catch (error) {
+      errors.push({ error });
+    }
+  }
+  return {
+    forGroup: (groupId) => byGroup.get(groupId) ?? [],
+    forVersion: (versionId) => byVersion.get(versionId) ?? [],
+    forOperation: (versionId, operationId) => byOperation.get(`${versionId}\0${operationId}`) ?? [],
+    errors,
+  };
 }
 
 export async function findChainsReferencingApi(
@@ -637,25 +747,36 @@ export async function findChainsReferencingApi(
   const groups = new Set(groupIds);
   const versions = new Set(versionIds);
   const operations = new Set(operationIds);
+  const { chains } = await scanWorkspaceChains(true);
   const result: BaseEntity[] = [];
-  const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
-  for (const root of roots) {
-    await fileApi.findAndBuildChainsRecursively(root, (chain: any) => {
-      if (chain.content?.elements?.some(matches)) {
-        return { id: chain.id, name: chain.name, description: chain.content.description };
-      }
-      return undefined;
-    }, result);
+  for (const chain of chains) {
+    if (!chain || typeof chain !== "object") {
+      throw new Error("Chain document must be an object");
+    }
+    const elements = chain.content?.elements;
+    if (elements === undefined) {
+      continue;
+    }
+    if (!Array.isArray(elements)) {
+      throw new Error(`Chain "${chain.id ?? ""}" has non-array elements`);
+    }
+    if (elements.some(matches)) {
+      result.push({ id: chain.id, name: chain.name, description: chain.content.description });
+    }
   }
   return result;
 
   function matches(element: any): boolean {
     const props = element?.properties;
+    const children = element?.children;
+    if (children !== undefined && !Array.isArray(children)) {
+      throw new Error("Chain element has non-array children");
+    }
     return Boolean(
       props && (!serviceId || !props.integrationSystemId || props.integrationSystemId === serviceId) &&
       (includeService && props.integrationSystemId === serviceId || groups.has(props.integrationSpecificationGroupId) ||
         versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
-    ) || Boolean(element?.children?.some(matches));
+    ) || Boolean(children?.some(matches));
   }
 }
 

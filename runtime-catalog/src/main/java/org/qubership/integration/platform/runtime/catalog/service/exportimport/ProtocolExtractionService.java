@@ -82,6 +82,7 @@ public class ProtocolExtractionService {
         }
 
         OperationProtocol detected = null;
+        String detectedFilename = null;
         SpecificationImportException supportedFailure = null;
         SpecificationImportException otherFailure = null;
         for (MultipartFile file : files) {
@@ -90,11 +91,16 @@ public class ProtocolExtractionService {
                 if (protocol != null) {
                     if (detected != null && detected != protocol) {
                         throw new SpecificationImportException(
-                                "Uploaded files contain incompatible API protocols ("
-                                        + detected.getValue() + " and " + protocol.getValue()
-                                        + "). Upload files for one protocol at a time.");
+                                "The upload contains " + definitionFormatWithArticle(detected)
+                                        + " definition in " + detectedFilename
+                                        + " and " + definitionFormatWithArticle(protocol)
+                                        + " definition in " + file.getOriginalFilename()
+                                        + ". Upload each definition and its dependencies separately.");
                     }
-                    detected = protocol;
+                    if (detected == null) {
+                        detected = protocol;
+                        detectedFilename = file.getOriginalFilename();
+                    }
                 }
             } catch (IOException e) {
                 String filename = file.getOriginalFilename();
@@ -129,6 +135,17 @@ public class ProtocolExtractionService {
             throw otherFailure;
         }
         return null;
+    }
+
+    private static String definitionFormatWithArticle(OperationProtocol protocol) {
+        return switch (protocol) {
+            case HTTP -> "an OpenAPI";
+            case SOAP -> "a WSDL";
+            case AMQP, KAFKA -> "an AsyncAPI";
+            case GRAPHQL -> "a GraphQL";
+            case GRPC -> "a Protobuf";
+            case METAMODEL -> "a Metamodel";
+        };
     }
 
     private static boolean isSupportedApiExtension(String filename) {

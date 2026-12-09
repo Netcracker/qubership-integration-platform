@@ -163,20 +163,21 @@ export class SpecificationImportService {
       const files = await this.convertSerializedFilesToFiles(
         params.serializedFiles || [],
       );
-      const inputGroups = await ProtocolDetectorService.extractArchiveGroups(files);
-      const archiveNames = inputGroups
-        .filter((group) => group.kind === "archive" && group.archiveName)
-        .map((group) => `"${group.archiveName}"`);
-      if (inputGroups.length > 1 && archiveNames.length > 0) {
-        if (archiveNames.length === 1) {
-          throw new Error(
-            `Upload ZIP archive ${archiveNames[0]} separately from loose files.`,
-          );
-        }
+      const selectedFiles = files.filter((file): file is File => Boolean(file));
+      const zipFiles = selectedFiles.filter((file) => ProtocolDetectorService.isZip(file));
+      const looseCount = selectedFiles.length - zipFiles.length;
+      if (zipFiles.length > 1) {
+        const archiveNames = zipFiles.map((file) => `"${file.name}"`);
         throw new Error(
           `Upload each ZIP archive separately (${archiveNames.join(", ")}).`,
         );
       }
+      if (zipFiles.length === 1 && looseCount > 0) {
+        throw new Error(
+          `Upload ZIP archive "${zipFiles[0].name}" separately from loose files.`,
+        );
+      }
+      const inputGroups = await ProtocolDetectorService.extractArchiveGroups(selectedFiles);
       const archiveUpload = inputGroups.length === 1 && inputGroups[0].kind === "archive";
       const extractedFiles = await uniqueSources(
         inputGroups.flatMap((group) => group.files),

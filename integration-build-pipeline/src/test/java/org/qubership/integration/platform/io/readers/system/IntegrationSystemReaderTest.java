@@ -359,6 +359,116 @@ class IntegrationSystemReaderTest {
                 .contains("on Runtime Catalog, restart it, and retry the export."));
     }
 
+    @Test
+    void acceptsAsyncApiProtocolAliasesAndRejectsCrossTransportMismatches() throws Exception {
+        String apiBody = """
+                  specifications:
+                    - { filePath: resources/orders.yaml, isRoot: true }
+                  operations:
+                    - { id: op-1, type: asyncapi, path: orders, method: subscribe }
+                """;
+        String specTemplate = """
+                asyncapi: 2.6.0
+                info: { title: Orders, version: '1.0', x-protocol: %s }
+                channels:
+                  orders:
+                    subscribe:
+                      operationId: readOrders
+                      message:
+                        payload: { type: integer }
+                """;
+
+        Path rabbitDir = Files.createTempDirectory(serviceDir, "async-rabbit-");
+        Path rabbitSys = writeAsyncApiService(rabbitDir, "svc-amqp", "AMQP", apiBody,
+                Map.of("resources/orders.yaml", specTemplate.formatted("rabbitmq")));
+        assertEquals(1, reader.read(rabbitSys.toFile()).getSpecificationGroups().getFirst().getSystemModels().size());
+
+        Path kafkaStreamsDir = Files.createTempDirectory(serviceDir, "async-kafka-streams-");
+        Path kafkaStreamsSys = writeAsyncApiService(kafkaStreamsDir, "svc-kafka-streams", "KAFKA", apiBody,
+                Map.of("resources/orders.yaml", specTemplate.formatted("kafka-streams")));
+        assertEquals(1, reader.read(kafkaStreamsSys.toFile()).getSpecificationGroups().getFirst().getSystemModels().size());
+
+        Path kafkaDir = Files.createTempDirectory(serviceDir, "async-kafka-");
+        Path kafkaSys = writeAsyncApiService(kafkaDir, "svc-kafka", "KAFKA", apiBody,
+                Map.of("resources/orders.yaml", specTemplate.formatted("kafka")));
+        assertEquals(1, reader.read(kafkaSys.toFile()).getSpecificationGroups().getFirst().getSystemModels().size());
+
+        Path mismatchDir = Files.createTempDirectory(serviceDir, "async-mismatch-");
+        Path mismatchSys = writeAsyncApiService(mismatchDir, "svc-mismatch", "KAFKA", apiBody,
+                Map.of("resources/orders.yaml", specTemplate.formatted("rabbitmq")));
+        assertThrows(ApiOwnershipException.class, () -> reader.read(mismatchSys.toFile()));
+    }
+
+    @Test
+    void readApiOwnersSkipsMalformedGroupContentWhilePerServiceReadRejectsIt() throws Exception {
+        for (String groupContent : List.of("", "content: null\n")) {
+            Path dir = Files.createTempDirectory(serviceDir, "malformed-group-");
+            Path systemFile = dir.resolve("broken-sys.external-service.cip.yaml");
+            Files.writeString(systemFile, """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                    id: broken-sys
+                    name: Broken System
+                    content:
+                      protocol: HTTP
+                    """);
+            Files.writeString(dir.resolve("orders.api-group.cip.yaml"), """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                    id: orders
+                    name: Orders
+                    """ + groupContent);
+            Files.writeString(dir.resolve("orders-1.api.cip.yaml"), """
+                    $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+                    id: orders-1
+                    name: Orders 1
+                    content:
+                      version: '1.0.0'
+                      specificationType: openapi
+                      specifications: []
+                      operations: []
+                    """);
+
+            Map<String, String> owners = reader.readApiOwners(systemFile.toFile(), "broken-sys");
+            assertTrue(owners.isEmpty());
+
+            IllegalArgumentException perServiceError = assertThrows(IllegalArgumentException.class,
+                    () -> reader.read(systemFile.toFile()));
+            assertTrue(perServiceError.getMessage().contains("content object"));
+        }
+
+        // Genuine ownership conflicts between readable groups still fail preflight even if another group is malformed.
+        Path conflictDir = Files.createTempDirectory(serviceDir, "malformed-group-conflict-");
+        Path conflictSys = conflictDir.resolve("conflict-sys.external-service.cip.yaml");
+        Files.writeString(conflictSys, """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+                id: conflict-sys
+                name: Conflict System
+                content:
+                  protocol: HTTP
+                """);
+        Files.writeString(conflictDir.resolve("broken.api-group.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                id: broken
+                name: Broken
+                """);
+        Files.writeString(conflictDir.resolve("g1.api-group.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                id: g1
+                name: G1
+                content:
+                  parentId: conflict-sys
+                  apis: [shared-api]
+                """);
+        Files.writeString(conflictDir.resolve("g2.api-group.cip.yaml"), """
+                $schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+                id: g2
+                name: G2
+                content:
+                  parentId: conflict-sys
+                  apis: [shared-api]
+                """);
+        assertThrows(ApiOwnershipException.class, () -> reader.readApiOwners(conflictSys.toFile(), "conflict-sys"));
+    }
+
     private Path writeAsyncApiService(
             Path dir, String serviceId, String protocol, String apiBody, Map<String, String> resources) throws IOException {
         Path systemFile = dir.resolve(serviceId + ".external-service.cip.yaml");

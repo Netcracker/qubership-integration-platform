@@ -1,6 +1,7 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -321,6 +322,41 @@ class SpecificationImportServiceTest {
 
         assertThatThrownBy(() -> uploads.importSpecificationGroup("system-1", "billing", null, files))
                 .isInstanceOf(SpecificationImportException.class)
-                .hasMessage("Multiple Main specification sources found");
+                .hasMessage("The upload contains more than one GraphQL definition (first.graphql, second.graphql). "
+                        + "Upload one definition and its dependencies at a time.");
+    }
+
+    @Test
+    void rejectsMultipleAsyncApiRootFilesInSingleUploadWithFilenamesAndRecoveryAction() {
+        when(systemBaseService.getByIdOrNull("system-1")).thenReturn(new IntegrationSystem("system-1"));
+        ObjectMapper mapper = new ObjectMapper();
+        ProtocolExtractionService protocolExtractor = new ProtocolExtractionService(mapper, new YAMLMapper());
+        SpecificationGroupService groups = groupsWith(protocolExtractor);
+        SpecificationImportService uploads = new SpecificationImportService(operationParserService,
+                specificationGroupRepository, configParameterService, protocolExtractor, mapper,
+                systemBaseService, systemModelService, groups, transactionHandler, null);
+        String ordersYaml = """
+                asyncapi: 2.6.0
+                info: {title: Orders, version: '1.0.0'}
+                servers:
+                  broker: {url: 'kafka:9092', protocol: kafka}
+                channels: {}
+                """;
+        String invoicesYaml = """
+                asyncapi: 2.6.0
+                info: {title: Invoices, version: '1.0.0'}
+                servers:
+                  broker: {url: 'kafka:9092', protocol: kafka}
+                channels: {}
+                """;
+        MultipartFile[] files = new MultipartFile[]{
+                new MockMultipartFile("files", "orders.yaml", "text/yaml", ordersYaml.getBytes()),
+                new MockMultipartFile("files", "invoices.yaml", "text/yaml", invoicesYaml.getBytes())
+        };
+
+        assertThatThrownBy(() -> uploads.importSpecificationGroup("system-1", "events", null, files))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage("The upload contains more than one AsyncAPI definition (orders.yaml, invoices.yaml). "
+                        + "Upload one definition and its dependencies at a time.");
     }
 }

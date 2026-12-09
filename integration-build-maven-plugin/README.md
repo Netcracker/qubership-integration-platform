@@ -25,6 +25,8 @@ Put your chain and service files under `src/main/integration`, add the plugin, a
 The generated YAML files land in `target/`. The DTO libraries are built only on request; see
 [The `build-libs` goal](#the-build-libs-goal).
 
+> **Version note:** Plugin `1.3.0` (and releases through `1.8.0`) read only legacy service archives (`CIP_EXPORT_LEGACY_FORMAT=true`). To build current-format archives containing `*.api-group.cip.yaml` and `*.api.cip.yaml` files, build and install the plugin from this repository (`mvn -pl integration-build-maven-plugin -am install -Dgpg.skip=true -DskipTests`) and use its project version (`1.8.0-SNAPSHOT` or the next released version).
+
 ## Goals
 
 | Goal | Default phase | Output |

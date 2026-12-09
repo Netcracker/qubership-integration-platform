@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -97,11 +98,13 @@ public final class V103ServiceFileMigration {
         String serviceId = documents.service().path(ID).asText();
         Map<String, String> groupServices = new HashMap<>();
         Map<String, String> owners = new LinkedHashMap<>();
+        boolean hasMalformedGroup = false;
         for (ObjectNode group : documents.groups()) {
             String groupId = group.path(ID).asText();
             JsonNode groupContent = group.path(CONTENT);
             if (!groupContent.isObject()) {
                 if (skipMalformedContent) {
+                    hasMalformedGroup = true;
                     continue;
                 }
                 throw new IllegalArgumentException("API group " + groupId + " must define a content object.");
@@ -136,6 +139,9 @@ public final class V103ServiceFileMigration {
                 owner = parent;
             }
             if (owner == null || !groupServices.containsKey(owner)) {
+                if (hasMalformedGroup) {
+                    continue;
+                }
                 throw new ApiOwnershipException("API " + id + " has no group in service " + serviceId);
             }
             if (parent != null && !parent.equals(owner)) {
@@ -279,7 +285,9 @@ public final class V103ServiceFileMigration {
         JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
         String declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document);
         String expectedTransport = asyncApiTransport(serviceProtocol);
-        if (expectedTransport != null && declaredProtocol != null && !expectedTransport.equalsIgnoreCase(declaredProtocol)) {
+        String declaredTransport = asyncApiTransport(declaredProtocol);
+        if (expectedTransport != null && declaredProtocol != null
+                && !expectedTransport.equalsIgnoreCase(declaredTransport != null ? declaredTransport : declaredProtocol)) {
             throw new ApiOwnershipException("AsyncAPI API " + id + " declares protocol '" + declaredProtocol
                     + "', which conflicts with service protocol " + serviceProtocol + ".");
         }
@@ -297,14 +305,15 @@ public final class V103ServiceFileMigration {
         }
     }
 
-    private static String asyncApiTransport(String serviceProtocol) {
-        if ("AMQP".equalsIgnoreCase(serviceProtocol)) {
-            return "amqp";
+    private static String asyncApiTransport(String protocol) {
+        if (protocol == null) {
+            return null;
         }
-        if ("KAFKA".equalsIgnoreCase(serviceProtocol)) {
-            return "kafka";
-        }
-        return null;
+        return switch (protocol.trim().toLowerCase(Locale.ROOT)) {
+            case "amqp", "amqps", "rabbit", "rabbitmq" -> "AMQP";
+            case "kafka", "kafka-secure", "kafka-streams" -> "KAFKA";
+            default -> null;
+        };
     }
 
     private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {

@@ -26,6 +26,7 @@ export interface FileApi {
     folderUri: Uri,
     chainBuilder: (chainContent: any) => T | undefined,
     result: T[],
+    onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void>;
 
   readFile(parameters: any, propertyFilename: string): Promise<string>;

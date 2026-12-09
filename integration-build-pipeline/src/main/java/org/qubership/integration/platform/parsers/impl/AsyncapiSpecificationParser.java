@@ -89,16 +89,16 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the selected AsyncAPI root source. The first server that declares a protocol selects
+     * Parses the first supplied AsyncAPI source. The first server that declares a protocol selects
      * the protocol-specific operation resolver. If none does, the parser uses
      * {@code info.x-protocol}. The caller reconciles the server environments against the owning
      * system.
      *
      * @param groupId the id of the specification group the model will belong to; unused here
-     * @param sources the specification sources; must contain a single root source
+     * @param sources the specification sources; only the first is read
      * @param messageHandler receives human-readable warnings raised while parsing; unused here
      * @return the parsed system model
-     * @throws SpecificationParserException if the root is ambiguous or the source cannot be parsed
+     * @throws SpecificationParserException if the source cannot be parsed
      */
     @Override
     public ParsedSystemModel parseSpecification(
@@ -106,9 +106,13 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSource(selectRoot(sources), null);
+        SpecificationSource first = sources == null ? null : sources.stream().findFirst().orElse(null);
+        return parseSource(first, null);
     }
 
+    /**
+     * Parses the selected root from a complete AsyncAPI source set using strict root selection.
+     */
     public ParsedSystemModel parseSpecification(Collection<SpecificationSource> sources, String protocol) {
         return parseSource(selectRoot(sources), protocol);
     }

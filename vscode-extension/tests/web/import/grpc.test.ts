@@ -1,4 +1,5 @@
 import * as path from "path";
+import JSZip = require("jszip");
 import type { ExtensionContext } from "vscode";
 import * as yaml from "yaml";
 import { workspaceTree } from "../../fake-vscode";
@@ -230,7 +231,7 @@ describe("the gRPC import", () => {
 
   test("keeps RPC IDs distinct for services with the same name", async () => {
     const serviceFile = seedServiceDocument({ id: SERVICE_ID });
-    const proto = (name: string) => serializedFile(`${name}.proto`, `
+    const proto = (name: string) => serializedFile(`${name}-v1.0.0.proto`, `
       syntax = "proto3";
       package ${name};
       message Request {}
@@ -256,14 +257,14 @@ describe("the gRPC import", () => {
 
   test("reads the Java package from each proto file", async () => {
     const serviceFile = seedServiceDocument({ id: SERVICE_ID });
-    const archive = serializedFile("archive.proto", `
+    const archive = serializedFile("archive-v1.0.0.proto", `
       syntax = "proto3";
       package orders;
       option java_package = 'example.archive';
       message ArchivedOrder {}
       service Archive { rpc Read (ArchivedOrder) returns (ArchivedOrder); }
     `);
-    const live = serializedFile("live.proto", `
+    const live = serializedFile("live-v1.0.0.proto", `
       syntax = "proto3";
       package orders;
       message CurrentOrder {}
@@ -281,6 +282,145 @@ describe("the gRPC import", () => {
       { service: "Archive", package: "orders", javaPackage: "example.archive" },
       { service: "Live", package: "orders", javaPackage: "orders" },
     ]);
+  });
+
+  describe("loose unversioned and explicit 1.0.0 proto files", () => {
+    const commonSource = `
+      syntax = "proto3";
+      package common;
+      message Money { string currency = 1; }
+    `;
+    const paymentsSource = `
+      syntax = "proto3";
+      package billing;
+      import "common.proto";
+      service Payments { rpc Pay (common.Money) returns (common.Money); }
+    `;
+    const refundsSource = `
+      syntax = "proto3";
+      package bills;
+      import "common.proto";
+      service Refunds { rpc Refund (common.Money) returns (common.Money); }
+    `;
+
+    test.each([
+      ["unversioned sorts first", "aaa.proto", "zzz-v1.0.0.proto"],
+      ["explicit sorts first", "zzz.proto", "aaa-v1.0.0.proto"],
+    ])("separates unversioned and explicit 1.0.0 roots in an empty group (%s)", async (_label, unversionedName, explicitName) => {
+      const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+      const result = await postImportGroup(serviceFile, {
+        name: GROUP_NAME,
+        systemId: SERVICE_ID,
+        files: [
+          serializedFile("common.proto", commonSource),
+          serializedFile(unversionedName, paymentsSource),
+          serializedFile(explicitName, refundsSource),
+        ],
+      });
+
+      expect(result.warningMessage).toBeUndefined();
+      expect(errorMessagesShown()).toEqual([]);
+      const tree = workspaceTree();
+      const apiFiles = Object.keys(tree).filter((file) => file.endsWith(".api.cip.yaml")).sort();
+      expect(apiFiles).toEqual([
+        `${SERVICE_DIR}/${GROUP_ID}-1.0.0.api.cip.yaml`,
+        `${SERVICE_DIR}/${GROUP_ID}-2.0.0.api.cip.yaml`,
+      ]);
+
+      const explicitApi = yaml.parse(tree[`${SERVICE_DIR}/${GROUP_ID}-1.0.0.api.cip.yaml`]);
+      const autoApi = yaml.parse(tree[`${SERVICE_DIR}/${GROUP_ID}-2.0.0.api.cip.yaml`]);
+      expect(explicitApi.content.operations).toEqual([
+        expect.objectContaining({ service: "Refunds", rpcMethod: "Refund" }),
+      ]);
+      expect(explicitApi.content.specifications.map((s: any) => s.name).sort()).toEqual(
+        ["common.proto", explicitName].sort(),
+      );
+      expect(autoApi.content.operations).toEqual([
+        expect.objectContaining({ service: "Payments", rpcMethod: "Pay" }),
+      ]);
+      expect(autoApi.content.specifications.map((s: any) => s.name).sort()).toEqual(
+        ["common.proto", unversionedName].sort(),
+      );
+    });
+
+    test.each([
+      ["unversioned sorts first", "aaa.proto", "zzz-v1.0.0.proto"],
+      ["explicit sorts first", "zzz.proto", "aaa-v1.0.0.proto"],
+    ])("separates unversioned and explicit 1.0.0 roots in a group that already has 0.9.0 (%s)", async (_label, unversionedName, explicitName) => {
+      const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+      const seedResult = await postImportGroup(serviceFile, {
+        name: GROUP_NAME,
+        systemId: SERVICE_ID,
+        files: [
+          serializedFile("seed-v0.9.0.proto", `
+            syntax = "proto3";
+            package seed;
+            message Empty {}
+            service Seed { rpc Ping (Empty) returns (Empty); }
+          `),
+        ],
+      });
+      expect(seedResult.warningMessage).toBeUndefined();
+
+      const addResult = await getApiResponse(
+        {
+          type: "importSpecification",
+          payload: {
+            specificationGroupId: GROUP_ID,
+            systemId: SERVICE_ID,
+            files: [
+              serializedFile("common.proto", commonSource),
+              serializedFile(unversionedName, paymentsSource),
+              serializedFile(explicitName, refundsSource),
+            ],
+          },
+        } as any,
+        serviceFile,
+        {} as ExtensionContext,
+      );
+      expect(addResult.warningMessage).toBeUndefined();
+      expect(errorMessagesShown()).toEqual([]);
+
+      const tree = workspaceTree();
+      const apiFiles = Object.keys(tree).filter((file) => file.endsWith(".api.cip.yaml")).sort();
+      expect(apiFiles).toEqual([
+        `${SERVICE_DIR}/${GROUP_ID}-0.9.0.api.cip.yaml`,
+        `${SERVICE_DIR}/${GROUP_ID}-1.0.0.api.cip.yaml`,
+        `${SERVICE_DIR}/${GROUP_ID}-3.0.0.api.cip.yaml`,
+      ]);
+
+      const explicitApi = yaml.parse(tree[`${SERVICE_DIR}/${GROUP_ID}-1.0.0.api.cip.yaml`]);
+      const autoApi = yaml.parse(tree[`${SERVICE_DIR}/${GROUP_ID}-3.0.0.api.cip.yaml`]);
+      expect(explicitApi.content.operations).toEqual([
+        expect.objectContaining({ service: "Refunds", rpcMethod: "Refund" }),
+      ]);
+      expect(autoApi.content.operations).toEqual([
+        expect.objectContaining({ service: "Payments", rpcMethod: "Pay" }),
+      ]);
+    });
+
+    test("keeps a Protobuf ZIP archive as one API version", async () => {
+      const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+      const zip = new JSZip();
+      zip.file("common.proto", commonSource);
+      zip.file("aaa.proto", paymentsSource);
+      zip.file("zzz-v1.0.0.proto", refundsSource);
+      const content = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+
+      const result = await postImportGroup(serviceFile, {
+        name: GROUP_NAME,
+        systemId: SERVICE_ID,
+        files: [{ name: "billing.zip", type: "application/zip", lastModified: 0, size: content.byteLength, content }],
+      });
+
+      expect(result.warningMessage).toBeUndefined();
+      expect(errorMessagesShown()).toEqual([]);
+      const tree = workspaceTree();
+      const apiFiles = Object.keys(tree).filter((file) => file.endsWith(".api.cip.yaml"));
+      expect(apiFiles).toEqual([`${SERVICE_DIR}/${GROUP_ID}-1.0.0.api.cip.yaml`]);
+      const api = yaml.parse(tree[apiFiles[0]]);
+      expect(api.content.operations.map((op: any) => op.rpcMethod).sort()).toEqual(["Pay", "Refund"]);
+    });
   });
 
 });

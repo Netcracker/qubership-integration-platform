@@ -44,10 +44,21 @@ export async function extractOperationSchemas(
   const content = api.document.content;
   const processor = new SpecificationProcessorService();
   const sources = apiSources(api);
-  if (isApiFile(api) && ["openapi", "wsdl"].includes(content.specificationType) &&
-      sources.filter(({ root }) => root).length > 1) {
-    const format = content.specificationType === "openapi" ? "OpenAPI" : "WSDL";
-    throw new Error(`API "${api.document.id}" has multiple ${format} roots. Mark only one source as the root.`);
+  if (isApiFile(api)) {
+    const markedRoots = sources.filter(({ root }) => root);
+    if (["openapi", "wsdl", "asyncapi"].includes(content.specificationType) && markedRoots.length > 1) {
+      const format = content.specificationType === "openapi"
+        ? "OpenAPI"
+        : content.specificationType === "wsdl"
+          ? "WSDL"
+          : "AsyncAPI";
+      throw new Error(`API "${api.document.id}" has multiple ${format} roots. Mark only one source as the root.`);
+    }
+    if (content.specificationType === "asyncapi" && sources.length > 1 && markedRoots.length === 0) {
+      throw new Error(
+        `API "${api.document.id}" has multiple AsyncAPI sources and no root. Mark one source as the root.`,
+      );
+    }
   }
   const root = apiRootSource(sources);
   if (!root) {

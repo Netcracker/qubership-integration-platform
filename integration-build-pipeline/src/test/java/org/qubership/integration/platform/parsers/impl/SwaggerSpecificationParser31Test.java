@@ -711,4 +711,33 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                 .filter(op -> "/absolute-anchor".equals(op.getPath())).findFirst().orElseThrow()
                 .getResponseSchemas().get("200").at("/application~1json/type").asText());
     }
+
+    @Test
+    void standaloneParseSpecificationAllowsUnresolvedExternalResponseRefsWhileStrictPathsRejectThem() {
+        for (String version : List.of("3.0.3", "3.1.0")) {
+            String spec = """
+                    openapi: %s
+                    info: {title: Orders, version: '1.0.0'}
+                    paths:
+                      /orders:
+                        get:
+                          operationId: find
+                          responses:
+                            '200': { $ref: 'response.yaml' }
+                    """.formatted(version);
+            var sources = List.of(new SpecificationSource("orders.yaml", spec, true));
+
+            var standalone = parser.parseSpecification("orders", sources, warning -> { });
+            assertEquals(1, standalone.getOperations().size());
+            var operation = standalone.getOperations().getFirst();
+            assertEquals("find", operation.getName());
+            assertTrue(operation.getResponseSchemas().containsKey("200"));
+            assertTrue(operation.getResponseSchemas().get("200").isEmpty());
+
+            assertThrows(SpecificationParserException.class,
+                    () -> parser.parseUploadedSpecification(sources, warning -> { }));
+            assertThrows(SpecificationParserException.class,
+                    () -> parser.parseStoredSpecification(sources));
+        }
+    }
 }

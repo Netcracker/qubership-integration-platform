@@ -120,8 +120,9 @@ export const fileApi = {
     folderUri: Uri,
     chainBuilder: (chainContent: any) => T | undefined,
     result: T[],
+    onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void> =>
-    current.findAndBuildChainsRecursively(folderUri, chainBuilder, result),
+    current.findAndBuildChainsRecursively(folderUri, chainBuilder, result, onError),
   readFile: async (
     parameters: any,
     propertyFilename: string,

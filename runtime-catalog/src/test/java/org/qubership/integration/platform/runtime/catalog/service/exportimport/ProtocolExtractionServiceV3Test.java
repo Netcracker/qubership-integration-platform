@@ -198,6 +198,59 @@ class ProtocolExtractionServiceV3Test {
         }
     }
 
+    @Test
+    void rejectsMixedOpenApiAndWsdlUploadWithFormatsAndFilenames() {
+        MockMultipartFile openapi = new MockMultipartFile(
+                "spec", "orders.yaml", null,
+                "openapi: 3.1.0\ninfo:\n  title: Orders\n  version: 1.0.0\npaths: {}\n".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile wsdl = new MockMultipartFile(
+                "spec", "payments.wsdl", null,
+                "<definitions/>".getBytes(StandardCharsets.UTF_8));
+
+        SpecificationImportException error = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(openapi, wsdl)));
+
+        assertEquals("The upload contains an OpenAPI definition in orders.yaml and a WSDL definition in payments.wsdl. "
+                + "Upload each definition and its dependencies separately.", error.getMessage());
+    }
+
+    @Test
+    void rejectsMixedOpenApiAndAsyncApiAndGraphqlAndProtobufWithProperArticles() throws IOException {
+        MockMultipartFile openapi = new MockMultipartFile(
+                "spec", "orders.yaml", null,
+                "openapi: 3.1.0\ninfo:\n  title: Orders\n  version: 1.0.0\npaths: {}\n".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile kafka = new MockMultipartFile(
+                "spec", "events.yaml", null, readResourceBytes("asyncapi/v3/kafka-v3-simple.yaml"));
+
+        SpecificationImportException openApiAndKafka = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(openapi, kafka)));
+        assertEquals("The upload contains an OpenAPI definition in orders.yaml and an AsyncAPI definition in events.yaml. "
+                + "Upload each definition and its dependencies separately.", openApiAndKafka.getMessage());
+
+        MockMultipartFile graphql = new MockMultipartFile(
+                "spec", "schema.graphql", null, "type Query { ping: String }".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile proto = new MockMultipartFile(
+                "spec", "orders.proto", null, "syntax = \"proto3\";".getBytes(StandardCharsets.UTF_8));
+
+        SpecificationImportException graphqlAndProto = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(graphql, proto)));
+        assertEquals("The upload contains a GraphQL definition in schema.graphql and a Protobuf definition in orders.proto. "
+                + "Upload each definition and its dependencies separately.", graphqlAndProto.getMessage());
+    }
+
+    @Test
+    void allowsWsdlWithCompanionXsd() {
+        MockMultipartFile wsdl = new MockMultipartFile(
+                "spec", "payments.wsdl", null, "<definitions/>".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile xsd = new MockMultipartFile(
+                "spec", "types.xsd", null, "<schema/>".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.SOAP, service.getOperationProtocol(List.of(wsdl, xsd)));
+    }
+
     private byte[] readResourceBytes(String path) throws IOException {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream(path)) {
             assertNotNull(is, "Resource not found: " + path);

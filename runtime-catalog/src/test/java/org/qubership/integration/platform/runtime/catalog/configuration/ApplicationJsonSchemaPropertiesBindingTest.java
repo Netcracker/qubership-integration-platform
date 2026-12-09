@@ -38,4 +38,23 @@ class ApplicationJsonSchemaPropertiesBindingTest {
         assertEquals(PREFIX + "specification-group", properties.getSpecificationGroup());
         assertEquals(PREFIX + "specification", properties.getSpecification());
     }
+
+    @Test
+    void recognizesTypedServiceSchemaUrisWithEmptyFragmentAndSchemaYamlExtension() {
+        ApplicationJsonSchemaProperties properties = new ApplicationJsonSchemaProperties();
+
+        assertEquals(PREFIX + "external-service",
+                properties.canonicalTypedServiceSchema(PREFIX + "external-service#"));
+        assertEquals(PREFIX + "internal-service",
+                properties.canonicalTypedServiceSchema(PREFIX + "internal-service#"));
+        assertEquals(PREFIX + "implemented-service",
+                properties.canonicalTypedServiceSchema(PREFIX + "implemented-service#"));
+
+        assertEquals(PREFIX + "external-service",
+                properties.canonicalTypedServiceSchema("http://qubership.org/schemas/product/qip/external-service.schema.yaml"));
+        assertEquals(PREFIX + "internal-service",
+                properties.canonicalTypedServiceSchema("http://qubership.org/schemas/product/qip/internal-service.schema.yaml"));
+        assertEquals(PREFIX + "implemented-service",
+                properties.canonicalTypedServiceSchema("http://qubership.org/schemas/product/qip/implemented-service.schema.yaml"));
+    }
 }

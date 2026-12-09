@@ -30,13 +30,19 @@ const displayPath = (url: string) => url.startsWith(WORKSPACE_URL)
 export interface OpenApiSourceCache {
   readonly files: Map<string, string>;
   getParsed(url: string): { ok: true; value: any } | { ok: false; error: unknown } | undefined;
-  getCompanionResources(swagger: boolean): Map<string, SchemaResource>;
+  getCompanionResources(swagger: boolean): {
+    resources: Map<string, SchemaResource>;
+    errors: Map<string, Error>;
+  };
 }
 
 export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSourceCache {
   const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
   const parsed = new Map<string, { ok: true; value: any } | { ok: false; error: unknown }>();
-  const companionResourcesByMode = new Map<boolean, Map<string, SchemaResource>>();
+  const companionResourcesByMode = new Map<
+    boolean,
+    { resources: Map<string, SchemaResource>; errors: Map<string, Error> }
+  >();
 
   const getParsed = (url: string) => {
     const cached = parsed.get(url);
@@ -64,6 +70,7 @@ export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSo
       return cached;
     }
     const resources = new Map<string, SchemaResource>();
+    const errors = new Map<string, Error>();
     for (const fileUrl of files.keys()) {
       const entry = getParsed(fileUrl);
       if (!entry?.ok || !entry.value || typeof entry.value !== "object") {
@@ -72,10 +79,21 @@ export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSo
       if (entry.value.openapi || entry.value.swagger) {
         continue;
       }
-      indexSchemaResources(entry.value, "schema", fileUrl, swagger, resources);
+      const fileResources = new Map<string, SchemaResource>();
+      try {
+        indexSchemaResources(entry.value, "schema", fileUrl, swagger, fileResources);
+        for (const [id, location] of fileResources) {
+          if (!resources.has(id)) {
+            resources.set(id, location);
+          }
+        }
+      } catch (error) {
+        errors.set(fileUrl, invalidSchemaIdError(fileUrl, error));
+      }
     }
-    companionResourcesByMode.set(swagger, resources);
-    return resources;
+    const result = { resources, errors };
+    companionResourcesByMode.set(swagger, result);
+    return result;
   };
 
   return { files, getParsed, getCompanionResources };
@@ -188,8 +206,23 @@ function separatePathReferences(document: Document): (bundle: Document) => void 
   };
 }
 
+function invalidSchemaIdError(url: string, error: unknown): Error {
+  if (error instanceof Error && error.message.includes(displayPath(url))) {
+    return error;
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return new Error(`OpenAPI schema "${displayPath(url)}" contains an invalid $id: ${detail}`);
+}
+
 function schemaBase(node: Document, resource: string | undefined, url: string): string | undefined {
-  return typeof node.$id === "string" ? new URL(node.$id, resource ?? url).href.split("#", 1)[0] : resource;
+  if (typeof node.$id !== "string") {
+    return resource;
+  }
+  try {
+    return new URL(node.$id, resource ?? url).href.split("#", 1)[0];
+  } catch (error) {
+    throw invalidSchemaIdError(url, error);
+  }
 }
 
 type SchemaResource = { url: string; path: string[] };
@@ -283,9 +316,12 @@ function readReferencedSources(
   const visited = new WeakMap<object, Set<ScanContext>>();
   const resources = new Map<string, SchemaResource>();
   let companionResources: Map<string, SchemaResource> | undefined;
+  let companionResourceErrors: Map<string, Error> | undefined;
   if (supportsReferenceSiblings) {
     indexSchemaResources(root, "object", rootUrl, swagger, resources);
-    companionResources = cache.getCompanionResources(swagger);
+    const companion = cache.getCompanionResources(swagger);
+    companionResources = companion.resources;
+    companionResourceErrors = companion.errors;
   }
   let initialNode: unknown;
   let initialContext: ScanContext;
@@ -361,6 +397,16 @@ function readReferencedSources(
                 unresolvedExamples.add(value);
               }
               continue;
+            }
+            const indexingError = supportsReferenceSiblings ? companionResourceErrors?.get(sourceUrl) : undefined;
+            if (indexingError) {
+              if (discoverRoot || context === "example") {
+                if (!discoverRoot) {
+                  unresolvedExamples.add(value);
+                }
+                continue;
+              }
+              throw indexingError;
             }
             const source: Document = discoverRoot ? entry.value : structuredClone(entry.value);
             sources.set(sourceUrl, source);

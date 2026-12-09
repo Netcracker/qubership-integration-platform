@@ -5,6 +5,7 @@
 // Once an import ID exists, refusals return a terminal result that polling can retrieve. The
 // webview shows the failure reason and lets the user correct the input. Request validation and
 // service or group lookup can also reject before an import ID exists.
+import JSZip = require("jszip");
 import type { ExtensionContext, Uri } from "vscode";
 import * as yaml from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -224,7 +225,7 @@ describe("a refused specification import", () => {
       expect(errorMessagesShown()).toEqual([]);
     });
 
-    test("a damaged ZIP reports the archive name without writing the group", async () => {
+    test("a damaged ZIP reports the archive name and recovery action without writing the group", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
 
@@ -232,15 +233,73 @@ describe("a refused specification import", () => {
         serializedFile("orders.zip", "PK\u0003\u0004 not really an archive"),
       ]);
 
+      const message =
+        'ZIP archive "orders.zip" is incomplete or damaged. Download it again or create a new ZIP and retry.';
       expect(result).toEqual({
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
-        errorMessage: 'Cannot read ZIP archive "orders.zip".',
-        warningMessage: 'Cannot read ZIP archive "orders.zip".',
+        errorMessage: message,
+        warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
       expect(errorMessagesShown()).toEqual([]);
+    });
+
+    test("a password-protected ZIP reports the archive name and password recovery action", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const loadSpy = jest.spyOn(JSZip, "loadAsync").mockRejectedValueOnce(
+        new Error("Encrypted zip are not supported"),
+      );
+
+      try {
+        const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
+        const result = await importGroup(serviceFileUri, [
+          { name: "payments.zip", type: "application/zip", lastModified: 0, size: 4, content: zipBytes },
+        ]);
+
+        const message =
+          'ZIP archive "payments.zip" is password-protected. Create a ZIP without a password and retry.';
+        expect(result).toEqual({
+          id: IMPORT_ID,
+          specificationGroupId: "",
+          done: true,
+          errorMessage: message,
+          warningMessage: message,
+        });
+        expect(workspaceTree()).toEqual(seeded);
+        expect(errorMessagesShown()).toEqual([]);
+      } finally {
+        loadSpy.mockRestore();
+      }
+    });
+
+    test("an unexpected ZIP read failure uses the fallback message", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const loadSpy = jest.spyOn(JSZip, "loadAsync").mockRejectedValueOnce(
+        new Error("I/O failure"),
+      );
+
+      try {
+        const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
+        const result = await importGroup(serviceFileUri, [
+          { name: "orders.zip", type: "application/zip", lastModified: 0, size: 4, content: zipBytes },
+        ]);
+
+        expect(result).toEqual({
+          id: IMPORT_ID,
+          specificationGroupId: "",
+          done: true,
+          errorMessage: 'Cannot read ZIP archive "orders.zip".',
+          warningMessage: 'Cannot read ZIP archive "orders.zip".',
+        });
+        expect(workspaceTree()).toEqual(seeded);
+        expect(errorMessagesShown()).toEqual([]);
+      } finally {
+        loadSpy.mockRestore();
+      }
     });
 
     test("when the service protocol differs from the imported one", async () => {

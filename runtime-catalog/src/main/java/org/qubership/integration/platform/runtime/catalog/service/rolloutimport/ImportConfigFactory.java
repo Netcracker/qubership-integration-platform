@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.rolloutimport;
 
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.model.ImportConfig;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
@@ -54,9 +55,13 @@ public class ImportConfigFactory {
                 } else if (schemas.isService(schema)) {
                     services.put(id, configuration);
                 } else if (schemas.isSpecificationGroup(schema) || schemas.isApiGroup(schema)) {
-                    specificationGroups.put(id, configuration);
+                    if (specificationGroups.putIfAbsent(id, configuration) != null) {
+                        throw new ApiOwnershipException("API group " + id + " has multiple files");
+                    }
                 } else if (schemas.isSpecification(schema) || schemas.isApi(schema)) {
-                    specifications.put(id, configuration);
+                    if (specifications.putIfAbsent(id, configuration) != null) {
+                        throw new ApiOwnershipException("API " + id + " has multiple files");
+                    }
                 } else if (schemas.isContextService(schema)) {
                     contextServices.put(id, configuration);
                 }

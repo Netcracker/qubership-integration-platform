@@ -78,16 +78,28 @@ public class ApplicationJsonSchemaProperties {
     }
 
     public String canonicalTypedServiceSchema(String schema) {
-        if (externalService.equals(schema) || DEFAULT_EXTERNAL_SERVICE.equals(schema)) {
+        if (schema == null) {
+            return null;
+        }
+        String normalized = schema.split("[#?]", 2)[0];
+        if (matchesTypedServiceSchema(schema, normalized, externalService, "external-service")) {
             return DEFAULT_EXTERNAL_SERVICE;
         }
-        if (internalService.equals(schema) || DEFAULT_INTERNAL_SERVICE.equals(schema)) {
+        if (matchesTypedServiceSchema(schema, normalized, internalService, "internal-service")) {
             return DEFAULT_INTERNAL_SERVICE;
         }
-        if (implementedService.equals(schema) || DEFAULT_IMPLEMENTED_SERVICE.equals(schema)) {
+        if (matchesTypedServiceSchema(schema, normalized, implementedService, "implemented-service")) {
             return DEFAULT_IMPLEMENTED_SERVICE;
         }
         return null;
+    }
+
+    private static boolean matchesTypedServiceSchema(
+            String rawSchema, String normalizedSchema, String configuredSchema, String kind) {
+        return configuredSchema.equals(rawSchema)
+                || configuredSchema.equals(normalizedSchema)
+                || ServiceDocument.schema(kind).equals(normalizedSchema)
+                || (LEGACY_URI_PREFIX + kind + ".schema.yaml").equals(normalizedSchema);
     }
 
     public boolean isContextService(String schema) {

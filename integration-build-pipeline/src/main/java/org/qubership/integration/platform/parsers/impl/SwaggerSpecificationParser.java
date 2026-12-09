@@ -180,7 +180,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             Set<OperationLocation> selectedOperations, boolean reportWarnings) {
         try {
             OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, selectedOperations, reportWarnings);
-            return toSystemModel(importedOpenAPI, messageHandler, selectedOperations, reportWarnings);
+            return toSystemModel(importedOpenAPI, messageHandler, selectedOperations, reportWarnings, requireReferencedFiles);
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
@@ -226,14 +226,15 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * environments.
      */
     public ParsedSystemModel toSystemModel(OpenAPI importedOpenAPI, Consumer<String> messageHandler) {
-        return toSystemModel(importedOpenAPI, messageHandler, null, true);
+        return toSystemModel(importedOpenAPI, messageHandler, null, true, false);
     }
 
     private ParsedSystemModel toSystemModel(
-            OpenAPI importedOpenAPI, Consumer<String> messageHandler, Set<OperationLocation> selectedOperations, boolean reportWarnings) {
+            OpenAPI importedOpenAPI, Consumer<String> messageHandler, Set<OperationLocation> selectedOperations,
+            boolean reportWarnings, boolean requireReferencedFiles) {
         ObjectMapper specMapper = openApiMapperResolver.forVersion(importedOpenAPI.getSpecVersion());
         Consumer<String> warnings = reportWarnings ? messageHandler.andThen(log::warn) : messageHandler;
-        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, warnings, selectedOperations);
+        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, warnings, selectedOperations, requireReferencedFiles);
         return ParsedSystemModelImpl.builder()
                 .version(importedOpenAPI.getInfo().getVersion())
                 .operations(operationList)
@@ -316,7 +317,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private List<ParsedOperation> separate(
             OpenAPI importedOpenAPI, ObjectMapper specMapper, Consumer<String> messageHandler,
-            Set<OperationLocation> selectedOperations) {
+            Set<OperationLocation> selectedOperations, boolean requireReferencedFiles) {
         Map<String, PathItem> pathItems = new LinkedHashMap<>();
         Set<String> selectedPaths = selectedOperations == null ? null
                 : selectedOperations.stream().map(OperationLocation::path).collect(Collectors.toSet());
@@ -331,7 +332,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                 }
             });
         }
-        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler, selectedOperations);
+        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler, selectedOperations, requireReferencedFiles);
     }
 
     private List<ParsedOperation> generateOperationsList(
@@ -339,7 +340,8 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             OpenAPI importedOpenAPI,
             ObjectMapper specMapper,
             Consumer<String> messageHandler,
-            Set<OperationLocation> selected
+            Set<OperationLocation> selected,
+            boolean requireReferencedFiles
     ) {
         List<ParsedOperation> generatedOperations = new ArrayList<>();
         List<String> operationNames = new ArrayList<>();
@@ -378,8 +380,8 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                             .name(operation.getOperationId())
                             .method(method.getKey().name())
                             .specification(specification)
-                            .requestSchema(generateRequest(operation, allParams, importedComponents, importedComponentsString, specMapper))
-                            .responseSchemas(generateResponsesMap(operation, importedComponents, importedComponentsString, specMapper))
+                            .requestSchema(generateRequest(operation, allParams, importedComponents, importedComponentsString, specMapper, requireReferencedFiles))
+                            .responseSchemas(generateResponsesMap(operation, importedComponents, importedComponentsString, specMapper, requireReferencedFiles))
                             .build();
 
                     if (resultOperation.getName() == null) {
@@ -419,11 +421,11 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private Map<String, JsonNode> generateRequest(
             io.swagger.v3.oas.models.Operation operation, List<Parameter> parameters,
-            Components components, JsonNode schemas, ObjectMapper specMapper) {
+            Components components, JsonNode schemas, ObjectMapper specMapper, boolean requireReferencedFiles) {
         Map<String, JsonNode> result = new HashMap<>();
         var body = OpenApiSourceFiles.resolveRequestBody(operation.getRequestBody(), components);
         if (body != null) {
-            if (body.getContent() == null && body.get$ref() != null) {
+            if (requireReferencedFiles && body.getContent() == null && body.get$ref() != null) {
                 throw new SpecificationParserException("Cannot resolve OpenAPI request body " + body.get$ref());
             }
             if (body.getContent() != null) {
@@ -437,12 +439,13 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     private Map<String, JsonNode> generateResponsesMap(
-            io.swagger.v3.oas.models.Operation operation, Components components, JsonNode schemas, ObjectMapper specMapper) {
+            io.swagger.v3.oas.models.Operation operation, Components components, JsonNode schemas, ObjectMapper specMapper,
+            boolean requireReferencedFiles) {
         Map<String, JsonNode> result = new HashMap<>();
         if (operation.getResponses() != null) {
             operation.getResponses().forEach((status, response) -> {
                 var resolved = OpenApiSourceFiles.resolveResponse(response, components);
-                if (resolved != null && resolved.get$ref() != null) {
+                if (requireReferencedFiles && resolved != null && resolved.get$ref() != null) {
                     throw new SpecificationParserException("Cannot resolve OpenAPI response " + resolved.get$ref());
                 }
                 JsonNode schema = resolved == null || resolved.getContent() == null

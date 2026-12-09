@@ -97,4 +97,17 @@ class GraphqlSpecificationParserTest {
         assertTrue(parsed.getOperations().stream()
                 .anyMatch(op -> "mutation".equals(op.getMethod()) && "createOrder".equals(op.getName())));
     }
+
+    @Test
+    void publishedParseSpecificationReadsOnlyFirstSource() {
+        var first = new SpecificationSource("orders.graphql", "type Query { orders: [String!]! }");
+        var readme = new SpecificationSource("README.md", "API documentation.");
+        var extension = new SpecificationSource("refunds.graphql", "extend type Query { refunds: [String!]! }");
+
+        var withReadme = parser.parseSpecification("orders", List.of(first, readme), warning -> { });
+        assertEquals(List.of("orders"), withReadme.getOperations().stream().map(op -> op.getName()).toList());
+
+        var withExtension = parser.parseSpecification("orders", List.of(first, extension), warning -> { });
+        assertEquals(List.of("orders"), withExtension.getOperations().stream().map(op -> op.getName()).toList());
+    }
 }

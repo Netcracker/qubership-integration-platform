@@ -312,13 +312,21 @@ public class SpecificationImportService {
                 throw new SpecificationImportException(ExportImportConstants.INVALID_INPUT_FILE_ERROR_MESSAGE, exception);
             }
         }).collect(Collectors.toList());
-        long mainSourceCount = specificationSources.stream().filter(SpecificationSource::isMainSource).count();
-        if (mainSourceCount > 1 && protocol == OperationProtocol.HTTP) {
+        List<SpecificationSource> mainSources = specificationSources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .toList();
+        if (mainSources.size() > 1 && protocol == OperationProtocol.HTTP) {
             selectOpenApiRoot(specificationSources);
-        } else if (mainSourceCount > 1 && (OperationProtocol.isAsyncProtocol(protocol) || protocol == OperationProtocol.GRAPHQL)) {
-            throw new SpecificationImportException(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
+        } else if (mainSources.size() > 1 && (OperationProtocol.isAsyncProtocol(protocol) || protocol == OperationProtocol.GRAPHQL)) {
+            String format = protocol == OperationProtocol.GRAPHQL ? "GraphQL" : "AsyncAPI";
+            String filesList = mainSources.stream()
+                    .map(SpecificationSource::getName)
+                    .collect(Collectors.joining(", "));
+            throw new SpecificationImportException(
+                    "The upload contains more than one " + format + " definition (" + filesList
+                            + "). Upload one definition and its dependencies at a time.");
         }
-        if (mainSourceCount == 0 && protocol != OperationProtocol.GRPC) {
+        if (mainSources.isEmpty() && protocol != OperationProtocol.GRPC) {
             specificationSources.getFirst().setMainSource(true);
         }
         return specificationSources;

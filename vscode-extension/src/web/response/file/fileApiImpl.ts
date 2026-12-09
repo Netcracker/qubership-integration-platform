@@ -189,17 +189,33 @@ export class VSCodeFileApi implements FileApi {
     folderUri: Uri,
     chainBuilder: (chainContent: any) => T | undefined,
     result: T[],
+    onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void> {
-    const entries = await readDirectory(folderUri);
+    let entries: [string, vscode.FileType][];
+    try {
+      entries = await readDirectory(folderUri);
+    } catch (error) {
+      if (!onError) {
+        throw error;
+      }
+      onError(folderUri, error);
+      return;
+    }
 
     for (const [name, type] of entries) {
       if ((type & vscode.FileType.File) !== 0 && isChainFile(name)) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
-
-        const chainYaml = await this.parseFile(fileUri);
-        const chain = chainBuilder(chainYaml);
-        if (chain) {
-          result.push(chain);
+        try {
+          const chainYaml = await this.parseFile(fileUri);
+          const chain = chainBuilder(chainYaml);
+          if (chain) {
+            result.push(chain);
+          }
+        } catch (error) {
+          if (!onError) {
+            throw error;
+          }
+          onError(fileUri, error);
         }
       } else if (type === vscode.FileType.Directory) {
         const subFolderUri = vscode.Uri.joinPath(folderUri, name);
@@ -207,6 +223,7 @@ export class VSCodeFileApi implements FileApi {
           subFolderUri,
           chainBuilder,
           result,
+          onError,
         );
       }
     }

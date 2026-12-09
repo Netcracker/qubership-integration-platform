@@ -126,6 +126,12 @@ export class SpecificationProcessorService {
         );
       }
     }
+    const selectedRoots: Array<{
+      file: File;
+      specificationType: ApiSpecificationType;
+      sources: File[];
+      explicitVersion?: string;
+    }> = [];
     for (const { file, type: specificationType } of roots) {
       if (!specificationType) {
         const extension = SpecificationTypeDetector.fileExtension(file.name);
@@ -146,6 +152,33 @@ export class SpecificationProcessorService {
       } else {
         sources = protoImports?.get(file) ?? files;
       }
+      const explicitVersion = await this.extractExplicitVersionFromFile(file, cache);
+      selectedRoots.push({ file, specificationType, sources, explicitVersion });
+    }
+    const allocatedVersions = new Set<string>(
+      selectedRoots
+        .map(({ explicitVersion }) => explicitVersion)
+        .filter((version): version is string => version !== undefined),
+    );
+    const orderedRoots = [
+      ...selectedRoots.filter(({ explicitVersion }) => explicitVersion !== undefined),
+      ...selectedRoots.filter(({ explicitVersion }) => explicitVersion === undefined),
+    ];
+    const allocateAutomaticVersion = () => {
+      const candidate = versionFallback?.();
+      if (candidate && !allocatedVersions.has(candidate)) {
+        allocatedVersions.add(candidate);
+        return candidate;
+      }
+      let sequence = 1;
+      while (allocatedVersions.has(`${sequence}.0.0`)) {
+        sequence++;
+      }
+      const version = `${sequence}.0.0`;
+      allocatedVersions.add(version);
+      return version;
+    };
+    for (const { file, specificationType, sources } of orderedRoots) {
       const specification = await this.processSpecificationFile(
         file,
         specificationType,
@@ -155,7 +188,7 @@ export class SpecificationProcessorService {
         cache,
         warnings,
         resolveApiId,
-        versionFallback,
+        allocateAutomaticVersion,
         openApiCache,
       );
       if (specification) {
@@ -517,6 +550,20 @@ export class SpecificationProcessorService {
     return trimmed ? trimmed.toUpperCase() : undefined;
   }
 
+  private async extractExplicitVersionFromFile(
+    file: File,
+    contentCache?: Map<string, Promise<string>>,
+  ): Promise<string | undefined> {
+    const content = await this.getFileContentWithCache(file, contentCache);
+    const parsed = content ? SpecificationTypeDetector.parse(content) : undefined;
+    const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "", content);
+    if (declaredVersion) {
+      return declaredVersion;
+    }
+    const filename = normalizePath(file.name).split("/").pop() ?? "";
+    return /(?:^|\D)(\d+\.\d+\.\d+)/.exec(filename)?.[1];
+  }
+
   /**
    * Extract version from file name or content
    */
@@ -525,14 +572,7 @@ export class SpecificationProcessorService {
     contentCache?: Map<string, Promise<string>>,
     fallback: () => string = () => "1.0.0",
   ): Promise<string> {
-    const content = await this.getFileContentWithCache(file, contentCache);
-    const parsed = content ? SpecificationTypeDetector.parse(content) : undefined;
-    const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "", content);
-    if (declaredVersion) {
-      return declaredVersion;
-    }
-    const filename = normalizePath(file.name).split("/").pop() ?? "";
-    return /(?:^|\D)(\d+\.\d+\.\d+)/.exec(filename)?.[1] ?? fallback();
+    return (await this.extractExplicitVersionFromFile(file, contentCache)) ?? fallback();
   }
 
   /**
@@ -793,23 +833,32 @@ export class SpecificationProcessorService {
       );
       return new Map([[primary, files]]);
     }
-    const versions = new Map<string, [File, ...File[]]>();
+    const explicitVersions = new Map<string, [File, ...File[]]>();
+    const unversionedRoots: File[] = [];
     for (const root of roots) {
-      const version = await this.extractVersionFromFile(root, cache);
-      const entry = versions.get(version);
+      const version = await this.extractExplicitVersionFromFile(root, cache);
+      if (version === undefined) {
+        unversionedRoots.push(root);
+        continue;
+      }
+      const entry = explicitVersions.get(version);
       if (entry) {
         entry.push(root);
       } else {
-        versions.set(version, [root]);
+        explicitVersions.set(version, [root]);
       }
     }
 
     const importsByRoot = new Map<File, File[]>();
-    for (const versionRoots of versions.values()) {
+    for (const versionRoots of explicitVersions.values()) {
       const primary = versionRoots.reduce((first, file) =>
         normalizePath(file.name) < normalizePath(first.name) ? file : first, versionRoots[0]);
       const sources = files.filter((file) => versionRoots.some((root) => sourcesByRoot.get(root)?.has(file)));
       importsByRoot.set(primary, sources);
+    }
+    for (const root of unversionedRoots) {
+      const sources = files.filter((file) => sourcesByRoot.get(root)?.has(file));
+      importsByRoot.set(root, sources);
     }
     return importsByRoot;
   }

@@ -1,3 +1,4 @@
+import JSZip = require("jszip");
 import { resetImportWorkspace, postImportGroup, serializedFile } from "../../helpers/importHarness";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import { getOperationInfo } from "../../../src/web/response/serviceApiRead";
@@ -62,4 +63,94 @@ it("imports both OpenAPI versions when the second shares a component from the fi
     "services/example/example-Group-1.0.0.api.cip.yaml",
     "services/example/example-Group-2.0.0.api.cip.yaml",
   ]);
+});
+
+async function zipFile(name: string, entries: Record<string, string>) {
+  const zip = new JSZip();
+  for (const [entryPath, content] of Object.entries(entries)) {
+    zip.file(entryPath, content);
+  }
+  const content = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+  return { name, type: "application/zip", lastModified: 0, size: content.byteLength, content };
+}
+
+it.each([
+  ["at root", JSON.stringify({ $id: "http://", title: "Metadata" })],
+  ["under $defs", JSON.stringify({ $defs: { bad: { $id: "http://" } } })],
+])("ignores an invalid $id %s in an unused ZIP attachment during OpenAPI 3.1 import", async (_label, metadata) => {
+  const servicePath = "services/example/example.service.cip.yaml";
+  seedWorkspace({
+    [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL }",
+  });
+  const apiDoc = {
+    openapi: "3.1.0",
+    info: { title: "Orders", version: "1.0.0" },
+    paths: {
+      "/count": {
+        get: {
+          operationId: "getCount",
+          responses: {
+            "200": {
+              description: "Count",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Count" } } },
+            },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: { Count: { type: "integer" } },
+    },
+  };
+  const archive = await zipFile("orders.zip", {
+    "openapi.json": JSON.stringify(apiDoc),
+    "metadata.json": metadata,
+  });
+  const uri = workspaceUri(servicePath);
+  const result = await postImportGroup(uri, {
+    systemId: "example",
+    name: "Orders",
+    files: [archive],
+  });
+
+  expect(result.errorMessage).toBeUndefined();
+  expect(result.warningMessage).toBeUndefined();
+  const info = await getOperationInfo(uri, "example-Orders-1.0.0-getCount");
+  expect((info.responseSchemas as any)["200"]["application/json"]).toMatchObject({ type: "integer" });
+});
+
+it("reports the affected schema file when an OpenAPI 3.1 document references an attachment with an invalid $id", async () => {
+  const servicePath = "services/example/example.service.cip.yaml";
+  seedWorkspace({
+    [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL }",
+  });
+  const apiDoc = {
+    openapi: "3.1.0",
+    info: { title: "Orders", version: "1.0.0" },
+    paths: {
+      "/meta": {
+        get: {
+          operationId: "getMeta",
+          responses: {
+            "200": {
+              description: "Metadata",
+              content: { "application/json": { schema: { $ref: "./metadata.json" } } },
+            },
+          },
+        },
+      },
+    },
+  };
+  const archive = await zipFile("orders.zip", {
+    "openapi.json": JSON.stringify(apiDoc),
+    "metadata.json": JSON.stringify({ $id: "http://", type: "object" }),
+  });
+  const uri = workspaceUri(servicePath);
+  const result = await postImportGroup(uri, {
+    systemId: "example",
+    name: "Orders",
+    files: [archive],
+  });
+
+  expect(result.errorMessage).toContain("metadata.json");
 });

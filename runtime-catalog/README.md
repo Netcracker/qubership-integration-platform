@@ -47,7 +47,7 @@ and leaves stored services and workspace files as they are.
 
 An ordinary export returns HTTP `409 Conflict` if a selected API version cannot be represented in the current format.
 The response identifies the service, group, version, and reason. For example, `Cannot export service payments, API
-group checkout, version checkout-v1. Missing root specification source. Set CIP_EXPORT_LEGACY_FORMAT=true and retry.`
+group checkout, version checkout-v1. Missing root specification source. Set CIP_EXPORT_LEGACY_FORMAT=true on Runtime Catalog, restart it, and retry the export.`
 The request returns the error body in place of the archive.
 
 1. To export only the usable versions through the API, pass their IDs in `usedSystemModelIds` with

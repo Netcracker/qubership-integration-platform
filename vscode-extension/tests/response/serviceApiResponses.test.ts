@@ -274,8 +274,8 @@ describe("chains that use a specification", () => {
       ["op-3", []],
     ]);
     expect((spec.chains ?? []).map((c) => c.id)).toEqual(["c-1"]);
-    // One scan each for the group, the specification and its operations, not one per operation.
-    expect(fileApi.findAndBuildChainsRecursively).toHaveBeenCalledTimes(3);
+    // One chain scan for the entire request covers groups, specifications, and operations.
+    expect(fileApi.findAndBuildChainsRecursively).toHaveBeenCalledTimes(1);
   });
 
 });

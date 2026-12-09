@@ -30,6 +30,9 @@ import com.graphql_java_generator.plugin.generate_code.GenerateCodePluginExecuto
 import com.graphql_java_generator.plugin.language.*;
 import com.graphql_java_generator.plugin.language.Type.GraphQlType;
 import com.graphql_java_generator.plugin.language.impl.*;
+import graphql.language.Document;
+import graphql.language.ObjectTypeDefinition;
+import graphql.language.ObjectTypeExtensionDefinition;
 import graphql.parser.Parser;
 import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
@@ -129,9 +132,48 @@ public class GraphqlCodeDocumentParser extends CustomDocumentParser {
     }
 
     public void parseSchema(String schema) throws IOException {
-        ParserEnvironment parserEnvironment = ParserEnvironment.newParserEnvironment().document(schema).parserOptions(parserOptions).build();
-        super.documents = List.of(parser.parseDocument(parserEnvironment));
+        parseSchemas(List.of(schema));
+    }
+
+    public void parseSchemas(List<String> schemas) throws IOException {
+        List<Document> parsed = schemas.stream()
+                .map(schema -> ParserEnvironment.newParserEnvironment()
+                        .document(schema)
+                        .parserOptions(parserOptions)
+                        .build())
+                .map(parser::parseDocument)
+                .toList();
+        super.documents = filterCompatibleCompanions(parsed);
         super.parseDocuments();
+    }
+
+    private static List<Document> filterCompatibleCompanions(List<Document> parsed) {
+        if (parsed.size() <= 1) {
+            return parsed;
+        }
+        Document root = parsed.getFirst();
+        boolean rootDefinesQuery = definesRootObjectType(root, "Query");
+        boolean rootDefinesMutation = definesRootObjectType(root, "Mutation");
+        boolean rootDefinesSubscription = definesRootObjectType(root, "Subscription");
+        List<Document> compatible = new ArrayList<>(parsed.size());
+        compatible.add(root);
+        for (int i = 1; i < parsed.size(); i++) {
+            Document candidate = parsed.get(i);
+            boolean redefinesRoot = (rootDefinesQuery && definesRootObjectType(candidate, "Query"))
+                    || (rootDefinesMutation && definesRootObjectType(candidate, "Mutation"))
+                    || (rootDefinesSubscription && definesRootObjectType(candidate, "Subscription"));
+            if (!redefinesRoot) {
+                compatible.add(candidate);
+            }
+        }
+        return compatible;
+    }
+
+    private static boolean definesRootObjectType(Document document, String typeName) {
+        return document.getDefinitions().stream()
+                .filter(def -> def instanceof ObjectTypeDefinition && !(def instanceof ObjectTypeExtensionDefinition))
+                .map(ObjectTypeDefinition.class::cast)
+                .anyMatch(def -> typeName.equals(def.getName()));
     }
 
     /**

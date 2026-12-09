@@ -612,4 +612,126 @@ describe("operation details from existing API documents", () => {
       /Restore the source file under the service resources directory.*content\.specifications in payments-v1\.api\.cip\.yaml/,
     );
   });
+
+  describe("AsyncAPI root resolution", () => {
+    const asyncSource = (payloadType: "string" | "integer") => stringify({
+      asyncapi: "2.6.0",
+      info: { title: "Invoices", version: "1.0.0", "x-protocol": "kafka" },
+      channels: {
+        "billing.invoices": {
+          publish: {
+            operationId: "publishInvoice",
+            message: {
+              payload: { type: payloadType },
+            },
+          },
+        },
+      },
+    });
+
+    function seedAsyncApi(
+      specifications: Array<{ filePath: string; isRoot?: boolean }>,
+    ) {
+      seedWorkspace({
+        [`${BASE}/resources/source-async/invoices.yaml`]: asyncSource("string"),
+        [`${BASE}/resources/source-async/adjustments.yaml`]: asyncSource("integer"),
+        [`${BASE}/invoices.api.cip.yaml`]: stringify({
+          id: "invoices-v1",
+          name: "Invoices 1.0.0",
+          content: {
+            specificationType: "asyncapi",
+            specifications,
+            operations: [
+              {
+                id: "publish-invoice",
+                name: "publishInvoice",
+                type: "asyncapi",
+                channel: "billing.invoices",
+                method: "publish",
+              },
+            ],
+          },
+        }),
+      });
+    }
+
+    test.each([
+      [
+        "invoices first",
+        [
+          { filePath: "source-async/invoices.yaml", isRoot: true },
+          { filePath: "source-async/adjustments.yaml", isRoot: true },
+        ],
+      ],
+      [
+        "adjustments first",
+        [
+          { filePath: "source-async/adjustments.yaml", isRoot: true },
+          { filePath: "source-async/invoices.yaml", isRoot: true },
+        ],
+      ],
+    ])("rejects multi-source AsyncAPI with multiple marked roots (%s)", async (_label, specifications) => {
+      seedAsyncApi(specifications);
+
+      await expect(getOperationInfo(service, "publish-invoice")).rejects.toThrow(
+        'API "invoices-v1" has multiple AsyncAPI roots. Mark only one source as the root.',
+      );
+    });
+
+    test.each([
+      [
+        "invoices first",
+        [
+          { filePath: "source-async/invoices.yaml" },
+          { filePath: "source-async/adjustments.yaml" },
+        ],
+      ],
+      [
+        "adjustments first",
+        [
+          { filePath: "source-async/adjustments.yaml" },
+          { filePath: "source-async/invoices.yaml" },
+        ],
+      ],
+    ])("rejects multi-source AsyncAPI with no marked root (%s)", async (_label, specifications) => {
+      seedAsyncApi(specifications);
+
+      await expect(getOperationInfo(service, "publish-invoice")).rejects.toThrow(
+        'API "invoices-v1" has multiple AsyncAPI sources and no root. Mark one source as the root.',
+      );
+    });
+
+    test.each([
+      [
+        "marked root first",
+        [
+          { filePath: "source-async/invoices.yaml", isRoot: true },
+          { filePath: "source-async/adjustments.yaml", isRoot: false },
+        ],
+      ],
+      [
+        "marked root second",
+        [
+          { filePath: "source-async/adjustments.yaml", isRoot: false },
+          { filePath: "source-async/invoices.yaml", isRoot: true },
+        ],
+      ],
+    ])("resolves the single marked AsyncAPI root regardless of order (%s)", async (_label, specifications) => {
+      seedAsyncApi(specifications);
+
+      const info = await getOperationInfo(service, "publish-invoice");
+      expect(Object.values(info.responseSchemas)).toContainEqual(
+        expect.objectContaining({ type: "string" }),
+      );
+    });
+
+    test("infers the root for a single-source AsyncAPI without isRoot", async () => {
+      seedAsyncApi([{ filePath: "source-async/invoices.yaml" }]);
+
+      const info = await getOperationInfo(service, "publish-invoice");
+      expect(Object.values(info.responseSchemas)).toContainEqual(
+        expect.objectContaining({ type: "string" }),
+      );
+    });
+  });
 });

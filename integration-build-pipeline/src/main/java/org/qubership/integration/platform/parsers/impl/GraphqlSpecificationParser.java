@@ -68,17 +68,24 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSources(sources);
+        SpecificationSource first = sources == null ? null : sources.stream().findFirst().orElse(null);
+        return parseSources(first == null ? List.of() : List.of(first), first);
     }
 
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
-        return parseSources(sources);
-    }
-
-    private ParsedSystemModel parseSources(Collection<SpecificationSource> sources) {
         try {
             SpecificationSource root = selectRoot(sources);
-            List<Document> documents = orderedSources(sources, root).stream()
+            return parseSources(orderedSources(sources, root), root);
+        } catch (SpecificationParserException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
+        }
+    }
+
+    private ParsedSystemModel parseSources(List<SpecificationSource> sources, SpecificationSource root) {
+        try {
+            List<Document> documents = sources.stream()
                     .map(source -> parseDocument(source.getSource() == null ? "" : source.getSource()))
                     .toList();
             List<ParsedOperation> operationList = getParsedOperations(documents);

@@ -233,14 +233,29 @@ export class ProtocolDetectorService {
           }
         }
         groups.push({ kind: "archive", archiveName: file.name, files: entries });
-      } catch {
-        throw new Error(`Cannot read ZIP archive "${file.name}".`);
+      } catch (error) {
+        throw this.zipReadError(file.name, error);
       }
     }
     if (loose.length > 0) {
       groups.push({ kind: "loose", files: loose });
     }
     return groups;
+  }
+
+  private static zipReadError(archiveName: string, error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/encrypted/i.test(message)) {
+      return new Error(
+        `ZIP archive "${archiveName}" is password-protected. Create a ZIP without a password and retry.`,
+      );
+    }
+    if (/corrupted zip|end of central directory/i.test(message)) {
+      return new Error(
+        `ZIP archive "${archiveName}" is incomplete or damaged. Download it again or create a new ZIP and retry.`,
+      );
+    }
+    return new Error(`Cannot read ZIP archive "${archiveName}".`);
   }
 
   static async extractArchives(files: File[]): Promise<File[]> {
