@@ -91,7 +91,6 @@ public final class DesignPlanProjector {
     parsed = projectScriptGeneratorSteps(parsed, revision, brief);
     parsed = projectServiceCallSteps(parsed, revision, brief);
     parsed = projectErrorHandlingSteps(parsed, revision);
-    validateDisabledTransformationGenerator(parsed);
     validateNoCatalogCycles(nodesBySkill, selectedSkills(parsed));
     validateTriggerCoverage(parsed);
     validateScriptMappingCoverage(parsed, revision, brief);
@@ -395,20 +394,6 @@ public final class DesignPlanProjector {
     return phase != null && phase.toLowerCase(Locale.ROOT).startsWith("validation");
   }
 
-  private static void validateDisabledTransformationGenerator(ParsedPlannerReport parsed) {
-    if (MappingMechanismSelector.transformationGeneratorAllowed()) {
-      return;
-    }
-    for (ParsedPlannerReport.Step step : parsed.steps()) {
-      if (step.owningSkillIds().contains(TRANSFORMATION_GENERATOR_SKILL_ID)
-          && !step.mappingIntentId().isBlank()) {
-        throw new PlannerContractException(
-            "cip-transformation-generator is disabled for mapping because mapper-2 is off. Plan"
-                + " mapping with cip-script-generator.");
-      }
-    }
-  }
-
   private static void validateUnknownSkills(
       ParsedPlannerReport parsed, Map<String, ResolvedCompilerNode> nodesBySkill) {
     for (ParsedPlannerReport.Step step : parsed.steps()) {
@@ -474,13 +459,42 @@ public final class DesignPlanProjector {
     boolean changed = false;
     List<ParsedPlannerReport.Step> steps = new ArrayList<>();
     for (ParsedPlannerReport.Step step : parsed.steps()) {
-      if (!hasMappingGeneratorSkill(step)) {
+      boolean unnamedTransform =
+          step.mappingIntentId().isBlank()
+              && step.owningSkillIds().contains(TRANSFORMATION_GENERATOR_SKILL_ID);
+      if (!hasMappingGeneratorSkill(step) && !unnamedTransform) {
         steps.add(step);
         continue;
       }
       boolean unnamed = step.mappingIntentId().isBlank();
       boolean unknownNamed = !unnamed && !knownIds.contains(step.mappingIntentId());
       if (!unnamed && !unknownNamed) {
+        steps.add(step);
+        continue;
+      }
+      if (unnamedTransform) {
+        MappingIntent assigned =
+            remaining.isEmpty() ? null : takeNextMatchingIntent(remaining, step);
+        if (assigned != null
+            && step.owningSkillIds().contains(skillFor(requireSelectedMechanism(assigned)))) {
+          remaining.remove(assigned);
+          changed = true;
+          steps.add(
+              new ParsedPlannerReport.Step(
+                  step.reportOrdinal(),
+                  step.reportText(),
+                  step.ownerKind(),
+                  step.owningSkillIds(),
+                  step.toolOperationRefs(),
+                  step.participantRefs(),
+                  step.operationQueryRefs(),
+                  assigned.mappingIntentId(),
+                  step.serviceCallId(),
+                  step.serviceCallRole(),
+                  step.regionId()));
+          continue;
+        }
+        // An unnamed transformation step without a matching mapping intent is non-mapping work.
         steps.add(step);
         continue;
       }

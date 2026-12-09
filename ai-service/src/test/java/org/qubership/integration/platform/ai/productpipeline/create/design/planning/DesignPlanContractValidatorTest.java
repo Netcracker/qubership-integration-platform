@@ -45,7 +45,7 @@ class DesignPlanContractValidatorTest {
       Map.ofEntries(
           Map.entry("entry-1", "cip-http-trigger-endpoint-generator"),
           Map.entry("call-1", "cip-service-call-generator"),
-          Map.entry("map-init", "cip-script-generator"),
+          Map.entry("map-init", "cip-transformation-generator"),
           Map.entry("sequence", "cip-structure-generator"),
           Map.entry("condition", "cip-structure-generator"),
           Map.entry("split", "cip-structure-generator"),
@@ -604,6 +604,7 @@ class DesignPlanContractValidatorTest {
             "cip-http-trigger-endpoint-generator",
             "cip-service-call-generator",
             "cip-script-generator",
+            "cip-transformation-generator",
             "cip-structure-generator",
             "cip-loop-generator",
             "cip-retry-generator",

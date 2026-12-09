@@ -602,7 +602,7 @@ class ChainSemanticCaptureAdapterTest {
   }
 
   @Test
-  void coercesMapper2OperationsToScriptWhileMapper2IsDisabled() {
+  void keepsMapper2OperationsAsMapper2() {
     RequirementBrief brief = ChainSemanticCaptureFixtures.catalogBoundAsyncApiTriggerBrief();
     ChainSemanticCapture capture =
         new ChainSemanticCapture(
@@ -631,7 +631,7 @@ class ChainSemanticCaptureAdapterTest {
     ChainSemanticRevision revision = adapt(capture, brief);
 
     SemanticNode.Operation operation = node(revision, SemanticNode.Operation.class);
-    assertEquals("script", operation.elementType());
+    assertEquals("mapper-2", operation.elementType());
   }
 
   @Test

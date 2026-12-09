@@ -231,7 +231,29 @@ class MappingSiteReconciliationTest {
         MappingPort.REQUEST,
         List.of(
             new MappingIntentRule(
-                "$.userId", "$.personId", null, MappingRuleStatus.USER_DEFINED)));
+                "$.userId", "$.personId", null, MappingRuleStatus.USER_DEFINED)),
+        "SCRIPT");
+  }
+
+  @Test
+  void placesMapper2ShellForACopyIntentWithoutPreference() {
+    MappingIntent mapper =
+        new MappingIntent(
+            "map-mapper",
+            "trigger-1",
+            MappingPort.OUTPUT,
+            "call-1",
+            MappingPort.REQUEST,
+            List.of(
+                new MappingIntentRule(
+                    "$.userId", "$.personId", null, MappingRuleStatus.USER_DEFINED)));
+    ChainPlanGraph graph =
+        MappingStructurePhase.placeShells(passThroughGraph(), briefWith(List.of(mapper)));
+
+    ChainPlanNode site = requireSite(graph, "map-mapper");
+    assertEquals("mapper-2", site.type());
+    assertTrue(hasEdge(graph, "trigger-1", site.nodeId()));
+    assertTrue(hasEdge(graph, site.nodeId(), "call-1"));
   }
 
   private static MappingIntent scriptPreferenceIntent() {

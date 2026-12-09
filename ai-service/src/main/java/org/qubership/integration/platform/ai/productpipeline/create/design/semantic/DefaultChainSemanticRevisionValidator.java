@@ -966,12 +966,18 @@ public class DefaultChainSemanticRevisionValidator implements ChainSemanticRevis
       sitesByIntent.computeIfAbsent(edge.mappingId(), ignored -> new ArrayList<>()).add(edge);
     }
     Set<String> intentIds = new HashSet<>();
+    Set<String> hookBound =
+        org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings
+            .boundMappingIntentIds(brief);
     for (MappingIntent intent : revision.mappingBodies(brief)) {
       if (!intentIds.add(intent.mappingIntentId())) {
         errors.add("Duplicate mapping intent: " + intent.mappingIntentId());
       }
       if (legacyReferences) {
         validateMappingRefs(intent, revision, index, errors);
+      }
+      if (hookBound.contains(intent.mappingIntentId())) {
+        continue;
       }
       validateMappingSite(
           intent.mappingIntentId(),

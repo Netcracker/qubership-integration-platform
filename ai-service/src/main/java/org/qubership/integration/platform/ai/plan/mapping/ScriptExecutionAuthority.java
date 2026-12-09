@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.qubership.integration.platform.ai.plan.RequirementBodyBinding;
 import org.qubership.integration.platform.ai.plan.RequirementBodySources;
 import org.qubership.integration.platform.ai.plan.RequirementElementIntent;
@@ -151,7 +152,11 @@ public final class ScriptExecutionAuthority {
       ChainSemanticRevision revision, RequirementBrief brief) {
     Map<String, SemanticNode> nodes = new LinkedHashMap<>();
     revision.nodes().forEach(node -> nodes.put(node.nodeId(), node));
+    Set<String> hookBound = HookMappingBindings.boundMappingIntentIds(brief);
     return revision.mappingBodies(brief).stream().filter(intent -> {
+      if (hookBound.contains(intent.mappingIntentId())) {
+        return false;
+      }
       var sites = revision.executionEdges().stream()
           .filter(edge -> intent.mappingIntentId().equals(edge.mappingId()))
           .map(edge -> DefaultChainSemanticRevisionValidator.transformSiteNodeId(edge, nodes, brief)).toList();

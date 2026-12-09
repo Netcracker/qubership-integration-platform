@@ -33,8 +33,8 @@ class IndependentMappingBoundaryCompileTest {
 
     ChainPlanNode init = requireSite(compiled, "map-init");
     ChainPlanNode conv = requireSite(compiled, "map-conv");
-    assertEquals("script", init.type());
-    assertEquals("script", conv.type());
+    assertEquals("mapper-2", init.type());
+    assertEquals("mapper-2", conv.type());
     assertNotEquals(init.nodeId(), conv.nodeId());
     assertFalse(MappingExecutionSite.isConfigured(init));
     assertFalse(MappingExecutionSite.isConfigured(conv));
@@ -95,13 +95,13 @@ class IndependentMappingBoundaryCompileTest {
   }
 
   @Test
-  void twoScriptBoundariesStayIndependentShells() {
+  void mixedBoundariesKeepMapper2AndScriptShells() {
     RequirementBrief brief = mixedBrief();
     ChainPlanGraph compiled = compile(linearPassThroughGraph(), brief);
 
     ChainPlanNode init = requireSite(compiled, "map-init");
     ChainPlanNode conv = requireSite(compiled, "map-conv");
-    assertEquals("script", init.type());
+    assertEquals("mapper-2", init.type());
     assertEquals("script", conv.type());
     assertNotEquals(init.nodeId(), conv.nodeId());
     assertFalse(MappingExecutionSite.isConfigured(init));

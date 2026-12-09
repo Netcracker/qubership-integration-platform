@@ -527,7 +527,11 @@ class DirectFieldMappingScriptTest {
         .validateAndPin(unpinned);
     assertEquals(List.of(), pinned.issues());
     var brief = pinned.brief();
-    var intent = brief.mappingIntents().getFirst();
+    var storedIntent = brief.mappingIntents().getFirst();
+    var intent = new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent(
+        storedIntent.mappingIntentId(), storedIntent.sourceRef(), storedIntent.sourcePort(),
+        storedIntent.targetRef(), storedIntent.targetPort(), storedIntent.rules(), "SCRIPT");
+    brief = brief.withMappingIntents(List.of(intent));
     assertEquals("response", intent.targetRef());
     assertEquals(MappingPort.OUTPUT, intent.targetPort());
     var source = side("call", MappingPort.RESPONSE, schemaHash(sourceSchema), sourceSchema.toString());

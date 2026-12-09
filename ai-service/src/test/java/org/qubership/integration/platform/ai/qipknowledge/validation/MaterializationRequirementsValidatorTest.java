@@ -100,6 +100,85 @@ class MaterializationRequirementsValidatorTest {
   }
 
   @Test
+  void rejectsMapper2HooksWithoutTheirMappingDescription() {
+    ChainPlanGraph graph = new ChainPlanGraph("1.0", new ChainSection("demo", null),
+        List.of(new ChainPlanNode("call", "service-call", "Call", null, null,
+            List.of(new PlanProperty("integrationOperationId", "operation-id"),
+                new PlanProperty("before", "{\"type\":\"mapper-2\"}"),
+                new PlanProperty("after", "[{\"id\":\"mapper-fact\",\"type\":\"mapper-2\"}]")))), List.of());
+    var issues = validator.validate(graph);
+    assertEquals(2, issues.size());
+    assertEquals("cip-service-call-generator", issues.get(0).ownerCapabilityId());
+    assertTrue(issues.get(0).message().contains("before.mappingDescription"));
+    assertTrue(issues.get(1).message().contains("after.mappingDescription"));
+    ChainPlanGraph complete = new ChainPlanGraph("1.0", graph.chain(),
+        List.of(new ChainPlanNode("call", "service-call", "Call", null, null,
+            List.of(new PlanProperty("integrationOperationId", "operation-id"),
+                new PlanProperty("before", "{\"type\":\"mapper-2\",\"mappingDescription\":\"{}\"}"),
+                new PlanProperty("after", "[{\"id\":\"mapper-fact\",\"type\":\"mapper-2\",\"mappingDescription\":\"{}\"}]")))), List.of());
+    assertTrue(validator.validate(complete).isEmpty());
+  }
+
+  @Test
+  void rejectsMapper2HandlerContainersWithoutTheirMappingDescription() {
+    ChainPlanGraph graph = new ChainPlanGraph("1.0", new ChainSection("demo", null),
+        List.of(new ChainPlanNode("trigger", "http-trigger", "Trigger", null, null,
+            List.of(new PlanProperty("handleValidationAction", "mapper-2"),
+                new PlanProperty("handlerContainer", "{\"type\":\"mapper-2\"}"),
+                new PlanProperty("handleChainFailureAction", "mapper-2"),
+                new PlanProperty("chainFailureHandlerContainer", "{\"type\":\"mapper-2\"}")))), List.of());
+    var issues = validator.validate(graph);
+    assertEquals(2, issues.size());
+    assertEquals("cip-validation-generator", issues.get(0).ownerCapabilityId());
+    assertTrue(issues.get(0).message().contains("handlerContainer.mappingDescription"));
+    assertEquals("cip-chain-failure-handler-generator", issues.get(1).ownerCapabilityId());
+    assertTrue(issues.get(1).message().contains("chainFailureHandlerContainer.mappingDescription"));
+  }
+
+  @Test
+  void requestedMapperHookNeedsItsMappingDescription() {
+    var intent =
+        new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
+            "hook-reply",
+            "mapper-2",
+            org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.BEFORE_HOOK,
+            "call",
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            "map-init");
+    var fact =
+        new org.qubership.integration.platform.ai.plan.RequirementFact(
+            "fact-reply",
+            org.qubership.integration.platform.ai.plan.RequirementFactPolarity.POSITIVE,
+            org.qubership.integration.platform.ai.plan.RequirementFactKind.FIELD_MAPPING,
+            "",
+            "Map the request body.",
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of("call"),
+            null,
+            intent);
+    ChainPlanGraph graph = new ChainPlanGraph("1.0", new ChainSection("demo", null),
+        List.of(new ChainPlanNode("call", "service-call", "Call", null, null,
+            List.of(new PlanProperty("integrationOperationId", "operation-id")))), List.of());
+
+    var issues = MaterializationRequirementsValidator.validateRequestedHooks(graph, List.of(fact));
+
+    assertEquals(1, issues.size());
+    assertTrue(issues.get(0).message().contains("mapper mappingDescription"));
+    assertEquals("/properties/before.mappingDescription", issues.get(0).fieldPointer());
+  }
+
+  @Test
   void returnsNoIssuesWhenRequiredPropertyPresent() {
     ChainPlanGraph graph =
         new ChainPlanGraph(

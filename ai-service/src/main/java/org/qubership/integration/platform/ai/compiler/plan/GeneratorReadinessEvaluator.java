@@ -82,7 +82,8 @@ public final class GeneratorReadinessEvaluator {
           "incomplete_routing_nodes",
           "rbac_roles_missing",
           "incomplete_service_call_bindings",
-          "incomplete_header_modification");
+          "incomplete_header_modification",
+          "incomplete_mapper");
 
   public GeneratorReadinessEvaluator() {
     this(null, new ObjectMapper());
@@ -238,6 +239,8 @@ public final class GeneratorReadinessEvaluator {
       case "xslt_intent" -> intents.contains("xslt");
       case "xslt_nodes" -> hasNodeType(graph, Set.of("xslt"));
       case "incomplete_header_modification" -> hasIncompleteHeaderModification(graph);
+      case "mapper_nodes" -> hasNodeType(graph, Set.of("mapper-2"));
+      case "incomplete_mapper" -> hasIncompleteMapper(graph);
       case "script_nodes_missing_body" -> hasScriptNodesMissingBody(graph);
       case "rbac_roles_missing" -> hasRbacRolesMissing(graph);
       default -> false;
@@ -541,6 +544,22 @@ public final class GeneratorReadinessEvaluator {
       }
     }
     return null;
+  }
+
+  /**
+   * A mapper-2 node needs a mappingDescription; mapper hooks inside service-call or handler
+   * properties belong to their owner generators and are not counted here.
+   */
+  private static boolean hasIncompleteMapper(ChainPlanGraph graph) {
+    if (graph == null || graph.nodes() == null) {
+      return false;
+    }
+    for (ChainPlanNode node : graph.nodes()) {
+      if ("mapper-2".equals(node.type()) && !hasNonBlankProperty(node, "mappingDescription")) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private static boolean hasIncompleteHeaderModification(ChainPlanGraph graph) {

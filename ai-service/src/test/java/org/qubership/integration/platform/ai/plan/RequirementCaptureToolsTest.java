@@ -714,10 +714,10 @@ class RequirementCaptureToolsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"derived-disabled-mapper", "explicit-disabled-mapper", "supported-script"})
-  void draftKeepsAnExplicitElementChoiceAndRejectsAnUnsupportedGuess(String selection) throws Exception {
+  @ValueSource(strings = {"derived-mapper", "explicit-mapper", "supported-script"})
+  void draftKeepsAnExplicitElementChoice(String selection) throws Exception {
     var h = harness();
-    boolean explicit = selection.equals("explicit-disabled-mapper");
+    boolean explicit = selection.equals("explicit-mapper");
     String type = selection.equals("supported-script") ? "script" : "mapper-2";
     String request = "Accept POST /tasks and return the response as JSON."
         + (explicit ? " Use mapper-2." : "");
@@ -731,12 +731,11 @@ class RequirementCaptureToolsTest {
       var result = h.mapper().readValue(h.tools().captureRequirementDraft(new DraftInput(base.flow(),
           List.of(base.facts().getFirst(), fact), base.capabilities(), base.openQuestions(), base.settings())),
           RequirementCaptureResult.class);
-      boolean derived = selection.equals("derived-disabled-mapper");
-      assertEquals(derived ? List.of("/draft/facts/reply/elementIntent") : List.of(), result.issues().stream()
-          .filter(issue -> "DERIVED_UNSUPPORTED_ELEMENT".equals(issue.code())).map(issue -> issue.path()).toList(),
-          result::toString);
-      assertEquals(!derived, result.accepted(), result::toString);
-      if (!derived) assertAuthoredContentEquals(intent, h.store().get(h.conversationId()).orElseThrow().authoredDraft()
+      assertEquals(List.of(), result.issues().stream()
+          .filter(issue -> issue.code().endsWith("UNSUPPORTED_ELEMENT"))
+          .map(issue -> issue.path()).toList(), result::toString);
+      assertTrue(result.accepted(), result::toString);
+      assertAuthoredContentEquals(intent, h.store().get(h.conversationId()).orElseThrow().authoredDraft()
           .facts().stream().filter(candidate -> candidate.sourceFactId().equals("reply"))
           .findFirst().orElseThrow().elementIntent());
     }

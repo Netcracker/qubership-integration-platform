@@ -382,6 +382,62 @@ class GeneratorReadinessEvaluatorTest {
   }
 
   @Test
+  void mapperNodesMatchAnExistingMapper2Node() {
+    ChainPlanGraph graph =
+        new ChainPlanGraph(
+            "1.0",
+            new ChainSection("mapping", "Mapping"),
+            List.of(
+                new ChainPlanNode("map-1", "mapper-2", "Map", null, null, List.of())),
+            List.of());
+
+    var result = evaluator.evaluate(List.of("mapper_nodes"), graph, NO_INTENTS);
+
+    assertEquals(GeneratorPlanStatus.READY, result.status());
+    assertTrue(result.matchedSignals().contains("mapper_nodes"));
+  }
+
+  @Test
+  void incompleteMapperMatchesMapper2WithoutMappingDescription() {
+    ChainPlanGraph graph =
+        new ChainPlanGraph(
+            "1.0",
+            new ChainSection("mapping", "Mapping"),
+            List.of(
+                new ChainPlanNode("map-1", "mapper-2", "Map", null, null, List.of())),
+            List.of());
+
+    var result = evaluator.evaluate(List.of("incomplete_mapper"), graph, NO_INTENTS);
+
+    assertEquals(GeneratorPlanStatus.READY, result.status());
+    assertTrue(result.matchedSignals().contains("incomplete_mapper"));
+  }
+
+  @Test
+  void incompleteMapperSkipsAHookMapperOwnedByTheServiceCall() {
+    ChainPlanGraph graph =
+        new ChainPlanGraph(
+            "1.0",
+            new ChainSection("calls", "Calls"),
+            List.of(
+                new ChainPlanNode(
+                    "call-1",
+                    "service-call",
+                    "Call",
+                    null,
+                    null,
+                    List.of(
+                        new PlanProperty(
+                            "before",
+                            "{\"type\":\"mapper-2\",\"mappingDescription\":\"{}\"}")))),
+            List.of());
+
+    var result = evaluator.evaluate(List.of("incomplete_mapper"), graph, NO_INTENTS);
+
+    assertEquals(GeneratorPlanStatus.SKIPPED, result.status());
+  }
+
+  @Test
   void incompleteHeaderModificationMatchesEmptyShell() {
     ChainPlanGraph graph =
         new ChainPlanGraph(

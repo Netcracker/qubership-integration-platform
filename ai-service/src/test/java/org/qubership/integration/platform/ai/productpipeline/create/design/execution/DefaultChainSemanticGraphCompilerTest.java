@@ -38,6 +38,7 @@ import org.qubership.integration.platform.ai.productpipeline.create.design.seman
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticExecutionEdge;
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticFixtures;
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticNode;
+import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticNodeKind;
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticProvenance;
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticRegion;
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticRoute;
@@ -899,6 +900,135 @@ class DefaultChainSemanticGraphCompilerTest {
             IllegalArgumentException.class,
             () -> compileMapped(linearMappedRevision(), List.of()));
     assertEquals("missing catalog binding for serviceCallId=call-1", error.getMessage());
+  }
+
+  @Test
+  void materializesAMapperBeforeHookAndSkipsTheStandaloneSite() {
+    ChainSemanticRevision revision =
+        hookMappedRevision("fact-before", ServiceCallFailureMode.PROPAGATE);
+    RequirementBrief brief =
+        briefWithFacts(
+            revision,
+            List.of(
+                mapperHook(
+                    "fact-before",
+                    "node-call",
+                    org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement
+                        .BEFORE_HOOK,
+                    "map-body")));
+
+    ChainPlanGraph graph = compiler.compile(revision, CONTRACT, List.of(ordersCallBinding()), brief);
+
+    assertEquals("{\"type\":\"mapper-2\"}", property(node(graph, "node-call"), "before"));
+    assertTrue(graph.nodes().stream().noneMatch(candidate -> "mapper-2".equals(candidate.type())));
+    assertTrue(
+        graph.nodes().stream()
+            .noneMatch(
+                candidate -> "map-body".equals(MappingExecutionSite.mappingIntentId(candidate))));
+  }
+
+  @Test
+  void keepsTheDefaultResponseHandlerBesideAnAfterHookMapper() {
+    ChainSemanticRevision revision =
+        hookMappedRevision("fact-after", ServiceCallFailureMode.INLINE_RESPONSE);
+    RequirementBrief brief =
+        briefWithFacts(
+            revision,
+            List.of(
+                mapperHook(
+                    "fact-after",
+                    "node-call",
+                    org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement
+                        .AFTER_HOOK,
+                    "map-body")));
+
+    ChainPlanGraph graph = compiler.compile(revision, CONTRACT, List.of(ordersCallBinding()), brief);
+
+    String after = property(node(graph, "node-call"), "after");
+    assertTrue(after.contains("\"id\":\"mapper-fact-after\""), after);
+    assertTrue(after.contains("\"code\":\"default\""), after);
+    assertTrue(
+        after.indexOf("mapper-fact-after") < after.indexOf("\"code\":\"default\""), after);
+  }
+
+  private static ChainSemanticRevision hookMappedRevision(
+      String factId, ServiceCallFailureMode failureMode) {
+    return revision(
+        List.of(entry("http-in", "trigger-http", "op-shared")),
+        List.of(
+            new SemanticNode.Trigger(
+                "trigger-http", "http-trigger", new SemanticProvenance(List.of())),
+            new SemanticNode.Operation("op-shared", "script", new SemanticProvenance(List.of())),
+            new SemanticNode.ServiceCall(
+                "node-call",
+                SemanticNodeKind.SERVICE_CALL,
+                "call-1",
+                "getOrder",
+                failureMode,
+                new SemanticProvenance(List.of(factId)))),
+        List.of(),
+        List.of(
+            sequence("edge-entry", "trigger-http", "op-shared", null),
+            new SemanticExecutionEdge(
+                "edge-call",
+                "op-shared",
+                "node-call",
+                null,
+                new SemanticRoute.Sequence(),
+                "map-body")),
+        List.of(),
+        List.of(
+            new MappingIntent(
+                "map-body",
+                "edge-call",
+                MappingPort.OUTPUT,
+                "edge-call",
+                MappingPort.REQUEST,
+                List.of(new MappingIntentRule("id", "orderId", null)))));
+  }
+
+  private static RequirementBrief briefWithFacts(
+      ChainSemanticRevision revision,
+      List<org.qubership.integration.platform.ai.plan.RequirementFact> facts) {
+    return new RequirementBrief("Orders", List.of(), List.of(), List.of(), List.of(), "summary")
+        .withMappingIntents(revision.mappingIntents())
+        .withFacts(facts);
+  }
+
+  private static org.qubership.integration.platform.ai.plan.RequirementFact mapperHook(
+      String sourceFactId,
+      String serviceCallId,
+      org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement placement,
+      String mappingIntentId) {
+    var intent =
+        new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
+            "hook-" + sourceFactId,
+            "mapper-2",
+            placement,
+            serviceCallId,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            mappingIntentId);
+    return new org.qubership.integration.platform.ai.plan.RequirementFact(
+        sourceFactId,
+        org.qubership.integration.platform.ai.plan.RequirementFactPolarity.POSITIVE,
+        org.qubership.integration.platform.ai.plan.RequirementFactKind.FIELD_MAPPING,
+        "",
+        "Map the request.",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        List.of(serviceCallId),
+        null,
+        intent);
   }
 
   private static ChainPlanNode node(ChainPlanGraph graph, String nodeId) {

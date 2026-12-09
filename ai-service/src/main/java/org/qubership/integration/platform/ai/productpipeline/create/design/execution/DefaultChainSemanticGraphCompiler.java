@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
@@ -17,9 +18,14 @@ import java.util.Set;
 import org.qubership.integration.platform.ai.catalog.binding.ResolvedServiceCallBinding;
 import org.qubership.integration.platform.ai.catalog.binding.ServiceCallCatalogIdentity;
 import org.qubership.integration.platform.ai.compiler.contract.CompilerContract;
+import org.qubership.integration.platform.ai.plan.RequirementElementIntent;
 import org.qubership.integration.platform.ai.plan.RequirementFlowValidator;
 import org.qubership.integration.platform.ai.plan.RequirementFlowValidator.LookupAction;
+import org.qubership.integration.platform.ai.plan.mapping.HookMappingBindings;
 import org.qubership.integration.platform.ai.plan.mapping.MappingExecutionSite;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanism;
+import org.qubership.integration.platform.ai.plan.mapping.MappingMechanismSelector;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementFlow.Interaction;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanEdge;
 import org.qubership.integration.platform.ai.plan.model.ChainPlanGraph;
@@ -118,7 +124,7 @@ public class DefaultChainSemanticGraphCompiler implements ChainSemanticGraphComp
         projectStructuralRegions(revision, nodesById, parentByChild, extraByNode, orderByNode);
     applyHttpTriggerProperties(revision, brief, nodesById, extraByNode);
     applyMappingSites(revision, nodesById, extraByNode, brief);
-    applyServiceCallProperties(revision.revisionId(), calls, extraByNode);
+    applyServiceCallProperties(revision.revisionId(), calls, extraByNode, brief);
 
     List<ChainPlanNode> planNodes = new ArrayList<>();
     for (SemanticNode node : revision.nodes()) {
@@ -367,8 +373,9 @@ public class DefaultChainSemanticGraphCompiler implements ChainSemanticGraphComp
       Map<String, SemanticNode> nodesById,
       Map<String, List<PlanProperty>> extraByNode,
       RequirementBrief brief) {
+    Set<String> hookBound = HookMappingBindings.boundMappingIntentIds(brief);
     for (SemanticExecutionEdge edge : revision.executionEdges()) {
-      if (edge.mappingId() == null) {
+      if (edge.mappingId() == null || hookBound.contains(edge.mappingId())) {
         continue;
       }
       String siteId = org.qubership.integration.platform.ai.productpipeline.create.design.semantic.DefaultChainSemanticRevisionValidator
@@ -818,13 +825,78 @@ public class DefaultChainSemanticGraphCompiler implements ChainSemanticGraphComp
   private static void applyServiceCallProperties(
       String revisionId,
       List<SemanticNode.ServiceCall> calls,
-      Map<String, List<PlanProperty>> extraByNode) {
+      Map<String, List<PlanProperty>> extraByNode,
+      RequirementBrief brief) {
     for (SemanticNode.ServiceCall call : calls) {
       addProperty(extraByNode, call.nodeId(), "semanticNodeId", call.nodeId());
       addProperty(extraByNode, call.nodeId(), "semanticRevisionId", revisionId);
-      if (call.failureMode() == ServiceCallFailureMode.INLINE_RESPONSE) {
-        addProperty(extraByNode, call.nodeId(), "after", DEFAULT_RESPONSE_HANDLER);
+      String after =
+          call.failureMode() == ServiceCallFailureMode.INLINE_RESPONSE
+              ? DEFAULT_RESPONSE_HANDLER
+              : null;
+      after = withMapperHook(after, mapper2Hook(
+          brief, call.nodeId(), RequirementElementIntent.Placement.AFTER_HOOK));
+      if (after != null) {
+        addProperty(extraByNode, call.nodeId(), "after", after);
       }
+      HookMappingBindings.HookBinding before = mapper2Hook(
+          brief, call.nodeId(), RequirementElementIntent.Placement.BEFORE_HOOK);
+      if (before != null) {
+        addProperty(
+            extraByNode,
+            call.nodeId(),
+            "before",
+            "{\"type\":\"" + MappingExecutionSite.ELEMENT_TYPE + "\"}");
+      }
+    }
+  }
+
+  /** A hook scaffolds only when its bound mapping intent resolves to mapper-2. */
+  private static HookMappingBindings.HookBinding mapper2Hook(
+      RequirementBrief brief, String serviceCallId, RequirementElementIntent.Placement placement) {
+    HookMappingBindings.HookBinding hook =
+        HookMappingBindings.hookFor(brief, serviceCallId, placement);
+    if (hook == null) {
+      return null;
+    }
+    MappingIntent bound = HookMappingBindings.boundIntent(brief, hook.mappingIntentId());
+    if (bound == null) {
+      return null;
+    }
+    return MappingMechanismSelector.select(bound).orElse(null) == MappingMechanism.MAPPER_2
+        ? hook
+        : null;
+  }
+
+  /**
+   * Adds the mapper-2 hook item before the default response handler. The owner generator completes
+   * the item; the identity stays stable across EDIT runs because it derives from the source fact.
+   */
+  private static String withMapperHook(
+      String after, HookMappingBindings.HookBinding hook) {
+    if (hook == null) {
+      return after;
+    }
+    try {
+      JsonNode value = after == null || after.isBlank() ? null : MAPPER.readTree(after);
+      ArrayNode items =
+          value == null || value.isNull()
+              ? MAPPER.createArrayNode()
+              : value.isArray() ? (ArrayNode) value : MAPPER.createArrayNode().add(value);
+      ObjectNode mapper = MAPPER.createObjectNode();
+      mapper.put("id", HookMappingBindings.hookItemId(hook));
+      mapper.put("type", MappingExecutionSite.ELEMENT_TYPE);
+      int at = items.size();
+      for (int i = 0; i < items.size(); i++) {
+        if ("default".equals(items.get(i).path("code").asText())) {
+          at = i;
+          break;
+        }
+      }
+      items.insert(at, mapper);
+      return MAPPER.writeValueAsString(items);
+    } catch (JsonProcessingException invalid) {
+      return after;
     }
   }
 

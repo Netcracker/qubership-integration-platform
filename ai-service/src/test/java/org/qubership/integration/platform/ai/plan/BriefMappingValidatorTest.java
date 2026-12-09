@@ -472,7 +472,7 @@ class BriefMappingValidatorTest {
   }
 
   @Test
-  void mapper2PreferenceKeepsOffHopSourceAndFreeFormExpressionAccepted() {
+  void mapper2PreferenceRejectsOffHopSourceAndLeavesExpressionToMechanismSelection() {
     MappingContractEvaluation offHop =
         BriefMappingValidator.evaluateBoundary(
             "response-result",
@@ -482,7 +482,14 @@ class BriefMappingValidatorTest {
             MappingPort.REQUEST,
             List.of(
                 new MappingIntentRule(
-                    "$.processInstanceId", "$.processId", null, MappingRuleStatus.PROPOSED)),
+                    "copy-result",
+                    List.of("fact-result"),
+                    "$.processId",
+                    new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingValue.Copy(
+                        new org.qubership.integration.platform.ai.qipknowledge.artifact.MappingSource.Message(
+                            "createTask", MappingPort.REQUEST, "$.processInstanceId")),
+                    org.qubership.integration.platform.ai.qipknowledge.artifact.MappingCondition.always(),
+                    MappingRuleStatus.PROPOSED)),
             MappingContract.of(new MappingContract.Field("$.id", "string", true)),
             MappingContract.of(new MappingContract.Field("$.processId", "string", false)),
             "MAPPER_2");
@@ -502,15 +509,11 @@ class BriefMappingValidatorTest {
             SOURCE,
             MappingContract.of(new MappingContract.Field("$.fullName", "string", true)),
             "MAPPER_2");
-    assertFalse(offHop.blocked());
+    assertTrue(offHop.blocked());
     assertTrue(
         offHop.findings().stream()
-            .noneMatch(finding -> finding.code() == MappingFindingCode.MAPPING_INVALID_SOURCE));
+            .anyMatch(finding -> finding.code() == MappingFindingCode.MAPPING_INVALID_SOURCE));
     assertFalse(expression.blocked());
-    assertTrue(
-        expression.findings().stream()
-            .noneMatch(
-                finding -> finding.code() == MappingFindingCode.MAPPING_UNSUPPORTED_EXPRESSION));
   }
 
   @Test

@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockito.Mockito;
 import org.qubership.integration.platform.ai.catalog.binding.ResolvedServiceCallBinding;
 import org.qubership.integration.platform.ai.compiler.CompilerSkillContextBuilder;
@@ -54,10 +53,13 @@ import org.qubership.integration.platform.ai.productpipeline.create.design.seman
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.SemanticProvenance;
 import org.qubership.integration.platform.ai.productpipeline.knowledge.KnowledgeClient;
 import org.qubership.integration.platform.ai.productpipeline.knowledge.KnowledgeContextProvider;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingCondition;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntentRule;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingRuleStatus;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingSource;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingValue;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief;
 import org.qubership.integration.platform.ai.qipknowledge.pack.CipKnowledgePackRepository;
 import org.qubership.integration.platform.ai.qipknowledge.patch.GraphPatchExecutionContext;
@@ -93,12 +95,7 @@ class MappingGenerationPipelineTest {
             """);
   }
 
-  static boolean mapper2Enabled() {
-    return MappingMechanismSelector.mapper2Enabled();
-  }
-
   @Test
-  @EnabledIf("mapper2Enabled")
   void identityMapper2FakeCapturePassesValidator() {
     persistSide("trigger-http", MappingPort.OUTPUT, orderSchema);
     persistSide("call-1", MappingPort.REQUEST, orderSchema);
@@ -154,7 +151,180 @@ class MappingGenerationPipelineTest {
   }
 
   @Test
-  void openSchemaWithoutKnownOperandTypesCannotAuthorizeGeneration() throws Exception {
+  void freezesAnEnvelopeForEachMapperHookBoundToTheServiceCall() throws Exception {
+    JsonNode salesforceResponse =
+        MAPPER.readTree(
+            """
+            {
+              "type": "object",
+              "properties": { "id": { "type": "string" } },
+              "required": ["id"]
+            }
+            """);
+    JsonNode omResult =
+        MAPPER.readTree(
+            """
+            {
+              "type": "object",
+              "properties": { "processId": { "type": "string" } }
+            }
+            """);
+    persistSide("call-a", MappingPort.RESPONSE, salesforceResponse);
+    persistSide("call-b", MappingPort.REQUEST, omResult);
+    MappingIntent intent = resultMappingIntent();
+    GraphPatchExecutionContext context =
+        contextWithHookBrief(intent, "fact-after", "node-call-a",
+            org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.AFTER_HOOK);
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+            chainedScriptRevision(List.of(intent)),
+            List.of(
+                binding("node-call-a", "call-a", "op-a"),
+                binding("node-call-b", "call-b", "op-b")),
+            context);
+
+    assertFalse(prepared.blocked(), prepared.blockedMessage());
+    assertEquals(1, prepared.envelopeRefs().size());
+    MappingEnvelope envelope = loadEnvelope(prepared.envelopeRefs().getFirst());
+    assertEquals("map-result", envelope.mappingIntentId());
+    assertFalse(prepared.mappingGenerationContext().isBlank());
+  }
+
+  @Test
+  void mappingGeneratorsDoNotClaimAHookBoundIntent() throws Exception {
+    JsonNode salesforceResponse =
+        MAPPER.readTree(
+            """
+            {"type": "object", "properties": { "id": { "type": "string" } }}
+            """);
+    JsonNode omResult =
+        MAPPER.readTree(
+            """
+            {"type": "object", "properties": { "processId": { "type": "string" } }}
+            """);
+    persistSide("call-a", MappingPort.RESPONSE, salesforceResponse);
+    persistSide("call-b", MappingPort.REQUEST, omResult);
+    MappingIntent intent = resultMappingIntent();
+    GraphPatchExecutionContext context =
+        contextWithHookBrief(intent, "fact-after", "node-call-a",
+            org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement.AFTER_HOOK);
+
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepare(
+            COMPILATION_ID,
+            TRANSFORMATION_SKILL,
+            chainedScriptRevision(List.of(intent)),
+            List.of(
+                binding("node-call-a", "call-a", "op-a"),
+                binding("node-call-b", "call-b", "op-b")),
+            context);
+
+    assertFalse(prepared.blocked(), prepared.blockedMessage());
+    assertEquals(List.of(), prepared.envelopeRefs());
+    assertEquals(List.of(), artifacts.history(COMPILATION_ID, Kind.MAPPING_ENVELOPE));
+  }
+
+  @Test
+  void serviceCallWithoutHooksReceivesNoEnvelope() throws Exception {
+    MappingGenerationPipeline.Result prepared =
+        pipeline.prepareHookMappings(
+            COMPILATION_ID,
+            MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+            SemanticFixtures.linear(
+                "Orders",
+                "revision-orders",
+                "trigger-http",
+                "node-call",
+                "call-1",
+                "createOrder",
+                "Orders API",
+                List.of(),
+                List.of()),
+            List.of(binding()),
+            sampleContext(List.of()));
+
+    assertFalse(prepared.blocked(), prepared.blockedMessage());
+    assertEquals(List.of(), prepared.envelopeRefs());
+    assertEquals(List.of(), artifacts.history(COMPILATION_ID, Kind.MAPPING_ENVELOPE));
+  }
+
+  private static MappingIntent resultMappingIntent() {
+    return new MappingIntent(
+        "map-result",
+        "node-call-a",
+        MappingPort.RESPONSE,
+        "node-call-b",
+        MappingPort.REQUEST,
+        List.of(
+            new MappingIntentRule(
+                "copy-result",
+                List.of("fact-result"),
+                "$.processId",
+                new MappingValue.Copy(
+                    new MappingSource.Message("node-call-a", MappingPort.RESPONSE, "$.id")),
+                MappingCondition.always(),
+                MappingRuleStatus.USER_DEFINED)
+                .withMissingSourcePolicy("ERROR")));
+  }
+
+  private static GraphPatchExecutionContext contextWithHookBrief(
+      MappingIntent intent,
+      String sourceFactId,
+      String ownerNodeId,
+      org.qubership.integration.platform.ai.plan.RequirementElementIntent.Placement placement) {
+    var elementIntent =
+        new org.qubership.integration.platform.ai.plan.RequirementElementIntent(
+            "hook-" + sourceFactId,
+            "mapper-2",
+            placement,
+            ownerNodeId,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            List.of(),
+            null,
+            intent.mappingIntentId());
+    RequirementBrief brief =
+        new RequirementBrief("goal", List.of(), List.of(), List.of(), List.of(), "summary")
+            .withMappingIntents(List.of(intent))
+            .withFacts(
+                List.of(
+                    new RequirementFact(
+                        sourceFactId,
+                        RequirementFactPolarity.POSITIVE,
+                        RequirementFactKind.FIELD_MAPPING,
+                        "",
+                        "Map the response.",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(ownerNodeId),
+                        null,
+                        elementIntent)));
+    return new GraphPatchExecutionContext(
+        "run-1",
+        MappingGenerationPipeline.SERVICE_CALL_GENERATOR,
+        "req-1",
+        "graph-1",
+        "compiler-1",
+        "24.4",
+        brief,
+        List.of(),
+        new ChainPlanGraph("1.0", new ChainSection("id", "name"), List.of(), List.of()),
+        GraphPatchOwnershipPolicy.denyAll(),
+        "");
+  }
+
+  @Test
+  void openSchemaCannotResolveMapper2Targets() throws Exception {
     JsonNode emptyObject = MAPPER.readTree("{\"type\": \"object\"}");
     persistSide("trigger-http", MappingPort.OUTPUT, emptyObject);
     persistSide("call-1", MappingPort.REQUEST, emptyObject);
@@ -172,12 +342,12 @@ class MappingGenerationPipelineTest {
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
             COMPILATION_ID,
-            SCRIPT_SKILL,
+            TRANSFORMATION_SKILL,
             revisionWith(intent),
             List.of(binding()),
             sampleContext(List.of(), List.of(intent)));
 
-    assertTrue(prepared.blocked(), "An open schema does not prove a COPY origin or type");
+    assertTrue(prepared.blocked(), "An open schema does not prove a mapper-2 target");
     assertEquals("MAPPING_UNRESOLVED_SOURCE", prepared.findings().getFirst().code());
     assertEquals(List.of(), artifacts.history(COMPILATION_ID, Kind.MAPPING_ENVELOPE));
   }
@@ -286,7 +456,7 @@ class MappingGenerationPipelineTest {
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
             COMPILATION_ID,
-            SCRIPT_SKILL,
+            TRANSFORMATION_SKILL,
             revisionWith(intent),
             List.of(binding()),
             sampleContext(List.of(pinnedSourceRef()), List.of(intent)));
@@ -409,7 +579,7 @@ class MappingGenerationPipelineTest {
   }
 
   @Test
-  void legacyOffHopProcessIdCannotReachTheScriptGenerator() throws Exception {
+  void offHopCopyCannotReachTheScriptGeneratorWithoutAnAvailableOrigin() throws Exception {
     JsonNode salesforceResponse =
         MAPPER.readTree(
             """
@@ -438,10 +608,17 @@ class MappingGenerationPipelineTest {
             MappingPort.REQUEST,
             List.of(
                 new MappingIntentRule(
-                    "$.processInstanceId",
+                    "copy-result",
+                    List.of("fact-result"),
                     "$.processId",
-                    null,
-                    MappingRuleStatus.PROPOSED)));
+                    new MappingValue.Copy(
+                        new MappingSource.Message(
+                            "trigger-http", MappingPort.OUTPUT, "$.processInstanceId")),
+                    MappingCondition.always(),
+                    MappingRuleStatus.USER_DEFINED)
+                    .withMissingSourcePolicy("ERROR")));
+
+    assertEquals(MappingMechanism.SCRIPT, MappingMechanismSelector.select(intent).orElse(null));
 
     MappingGenerationPipeline.Result prepared =
         pipeline.prepare(
@@ -535,7 +712,16 @@ class MappingGenerationPipelineTest {
 
   @Test
   void typedCopyShellRemainsRequiredUntilItsBodyIsFilled() {
-    var intent = identityOrderId();
+    MappingIntent intent =
+        new MappingIntent(
+            "map-init",
+            "trigger-http",
+            MappingPort.OUTPUT,
+            "node-call",
+            MappingPort.REQUEST,
+            List.of(
+                new MappingIntentRule(
+                    "$.name", "$.fullName", "uppercase the name", MappingRuleStatus.USER_DEFINED)));
     var graph = new ChainPlanGraph("1.0", new ChainSection("id", "Orders"), List.of(
         new ChainPlanNode("typed-copy", "script", "Copy", null, 1,
             List.of(new PlanProperty("mappingIntentId", intent.mappingIntentId())))), List.of());

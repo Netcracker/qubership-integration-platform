@@ -33,6 +33,7 @@ import org.qubership.integration.platform.ai.productpipeline.artifact.PlanValida
 import org.qubership.integration.platform.ai.productpipeline.create.design.semantic.ChainSemanticRevision;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingContract;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.RequirementBrief;
 import org.qubership.integration.platform.ai.qipknowledge.patch.GraphPatchExecutionContext;
 
 /**
@@ -44,6 +45,7 @@ public class MappingGenerationPipeline {
 
   public static final String TRANSFORMATION_GENERATOR = "cip-transformation-generator";
   public static final String SCRIPT_GENERATOR = "cip-script-generator";
+  public static final String SERVICE_CALL_GENERATOR = "cip-service-call-generator";
   private static final String SCHEMA_VERSION = "1";
   private static final String PRODUCER_VERSION = "1";
   private static final Logger LOG = Logger.getLogger(MappingGenerationPipeline.class);
@@ -62,12 +64,125 @@ public class MappingGenerationPipeline {
     this.contextBuilder = Objects.requireNonNull(contextBuilder, "contextBuilder");
   }
 
-  public boolean isMappingGenerator(String skillId) {
-    if (SCRIPT_GENERATOR.equals(skillId)) {
-      return true;
+  /**
+   * Freezes one envelope per mapper-2 hook bound to a non-mapping owner generator. The rest of the
+   * owner's generation context is untouched.
+   */
+  public Result prepareHookMappings(
+      String compilationId,
+      String skillId,
+      ChainSemanticRevision revision,
+      List<ResolvedServiceCallBinding> bindings,
+      GraphPatchExecutionContext context) {
+    if (!SERVICE_CALL_GENERATOR.equals(skillId) || revision == null || compilationId == null) {
+      return Result.ready(context, List.of(), "");
     }
-    return TRANSFORMATION_GENERATOR.equals(skillId)
-        && MappingMechanismSelector.transformationGeneratorAllowed();
+    RequirementBrief brief = context == null ? null : context.requirementBrief();
+    List<MappingIntent> intents = hookMappings(brief);
+    if (intents.isEmpty()) {
+      return Result.ready(context, List.of(), "");
+    }
+    DefaultMappingBoundarySchemaResolver resolver =
+        new DefaultMappingBoundarySchemaResolver(artifacts, compilationId, Map.of(), brief);
+    JsonSchemaMessageSchemaFactory envelopeFactory =
+        new JsonSchemaMessageSchemaFactory(objectMapper);
+    Map<String, MappingSchemaSide> outputSchemasByTransformNodeId = new LinkedHashMap<>();
+    List<Reference> envelopeRefs = new ArrayList<>();
+    List<Reference> consumed =
+        new ArrayList<>(context == null ? List.of() : context.consumedArtifacts());
+    List<FrozenHop> hops = new ArrayList<>();
+    try {
+      for (MappingIntent intent : intents) {
+        MappingBoundarySchemas schemas =
+            resolver.resolve(revision, bindings, intent, outputSchemasByTransformNodeId);
+        requireMapper2Schemas(intent, schemas);
+        MappingEnvelope envelope =
+            envelopeFactory
+                .fromSides(schemas.source(), schemas.target())
+                .withMappingIntentId(intent.mappingIntentId());
+        Revision stored =
+            artifacts.append(
+                new AppendCommand(
+                    compilationId,
+                    Kind.MAPPING_ENVELOPE,
+                    SCHEMA_VERSION,
+                    skillId,
+                    PRODUCER_VERSION,
+                    envelope,
+                    List.of(),
+                    null));
+        envelopeRefs.add(stored.reference());
+        consumed.add(stored.reference());
+        hops.add(new FrozenHop(intent, schemas, envelope));
+      }
+    } catch (IllegalArgumentException | IllegalStateException failure) {
+      return Result.blocked(
+          failure.getMessage(),
+          context,
+          List.of(new PlanValidationFinding("MAPPING_UNRESOLVED_SOURCE", failure.getMessage(), true)));
+    }
+    List<MappingIntent> revisionIntents =
+        revision.mappingBodies(brief);
+    StringBuilder rendered = new StringBuilder();
+    for (FrozenHop hop : hops) {
+      if (!rendered.isEmpty()) {
+        rendered.append("\n\n");
+      }
+      rendered.append(
+          contextBuilder.renderMappingGenerationContext(
+              hop.intent(),
+              hop.envelope(),
+              hop.schemas().source(),
+              hop.schemas().target(),
+              revisionIntents,
+              Map.of(
+                  hop.intent().mappingIntentId(),
+                  JsonSchemaMappingContractFactory.from(hop.schemas().source().schema()))));
+    }
+    String mappingContext = rendered.toString();
+    GraphPatchExecutionContext updated = context;
+    if (context != null) {
+      updated = context.withConsumedArtifacts(consumed).withMappingGenerationContext(mappingContext);
+    }
+    return Result.ready(updated, envelopeRefs, mappingContext);
+  }
+
+  static List<MappingIntent> hookMappings(RequirementBrief brief) {
+    List<MappingIntent> intents = new ArrayList<>();
+    for (HookMappingBindings.HookBinding hook : HookMappingBindings.mapperHooks(brief)) {
+      MappingIntent intent = HookMappingBindings.boundIntent(brief, hook.mappingIntentId());
+      if (intent != null
+          && MappingMechanismSelector.select(intent).orElse(null) == MappingMechanism.MAPPER_2) {
+        intents.add(intent);
+      }
+    }
+    return List.copyOf(intents);
+  }
+
+  /**
+   * Mapper-2 maps declared attributes only. An open schema cannot prove a source or target field,
+   * so generation stops instead of inventing one.
+   */
+  private static void requireMapper2Schemas(
+      MappingIntent intent, MappingBoundarySchemas schemas) {
+    if (MappingMechanismSelector.select(intent).orElse(null) != MappingMechanism.MAPPER_2) {
+      return;
+    }
+    boolean sourceKnown =
+        JsonSchemaMappingContractFactory.from(schemas.source().schema()).known();
+    boolean targetKnown =
+        JsonSchemaMappingContractFactory.from(schemas.target().schema()).known();
+    if (!sourceKnown || !targetKnown) {
+      throw new IllegalArgumentException(
+          "mapper-2 requires declared source and target fields for mapping intent '"
+              + intent.mappingIntentId()
+              + "'; the hop schema is open. Recapture the mapping with schema evidence or choose"
+              + " SCRIPT.");
+    }
+  }
+
+  public boolean isMappingGenerator(String skillId) {
+    return SCRIPT_GENERATOR.equals(skillId) || TRANSFORMATION_GENERATOR.equals(skillId);
   }
 
   public Result prepare(
@@ -122,6 +237,7 @@ public class MappingGenerationPipeline {
     try {
       for (MappingIntent intent : intents) {
         MappingBoundarySchemas schemas = resolver.resolve(revision, bindings, intent, outputSchemasByTransformNodeId);
+        requireMapper2Schemas(intent, schemas);
         MappingContractEvaluation evaluated = MappingContractGate.evaluate(intent,
             MappingContract.unknown(), JsonSchemaMappingContractFactory.from(schemas.target().schema()));
         if (evaluated.blocked()) {
@@ -132,7 +248,11 @@ public class MappingGenerationPipeline {
         }
         indexOutputSchema(outputSchemasByTransformNodeId, intent, schemas.target(), context);
       }
-      copyPlans = CopyMappingPlanner.prepare(revision, intents, resolver, bindings, outputSchemasByTransformNodeId, graphOf(context));
+      List<MappingIntent> retentionIntents = intents.stream()
+          .filter(intent -> MappingMechanismSelector.select(intent)
+              .orElse(MappingMechanism.SCRIPT) == MappingMechanism.SCRIPT)
+          .toList();
+      copyPlans = CopyMappingPlanner.prepare(revision, retentionIntents, resolver, bindings, outputSchemasByTransformNodeId, graphOf(context));
       ScriptExecutionAuthority.requireRetentionOwners(graphOf(context), copyPlans);
     } catch (IllegalArgumentException | IllegalStateException failure) {
       return Result.blocked(failure.getMessage(), context,
@@ -330,8 +450,14 @@ public class MappingGenerationPipeline {
   private static List<MappingIntent> intentsFor(
       String skillId, ChainSemanticRevision revision, GraphPatchExecutionContext context) {
     List<MappingIntent> matched = new ArrayList<>();
+    Set<String> hookBound =
+        HookMappingBindings.boundMappingIntentIds(
+            context == null ? null : context.requirementBrief());
     for (MappingIntent intent :
         revision.mappingBodies(context == null ? null : context.requirementBrief())) {
+      if (hookBound.contains(intent.mappingIntentId())) {
+        continue;
+      }
       List<ChainPlanNode> sites = context == null || context.inputGraph() == null ? List.of()
           : context.inputGraph().nodes().stream().filter(node ->
               intent.mappingIntentId().equals(MappingExecutionSite.mappingIntentId(node))).toList();

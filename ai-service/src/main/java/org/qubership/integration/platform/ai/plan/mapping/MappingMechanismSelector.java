@@ -4,44 +4,25 @@ import java.util.Locale;
 import java.util.Optional;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntent;
 import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingIntentRule;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingPort;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingSource;
+import org.qubership.integration.platform.ai.qipknowledge.artifact.MappingValue;
 
 /**
- * Chooses mapper-2 for supported declarative copies and quoted constants, and SCRIPT when the user
- * requests it or a rule needs generated Groovy. Does not silently substitute a different
+ * Chooses mapper-2 for declarative copies and constants of declared source fields, and SCRIPT for
+ * expressions, composite values, and off-hop reads. Does not silently substitute a different
  * mechanism when a preference cannot express the approved rules.
+ *
+ * <p>Every planner, structure, and generator caller resolves through this class, so one mapping
+ * intent receives the same mechanism everywhere.
  */
 public final class MappingMechanismSelector {
 
   private MappingMechanismSelector() {}
 
-  /**
-   * Mapper-2 is off. Copy, constant, and other rule sets use SCRIPT unless a MAPPER_2 or SCRIPT
-   * preference cannot express the rules.
-   */
-  static boolean mapper2Enabled() {
-    return false;
-  }
-
-  /** False while mapper-2 is off. */
-  public static boolean transformationGeneratorAllowed() {
-    return mapper2Enabled();
-  }
-
-  /**
-   * Element type for a transform shell. Mapper-2 captures become {@code script} while mapper-2 is
-   * off so configuration and generation stay on cip-script-generator.
-   */
+  /** Element type for a transform shell. Type normalization only; mapper-2 stays mapper-2. */
   public static String canonicalTransformElementType(String elementType) {
-    if (elementType == null) {
-      return null;
-    }
-    String trimmed = elementType.trim();
-    if (!MappingExecutionSite.ELEMENT_TYPE.equals(trimmed)) {
-      return trimmed;
-    }
-    return mapper2Enabled()
-        ? MappingExecutionSite.ELEMENT_TYPE
-        : MappingExecutionSite.SCRIPT_ELEMENT_TYPE;
+    return elementType == null ? null : elementType.trim();
   }
 
   public static Optional<MappingMechanism> select(MappingIntent intent) {
@@ -49,32 +30,18 @@ public final class MappingMechanismSelector {
       return Optional.empty();
     }
     if (intent.rules().isEmpty()) {
-      return mapper2Enabled() ? Optional.empty() : Optional.of(MappingMechanism.SCRIPT);
+      return Optional.of(MappingMechanism.SCRIPT);
     }
     Optional<MappingMechanism> preference = preference(intent);
     boolean mapper2Compatible = isMapper2Compatible(intent);
-    boolean scriptCompatible = isScriptCompatible(intent);
     if (preference.isPresent()) {
       MappingMechanism wanted = preference.get();
-      if (wanted == MappingMechanism.SCRIPT && scriptCompatible) {
-        return Optional.of(MappingMechanism.SCRIPT);
+      if (wanted == MappingMechanism.SCRIPT) {
+        return isScriptCompatible(intent) ? Optional.of(MappingMechanism.SCRIPT) : Optional.empty();
       }
-      if (wanted == MappingMechanism.MAPPER_2 && mapper2Compatible) {
-        return Optional.of(
-            mapper2Enabled() ? MappingMechanism.MAPPER_2 : MappingMechanism.SCRIPT);
-      }
-      return Optional.empty();
+      return mapper2Compatible ? Optional.of(MappingMechanism.MAPPER_2) : Optional.empty();
     }
-    if (scriptRequired(intent) && scriptCompatible) {
-      return Optional.of(MappingMechanism.SCRIPT);
-    }
-    if (mapper2Compatible) {
-      return Optional.of(mapper2Enabled() ? MappingMechanism.MAPPER_2 : MappingMechanism.SCRIPT);
-    }
-    if (!mapper2Enabled()) {
-      return Optional.of(MappingMechanism.SCRIPT);
-    }
-    return Optional.empty();
+    return Optional.of(mapper2Compatible ? MappingMechanism.MAPPER_2 : MappingMechanism.SCRIPT);
   }
 
   /**
@@ -88,24 +55,20 @@ public final class MappingMechanismSelector {
     if (intent == null || intent.rules().isEmpty()) {
       return Optional.empty();
     }
-    Optional<MappingMechanism> preference = preference(intent);
-    MappingIntentRule blocking = blockingRule(intent, preference.orElse(null));
-    if (preference.isEmpty()) {
-      if (blocking == null) {
-        return Optional.empty();
-      }
-      return Optional.of(
-          "Mapping intent '"
-              + intent.mappingIntentId()
-              + "' cannot use mapper-2: rule "
-              + blocking.targetPath()
-              + " uses expression '"
-              + blocking.expression()
-              + "', which requires SCRIPT. Choose SCRIPT or replace the expression with a copy or"
-              + " constant.");
-    }
-    MappingMechanism wanted = preference.get();
+    MappingMechanism wanted = preference(intent).orElse(null);
+    MappingIntentRule blocking = blockingRule(intent, wanted);
     if (wanted == MappingMechanism.MAPPER_2 && blocking != null) {
+      if (offHopReason(intent, blocking) != null) {
+        return Optional.of(
+            "Cannot use MAPPER_2 for mapping intent '"
+                + intent.mappingIntentId()
+                + "': rule "
+                + blocking.targetPath()
+                + " "
+                + offHopReason(intent, blocking)
+                + ". Keep the brief open and choose SCRIPT, or map a field of this hop's source"
+                + " message.");
+      }
       return Optional.of(
           "Cannot use MAPPER_2 for mapping intent '"
               + intent.mappingIntentId()
@@ -114,18 +77,16 @@ public final class MappingMechanismSelector {
               + " uses expression '"
               + blocking.expression()
               + "', which requires SCRIPT. Keep the brief open and choose SCRIPT, or replace the"
-              + " expression with a copy or constant.");
+              + " expression with a copy or constant of a declared field.");
     }
     if (wanted == MappingMechanism.SCRIPT && blocking != null) {
       return Optional.of(
           "Cannot use SCRIPT for mapping intent '"
               + intent.mappingIntentId()
               + "': rule "
-              + blocking.targetPath()
-              + " uses expression '"
-              + blocking.expression()
-              + "', which SCRIPT generation does not support. Keep the brief open and choose a"
-              + " supported expression, or remove the preference.");
+              + (blocking.targetPath().isBlank() ? "(missing target)" : blocking.targetPath())
+              + " has no target field. Keep the brief open and supply a target path for every"
+              + " rule, or remove the preference.");
     }
     return Optional.of(
         "Implementation preference '"
@@ -160,45 +121,25 @@ public final class MappingMechanismSelector {
     return parsePreference(raw).orElse(null) == MappingMechanism.SCRIPT;
   }
 
+  public static boolean isMapper2Preference(String raw) {
+    return parsePreference(raw).orElse(null) == MappingMechanism.MAPPER_2;
+  }
+
   /**
    * SCRIPT may copy a field that is not on this hop's source schema by reading a Camel exchange
-   * property captured upstream. Mapper-2 cannot.
+   * property captured upstream. Mapper-2 cannot, so an off-hop source resolves to SCRIPT unless
+   * the user explicitly requires MAPPER_2.
    */
   public static boolean allowsOffHopSource(String implementationPreference) {
-    if (!mapper2Enabled()) {
-      return true;
-    }
-    return isScriptPreference(implementationPreference);
+    return !isMapper2Preference(implementationPreference);
   }
 
   /**
-   * Mapper-2-era SCRIPT whitelist. Do not use this for SCRIPT selection while mapper-2 is off;
-   * {@link #scriptAcceptsExpression} is the compiler gate.
-   */
-  public static boolean isSupportedScriptExpression(String expression) {
-    if (expression == null || expression.isBlank()) {
-      return true;
-    }
-    String normalized = expression.toLowerCase(Locale.ROOT);
-    return normalized.contains("uppercase")
-        || normalized.contains("tolowercase")
-        || normalized.contains("lowercase")
-        || normalized.contains("touppercase")
-        || normalized.contains("trim");
-  }
-
-  /**
-   * Whether SCRIPT generation can encode the expression. While mapper-2 is off, any non-blank
-   * expression is accepted so selection does not depend on English words.
+   * SCRIPT generation is Groovy, so any non-blank prose expression stays expressible. Selection
+   * never depends on the language or vocabulary of the expression.
    */
   public static boolean scriptAcceptsExpression(String expression) {
-    if (expression == null || expression.isBlank()) {
-      return true;
-    }
-    if (!mapper2Enabled()) {
-      return true;
-    }
-    return isSupportedScriptExpression(expression);
+    return true;
   }
 
   public static boolean isConstantLiteral(String sourcePath) {
@@ -221,59 +162,85 @@ public final class MappingMechanismSelector {
 
   private static boolean isMapper2Compatible(MappingIntent intent) {
     for (MappingIntentRule rule : intent.rules()) {
-      if (rule.expression() != null) {
-        return false;
-      }
-      if (!isCopyPath(rule.sourcePath()) && !isConstantLiteral(rule.sourcePath())) {
+      if (rule == null || rule.targetPath().isBlank() || !isMapper2Value(intent, rule)) {
         return false;
       }
     }
     return true;
+  }
+
+  /** A declared source field of this hop, or a constant the mapper can declare itself. */
+  private static boolean isMapper2Value(MappingIntent intent, MappingIntentRule rule) {
+    if (rule.value() instanceof MappingValue.Copy copy) {
+      return switch (copy.source()) {
+        case MappingSource.Message message -> isOnHopOrigin(intent, message);
+        case MappingSource.Constant constant -> true;
+        case MappingSource.Context context -> false;
+        case MappingSource.Outcome outcome -> false;
+      };
+    }
+    if (rule.value() != null) {
+      return false;
+    }
+    if (rule.descriptive()) {
+      return false;
+    }
+    String sourcePath = rule.sourcePath();
+    return isCopyPath(sourcePath) || isConstantLiteral(sourcePath);
+  }
+
+  private static boolean isOnHopOrigin(MappingIntent intent, MappingSource.Message origin) {
+    String interactionId = origin.interactionId();
+    if (interactionId == null || interactionId.isBlank()) {
+      return true;
+    }
+    if (!interactionId.equals(intent.sourceRef())) {
+      return false;
+    }
+    return origin.port() == intent.sourcePort()
+        || origin.port() == MappingPort.REQUEST && intent.sourcePort() == MappingPort.RESPONSE;
+  }
+
+  private static String offHopReason(MappingIntent intent, MappingIntentRule rule) {
+    if (!(rule.value() instanceof MappingValue.Copy copy)) {
+      return null;
+    }
+    return switch (copy.source()) {
+      case MappingSource.Message message ->
+          isOnHopOrigin(intent, message)
+              ? null
+              : "reads '"
+                  + message.path()
+                  + "' from interaction '"
+                  + message.interactionId()
+                  + "', an off-hop source that requires SCRIPT";
+      case MappingSource.Context context ->
+          "reads retained context '" + context.contextId() + "', which requires SCRIPT";
+      case MappingSource.Outcome outcome ->
+          "reads the response " + outcome.field() + ", which requires SCRIPT";
+      case MappingSource.Constant constant -> null;
+    };
   }
 
   private static boolean isScriptCompatible(MappingIntent intent) {
     for (MappingIntentRule rule : intent.rules()) {
-      if (rule.targetPath() == null || rule.targetPath().isBlank()) {
-        return false;
-      }
-      if (rule.expression() != null) {
-        if (!scriptAcceptsExpression(rule.expression())) {
-          return false;
-        }
-        continue;
-      }
-      if (!isCopyPath(rule.sourcePath()) && !isConstantLiteral(rule.sourcePath())) {
+      if (rule == null || rule.targetPath().isBlank()) {
         return false;
       }
     }
     return true;
   }
 
-  private static boolean scriptRequired(MappingIntent intent) {
+  private static MappingIntentRule blockingRule(MappingIntent intent, MappingMechanism preference) {
     for (MappingIntentRule rule : intent.rules()) {
-      if (rule.expression() != null) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private static MappingIntentRule blockingRule(
-      MappingIntent intent, MappingMechanism preference) {
-    for (MappingIntentRule rule : intent.rules()) {
-      if (rule.expression() == null) {
+      if (rule == null) {
         continue;
       }
-      if (preference == MappingMechanism.MAPPER_2) {
+      if (preference == MappingMechanism.MAPPER_2
+          && (rule.targetPath().isBlank() || !isMapper2Value(intent, rule))) {
         return rule;
       }
-      if (preference == MappingMechanism.SCRIPT && !scriptAcceptsExpression(rule.expression())) {
-        return rule;
-      }
-      if (preference == null && !scriptAcceptsExpression(rule.expression())) {
-        return rule;
-      }
-      if (preference == null) {
+      if (preference == MappingMechanism.SCRIPT && rule.targetPath().isBlank()) {
         return rule;
       }
     }

@@ -146,7 +146,11 @@ public class GatherRequirementsPromptBuilder {
           Preserve explicit elementIntent on facts: ANCHOR uses the interaction ID; LOCAL_NODE
           uses a separate stable elementRef; BEFORE_HOOK and AFTER_HOOK belong only to their
           Service Call. Chain names use CHAIN placement with elementType=chain. Copy requestedName
-          without prefixes or language labels.
+          without prefixes or language labels. A BEFORE_HOOK or AFTER_HOOK elementIntent with
+          elementType mapper-2 declares a declarative field-mapping hook: capture the mapped hop as
+          its own MappingIntent from the upstream message or response to the next message, and set
+          mappingIntentId on the hook elementIntent to that mapping intent's id. The hook inherits
+          the hop rules; do not repeat them as requestedProperties.
           For if, else, try-2, catch-2, and finally branches, preserve branch policy in fact text.
           Branch shells come from semantic regions: any elementIntent for a branch fact uses the
           owning control element's same elementRef, type, placement and owner. Do not give a branch

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.qubership.integration.platform.ai.compiler.capture.CaptureValidationException;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.ai.compiler.artifact.CompilationArtifacts;
@@ -215,9 +216,8 @@ class DesignInputRecoveryTest {
     assertTrue(artifacts.latest(RUN, Kind.MATERIALIZATION_RESULT).isEmpty());
   }
 
-  @ParameterizedTest
-  @ValueSource(strings = {"disabled-mapper", "chain-parent", "explicit-disabled-mapper"})
-  void savedInvalidElementConstraintReturnsToTheDraftOwner(String defect) throws Exception {
+  @Test
+  void savedInvalidElementConstraintReturnsToTheDraftOwner() throws Exception {
     Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
     InMemoryArtifactBlobStore blobs = new InMemoryArtifactBlobStore();
@@ -228,21 +228,17 @@ class DesignInputRecoveryTest {
     var facts = payload.withArray("facts");
     var behavior = (com.fasterxml.jackson.databind.node.ObjectNode) facts.get(0);
     behavior.putArray("interactionIds").add("http-in");
-    boolean chainParent = defect.equals("chain-parent");
-    boolean explicit = defect.equals("explicit-disabled-mapper");
     var intent = behavior.putObject("elementIntent").put("elementRef", "reply").put("placement", "LOCAL_NODE")
-        .put("elementType", chainParent ? "condition" : "mapper-2").put("ownerInteractionId", "http-in");
+        .put("elementType", "condition").put("ownerInteractionId", "http-in");
     intent.putArray("requestedProperties");
     intent.putArray("exactValues");
-    if (chainParent) {
-      intent.put("parentElementRef", "root");
-      var chain = facts.addObject().put("sourceFactId", "chain-name").put("text", "Name this chain")
-          .put("kind", "GOAL").put("polarity", "POSITIVE");
-      var root = chain.putObject("elementIntent").put("elementRef", "root").put("elementType", "chain")
-          .put("placement", "CHAIN");
-      root.putArray("requestedProperties");
-      root.putArray("exactValues");
-    }
+    intent.put("parentElementRef", "root");
+    var chain = facts.addObject().put("sourceFactId", "chain-name").put("text", "Name this chain")
+        .put("kind", "GOAL").put("polarity", "POSITIVE");
+    var root = chain.putObject("elementIntent").put("elementRef", "root").put("elementType", "chain")
+        .put("placement", "CHAIN");
+    root.putArray("requestedProperties");
+    root.putArray("exactValues");
     var draftJson = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(
         new org.qubership.integration.platform.ai.plan.RequirementDraft(true, "Orders",
             org.qubership.integration.platform.ai.plan.DraftDecision.READY_FOR_PLAN, List.of(), "gather", "1", "sha",
@@ -252,7 +248,6 @@ class DesignInputRecoveryTest {
       var entry = authored.addObject().put("sourceFactId", fact.path("sourceFactId").asText())
           .put("text", fact.path("text").asText()).put("kind", "BEHAVIOR").put("polarity", "POSITIVE");
       entry.set("elementIntent", fact.path("elementIntent").deepCopy());
-      if (explicit) entry.putObject("evidence").put("sourceTurnId", "source").put("quote", "Use mapper-2.");
     }
     var archived = mapper.treeToValue(draftJson, org.qubership.integration.platform.ai.plan.RequirementDraft.class);
     AtomicInteger discoveryCalls = new AtomicInteger();
@@ -310,7 +305,7 @@ class DesignInputRecoveryTest {
         "baseline", "sha", List.of(), "sha", null, "24.4", List.of(), null);
     runtime.startOrResume(new StartOrResumeCommand("upstream-conversation", RUN, profile, manifest))
         .collect().asList().await().indefinitely();
-    runtime.recordInput(new AcceptInputCommand(RUN, explicit ? "Use mapper-2." : "Return the response as JSON.",
+    runtime.recordInput(new AcceptInputCommand(RUN, "Return the response as JSON.",
         "source", "source-hash")).collect().asList().await().indefinitely();
     var gathered = support.stageExecutor().execute(RUN, "requirement-discovery").await().indefinitely();
     support.applyStageLifecycle(RUN, gathered).collect().asList().await().indefinitely();
@@ -321,12 +316,6 @@ class DesignInputRecoveryTest {
 
     var rejected = support.stageExecutor().execute(RUN, "design-input").await().indefinitely();
     assertEquals(0, designCalls.get());
-    if (explicit) {
-      var wait = assertInstanceOf(StageDecision.WaitForInput.class, rejected.decision());
-      assertEquals(PipelineGates.RECOVERY_REVISE_BRIEF, PipelineGates.gateOf(wait.prompt()).orElseThrow());
-      assertEquals(1, discoveryCalls.get());
-      return;
-    }
     var reopen = assertInstanceOf(StageDecision.ReopenProducer.class, rejected.decision(),
         runs.load(RUN).orElseThrow().attempts().getLast().failureEvidence());
     assertEquals("requirement-discovery", reopen.producerStageId());
