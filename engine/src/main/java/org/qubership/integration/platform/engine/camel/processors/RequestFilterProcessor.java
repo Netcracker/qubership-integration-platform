@@ -20,11 +20,9 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
-import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
-@Component
 public class RequestFilterProcessor implements Processor {
 
     public static final String REQUEST_FILTER_HEADER_NAME = "requestFilterHeaderAllowlist";
