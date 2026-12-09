@@ -206,7 +206,7 @@ public class GraphPatchApplier {
     }
     for (PlanProperty property : incoming.properties()) {
       if (property.key() != null) {
-        byKey.put(property.key(), property);
+        byKey.put(property.key(), withPreservedHookIdentity(existing, property));
       }
     }
     return List.copyOf(byKey.values());
@@ -433,11 +433,44 @@ public class GraphPatchApplier {
       PropertyPatch propertyPatch,
       List<ValidationIssue> issues,
       int issueCounter) {
-    return switch (propertyPatch.operation()) {
-      case ADD -> issueCounter + tryAddProperty(nodes, patch, propertyPatch, issues, issueCounter);
-      case UPDATE -> issueCounter + tryUpdateProperty(nodes, patch, propertyPatch, issues, issueCounter);
-      case REMOVE -> issueCounter + tryRemoveProperty(nodes, patch, propertyPatch, issues, issueCounter);
+    PropertyPatch effective = withPreservedHookIdentity(nodes, propertyPatch);
+    return switch (effective.operation()) {
+      case ADD -> issueCounter + tryAddProperty(nodes, patch, effective, issues, issueCounter);
+      case UPDATE -> issueCounter + tryUpdateProperty(nodes, patch, effective, issues, issueCounter);
+      case REMOVE -> issueCounter + tryRemoveProperty(nodes, patch, effective, issues, issueCounter);
     };
+  }
+
+  private static PropertyPatch withPreservedHookIdentity(
+      List<ChainPlanNode> nodes, PropertyPatch propertyPatch) {
+    PlanProperty property = propertyPatch.property();
+    int nodeIndex = findNodeIndex(nodes, propertyPatch.targetNodeId());
+    if (property == null || property.value() == null || nodeIndex < 0) {
+      return propertyPatch;
+    }
+    PlanProperty preserved = withPreservedHookIdentity(nodes.get(nodeIndex), property);
+    return preserved == property
+        ? propertyPatch
+        : new PropertyPatch(propertyPatch.operation(), propertyPatch.targetNodeId(), preserved);
+  }
+
+  private static PlanProperty withPreservedHookIdentity(ChainPlanNode node, PlanProperty property) {
+    if (property == null || property.value() == null) {
+      return property;
+    }
+    String value = HookIdentityPreservation.preserve(
+        node.type(), property.key(), property.value(), propertyValue(node, property.key()));
+    return value.equals(property.value()) ? property : new PlanProperty(property.key(), value);
+  }
+
+  private static String propertyValue(ChainPlanNode node, String key) {
+    return node.properties() == null
+        ? null
+        : node.properties().stream()
+            .filter(property -> property != null && Objects.equals(property.key(), key))
+            .findFirst()
+            .map(PlanProperty::value)
+            .orElse(null);
   }
 
   private int tryAddProperty(
