@@ -11,7 +11,6 @@ import org.qubership.integration.platform.codegen.SystemModelCodeGenerator;
 import org.qubership.integration.platform.codegen.TargetProtocol;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.compiler.CompilerService;
-import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.revert.V101RevertMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceFormatException;
@@ -93,7 +92,10 @@ class Round8CatalogRegressionTest {
         ServiceSerializer serializer = buildSerializer(extractor);
         IntegrationSystem soapSystem = buildSoapSystemWithMissingBinding("orders", "orders-events", "orders-events-1.0.0");
 
-        doThrow(new SpecificationParserException(ExportImportConstants.NO_MAIN_SOURCE_ERROR_MESSAGE))
+        SpecificationSource root = soapSystem.getSpecificationGroups().getFirst().getSystemModels().getFirst()
+                .getSpecificationSources().getFirst();
+        root.setMainSource(false);
+        doThrow(new SpecificationParserException("Couldn't determine main specification source"))
                 .when(extractor).readHistoricalWsdlOperations(any());
         ServiceFormatException unmarkedRoot = assertThrows(
                 ServiceFormatException.class,
@@ -101,6 +103,7 @@ class Round8CatalogRegressionTest {
         assertTrue(unmarkedRoot.getMessage().contains("No WSDL source is marked as the root"));
         assertTrue(unmarkedRoot.getMessage().contains("Mark the root source or export in the legacy format."));
 
+        root.setMainSource(true);
         doThrow(new SpecificationParserException("Missing WSDL source 'shipping.wsdl'"))
                 .when(extractor).readHistoricalWsdlOperations(any());
         ServiceFormatException missingDep = assertThrows(
