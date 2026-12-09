@@ -608,7 +608,7 @@ export class SpecificationProcessorService {
     requireWsdlImports = false,
     openApiCache?: OpenApiSourceCache,
     strictWsdlPaths = false,
-    allowFlatWsdlSources = false,
+    storedSourceOptions?: { allowFlatWsdlSources?: boolean; asyncProtocol?: string },
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -653,7 +653,7 @@ export class SpecificationProcessorService {
               additionalDocuments,
               requireImports: requireWsdlImports,
               strictRelativePaths: strictWsdlPaths,
-              allowFlatSources: allowFlatWsdlSources,
+              allowFlatSources: storedSourceOptions?.allowFlatWsdlSources,
             },
           );
           return SoapSpecificationParser.createOperationsFromWsdl(
@@ -738,7 +738,7 @@ export class SpecificationProcessorService {
           return AsyncApiSpecificationParser.createOperationsFromAsyncApi(
             asyncApiData,
             specificationId,
-            { allocateAmqpChannelIds: true },
+            { allocateAmqpChannelIds: true, protocol: storedSourceOptions?.asyncProtocol },
           );
         }
 

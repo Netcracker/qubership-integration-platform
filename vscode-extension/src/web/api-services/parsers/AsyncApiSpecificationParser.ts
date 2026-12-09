@@ -38,7 +38,7 @@ export class AsyncApiSpecificationParser {
   static createOperationsFromAsyncApi(
     asyncApiData: AsyncApiData,
     specificationId: string,
-    options?: { allocateAmqpChannelIds?: boolean },
+    options?: { allocateAmqpChannelIds?: boolean; protocol?: string },
   ): any[] {
     const operations: any[] = [];
 
@@ -47,7 +47,7 @@ export class AsyncApiSpecificationParser {
       return operations;
     }
 
-    const protocol = this.resolveProtocol(asyncApiData);
+    const protocol = options?.protocol ?? this.resolveProtocol(asyncApiData);
     const resolver = selectAsyncResolver(protocol);
     if (!resolver) {
       throw new Error(

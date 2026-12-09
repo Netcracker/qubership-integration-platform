@@ -499,9 +499,13 @@ export async function getOperationInfo(
       const operation = operations.find((entry) => entry?.id === operationId);
       if (operation) {
         requireUniqueOperationIds(api, operations);
-        return typed
-          ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
-          : await readHistoricalOperationInfo(api, operation);
+        if (!typed) {
+          return await readHistoricalOperationInfo(api, operation);
+        }
+        const serviceProtocol = api.document.content.specificationType === "asyncapi"
+          ? (await getMainService(file).catch(() => undefined))?.content?.protocol
+          : undefined;
+        return { id: operation.id, ...await extractOperationSchemas(api, operation, serviceProtocol) };
       }
       if (!typed) {
         const apiId = typeof api.document.id === "string" ? api.document.id : undefined;

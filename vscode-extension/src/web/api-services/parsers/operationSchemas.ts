@@ -40,6 +40,7 @@ export type HistoricalOperation = {
 export async function extractOperationSchemas(
   api: ServiceFile,
   operation: PersistedOperation,
+  serviceProtocol?: string,
 ): Promise<Omit<OperationInfo, "id">> {
   const content = api.document.content;
   const processor = new SpecificationProcessorService();
@@ -128,7 +129,7 @@ export async function extractOperationSchemas(
       requireWsdlImports,
       undefined,
       strictWsdl,
-      strictWsdl,
+      { allowFlatWsdlSources: strictWsdl, asyncProtocol: serviceProtocol },
     );
     const candidates = parsed.filter(
       (candidate) => candidate.method?.toLowerCase() === method?.toLowerCase(),

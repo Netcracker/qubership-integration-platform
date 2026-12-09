@@ -733,6 +733,25 @@ describe("operation details from existing API documents", () => {
       );
     });
 
+    test("opens a Catalog API using the stored service transport", async () => {
+      seedAsyncApi([{ filePath: "source-async/invoices.yaml", isRoot: true }]);
+      const source = parse(asyncSource("string"));
+      source.info["x-protocol"] = "amqp";
+      source.servers = { kafka: { protocol: "kafka" }, amqp: { protocol: "amqp" } };
+      seedWorkspace({
+        [`${BASE}/${SERVICE}.service.cip.yaml`]: stringify({
+          id: SERVICE,
+          name: "Invoices",
+          content: { integrationSystemType: "EXTERNAL", protocol: "KAFKA" },
+        }),
+        [`${BASE}/resources/source-async/invoices.yaml`]: stringify(source),
+      });
+
+      const info = await getOperationInfo(service, "publish-invoice");
+
+      expect(info.specification).toEqual({ topic: "billing.invoices" });
+    });
+
     test("infers the root for a single-source AsyncAPI without isRoot", async () => {
       seedAsyncApi([{ filePath: "source-async/invoices.yaml" }]);
 
