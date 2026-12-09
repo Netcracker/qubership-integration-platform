@@ -71,9 +71,6 @@ camel:
   servlet:
     mapping:
       enabled: false
-  constants:
-    request-filter-header:
-      name: 'requestFilterHeaderAllowlist'
 
 cip:
   variables:

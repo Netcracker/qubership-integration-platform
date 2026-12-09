@@ -334,10 +334,6 @@ cip:
       mcp-service: ${MCP_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/mcp-service}
       specification-group: ${SPECIFICATION_GROUP_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group}
       specification: ${SPECIFICATION_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification}
-  element-descriptors:
-    # These properties are injected in element descriptors
-    properties:
-      filter-header-allowlist-name: ${camel.constants.request-filter-header.name}
   access-control:
     resource-type:
       chain: 'CIP-CHAIN'
@@ -348,11 +344,6 @@ protoc:
   work-directory: /tmp/tmp-data
   compiler: /usr/bin/protoc
   grpc-java-plugin: /usr/bin/protoc-gen-grpc-java
-
-camel:
-  constants:
-    request-filter-header:
-      name: 'requestFilterHeaderAllowlist'
 
 listeners: # settings for spring @EventListener's
   RestoreVariablesListener:

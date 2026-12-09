@@ -21,7 +21,6 @@ import jakarta.inject.Named;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.apache.commons.lang3.StringUtils;
-import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 
 import java.util.Map;
@@ -29,17 +28,14 @@ import java.util.Map;
 @ApplicationScoped
 @Named("requestFilterProcessor")
 public class RequestFilterProcessor implements Processor {
-    private final String requestFilterHeaderName;
+    public static final String REQUEST_FILTER_HEADER_NAME = "requestFilterHeaderAllowlist";
 
-    public RequestFilterProcessor(
-            @ConfigProperty(name = "camel.constants.request-filter-header.name") String requestFilterHeaderName
-    ) {
-        this.requestFilterHeaderName = CamelConstants.INTERNAL_PROPERTY_PREFIX + requestFilterHeaderName;
-    }
+    private static final String REQUEST_FILTER_PROPERTY_NAME =
+            CamelConstants.INTERNAL_PROPERTY_PREFIX + REQUEST_FILTER_HEADER_NAME;
 
     @Override
     public void process(Exchange exchange) throws Exception {
-        Map<String, String> headerAllowList = exchange.getProperty(requestFilterHeaderName, Map.class);
+        Map<String, String> headerAllowList = exchange.getProperty(REQUEST_FILTER_PROPERTY_NAME, Map.class);
         if (headerAllowList == null) {
             return;
         }
