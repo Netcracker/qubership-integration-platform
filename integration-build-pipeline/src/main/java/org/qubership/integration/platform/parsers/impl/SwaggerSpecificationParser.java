@@ -186,8 +186,6 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         try {
             OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, selectedOperations, reportWarnings);
             return toSystemModel(importedOpenAPI, messageHandler, selectedOperations, reportWarnings, requireReferencedFiles);
-        } catch (SpecificationParserException e) {
-            throw e;
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }

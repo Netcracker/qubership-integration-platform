@@ -92,7 +92,8 @@ public class OperationSchemaExtractor {
             }
             return parser.parseSpecification(groupId, parserSources, onWarning);
         } catch (SpecificationParserException e) {
-            throw new SpecificationImportException(e.getMessage(), e.getCause());
+            String message = e.getCause() instanceof SpecificationParserException detail ? detail.getMessage() : e.getMessage();
+            throw new SpecificationImportException(message, e);
         }
     }
 
