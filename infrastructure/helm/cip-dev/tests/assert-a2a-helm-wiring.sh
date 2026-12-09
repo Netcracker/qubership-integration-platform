@@ -26,8 +26,11 @@ echo "OK: enable without public URL fails"
 ENABLE_RENDERED="$(mktemp)"
 TAG_OUTPUT="$(mktemp)"
 trap 'rm -f "$RENDERED" "$ENABLE_RENDERED" "$TAG_OUTPUT"' EXIT
-REF_NAME=main GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
-RELEASE_TAG="$(sed -n 's/^list=//p' "$TAG_OUTPUT")"
+REF_NAME=main VERSION=1.2.3 GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
+if ! grep -Fxq 'list=1.2.3,latest' "$TAG_OUTPUT"; then
+    echo "Expected main release tags 1.2.3,latest, got $(cat "$TAG_OUTPUT")" >&2
+    exit 1
+fi
 helm template qip-dev "$CHART" \
     --set global.qip.ai.a2aEnabled=true \
     --set global.qip.ai.a2aPublicBaseUrl=https://ai.example.com \
@@ -92,8 +95,8 @@ assert_contains 'key: accessKey' 'MinIO access key Secret entry'
 assert_contains 'key: secretKey' 'MinIO secret key Secret entry'
 assert_contains 'name: qip-dev-postgres-auth' 'existing postgres Secret reference'
 assert_contains 'QIP_AI_A2A_ENABLED' 'A2A feature flag env'
-assert_contains "image: ghcr.io/netcracker/qubership-integration-ai-service:$RELEASE_TAG" 'published AI image tag'
-assert_contains "image: ghcr.io/netcracker/qubership-integration-knowledge-sidecar:$RELEASE_TAG" 'published sidecar image tag'
+assert_contains "image: ghcr.io/netcracker/qubership-integration-ai-service:latest" 'published AI image tag'
+assert_contains "image: ghcr.io/netcracker/qubership-integration-knowledge-sidecar:latest" 'published sidecar image tag'
 python3 - "$RENDERED" << 'PY'
 import pathlib
 import re
