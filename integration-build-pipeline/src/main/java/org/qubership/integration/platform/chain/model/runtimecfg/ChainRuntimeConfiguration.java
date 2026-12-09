@@ -1,7 +1,11 @@
 package org.qubership.integration.platform.chain.model.runtimecfg;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.util.Collection;
 import java.util.Set;
+
+import static java.util.Objects.isNull;
 
 public interface ChainRuntimeConfiguration {
     SessionsLoggingLevel getSessionsLoggingLevel();
@@ -36,5 +40,16 @@ public interface ChainRuntimeConfiguration {
         ChainRuntimeConfigurationBuilder maskedFields(Collection<MaskedField> maskedFields);
 
         ChainRuntimeConfiguration build();
+    }
+
+    @JsonIgnore
+    default boolean isEmpty() {
+        return isNull(getSessionsLoggingLevel())
+            &&  isNull(getLogLoggingLevel())
+            &&  isNull(getLogPayload())
+            &&  isNull(getSessionLogDetails())
+            &&  isNull(getDptEventsEnabled())
+            &&  isNull(getMaskingEnabled())
+            &&  isNull(getMaskedFields());
     }
 }

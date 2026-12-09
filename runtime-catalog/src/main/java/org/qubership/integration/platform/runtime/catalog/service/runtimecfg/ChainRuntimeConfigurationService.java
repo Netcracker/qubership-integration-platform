@@ -92,8 +92,13 @@ public class ChainRuntimeConfigurationService {
         ChainRuntimeConfiguration chainRuntimeConfiguration
     ) {
         Chain chain = chainFinderService.findById(chainId);
-        writeConfiguration(chainId, chainRuntimeConfiguration);
-        logAction(chain, LogOperation.CREATE_OR_UPDATE);
+        if (chainRuntimeConfiguration.isEmpty()) {
+            deleteRuntimeConfiguration(chainId);
+            logAction(chain, LogOperation.DELETE);
+        } else {
+            writeConfiguration(chainId, chainRuntimeConfiguration);
+            logAction(chain, LogOperation.CREATE_OR_UPDATE);
+        }
     }
 
     @Deprecated(since = "2027.1")
