@@ -6,10 +6,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,5 +79,34 @@ class SystemModelBaseServiceTest {
         systemModelService.delete(detachedModel);
 
         verify(systemModelRepository, never()).delete(any(SystemModel.class));
+    }
+
+    @Test
+    void getComposedSystemModelSourceCombinesGraphqlRootAndCompanionsWhileMainSourceStaysRaw() {
+        IntegrationSystem system = IntegrationSystem.builder().id("billing").protocol(OperationProtocol.GRAPHQL).build();
+        SpecificationGroup group = SpecificationGroup.builder().id("billing-gql").system(system).build();
+        SpecificationSource companion = SpecificationSource.builder()
+                .name("payments.graphql")
+                .isMainSource(false)
+                .source("type Payment { id: ID! }\nextend type Query { refunds: [Payment!]! }")
+                .build();
+        SpecificationSource root = SpecificationSource.builder()
+                .name("schema.graphql")
+                .isMainSource(true)
+                .source("type Query { payment: Payment }")
+                .build();
+        SystemModel model = SystemModel.builder()
+                .id(MODEL_ID)
+                .specificationGroup(group)
+                .specificationSources(List.of(companion, root))
+                .build();
+        when(systemModelRepository.findById(MODEL_ID)).thenReturn(Optional.of(model));
+
+        String raw = systemModelService.getMainSystemModelSource(MODEL_ID);
+        String composed = systemModelService.getComposedSystemModelSource(MODEL_ID);
+
+        assertThat(raw).isEqualTo("type Query { payment: Payment }");
+        assertThat(composed).isEqualTo(
+                "type Query { payment: Payment }\n\ntype Payment { id: ID! }\nextend type Query { refunds: [Payment!]! }");
     }
 }

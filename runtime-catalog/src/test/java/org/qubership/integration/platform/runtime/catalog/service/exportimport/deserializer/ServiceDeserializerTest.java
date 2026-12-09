@@ -408,15 +408,54 @@ class ServiceDeserializerTest {
     }
 
     @Test
-    void ordinaryExportRejectsUnreadableHistoricalWsdl() {
+    void ordinaryExportPreservesUnreadableHistoricalWsdlSourceReason() {
         SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
         Operation saved = model.getOperations().getFirst();
         saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
         when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources()))
-                .thenThrow(new SpecificationImportException("Invalid WSDL"));
+                .thenThrow(new SpecificationImportException("Missing WSDL source 'types/order.xsd'"));
 
         assertThatThrownBy(() -> serializer.serialize(model))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContainingAll(
+                        SYSTEM_ID, GROUP_ID, MODEL_ID,
+                        "Missing WSDL source 'types/order.xsd'",
+                        "Restore that source or correct its reference in the WSDL, then retry the export.")
+                .hasMessageNotContaining("WSDL binding");
+    }
+
+    @Test
+    void ordinaryExportReportsAmbiguousBindingForReadableHistoricalWsdl() {
+        SystemModel model = buildSystemGraph().getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation saved = model.getOperations().getFirst();
+        saved.setSpecification(yamlMapper.createObjectNode().put("operationId", saved.getName()));
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+                wsdlCandidate("FirstBinding", Map.of(), Map.of()),
+                wsdlCandidate("SecondBinding", Map.of(), Map.of())));
+
+        assertThatThrownBy(() -> serializer.serialize(model))
+                .isInstanceOf(ServiceFormatException.class)
                 .hasMessageContainingAll(MODEL_ID, saved.getId(), "WSDL binding");
+    }
+
+    @Test
+    void legacyExportUnmatchedOperationReportsCorrectionInsteadOfRestoringSources() {
+        IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        model.setApi(true);
+        Operation saved = model.getOperations().getFirst();
+        when(schemaExtractor.resolveAll(model)).thenThrow(
+                new OperationSchemaExtractor.OperationNotMatchedException(
+                        saved.getId(), "openapi.yaml",
+                        "Cannot read source files [openapi.yaml] for operation '" + saved.getId()
+                                + "'. The source has no matching operation"));
+
+        assertThatThrownBy(() -> serializer.serialize(system, null, true))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessage("Cannot export service " + SYSTEM_ID + ", API group " + GROUP_ID + ", version " + MODEL_ID
+                        + ". Operation " + saved.getId() + " does not match an operation in openapi.yaml. "
+                        + "Correct the operation in the API version or in openapi.yaml, then retry the export.");
     }
 
     @Test

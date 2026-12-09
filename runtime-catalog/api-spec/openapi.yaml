@@ -4340,6 +4340,13 @@ paths:
         required: true
         schema:
           type: string
+      - description: Return composed schema across companion sources when applicable
+        in: query
+        name: composed
+        required: false
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           content:

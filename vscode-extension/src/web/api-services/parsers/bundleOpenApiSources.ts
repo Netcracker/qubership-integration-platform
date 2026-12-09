@@ -702,7 +702,7 @@ function promoteComponentSchemas(
     }
     schemas[name] = target.node;
     components[bucket] = schemas;
-    const pointer = prefix + name.replace(/~/g, "~0");
+    const pointer = localPointer(bundle.openapi ? ["components", bucket, name] : [bucket, name]);
     movedPointers.set(originalPointer, pointer);
     return pointer;
   }
@@ -713,8 +713,10 @@ function promoteComponentSchemas(
       continue;
     }
     const [file, fragment] = ref.split("#");
-    const last = (fragment || file).split("/").pop() ?? "";
-    const name = decodeURIComponent(last).replace(/\.(?:ya?ml|json)$/i, "");
+    const last = fragment?.startsWith("/")
+      ? decodePointer("#" + fragment).pop() ?? ""
+      : decodeURIComponent((fragment || file).split("/").pop() ?? "");
+    const name = last.replace(/\.(?:ya?ml|json)$/i, "");
     const pointer = addComponent(target, name);
     if (pointer) {
       replacements.push({ path, pointer });
@@ -785,7 +787,9 @@ function promoteComponentSchemas(
 }
 
 function localPointer(path: string[]): string {
-  return "#/" + path.map((key) => key.replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
+  return "#/" + path
+    .map((key) => encodeURIComponent(key.replace(/~/g, "~0").replace(/\//g, "~1")))
+    .join("/");
 }
 
 function findBundledSchema(document: Document, initialPath: string[]) {

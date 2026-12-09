@@ -28,11 +28,33 @@ class ServiceFileUtilTest {
     @ValueSource(strings = {
         "service-petstore.yaml",
         "service-petstore.yml",
+        "service-payments.service.cip.yaml",
         "1acc68e3-fa98-4b67-95a5-60e3e26ba744.service.qip.yaml",
-        "1acc68e3-fa98-4b67-95a5-60e3e26ba744.service.qip.yml"
+        "1acc68e3-fa98-4b67-95a5-60e3e26ba744.service.qip.yml",
+        "payments.service.yaml",
+        "payments.service.yml"
     })
     void acceptsAnIntegrationSystemExport(String fileName) {
         assertTrue(ServiceFileUtil.isIntegrationSystemFile(fileName));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "service-payments-checkout.api-group.cip.yaml",
+        "service-payments-v1.api.cip.yaml",
+        "service-payments-checkout.specification-group.cip.yaml",
+        "service-payments-v1.specification.cip.yaml",
+        "service-payments.context-service.cip.yaml",
+        "service-payments.mcp-service.cip.yaml",
+        "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu.api-group.cip.yaml",
+        "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.api.cip.yaml",
+        "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu.specification-group.cip.yaml",
+        "1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.specification.cip.yaml",
+        "specGroup-1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu.yaml",
+        "specification-1acc68e3-fa98-4b67-95a5-60e3e26ba744-checkout.service.eu-v1.yaml"
+    })
+    void rejectsNonServiceDocumentsWhoseIdsMatchServicePatterns(String fileName) {
+        assertFalse(ServiceFileUtil.isIntegrationSystemFile(fileName));
     }
 
     /**

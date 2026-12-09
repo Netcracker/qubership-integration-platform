@@ -25,6 +25,7 @@ import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.compiler.CompilationError;
 import org.qubership.integration.platform.compiler.CompilerService;
 import org.qubership.integration.platform.compiler.JarBuilder;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.adapters.SystemModelCodegenAdapter;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -102,6 +103,26 @@ public class SystemModelBaseService {
         return EMPTY_STRING;
     }
 
+    public String getComposedSystemModelSource(String modelId) {
+        SystemModel systemModel = getSystemModel(modelId);
+        List<SpecificationSource> sources = systemModel.getSpecificationSources();
+        if (sources == null || sources.isEmpty()) {
+            return EMPTY_STRING;
+        }
+        if (systemModel.protocol() == OperationProtocol.GRAPHQL && sources.size() > 1) {
+            var parserSources = sources.stream()
+                    .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
+                            source.getName(), source.getSource(), source.isMainSource()))
+                    .toList();
+            return GraphqlSpecificationParser.composeSources(parserSources);
+        }
+        return sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .findFirst()
+                .map(SpecificationSource::getSource)
+                .orElse(EMPTY_STRING);
+    }
+
     public @Nullable SpecificationSource getMainSystemModelSpecSource(String modelId) {
         SystemModel systemModel = getSystemModel(modelId);
         if (systemModel.getSpecificationSources() != null) {
@@ -167,9 +188,17 @@ public class SystemModelBaseService {
     }
 
     public byte[] compileGrpcLibrary(Collection<SpecificationSource> sources) {
+        return compileGrpcLibrary(null, sources);
+    }
+
+    public byte[] compileGrpcLibrary(String modelId, Collection<SpecificationSource> sources) {
         IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
         var group = SpecificationGroup.builder().system(system).build();
-        return generateJar(SystemModel.builder().specificationGroup(group).specificationSources(List.copyOf(sources)).build());
+        return generateJar(SystemModel.builder()
+                .id(modelId)
+                .specificationGroup(group)
+                .specificationSources(List.copyOf(sources))
+                .build());
     }
 
     public void attachCompiledLibrary(SystemModel model, byte[] data) {

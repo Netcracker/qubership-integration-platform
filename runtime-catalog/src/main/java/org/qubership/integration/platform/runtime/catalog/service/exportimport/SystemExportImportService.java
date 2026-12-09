@@ -563,9 +563,9 @@ public class SystemExportImportService {
                 }
                 try {
                     compiledLibraries.put(model.getId(),
-                            systemModelService.compileGrpcLibrary(model.getSpecificationSources()));
+                            systemModelService.compileGrpcLibrary(model.getId(), model.getSpecificationSources()));
                 } catch (Exception exception) {
-                    compilationErrors.put(model.getId(), exception.getMessage());
+                    compilationErrors.put(model.getId(), formatGrpcCompilationError(system.getId(), model.getId(), exception));
                 }
             }
         }
@@ -633,6 +633,7 @@ public class SystemExportImportService {
 
         StringBuilder compilationErrors = new StringBuilder();
         boolean hasErrors = compileSystemModelLibraries(
+                system.getId(),
                 newSystemModels,
                 compiledGrpcLibraries,
                 grpcCompilationErrors,
@@ -651,6 +652,7 @@ public class SystemExportImportService {
     }
 
     private boolean compileSystemModelLibraries(
+            String serviceId,
             Collection<SystemModel> models,
             Map<String, byte[]> compiledGrpcLibraries,
             Map<String, String> grpcCompilationErrors,
@@ -669,11 +671,21 @@ public class SystemExportImportService {
                         }
                         return false;
                     } catch (Exception exception) {
-                        errorHandler.accept(exception.getMessage());
+                        errorHandler.accept(model.protocol() == OperationProtocol.GRPC
+                                ? formatGrpcCompilationError(serviceId, model.getId(), exception)
+                                : exception.getMessage());
                         return true;
                     }
                 })
                 .reduce(false, (r1, r2) -> r1 || r2);
+    }
+
+    private static String formatGrpcCompilationError(String serviceId, String modelId, Exception exception) {
+        String message = "Cannot compile the gRPC library for service " + serviceId
+                + ", API version " + modelId
+                + ". Check the Protobuf compiler output for the failing source, then retry the import.";
+        String detail = exception.getMessage();
+        return StringUtils.isBlank(detail) ? message : message + " (" + detail + ")";
     }
 
     private void touchSystemFields(IntegrationSystem system) {

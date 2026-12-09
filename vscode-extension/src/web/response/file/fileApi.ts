@@ -20,6 +20,7 @@ export interface FileApi {
   findFiles(
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
+    skipUnreadable?: boolean,
   ): Promise<Uri[]>;
 
   findAndBuildChainsRecursively<T>(

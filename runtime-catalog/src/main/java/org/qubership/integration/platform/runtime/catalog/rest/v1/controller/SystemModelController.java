@@ -85,11 +85,17 @@ public class SystemModelController {
 
     @GetMapping(value = "/{modelId}/source", produces = "text/plain")
     @Operation(description = "Get raw contents of specification source")
-    public String getSystemModelSource(@PathVariable @Parameter(description = "Specification id") String modelId) {
+    public String getSystemModelSource(
+            @PathVariable @Parameter(description = "Specification id") String modelId,
+            @RequestParam(required = false, defaultValue = "false")
+            @Parameter(description = "Return composed schema across companion sources when applicable")
+            boolean composed) {
         if (log.isDebugEnabled()) {
-            log.debug("Request to get system model {} source", modelId);
+            log.debug("Request to get system model {} source (composed={})", modelId, composed);
         }
-        return systemModelService.getMainSystemModelSource(modelId);
+        return composed
+                ? systemModelService.getComposedSystemModelSource(modelId)
+                : systemModelService.getMainSystemModelSource(modelId);
     }
 
     @PostMapping(value = "/deprecated", produces = "application/json")

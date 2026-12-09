@@ -893,4 +893,78 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                 .filter(op -> "/flat-id-control".equals(op.getPath())).findFirst().orElseThrow()
                 .getResponseSchemas().get("200").at("/application~1json/properties/amount/type").asText());
     }
+
+    @Test
+    void resolvesRootEmbeddedSchemaResourceIdAndAnchorFromNestedCompanion() {
+        var root = new SpecificationSource("inventory.yaml", """
+                openapi: 3.1.0
+                info: {title: Inventory, version: '2'}
+                paths:
+                  /stock:
+                    get:
+                      operationId: findStock
+                      responses:
+                        '200':
+                          description: Stock
+                          content:
+                            application/json:
+                              schema: { $ref: 'components/stock.yaml' }
+                components:
+                  schemas:
+                    Amount:
+                      $id: number.json
+                      $anchor: amount
+                      type: integer
+                      minimum: 1
+                """, true);
+        var stock = new SpecificationSource("components/stock.yaml", """
+                type: object
+                properties:
+                  count: { $ref: '../number.json' }
+                  anchoredCount: { $ref: '../number.json#amount' }
+                """, false);
+
+        for (var parsed : List.of(
+                parser.parseUploadedSpecification(List.of(root, stock), ignored -> { }),
+                parser.parseStoredSpecification(List.of(root, stock)))) {
+            var schema = parsed.getOperations().getFirst()
+                    .getResponseSchemas().get("200").at("/application~1json");
+            assertEquals("integer", schema.at("/properties/count/type").asText());
+            assertEquals(1, schema.at("/properties/count/minimum").asInt());
+            assertEquals("integer", schema.at("/properties/anchoredCount/type").asText());
+            assertEquals(1, schema.at("/properties/anchoredCount/minimum").asInt());
+        }
+    }
+
+    @Test
+    void duplicateOpenApiSourcePathDiagnosticOmitsSourceContents() {
+        String firstBody = """
+                openapi: 3.1.0
+                info: {title: SecretOrdersFirst, version: '1.0.0'}
+                paths: {}
+                """;
+        String secondBody = """
+                openapi: 3.1.0
+                info: {title: SecretOrdersSecond, version: '2.0.0'}
+                paths: {}
+                """;
+        var first = new SpecificationSource("orders.yaml", firstBody, true);
+        var second = new SpecificationSource("./orders.yaml", secondBody, true);
+
+        SpecificationParserException rootSelectionError = assertThrows(
+                SpecificationParserException.class,
+                () -> SwaggerSpecificationParser.selectUploadRoot(List.of(first, second)));
+        assertTrue(rootSelectionError.getMessage().contains("orders.yaml"));
+        assertFalse(rootSelectionError.getMessage().contains("SecretOrdersFirst"));
+        assertFalse(rootSelectionError.getMessage().contains("SecretOrdersSecond"));
+
+        SpecificationParserException parseError = assertThrows(
+                SpecificationParserException.class,
+                () -> parser.parseUploadedSpecification(List.of(first, second), ignored -> { }));
+        String parseDiagnostic = parseError.getMessage() + " "
+                + (parseError.getCause() == null ? "" : parseError.getCause().getMessage());
+        assertTrue(parseDiagnostic.contains("orders.yaml"));
+        assertFalse(parseDiagnostic.contains("SecretOrdersFirst"));
+        assertFalse(parseDiagnostic.contains("SecretOrdersSecond"));
+    }
 }

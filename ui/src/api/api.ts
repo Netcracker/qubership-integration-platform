@@ -409,9 +409,9 @@ export interface Api {
   /**
    * Update the edited fields of a service.
    *
-   * Runtime Catalog merges `changes` over `current` for the PUT payload.
-   * VS Code writes `name`, `description`, `type`, `extendedProtocol`, `specification`,
-   * and `activeEnvironmentId` from `changes`; specification import owns `protocol`.
+   * The REST client merges `changes` over `current` before sending the catalog PUT request.
+   * VS Code applies edits to `name`, `description`, `labels`, `type`, `extendedProtocol`,
+   * `specification`, and `activeEnvironmentId`. Specification import writes `protocol`.
    *
    * @param changes - Edited values. These values override any matching fields in `current`.
    * @param current - Existing values for other fields required by the catalog PUT. VS Code ignores `current`.

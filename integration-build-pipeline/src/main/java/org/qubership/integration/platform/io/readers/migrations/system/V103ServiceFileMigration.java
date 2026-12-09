@@ -15,6 +15,7 @@ import org.qubership.integration.platform.io.model.exportimport.system.ServiceDo
 import org.qubership.integration.platform.io.model.exportimport.system.SpecificationSourceDto;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.SystemImportModelMapper;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.impl.AsyncapiSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
@@ -25,7 +26,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -283,9 +283,14 @@ public final class V103ServiceFileMigration {
             return;
         }
         JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
-        String declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document);
-        String expectedTransport = asyncApiTransport(serviceProtocol);
-        String declaredTransport = asyncApiTransport(declaredProtocol);
+        String declaredProtocol;
+        try {
+            declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document);
+        } catch (SpecificationParserException e) {
+            throw new ApiOwnershipException("AsyncAPI API " + id + ": " + e.getMessage(), e);
+        }
+        String expectedTransport = AsyncapiSpecificationParser.canonicalTransport(serviceProtocol);
+        String declaredTransport = AsyncapiSpecificationParser.canonicalTransport(declaredProtocol);
         if (expectedTransport != null && declaredProtocol != null
                 && !expectedTransport.equalsIgnoreCase(declaredTransport != null ? declaredTransport : declaredProtocol)) {
             throw new ApiOwnershipException("AsyncAPI API " + id + " declares protocol '" + declaredProtocol
@@ -303,17 +308,6 @@ public final class V103ServiceFileMigration {
                 }
             }
         }
-    }
-
-    private static String asyncApiTransport(String protocol) {
-        if (protocol == null) {
-            return null;
-        }
-        return switch (protocol.trim().toLowerCase(Locale.ROOT)) {
-            case "amqp", "amqps", "rabbit", "rabbitmq" -> "AMQP";
-            case "kafka", "kafka-secure", "kafka-streams" -> "KAFKA";
-            default -> null;
-        };
     }
 
     private static void stripCommonSourceDirectory(List<SpecificationSourceDto> sources) {

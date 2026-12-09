@@ -26,6 +26,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlRootFileParser;
 import org.qubership.integration.platform.runtime.catalog.context.RequestIdContext;
@@ -317,13 +318,14 @@ public class SpecificationImportService {
                 .toList();
         if (mainSources.size() > 1 && protocol == OperationProtocol.HTTP) {
             selectOpenApiRoot(specificationSources);
-        } else if (mainSources.size() > 1 && (OperationProtocol.isAsyncProtocol(protocol) || protocol == OperationProtocol.GRAPHQL)) {
-            String format = protocol == OperationProtocol.GRAPHQL ? "GraphQL" : "AsyncAPI";
+        } else if (mainSources.size() > 1 && protocol == OperationProtocol.GRAPHQL) {
+            selectGraphqlRoot(specificationSources);
+        } else if (mainSources.size() > 1 && OperationProtocol.isAsyncProtocol(protocol)) {
             String filesList = mainSources.stream()
                     .map(SpecificationSource::getName)
                     .collect(Collectors.joining(", "));
             throw new SpecificationImportException(
-                    "The upload contains more than one " + format + " definition (" + filesList
+                    "The upload contains more than one AsyncAPI definition (" + filesList
                             + "). Upload one definition and its dependencies at a time.");
         }
         if (mainSources.isEmpty() && protocol != OperationProtocol.GRPC) {
@@ -339,6 +341,19 @@ public class SpecificationImportService {
                 .toList();
         try {
             String root = SwaggerSpecificationParser.selectUploadRoot(parserSources);
+            sources.forEach(source -> source.setMainSource(root.equals(source.getName())));
+        } catch (SpecificationParserException | IllegalArgumentException e) {
+            throw new SpecificationImportException(e.getMessage(), e);
+        }
+    }
+
+    private static void selectGraphqlRoot(List<SpecificationSource> sources) {
+        var parserSources = sources.stream()
+                .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
+                        source.getName(), source.getSource(), source.isMainSource()))
+                .toList();
+        try {
+            String root = GraphqlSpecificationParser.selectUploadRoot(parserSources);
             sources.forEach(source -> source.setMainSource(root.equals(source.getName())));
         } catch (SpecificationParserException | IllegalArgumentException e) {
             throw new SpecificationImportException(e.getMessage(), e);

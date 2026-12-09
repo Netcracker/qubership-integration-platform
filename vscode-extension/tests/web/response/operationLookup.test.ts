@@ -270,4 +270,42 @@ content:
       statSpy.mockRestore();
     }
   });
+
+  test.each([
+    ["root-level sibling", "unavailable", "unavailable/readme.md"],
+    ["nested sibling", "other/unavailable", "other/unavailable/readme.md"],
+  ])(
+    "returns a readable operation when an unrelated %s directory fails with NoPermissions",
+    async (_label, blockedDir, blockedFile) => {
+      seedWorkspace({
+        "services/orders/orders.service.cip.yaml": "id: orders-svc\nname: Orders\ncontent: {}\n",
+        "services/orders/orders.specification.cip.yaml": `id: orders-v1
+content:
+  operations:
+    - { id: read-order, method: GET, specification: { summary: Read an order } }
+`,
+        [blockedFile]: "Unrelated files",
+      });
+      const blockedUri = workspaceUri(blockedDir);
+      const originalReadDirectory = workspace.fs.readDirectory.bind(workspace.fs);
+      const readDirSpy = jest.spyOn(workspace.fs, "readDirectory").mockImplementation((uri) => {
+        if (uri.path === blockedUri.path) {
+          return Promise.reject(Object.assign(new Error(`Unable to read ${uri.path}`), { code: "NoPermissions" }));
+        }
+        return originalReadDirectory(uri);
+      });
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await expect(
+          getApiResponse(
+            { type: "getOperationInfo", requestId: "lookup", payload: "orders-svc-read-order" },
+            workspaceUri(CHAIN),
+          ),
+        ).resolves.toMatchObject({ specification: { summary: "Read an order" } });
+      } finally {
+        readDirSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    },
+  );
 });

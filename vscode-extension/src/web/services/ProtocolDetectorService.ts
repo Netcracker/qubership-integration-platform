@@ -225,7 +225,7 @@ export class ProtocolDetectorService {
         continue;
       }
       try {
-        const archive = await JSZip.loadAsync(await file.arrayBuffer());
+        const archive = await JSZip.loadAsync(await file.arrayBuffer(), { checkCRC32: true });
         const entries: File[] = [];
         for (const entry of Object.values(archive.files)) {
           if (!entry.dir) {
@@ -250,7 +250,7 @@ export class ProtocolDetectorService {
         `ZIP archive "${archiveName}" is password-protected. Create a ZIP without a password and retry.`,
       );
     }
-    if (/corrupted zip|end of central directory/i.test(message)) {
+    if (/corrupted zip|end of central directory|crc32/i.test(message)) {
       return new Error(
         `ZIP archive "${archiveName}" is incomplete or damaged. Download it again or create a new ZIP and retry.`,
       );

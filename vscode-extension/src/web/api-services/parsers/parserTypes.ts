@@ -67,6 +67,7 @@ export interface AsyncApiChannel {
   description?: string;
   parameters?: any;
   bindings?: Record<string, any>;
+  servers?: string[];
 }
 
 export interface AsyncApiServer {

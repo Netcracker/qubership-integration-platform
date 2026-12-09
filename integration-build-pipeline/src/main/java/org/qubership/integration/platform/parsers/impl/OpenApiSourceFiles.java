@@ -76,8 +76,7 @@ final class OpenApiSourceFiles {
             return candidates.stream().findFirst().or(() -> sources.stream().findFirst())
                     .orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
         }
-        Map<Path, String> available = sources.stream().collect(Collectors.toMap(
-                source -> relativePath(source.getName()), SpecificationSource::getSource));
+        Map<Path, String> available = indexSourcesByPath(sources, false);
         Map<Path, Set<Path>> reachable = new HashMap<>();
         for (SpecificationSource candidate : candidates) {
             Path path = relativePath(candidate.getName());
@@ -118,8 +117,7 @@ final class OpenApiSourceFiles {
             String text = pathsMerged || composed || booleanSchemasNormalized ? specification.toString() : parseableText;
             return parser.readContents(text, null, new ParseOptions()).getOpenAPI();
         }
-        Map<Path, String> available = sources.stream().filter(source -> source.getSource() != null)
-                .collect(Collectors.toMap(source -> relativePath(source.getName()), SpecificationSource::getSource));
+        Map<Path, String> available = indexSourcesByPath(sources, true);
         Path mainPath = relativePath(main.getName());
         ReferenceScan scan = collectReferences(
                 mainPath, specification, swagger, ScanPurpose.OPERATION_EXTRACTION, available, selectedOperations);
@@ -844,7 +842,8 @@ final class OpenApiSourceFiles {
                         && pointer != null && !pointer.isEmpty() && !pointer.startsWith("/");
                 if (openApi31 && current.kind() == NodeKind.SCHEMA && (missingPhysical || anchorFragment)) {
                     if (companionResources == null) {
-                        companionResources = indexCompanionSchemaResources(mainPath, available, documents, parsedCompanions);
+                        companionResources = indexCompanionSchemaResources(
+                                mainPath, available, documents, parsedCompanions, documentSchemaResources);
                     }
                     IndexedSchemaResource resource = companionResources.get(withoutFragment(resolvedUri));
                     if (resource == null && local) {
@@ -1042,8 +1041,14 @@ final class OpenApiSourceFiles {
 
     private static Map<URI, IndexedSchemaResource> indexCompanionSchemaResources(
             Path mainPath, Map<Path, String> available, Map<Path, JsonNode> documents,
-            Map<Path, JsonNode> parsedCompanions) {
+            Map<Path, JsonNode> parsedCompanions,
+            Map<Path, Map<URI, IndexedSchemaResource>> documentSchemaResources) {
         Map<URI, IndexedSchemaResource> indexed = new LinkedHashMap<>();
+        JsonNode mainDocument = documents.get(mainPath);
+        if (mainDocument != null && mainDocument.isObject()) {
+            documentSchemaResources.computeIfAbsent(mainPath, key -> indexDocumentSchemaResources(key, mainDocument))
+                    .forEach(indexed::putIfAbsent);
+        }
         for (Map.Entry<Path, String> entry : available.entrySet()) {
             Path file = entry.getKey();
             if (file.equals(mainPath)) {
@@ -1062,6 +1067,24 @@ final class OpenApiSourceFiles {
             Map<String, JsonPointer> rootAnchors = new HashMap<>();
             indexed.putIfAbsent(base, new IndexedSchemaResource(file, JsonPointer.empty(), rootAnchors));
             indexSchemaResourceTree(file, document, NodeKind.SCHEMA, base, rootAnchors, JsonPointer.empty(), indexed);
+        }
+        return indexed;
+    }
+
+    private static Map<Path, String> indexSourcesByPath(
+            Collection<SpecificationSource> sources, boolean skipNullSource) {
+        Map<Path, String> indexed = new LinkedHashMap<>();
+        for (SpecificationSource source : sources) {
+            if (skipNullSource && source.getSource() == null) {
+                continue;
+            }
+            Path path = relativePath(source.getName());
+            if (indexed.containsKey(path)) {
+                throw new SpecificationParserException(
+                        "More than one OpenAPI source uses the path " + path
+                                + ". Remove or rename a duplicate and upload the files again.");
+            }
+            indexed.put(path, source.getSource());
         }
         return indexed;
     }

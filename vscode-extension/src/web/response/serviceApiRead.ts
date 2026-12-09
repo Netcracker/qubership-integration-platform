@@ -401,9 +401,23 @@ export async function getSpecificationModelSource(modelId: string): Promise<stri
   if (!api) {
     throw new Error(`API ${modelId} was not found`);
   }
-  const main = apiRootSource(apiSources(api));
+  const sources = apiSources(api);
+  const main = apiRootSource(sources);
   if (!main) {
     throw new Error(`API ${modelId} has no source file`);
+  }
+  if (isApiFile(api) && api.document.content?.specificationType === "graphql") {
+    const graphqlSources = sources.filter(({ path }) => /\.(graphql|graphqls|gql)$/i.test(path));
+    if (graphqlSources.length > 1 && graphqlSources.includes(main)) {
+      const ordered = [
+        main,
+        ...graphqlSources.filter((source) => source !== main),
+      ];
+      const parts = await Promise.all(
+        ordered.map(({ path }) => fileApi.readFileContent(resourceUri(api.uri, path))),
+      );
+      return parts.join("\n\n");
+    }
   }
   return await fileApi.readFileContent(resourceUri(api.uri, main.path));
 }
@@ -500,10 +514,25 @@ export async function getOperationInfo(
   if (localMatch) {
     return localMatch;
   }
-  for (const service of await fileApi.findFiles(FILE_EXTENSIONS.service)) {
-    if (local && service.toString() === currentFile.toString()) {
+  const visited = new Set<string>(local ? [currentFile.toString()] : []);
+  const ownerHint = extractServiceIdHint(operationId);
+  if (ownerHint) {
+    const hintedService = await fileApi
+      .findFileById(ownerHint, FILE_EXTENSIONS.service)
+      .catch(() => undefined);
+    if (hintedService && !visited.has(hintedService.toString())) {
+      visited.add(hintedService.toString());
+      const match = await findOperation(hintedService);
+      if (match) {
+        return match;
+      }
+    }
+  }
+  for (const service of await fileApi.findFiles(FILE_EXTENSIONS.service, undefined, true)) {
+    if (visited.has(service.toString())) {
       continue;
     }
+    visited.add(service.toString());
     const match = await findOperation(service);
     if (match) {
       return match;
@@ -513,6 +542,13 @@ export async function getOperationInfo(
     return await readHistoricalOperationInfo(historical.api, historical.operation);
   }
   throw new Error(`Operation with id ${operationId} not found`);
+}
+
+function extractServiceIdHint(operationId: string): string | undefined {
+  const match = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-/i.exec(
+    operationId,
+  );
+  return match?.[1];
 }
 
 function requireUniqueOperationIds(api: ServiceFile, operations: Array<{ id?: unknown } | null>): void {
@@ -630,22 +666,18 @@ interface ChainUsageIndex {
   forGroup(groupId: string): BaseEntity[];
   forVersion(versionId: string): BaseEntity[];
   forOperation(versionId: string, operationId: string): BaseEntity[];
-  errors: Array<{ uri?: Uri; error: unknown }>;
 }
 
-async function scanWorkspaceChains(
-  strict: boolean,
-): Promise<{ chains: any[]; errors: Array<{ uri?: Uri; error: unknown }> }> {
+async function scanWorkspaceChains(strict: boolean): Promise<any[]> {
   const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
   const chains: any[] = [];
-  const errors: Array<{ uri?: Uri; error: unknown }> = [];
   const onError = strict ? undefined : (uri: Uri, error: unknown) => {
-    errors.push({ uri, error });
+    console.warn(`Skipping unreadable chain ${uri.path}:`, error);
   };
   for (const root of roots) {
     await fileApi.findAndBuildChainsRecursively(root, (chain: any) => chain, chains, onError);
   }
-  return { chains, errors };
+  return chains;
 }
 
 function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: BaseEntity): void {
@@ -718,7 +750,7 @@ function indexChainReferences(
 }
 
 async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsageIndex> {
-  const { chains, errors } = await scanWorkspaceChains(false);
+  const chains = await scanWorkspaceChains(false);
   const byGroup = new Map<string, BaseEntity[]>();
   const byVersion = new Map<string, BaseEntity[]>();
   const byOperation = new Map<string, BaseEntity[]>();
@@ -726,14 +758,13 @@ async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsage
     try {
       indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation);
     } catch (error) {
-      errors.push({ error });
+      console.warn("Skipping invalid chain while indexing API usage:", error);
     }
   }
   return {
     forGroup: (groupId) => byGroup.get(groupId) ?? [],
     forVersion: (versionId) => byVersion.get(versionId) ?? [],
     forOperation: (versionId, operationId) => byOperation.get(`${versionId}\0${operationId}`) ?? [],
-    errors,
   };
 }
 
@@ -747,7 +778,7 @@ export async function findChainsReferencingApi(
   const groups = new Set(groupIds);
   const versions = new Set(versionIds);
   const operations = new Set(operationIds);
-  const { chains } = await scanWorkspaceChains(true);
+  const chains = await scanWorkspaceChains(true);
   const result: BaseEntity[] = [];
   for (const chain of chains) {
     if (!chain || typeof chain !== "object") {

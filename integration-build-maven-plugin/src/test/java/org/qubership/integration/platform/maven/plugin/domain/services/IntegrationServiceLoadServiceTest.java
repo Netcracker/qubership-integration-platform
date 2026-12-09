@@ -72,6 +72,10 @@ class IntegrationServiceLoadServiceTest {
         Files.writeString(sourceRoot.resolve("service-payments.txt"), "");
         Files.writeString(sourceRoot.resolve("services.yaml"), "");
         Files.writeString(sourceRoot.resolve("README.md"), "");
+        Files.writeString(sourceRoot.resolve("service-payments-checkout.api-group.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("service-payments-v1.api.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("uuid-checkout.service.eu.api-group.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("specGroup-uuid-checkout.service.eu.yaml"), "");
 
         loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
 

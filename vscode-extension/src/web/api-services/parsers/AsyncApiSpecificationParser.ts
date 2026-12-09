@@ -148,18 +148,15 @@ export class AsyncApiSpecificationParser {
     // Check servers if no x-protocol
     const servers = asyncApiData.servers;
     if (servers) {
-      const mainServer = (servers as Record<string, { url?: string }>).main;
-      if (mainServer?.url) {
-        return mainServer.url;
+      const serverMap = servers as Record<string, { url?: string }>;
+      for (const key of SpecificationTypeDetector.extractEligibleAsyncServerKeys(asyncApiData)) {
+        if (serverMap[key]?.url) {
+          return serverMap[key].url;
+        }
       }
-
-      const serverEntries = Object.entries(
-        servers as Record<string, { url?: string }>,
-      );
-      if (serverEntries.length > 0) {
-        const [, firstServer] = serverEntries[0];
-        if (firstServer?.url) {
-          return firstServer.url;
+      for (const server of Object.values(serverMap)) {
+        if (server?.url) {
+          return server.url;
         }
       }
     }

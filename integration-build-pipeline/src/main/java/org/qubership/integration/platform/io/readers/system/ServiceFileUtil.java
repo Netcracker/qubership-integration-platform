@@ -1,15 +1,53 @@
 package org.qubership.integration.platform.io.readers.system;
 
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
+
+import java.util.List;
+
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.*;
 
 public final class ServiceFileUtil {
+    private static final List<String> NON_SERVICE_DOCUMENT_PREFIXES = List.of(
+            SPECIFICATION_GROUP_FILE_PREFIX,
+            SPECIFICATION_FILE_PREFIX,
+            CONTEXT_SERVICE_YAML_NAME_PREFIX,
+            MCP_SERVICE_YAML_NAME_PREFIX,
+            CHAIN_YAML_NAME_PREFIX
+    );
+    private static final List<String> NON_SERVICE_DOCUMENT_KINDS = List.of(
+            API_GROUP_FILE_POSTFIX,
+            API_FILE_POSTFIX,
+            SPECIFICATION_GROUP_FILE_POSTFIX,
+            SPECIFICATION_FILE_POSTFIX,
+            CONTEXT_SERVICE_YAML_NAME_POSTFIX,
+            MCP_SERVICE_YAML_NAME_POSTFIX,
+            CHAIN_YAML_NAME_POSTFIX
+    );
+
     private ServiceFileUtil() {}
 
     public static boolean isIntegrationSystemFile(String fileName) {
-        return (fileName.endsWith(".yaml") || fileName.endsWith(".yml"))
-            && (fileName.startsWith(SERVICE_YAML_NAME_PREFIX)
-                || fileName.contains(SERVICE_YAML_NAME_POSTFIX)
-            );
+        if (!fileName.endsWith(".yaml") && !fileName.endsWith(".yml")) {
+            return false;
+        }
+        for (String prefix : NON_SERVICE_DOCUMENT_PREFIXES) {
+            if (fileName.startsWith(prefix)) {
+                return false;
+            }
+        }
+        for (String kind : NON_SERVICE_DOCUMENT_KINDS) {
+            if (hasDocumentKind(fileName, kind)) {
+                return false;
+            }
+        }
+        return hasDocumentKind(fileName, SERVICE_YAML_NAME_POSTFIX)
+                || fileName.startsWith(SERVICE_YAML_NAME_PREFIX);
+    }
+
+    private static boolean hasDocumentKind(String fileName, String kind) {
+        return ServiceDocument.fileKindStart(fileName, kind) >= 0
+                || fileName.endsWith(kind + "yaml")
+                || fileName.endsWith(kind + "yml");
     }
 
     public static String generateMainSystemFileExportName(String id, boolean isLegacyExport) {

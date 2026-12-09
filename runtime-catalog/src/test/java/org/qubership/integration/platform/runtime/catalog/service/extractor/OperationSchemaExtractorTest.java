@@ -514,6 +514,82 @@ class OperationSchemaExtractorTest {
         assertThat(resolved.get("create-refund").responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("string");
     }
 
+    @Test
+    void resolveAllResolvesMultipleWsdlBindingsSharingOperationNameViaNameIndex() {
+        SystemModel model = model(true, OperationProtocol.SOAP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("service.wsdl").isMainSource(true).source("<definitions/>").build());
+        ObjectMapper mapper = new ObjectMapper();
+        var spec11 = mapper.createObjectNode().put("binding", "OrdersSoap11").put("bindingNamespace", "urn:orders").put("protocol", "SOAP");
+        var spec12 = mapper.createObjectNode().put("binding", "OrdersSoap12").put("bindingNamespace", "urn:orders").put("protocol", "SOAP12");
+        ParsedOperation parsed11 = mock(ParsedOperation.class);
+        when(parsed11.getPath()).thenReturn("");
+        when(parsed11.getMethod()).thenReturn("POST");
+        when(parsed11.getName()).thenReturn("ping");
+        when(parsed11.getSpecification()).thenReturn(spec11);
+        when(parsed11.getRequestSchema()).thenReturn(Map.of("application/xml", mapper.createObjectNode().put("type", "string")));
+        ParsedOperation parsed12 = mock(ParsedOperation.class);
+        when(parsed12.getPath()).thenReturn("");
+        when(parsed12.getMethod()).thenReturn("POST");
+        when(parsed12.getName()).thenReturn("ping");
+        when(parsed12.getSpecification()).thenReturn(spec12);
+        when(parsed12.getRequestSchema()).thenReturn(Map.of("application/xml", mapper.createObjectNode().put("type", "integer")));
+        model.addProvidedOperation(Operation.builder()
+                .id("ping-11").name("ping").path("").method("POST")
+                .specification(spec11)
+                .build());
+        model.addProvidedOperation(Operation.builder()
+                .id("ping-12").name("ping").path("").method("POST")
+                .specification(spec12)
+                .build());
+        OperationSchemaExtractor indexed = new OperationSchemaExtractor(List.of(
+                new FixedWsdlParser(ParsedSystemModelImpl.builder().operations(List.of(parsed11, parsed12)).build())));
+
+        Map<String, OperationSchemaExtractor.Schemas> resolved = indexed.resolveAll(model);
+
+        assertThat(resolved).containsKeys("ping-11", "ping-12");
+        assertThat(resolved.get("ping-11").requestSchema().get("application/xml").path("type").asText()).isEqualTo("string");
+        assertThat(resolved.get("ping-12").requestSchema().get("application/xml").path("type").asText()).isEqualTo("integer");
+    }
+
+    @Test
+    void legacyExportIndexesEachParsedWsdlOperationNameOnce() {
+        int operationCount = 50;
+        SystemModel model = model(true, OperationProtocol.SOAP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("service.wsdl").isMainSource(true).source("<definitions/>").build());
+        ObjectMapper mapper = new ObjectMapper();
+        var nameReads = new AtomicInteger();
+        List<ParsedOperation> parsedOps = new ArrayList<>();
+        for (int index = 0; index < operationCount; index++) {
+            String opName = "op" + index;
+            var spec = mapper.createObjectNode().put("binding", "OrdersBinding").put("bindingNamespace", "urn:orders");
+            ParsedOperation parsed = mock(ParsedOperation.class);
+            when(parsed.getPath()).thenReturn("");
+            when(parsed.getMethod()).thenReturn("POST");
+            when(parsed.getName()).thenAnswer(invocation -> {
+                nameReads.incrementAndGet();
+                return opName;
+            });
+            when(parsed.getSpecification()).thenReturn(spec);
+            parsedOps.add(parsed);
+            model.addProvidedOperation(Operation.builder()
+                    .id("id-" + index).name(opName).path("").method("POST").specification(spec).build());
+        }
+        OperationSchemaExtractor indexed = new OperationSchemaExtractor(List.of(
+                new FixedWsdlParser(ParsedSystemModelImpl.builder().operations(parsedOps).build())));
+
+        assertThat(indexed.resolveAll(model)).hasSize(operationCount);
+        assertThat(nameReads.get()).isEqualTo(operationCount);
+    }
+
+    @Parser("soap")
+    private record FixedWsdlParser(ParsedSystemModel result) implements SpecificationParser {
+        @Override
+        public ParsedSystemModel parseSpecification(String groupId,
+                Collection<org.qubership.integration.platform.parsers.SpecificationSource> sources, Consumer<String> messageHandler) {
+            return result;
+        }
+    }
+
     static SystemModel model(boolean api, OperationProtocol protocol) {
         SpecificationGroup group = SpecificationGroup.builder()
                 .id("payments").system(IntegrationSystem.builder().protocol(protocol).build()).build();

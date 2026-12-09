@@ -22,6 +22,7 @@ import graphql.language.AstPrinter;
 import graphql.language.Document;
 import graphql.language.FieldDefinition;
 import graphql.language.ObjectTypeDefinition;
+import graphql.language.ObjectTypeExtensionDefinition;
 import graphql.language.SchemaDefinition;
 import graphql.language.SchemaExtensionDefinition;
 import graphql.parser.InvalidSyntaxException;
@@ -98,6 +99,90 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
+    }
+
+    public static String selectUploadRoot(Collection<SpecificationSource> sources) {
+        List<SpecificationSource> candidates = sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .toList();
+        if (candidates.size() < 2) {
+            return candidates.stream().findFirst().or(() -> sources.stream().findFirst())
+                    .map(SpecificationSource::getName)
+                    .orElseThrow(() -> new SpecificationParserException("Missing GraphQL source file"));
+        }
+        graphql.parser.Parser parser = new graphql.parser.Parser();
+        ParserOptions options = ParserOptions.getDefaultSdlParserOptions();
+        List<SpecificationSource> schemaRoots = new ArrayList<>();
+        List<SpecificationSource> queryRoots = new ArrayList<>();
+        List<SpecificationSource> mutationRoots = new ArrayList<>();
+        List<SpecificationSource> subscriptionRoots = new ArrayList<>();
+        for (SpecificationSource candidate : candidates) {
+            Document document;
+            try {
+                ParserEnvironment environment = ParserEnvironment.newParserEnvironment()
+                        .document(candidate.getSource() == null ? "" : candidate.getSource())
+                        .parserOptions(options)
+                        .build();
+                document = parser.parseDocument(environment);
+            } catch (InvalidSyntaxException e) {
+                throw new SpecificationParserException(
+                        "Cannot parse GraphQL source " + candidate.getName() + ": " + e.getMessage(), e);
+            }
+            boolean hasSchema = document.getDefinitions().stream()
+                    .anyMatch(def -> def instanceof SchemaDefinition && !(def instanceof SchemaExtensionDefinition));
+            if (hasSchema) {
+                schemaRoots.add(candidate);
+            }
+            boolean hasQuery = false;
+            boolean hasMutation = false;
+            boolean hasSubscription = false;
+            for (ObjectTypeDefinition typeDef : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
+                if (typeDef instanceof ObjectTypeExtensionDefinition) {
+                    continue;
+                }
+                String typeName = typeDef.getName();
+                if (QUERY_NAME.equalsIgnoreCase(typeName)) {
+                    hasQuery = true;
+                } else if (MUTATION_NAME.equalsIgnoreCase(typeName)) {
+                    hasMutation = true;
+                } else if (SUBSCRIPTION_NAME.equalsIgnoreCase(typeName)) {
+                    hasSubscription = true;
+                }
+            }
+            if (hasQuery) {
+                queryRoots.add(candidate);
+            }
+            if (hasMutation) {
+                mutationRoots.add(candidate);
+            }
+            if (hasSubscription) {
+                subscriptionRoots.add(candidate);
+            }
+        }
+        List<SpecificationSource> roots = !schemaRoots.isEmpty() ? schemaRoots
+                : !queryRoots.isEmpty() ? queryRoots
+                : !mutationRoots.isEmpty() ? mutationRoots
+                : subscriptionRoots;
+        if (roots.size() > 1) {
+            String filesList = roots.stream()
+                    .map(SpecificationSource::getName)
+                    .collect(Collectors.joining(", "));
+            throw new SpecificationParserException(
+                    "The upload contains more than one GraphQL schema root (" + filesList
+                            + "). Upload each schema and its source files separately.");
+        }
+        return roots.size() == 1 ? roots.getFirst().getName() : candidates.getFirst().getName();
+    }
+
+    public static String composeSources(Collection<SpecificationSource> sources) {
+        if (sources == null || sources.isEmpty()) {
+            return "";
+        }
+        SpecificationSource root = selectRoot(sources);
+        return orderedSources(sources, root).stream()
+                .map(SpecificationSource::getSource)
+                .filter(text -> text != null && !text.isBlank())
+                .collect(Collectors.joining("\n\n"));
     }
 
     private static List<SpecificationSource> orderedSources(

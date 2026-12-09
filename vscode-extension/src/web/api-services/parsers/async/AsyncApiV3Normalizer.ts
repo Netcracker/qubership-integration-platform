@@ -243,17 +243,48 @@ export class AsyncApiV3Normalizer {
     return known && isObject(schema.schema) ? schema.schema : {};
   }
 
+  private static extractServerNames(servers?: unknown): string[] | undefined {
+    if (!Array.isArray(servers) || servers.length === 0) {
+      return undefined;
+    }
+    const names: string[] = [];
+    for (const entry of servers) {
+      if (typeof entry === "string" && entry.trim().length > 0) {
+        names.push(entry);
+      } else if (isObject(entry) && typeof entry.$ref === "string") {
+        const ref = entry.$ref;
+        if (ref.startsWith("#/servers/")) {
+          names.push(
+            decodeURIComponent(ref.slice("#/servers/".length))
+              .replace(/~1/g, "/")
+              .replace(/~0/g, "~"),
+          );
+        }
+      }
+    }
+    return names.length > 0 ? names : undefined;
+  }
+
   private static computeChannel(
     channels: Record<string, AsyncApiChannel>,
     path: string,
     v3Channel: AsyncApiV3Channel,
   ): AsyncApiChannel {
+    const serverNames = this.extractServerNames(v3Channel.servers);
     if (!(path in channels)) {
       channels[path] = {
         description: v3Channel.description,
         parameters: v3Channel.parameters,
         bindings: v3Channel.bindings,
+        ...(serverNames ? { servers: serverNames } : {}),
       };
+    } else {
+      const existing = channels[path];
+      if (!serverNames) {
+        delete existing.servers;
+      } else if (existing.servers) {
+        existing.servers = Array.from(new Set([...existing.servers, ...serverNames]));
+      }
     }
     return channels[path];
   }

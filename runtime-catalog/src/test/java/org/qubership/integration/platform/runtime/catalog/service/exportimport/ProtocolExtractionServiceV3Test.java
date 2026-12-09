@@ -251,6 +251,70 @@ class ProtocolExtractionServiceV3Test {
         assertEquals(OperationProtocol.SOAP, service.getOperationProtocol(List.of(wsdl, xsd)));
     }
 
+    @Test
+    void selectsChannelReferencedAmqpServerOverUnusedKafkaServer() {
+        String yaml = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  unusedKafka:
+                    host: kafka:9092
+                    protocol: kafka
+                  ordersBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                    servers:
+                      - $ref: '#/servers/ordersBroker'
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+        MockMultipartFile file = new MockMultipartFile("spec", "orders.yaml", null,
+                yaml.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.AMQP, service.getOperationProtocol(List.of(file)));
+    }
+
+    @Test
+    void rejectsAsyncApiWithConflictingEligibleServerTransports() {
+        String yaml = """
+                asyncapi: 3.0.0
+                info:
+                  title: Mixed
+                  version: 1.0.0
+                servers:
+                  kafkaBroker:
+                    host: kafka:9092
+                    protocol: kafka
+                  amqpBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+        MockMultipartFile file = new MockMultipartFile("spec", "mixed.yaml", null,
+                yaml.getBytes(StandardCharsets.UTF_8));
+
+        SpecificationImportException error = assertThrows(
+                SpecificationImportException.class,
+                () -> service.getOperationProtocol(List.of(file)));
+        assertTrue(error.getMessage().contains("kafka"));
+        assertTrue(error.getMessage().contains("amqp"));
+    }
+
     private byte[] readResourceBytes(String path) throws IOException {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream(path)) {
             assertNotNull(is, "Resource not found: " + path);

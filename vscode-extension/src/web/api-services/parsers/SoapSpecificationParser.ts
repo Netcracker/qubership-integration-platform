@@ -10,6 +10,7 @@ interface SoapParseOptions {
   fileName?: string;
   additionalDocuments?: WsdlResource[];
   requireImports?: boolean;
+  strictRelativePaths?: boolean;
 }
 
 export class SoapSpecificationParser {
@@ -20,7 +21,7 @@ export class SoapSpecificationParser {
     const originalByNormalized = new Map(
       documents.map((doc) => [this.normalizePath(doc.uri), doc.uri]),
     );
-    const imported = this.importedWsdlPaths(documents);
+    const imported = this.importedWsdlPaths(documents, true);
     const classifiedWsdl = wsdlUris
       ? new Set(Array.from(wsdlUris, (uri) => this.normalizePath(uri)))
       : undefined;
@@ -56,8 +57,11 @@ export class SoapSpecificationParser {
     return documents[0].uri;
   }
 
-  static importedWsdlPaths(documents: WsdlResource[]): Set<string> {
-    const resolve = this.documentResolver(documents);
+  static importedWsdlPaths(
+    documents: WsdlResource[],
+    strictRelativePaths = false,
+  ): Set<string> {
+    const resolve = this.documentResolver(documents, strictRelativePaths);
     const imports = new Map<string, string[]>();
     const referenced = new Set<string>();
     const registry = new WsdlDocumentRegistry(documents);
@@ -100,13 +104,19 @@ export class SoapSpecificationParser {
     options?: SoapParseOptions,
   ): Promise<WsdlParseResult> {
     const mainUri = this.normalizePath(options?.fileName ?? "main.wsdl");
-    const resolve = this.documentResolver(options?.additionalDocuments ?? []);
+    const resolve = this.documentResolver(
+      options?.additionalDocuments ?? [],
+      options?.strictRelativePaths ?? false,
+    );
     const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri), options?.requireImports);
     const resources = await loader.load(mainUri, content);
     return wsdlParser.parse(resources, mainUri);
   }
 
-  private static documentResolver(documents: WsdlResource[]) {
+  private static documentResolver(
+    documents: WsdlResource[],
+    strictRelativePaths = false,
+  ) {
     const documentsMap = new Map<string, WsdlResource>();
     const documentsByName = new Map<string, WsdlResource>();
     documents.forEach((document) => {
@@ -116,6 +126,10 @@ export class SoapSpecificationParser {
       documentsByName.set(normalizedUri.split("/").pop()!, resource);
     });
     return (importUri: string, baseUri: string): WsdlResource | null => {
+      if (strictRelativePaths) {
+        const relative = this.resolveRelativePath(baseUri, importUri);
+        return relative ? documentsMap.get(relative) ?? null : null;
+      }
       const normalized = this.normalizePath(importUri);
       const relative = this.normalizePath(`${this.getDirectory(baseUri)}/${importUri}`);
       return documentsMap.get(relative) ?? documentsMap.get(normalized) ??
@@ -184,6 +198,25 @@ export class SoapSpecificationParser {
         return segments;
       }, [])
       .join("/");
+  }
+
+  private static resolveRelativePath(baseUri: string, importUri: string): string | null {
+    const baseDirectory = this.getDirectory(baseUri);
+    const segments = baseDirectory ? baseDirectory.split("/") : [];
+    for (const segment of importUri.replace(/\\/g, "/").split("/")) {
+      if (!segment || segment === ".") {
+        continue;
+      }
+      if (segment === "..") {
+        if (segments.length === 0) {
+          return null;
+        }
+        segments.pop();
+      } else {
+        segments.push(segment);
+      }
+    }
+    return segments.join("/");
   }
 
   private static getDirectory(uri: string): string {

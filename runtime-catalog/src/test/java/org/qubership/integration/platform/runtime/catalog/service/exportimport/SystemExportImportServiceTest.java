@@ -521,14 +521,14 @@ class SystemExportImportServiceTest {
         importedGroup.addSystemModel(newModel);
 
         byte[] jar = new byte[]{1, 2, 3};
-        when(systemModelService.compileGrpcLibrary(newModel.getSpecificationSources())).thenReturn(jar);
+        when(systemModelService.compileGrpcLibrary(newModel.getId(), newModel.getSpecificationSources())).thenReturn(jar);
         File file = stubSystemImport(imported, current);
 
         ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
 
         assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
         InOrder order = inOrder(systemModelService, specificationGroupService);
-        order.verify(systemModelService).compileGrpcLibrary(newModel.getSpecificationSources());
+        order.verify(systemModelService).compileGrpcLibrary(newModel.getId(), newModel.getSpecificationSources());
         order.verify(specificationGroupService).lockForImport(List.of("billing"));
         order.verify(systemModelService).attachCompiledLibrary(newModel, jar);
         verify(systemModelService, never()).patchModelWithCompiledLibrary(newModel);
@@ -586,7 +586,7 @@ class SystemExportImportServiceTest {
         ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
 
         assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
-        verify(systemModelService, never()).compileGrpcLibrary(any());
+        verify(systemModelService, never()).compileGrpcLibrary(any(), any());
     }
 
     @Test
@@ -617,7 +617,7 @@ class SystemExportImportServiceTest {
 
         java.util.concurrent.CountDownLatch compileStarted = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch releaseCompile = new java.util.concurrent.CountDownLatch(1);
-        when(systemModelService.compileGrpcLibrary(any())).thenAnswer(invocation -> {
+        when(systemModelService.compileGrpcLibrary(eq("grpc-v2"), any())).thenAnswer(invocation -> {
             compileStarted.countDown();
             releaseCompile.await(5, java.util.concurrent.TimeUnit.SECONDS);
             return new byte[]{1, 2, 3};
@@ -635,8 +635,38 @@ class SystemExportImportServiceTest {
         releaseCompile.countDown();
         ImportSystemResult grpcResult = grpcImport.get(5, java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(ImportSystemStatus.UPDATED, grpcResult.getStatus());
-        verify(systemModelService, org.mockito.Mockito.times(1)).compileGrpcLibrary(any());
+        verify(systemModelService, org.mockito.Mockito.times(1)).compileGrpcLibrary(eq("grpc-v2"), any());
         verify(systemModelService).attachCompiledLibrary(eq(newModel), any());
+    }
+
+    @Test
+    void grpcCompilationFailureDiagnosticsIdentifyServiceAndEachApiVersion() throws IOException {
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.EXTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup group = SpecificationGroup.builder().id("orders").name("Orders").build();
+        SystemModel v1 = SystemModel.builder().id("orders-v1").name("1.0").version("1.0").api(true).build();
+        SystemModel v2 = SystemModel.builder().id("orders-v2").name("2.0").version("2.0").api(true).build();
+        group.addSystemModel(v1);
+        group.addSystemModel(v2);
+        imported.addSpecificationGroup(group);
+
+        when(systemModelService.compileGrpcLibrary(eq("orders-v1"), any()))
+                .thenThrow(new RuntimeException("Failed to generate source code."));
+        when(systemModelService.compileGrpcLibrary(eq("orders-v2"), any()))
+                .thenThrow(new RuntimeException("Failed to generate source code."));
+        File file = stubSystemImport(imported, null);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertAll(
+                () -> assertEquals(ImportSystemStatus.ERROR, result.getStatus()),
+                () -> assertThat(result.getMessage(), containsString(
+                        "Cannot compile the gRPC library for service " + SYSTEM_ID + ", API version orders-v1. "
+                                + "Check the Protobuf compiler output for the failing source, then retry the import.")),
+                () -> assertThat(result.getMessage(), containsString(
+                        "Cannot compile the gRPC library for service " + SYSTEM_ID + ", API version orders-v2. "
+                                + "Check the Protobuf compiler output for the failing source, then retry the import."))
+        );
     }
 
     private void executeTransaction() {

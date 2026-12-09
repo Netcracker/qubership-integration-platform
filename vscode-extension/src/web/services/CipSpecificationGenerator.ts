@@ -523,7 +523,9 @@ export class CipSpecificationGenerator {
       return { $ref: ref };
     }
 
-    const pointer = `#/definitions/${schemaName.replace(/~/g, "~0").replace(/\//g, "~1")}`;
+    const pointer = `#/definitions/${encodeURIComponent(
+      schemaName.replace(/~/g, "~0").replace(/\//g, "~1"),
+    )}`;
     if (!Object.prototype.hasOwnProperty.call(definitions, schemaName)) {
       if (visited.has(ref)) {
         return { $ref: pointer };
@@ -562,14 +564,16 @@ export class CipSpecificationGenerator {
       return undefined;
     }
 
-    const path = ref.substring(2).split("/");
+    const path = decodeURIComponent(ref.substring(2))
+      .split("/")
+      .map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
     let start = 0;
     if (path[0] === "components" && path[1] === "schemas") {
       start = 2;
     } else if (path[0] === "definitions") {
       start = 1;
     }
-    return path.length > start ? path.slice(start).join("~1") : undefined;
+    return path.length > start ? path.slice(start).join("/") : undefined;
   }
 
   private static resolveReferencedObject(value: any, openApiSpec: any): any {

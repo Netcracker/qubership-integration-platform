@@ -95,7 +95,8 @@ export class ProtoSpecificationParser {
     let primary: { path: string; owner: ProtoFilePackage } | undefined;
 
     for (const [filename, text] of documents) {
-      const { parsed, owner } = this.parseFile(text, root);
+      const fileRoot = new protobuf.Root();
+      const { parsed, owner } = this.parseFile(text, fileRoot);
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
       const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
       for (const imported of imports) {
@@ -110,12 +111,12 @@ export class ProtoSpecificationParser {
           throw new Error(`Missing Protobuf source "${imported}" imported by "${filename}"`);
         }
       }
-      for (const service of this.collectServices(root)) {
-        if (!serviceOwners.has(service)) {
-          serviceOwners.set(service, owner);
-          if (service.methodsArray.length > 0 && (!primary || filename < primary.path)) {
-            primary = { path: filename, owner };
-          }
+      const fileServices = this.collectServices(fileRoot);
+      this.mergeNamespace(root, fileRoot);
+      for (const service of fileServices) {
+        serviceOwners.set(service, owner);
+        if (service.methodsArray.length > 0 && (!primary || filename < primary.path)) {
+          primary = { path: filename, owner };
         }
       }
     }
@@ -217,6 +218,34 @@ export class ProtoSpecificationParser {
         },
       };
     });
+  }
+
+  private static mergeNamespace(
+    target: protobuf.NamespaceBase,
+    source: protobuf.NamespaceBase,
+  ): void {
+    if (!source.nested) {
+      return;
+    }
+    for (const child of Object.values(source.nested)) {
+      const existing = target.get(child.name);
+      if (
+        existing instanceof protobuf.Namespace &&
+        !(existing instanceof protobuf.Type) &&
+        !(existing instanceof protobuf.Service) &&
+        child instanceof protobuf.Namespace &&
+        !(child instanceof protobuf.Type) &&
+        !(child instanceof protobuf.Service)
+      ) {
+        if (child.options) {
+          existing.setOptions(child.options, true);
+        }
+        this.mergeNamespace(existing, child);
+      } else {
+        child.parent = null;
+        target.add(child);
+      }
+    }
   }
 
   private static collectServices(root: protobuf.Root): protobuf.Service[] {

@@ -75,14 +75,109 @@ describe("SpecificationTypeDetector", () => {
         }),
       ).toBe("kafka");
     });
-    it("reads servers.main before other servers", () => {
+    it("selects the protocol from the server referenced by active AsyncAPI 3.0 channels", () => {
+      const makeV3 = (
+        servers: Record<string, { protocol: string }>,
+        amqpServerKey: string,
+      ) => ({
+        asyncapi: "3.0.0",
+        servers,
+        channels: {
+          orders: {
+            address: "orders.queue",
+            servers: [{ $ref: `#/servers/${amqpServerKey}` }],
+          },
+        },
+        operations: {
+          sendOrder: {
+            action: "send",
+            channel: { $ref: "#/channels/orders" },
+          },
+        },
+      });
+
+      expect(
+        SpecificationTypeDetector.extractAsyncProtocolName(
+          makeV3({ unusedKafka: { protocol: "kafka" }, main: { protocol: "amqp" } }, "main"),
+        ),
+      ).toBe("amqp");
+      expect(
+        SpecificationTypeDetector.extractAsyncProtocolName(
+          makeV3({ main: { protocol: "amqp" }, unusedKafka: { protocol: "kafka" } }, "main"),
+        ),
+      ).toBe("amqp");
+      expect(
+        SpecificationTypeDetector.extractAsyncProtocolName(
+          makeV3({ unusedKafka: { protocol: "kafka" }, broker: { protocol: "amqp" } }, "broker"),
+        ),
+      ).toBe("amqp");
+      expect(
+        SpecificationTypeDetector.extractAsyncProtocolName(
+          makeV3({ broker: { protocol: "amqp" }, unusedKafka: { protocol: "kafka" } }, "broker"),
+        ),
+      ).toBe("amqp");
+    });
+
+    it("selects the protocol from the server referenced by active AsyncAPI 2.x channels", () => {
       expect(
         SpecificationTypeDetector.extractAsyncProtocolName({
-          servers: { main: { protocol: "amqp" }, other: { protocol: "kafka" } },
+          asyncapi: "2.6.0",
+          servers: {
+            unusedKafka: { protocol: "kafka" },
+            broker: { protocol: "amqp" },
+          },
+          channels: {
+            "orders.queue": {
+              servers: ["broker"],
+              publish: { operationId: "sendOrder" },
+            },
+          },
         }),
       ).toBe("amqp");
     });
-    it("falls back to the first server", () => {
+
+    it("rejects conflicting canonical transports across eligible channel servers", () => {
+      expect(() =>
+        SpecificationTypeDetector.extractAsyncProtocolName({
+          asyncapi: "3.0.0",
+          servers: {
+            kafkaServer: { protocol: "kafka" },
+            amqpServer: { protocol: "amqp" },
+          },
+          channels: {
+            orders: {
+              address: "orders",
+            },
+          },
+          operations: {
+            sendOrder: {
+              action: "send",
+              channel: { $ref: "#/channels/orders" },
+            },
+          },
+        }),
+      ).toThrow(/conflicting server protocols/i);
+
+      expect(() =>
+        SpecificationTypeDetector.extractAsyncProtocolName({
+          asyncapi: "3.0.0",
+          servers: {
+            kafkaServer: { protocol: "kafka" },
+            amqpServer: { protocol: "amqp" },
+          },
+          channels: {
+            kafkaCh: { servers: [{ $ref: "#/servers/kafkaServer" }] },
+            amqpCh: { servers: [{ $ref: "#/servers/amqpServer" }] },
+          },
+          operations: {
+            sendKafka: { action: "send", channel: { $ref: "#/channels/kafkaCh" } },
+            sendAmqp: { action: "send", channel: { $ref: "#/channels/amqpCh" } },
+          },
+        }),
+      ).toThrow(/conflicting server protocols/i);
+    });
+
+    it("falls back to the first declared server when no channels constrain servers", () => {
       expect(
         SpecificationTypeDetector.extractAsyncProtocolName({
           servers: { only: { protocol: "kafka" } },

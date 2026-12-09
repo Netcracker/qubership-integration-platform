@@ -19,6 +19,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.Transactio
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.ConfigParameter;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
@@ -31,6 +32,7 @@ import org.qubership.integration.platform.runtime.catalog.service.parsers.Operat
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -322,8 +324,76 @@ class SpecificationImportServiceTest {
 
         assertThatThrownBy(() -> uploads.importSpecificationGroup("system-1", "billing", null, files))
                 .isInstanceOf(SpecificationImportException.class)
-                .hasMessage("The upload contains more than one GraphQL definition (first.graphql, second.graphql). "
-                        + "Upload one definition and its dependencies at a time.");
+                .hasMessage("The upload contains more than one GraphQL schema root (first.graphql, second.graphql). "
+                        + "Upload each schema and its source files separately.");
+    }
+
+    @Test
+    void acceptsSplitGraphqlUploadWithSingleRootAndCompanionExtensions() {
+        IntegrationSystem system = IntegrationSystem.builder().id("system-1")
+                .integrationSystemType(IntegrationSystemType.EXTERNAL).build();
+        when(systemBaseService.getByIdOrNull("system-1")).thenReturn(system);
+        when(entityManager.getReference(IntegrationSystem.class, "system-1")).thenReturn(system);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<SpecificationSource>> sourcesCaptor = ArgumentCaptor.forClass(Collection.class);
+        when(operationParserService.parse(eq("graphqlschema"), eq("system-1-billing"), sourcesCaptor.capture(),
+                eq(OperationProtocol.GRAPHQL), anySet(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new SystemModel()));
+        ObjectMapper mapper = new ObjectMapper();
+        ProtocolExtractionService protocolExtractor = new ProtocolExtractionService(mapper, null);
+        SpecificationGroupService groups = groupsWith(protocolExtractor);
+        SpecificationImportService uploads = new SpecificationImportService(operationParserService,
+                specificationGroupRepository, configParameterService, protocolExtractor, mapper,
+                systemBaseService, systemModelService, groups, transactionHandler, null);
+        MultipartFile[] files = new MultipartFile[]{
+                new MockMultipartFile("files", "payments.graphql", "text/plain",
+                        "type Payment { id: ID! }\nextend type Query { refunds: [Payment!]! }".getBytes()),
+                new MockMultipartFile("files", "root.graphql", "text/plain",
+                        "type Query { payment: Payment }".getBytes())
+        };
+
+        var result = uploads.importSpecificationGroup("system-1", "billing", null, files);
+
+        assertThat(result.groupId()).isEqualTo("system-1-billing");
+        assertThat(sourcesCaptor.getValue())
+                .extracting(SpecificationSource::getName, SpecificationSource::isMainSource)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("root.graphql", true),
+                        org.assertj.core.groups.Tuple.tuple("payments.graphql", false));
+    }
+
+    @Test
+    void acceptsSplitGraphqlUploadWithScalarRootAndGraphqlsExtension() {
+        IntegrationSystem system = IntegrationSystem.builder().id("system-1")
+                .integrationSystemType(IntegrationSystemType.EXTERNAL).build();
+        when(systemBaseService.getByIdOrNull("system-1")).thenReturn(system);
+        when(entityManager.getReference(IntegrationSystem.class, "system-1")).thenReturn(system);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Collection<SpecificationSource>> sourcesCaptor = ArgumentCaptor.forClass(Collection.class);
+        when(operationParserService.parse(eq("graphqlschema"), eq("system-1-billing"), sourcesCaptor.capture(),
+                eq(OperationProtocol.GRAPHQL), anySet(), any()))
+                .thenReturn(CompletableFuture.completedFuture(new SystemModel()));
+        ObjectMapper mapper = new ObjectMapper();
+        ProtocolExtractionService protocolExtractor = new ProtocolExtractionService(mapper, null);
+        SpecificationGroupService groups = groupsWith(protocolExtractor);
+        SpecificationImportService uploads = new SpecificationImportService(operationParserService,
+                specificationGroupRepository, configParameterService, protocolExtractor, mapper,
+                systemBaseService, systemModelService, groups, transactionHandler, null);
+        MultipartFile[] files = new MultipartFile[]{
+                new MockMultipartFile("files", "root.graphql", "text/plain",
+                        "type Query { ping: String }".getBytes()),
+                new MockMultipartFile("files", "extra.graphqls", "text/plain",
+                        "extend type Query { pong: String }".getBytes())
+        };
+
+        var result = uploads.importSpecificationGroup("system-1", "billing", null, files);
+
+        assertThat(result.groupId()).isEqualTo("system-1-billing");
+        assertThat(sourcesCaptor.getValue())
+                .extracting(SpecificationSource::getName, SpecificationSource::isMainSource)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple("root.graphql", true),
+                        org.assertj.core.groups.Tuple.tuple("extra.graphqls", false));
     }
 
     @Test

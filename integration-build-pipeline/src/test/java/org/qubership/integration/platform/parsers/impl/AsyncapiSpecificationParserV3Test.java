@@ -158,6 +158,92 @@ class AsyncapiSpecificationParserV3Test {
         assertTrue(model.getEnvironments().isEmpty());
     }
 
+    @Test
+    void resolveProtocolFollowsChannelReferencedServerRegardlessOfServerOrderOrAlias() throws IOException {
+        YAMLMapper yamlMapper = new YAMLMapper();
+        String kafkaBeforeAmqp = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  unusedKafka:
+                    host: kafka:9092
+                    protocol: kafka
+                  ordersBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                    servers:
+                      - $ref: '#/servers/ordersBroker'
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+        String amqpBeforeKafka = """
+                asyncapi: 3.0.0
+                info:
+                  title: Orders
+                  version: 1.0.0
+                servers:
+                  ordersBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                  unusedKafka:
+                    host: kafka:9092
+                    protocol: kafka
+                channels:
+                  orders:
+                    address: orders.queue
+                    servers:
+                      - $ref: '#/servers/ordersBroker'
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(kafkaBeforeAmqp)));
+        assertEquals("amqp", AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(amqpBeforeKafka)));
+    }
+
+    @Test
+    void resolveProtocolRejectsConflictingTransportsAcrossEligibleServers() throws IOException {
+        YAMLMapper yamlMapper = new YAMLMapper();
+        String mixed = """
+                asyncapi: 3.0.0
+                info:
+                  title: Mixed
+                  version: 1.0.0
+                servers:
+                  kafkaBroker:
+                    host: kafka:9092
+                    protocol: kafka
+                  amqpBroker:
+                    host: rabbitmq:5672
+                    protocol: amqp
+                channels:
+                  orders:
+                    address: orders.queue
+                operations:
+                  sendOrder:
+                    action: send
+                    channel:
+                      $ref: '#/channels/orders'
+                """;
+
+        SpecificationParserException error = assertThrows(
+                SpecificationParserException.class,
+                () -> AsyncapiSpecificationParser.resolveProtocol(yamlMapper.readTree(mixed)));
+        assertTrue(error.getMessage().contains("kafka"));
+        assertTrue(error.getMessage().contains("amqp"));
+    }
+
     private AsyncapiSpecification specWithServers(Map<String, Server> servers) {
         Info info = new Info();
         info.setVersion("1.0.0");

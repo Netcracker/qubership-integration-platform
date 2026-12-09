@@ -1,3 +1,5 @@
+import Ajv from "ajv";
+import { buildSchema } from "graphql";
 import JSZip = require("jszip");
 import { parse } from "yaml";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
@@ -378,5 +380,179 @@ service Payments {
       "payments.proto",
       "shared/common.proto",
     ]);
+  });
+
+  it("rejects a WSDL ZIP when a referenced XSD is in the wrong directory and succeeds at the exact path", async () => {
+    const wsdl = `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:tns="urn:orders"
+  targetNamespace="urn:orders">
+  <wsdl:types>
+    <xsd:schema targetNamespace="urn:orders">
+      <xsd:include schemaLocation="types/order.xsd"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="GetOrderReq"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:message name="GetOrderRes"><wsdl:part name="body" element="tns:Order"/></wsdl:message>
+  <wsdl:portType name="OrderPort">
+    <wsdl:operation name="GetOrder">
+      <wsdl:input message="tns:GetOrderReq"/>
+      <wsdl:output message="tns:GetOrderRes"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="OrderBinding" type="tns:OrderPort">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetOrder">
+      <soap:operation soapAction="urn:orders/GetOrder"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="OrderService">
+    <wsdl:port name="OrderPort" binding="tns:OrderBinding">
+      <soap:address location="https://orders.example.com/soap"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>`;
+    const orderXsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:orders" xmlns:tns="urn:orders">
+  <xsd:include schemaLocation="common/money.xsd"/>
+  <xsd:element name="Order" type="tns:Money"/>
+</xsd:schema>`;
+    const moneyXsd = `<?xml version="1.0" encoding="UTF-8"?>
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:orders">
+  <xsd:simpleType name="Money"><xsd:restriction base="xsd:decimal"/></xsd:simpleType>
+</xsd:schema>`;
+
+    const wrongDirect = await importZip({
+      "orders.wsdl": wsdl,
+      "examples/order.xsd": orderXsd,
+      "types/common/money.xsd": moneyXsd,
+    }, "wrong-direct.zip");
+    expect(wrongDirect.result.errorMessage).toContain("types/order.xsd");
+    expect(workspaceTree()).toEqual(wrongDirect.before);
+
+    const wrongTransitive = await importZip({
+      "orders.wsdl": wsdl,
+      "types/order.xsd": orderXsd,
+      "other/money.xsd": moneyXsd,
+    }, "wrong-transitive.zip");
+    expect(wrongTransitive.result.errorMessage).toContain("common/money.xsd");
+    expect(workspaceTree()).toEqual(wrongTransitive.before);
+
+    const exact = await importZip({
+      "orders.wsdl": wsdl,
+      "types/order.xsd": orderXsd,
+      "types/common/money.xsd": moneyXsd,
+    }, "exact-paths.zip");
+    expect(exact.result.errorMessage).toBeUndefined();
+  });
+
+  it("composes multi-file GraphQL sources in getSpecificationModelSource for the mapper", async () => {
+    const { result, service } = await importZip({
+      "schema.graphql": "type Query { order: Order }",
+      "orders.graphql": "type Order { id: ID! }\nextend type Query { status: String }",
+    }, "orders-gql.zip");
+    expect(result.errorMessage).toBeUndefined();
+
+    const versions = await getApiResponse({
+      type: "getSpecificationModel",
+      payload: { serviceId: systemId, groupId: result.specificationGroupId },
+    } as any, service, {} as ExtensionContext);
+    expect(versions).toHaveLength(1);
+
+    const source = await getApiResponse({
+      type: "getSpecificationModelSource",
+      payload: versions[0].id,
+    } as any, service, {} as ExtensionContext);
+
+    const schema = buildSchema(source);
+    expect(schema.getQueryType()?.getFields().order.type.toString()).toBe("Order");
+    expect(schema.getQueryType()?.getFields().status.type.toString()).toBe("String");
+  });
+
+  it.each([
+    ["yield%", "properties.yaml#/properties/yield%25"],
+    ["rate%20%", "properties.yaml#/properties/rate%2520%25"],
+  ])("imports and validates OpenAPI companion property %s containing percent signs", async (fieldName, ref) => {
+    const rootYaml = `openapi: 3.1.0
+info:
+  title: Inventory
+  version: "1.0.0"
+paths:
+  /stock:
+    get:
+      operationId: findStock
+      responses:
+        "200":
+          description: Stock
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    $ref: "${ref}"
+`;
+    const companionYaml = `type: object
+properties:
+  "${fieldName}":
+    type: integer
+    minimum: 1
+`;
+    const { result, service } = await importZip({
+      "inventory.yaml": rootYaml,
+      "properties.yaml": companionYaml,
+    }, "percent-openapi.zip");
+    expect(result.errorMessage).toBeUndefined();
+
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    const info = await getOperationInfo(service, model.content.operations[0].id);
+    const responseSchema = (info.responseSchemas["200"] as Record<string, any>)["application/json"];
+
+    const ajv = new Ajv({ strict: false });
+    const validate = ajv.compile(responseSchema);
+    expect(validate({ result: 2 })).toBe(true);
+    expect(validate({ result: 0 })).toBe(false);
+    expect(validate({ result: "2" })).toBe(false);
+  });
+
+  it.each([
+    ["damaged root", "MARKER_A"],
+    ["damaged companion", "COMPANION_A"],
+  ])("rejects a ZIP archive with a bad CRC32 checksum (%s) before saving", async (_label, marker) => {
+    const zip = new JSZip();
+    zip.file("schema.graphql", "# MARKER_A\ntype Query { order: Order }");
+    zip.file("orders.graphql", "# COMPANION_A\ntype Order { id: ID! }");
+    const raw = new Uint8Array(await zip.generateAsync({ type: "uint8array", compression: "STORE" }));
+    const needle = new TextEncoder().encode(marker);
+    let offset = -1;
+    for (let i = 0; i <= raw.length - needle.length; i++) {
+      if (needle.every((byte, idx) => raw[i + idx] === byte)) {
+        offset = i;
+        break;
+      }
+    }
+    expect(offset).toBeGreaterThan(-1);
+    raw[offset + needle.length - 1] = "B".charCodeAt(0);
+
+    const service = seedServiceDocument({ id: systemId });
+    const before = workspaceTree();
+    const files = [{
+      name: "corrupted.zip",
+      type: "application/zip",
+      lastModified: 0,
+      size: raw.byteLength,
+      content: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength),
+    }];
+    const result = await postImportGroup(service, { systemId, name: "orders", files });
+    expect(result.errorMessage).toBe(
+      'ZIP archive "corrupted.zip" is incomplete or damaged. Download it again or create a new ZIP and retry.',
+    );
+    expect(workspaceTree()).toEqual(before);
   });
 });

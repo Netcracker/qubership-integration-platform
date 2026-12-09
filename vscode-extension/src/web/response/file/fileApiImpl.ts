@@ -316,13 +316,14 @@ export class VSCodeFileApi implements FileApi {
   async findFiles(
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
+    skipUnreadable = false,
   ): Promise<Uri[]> {
     const result: Uri[] = [];
     const folderUri = this.getRootDirectory();
 
     await this.collectFiles(
       folderUri,
-      { extension: extension, predicate: filterPredicate, findFirst: false },
+      { extension: extension, predicate: filterPredicate, findFirst: false, skipUnreadable },
       result,
     );
 
@@ -334,7 +335,16 @@ export class VSCodeFileApi implements FileApi {
     fileFilter: FileFilter,
     result: Uri[],
   ): Promise<void> {
-    const entries = await readDirectory(folderUri);
+    let entries: [string, vscode.FileType][];
+    try {
+      entries = await readDirectory(folderUri);
+    } catch (error) {
+      if (fileFilter.skipUnreadable) {
+        console.warn(`Skipping unreadable directory ${folderUri.path}:`, error);
+        return;
+      }
+      throw error;
+    }
 
     for (const [name, type] of entries) {
       if (

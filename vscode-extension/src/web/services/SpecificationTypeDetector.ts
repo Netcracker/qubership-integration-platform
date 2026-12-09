@@ -174,30 +174,161 @@ export class SpecificationTypeDetector {
   }
 
   /**
-   * Async protocol name from `info.x-protocol`, then `servers.main.protocol`,
-   * then the first server's protocol.
+   * Async protocol name from `info.x-protocol`, or from the servers eligible for
+   * the document's active channels and operations.
    */
   static extractAsyncProtocolName(content: any): string | undefined {
     const infoProtocol = content?.info?.["x-protocol"];
-    if (typeof infoProtocol === "string") {
+    if (typeof infoProtocol === "string" && infoProtocol.trim().length > 0) {
       return infoProtocol;
     }
 
     const servers = content?.servers;
-    if (servers && typeof servers === "object") {
-      const mainProtocol = servers.main?.protocol;
-      if (typeof mainProtocol === "string") {
-        return mainProtocol;
+    if (!servers || typeof servers !== "object") {
+      return undefined;
+    }
+
+    const serverProtocols = new Map<string, string>();
+    for (const [key, server] of Object.entries(servers)) {
+      const protocol = (server as any)?.protocol;
+      if (typeof protocol === "string" && protocol.trim().length > 0) {
+        serverProtocols.set(key, protocol);
       }
-      for (const server of Object.values(servers)) {
-        const protocol = (server as any)?.protocol;
-        if (typeof protocol === "string") {
-          return protocol;
+    }
+    if (serverProtocols.size === 0) {
+      return undefined;
+    }
+
+    const eligibleKeys = this.collectEligibleAsyncServerKeys(content, serverProtocols);
+    if (eligibleKeys.size === 0) {
+      return serverProtocols.values().next().value;
+    }
+
+    const canonicalToRaw = new Map<string, string>();
+    for (const key of eligibleKeys) {
+      const raw = serverProtocols.get(key)!;
+      const normalized = raw.trim().toLowerCase();
+      const canonical = this.ASYNC_PROTOCOL_MAP[normalized] ?? normalized;
+      if (!canonicalToRaw.has(canonical)) {
+        canonicalToRaw.set(canonical, raw);
+      }
+    }
+    if (canonicalToRaw.size === 1) {
+      return canonicalToRaw.values().next().value;
+    }
+    throw new Error(
+      `AsyncAPI specification uses conflicting server protocols (${Array.from(canonicalToRaw.values()).join(", ")}). Use one transport protocol across operations or set info.x-protocol.`,
+    );
+  }
+
+  /**
+   * Returns the declared server keys referenced by active channels and operations,
+   * or an empty set when no channels constrain server selection.
+   */
+  static extractEligibleAsyncServerKeys(content: any): string[] {
+    const servers = content?.servers;
+    if (!servers || typeof servers !== "object") {
+      return [];
+    }
+    const declared = new Map<string, string>();
+    for (const [key, server] of Object.entries(servers)) {
+      const protocol = (server as any)?.protocol;
+      if (typeof protocol === "string" && protocol.trim().length > 0) {
+        declared.set(key, protocol);
+      }
+    }
+    return Array.from(this.collectEligibleAsyncServerKeys(content, declared));
+  }
+
+  private static collectEligibleAsyncServerKeys(
+    content: any,
+    serverProtocols: Map<string, string>,
+  ): Set<string> {
+    const activeChannels = this.collectActiveAsyncChannels(content);
+    const eligible = new Set<string>();
+    if (activeChannels.length === 0) {
+      return eligible;
+    }
+    for (const channel of activeChannels) {
+      if (Array.isArray(channel.servers) && channel.servers.length > 0) {
+        for (const entry of channel.servers) {
+          const key = this.extractAsyncServerKey(entry);
+          if (key && serverProtocols.has(key)) {
+            eligible.add(key);
+          }
+        }
+      } else {
+        for (const key of serverProtocols.keys()) {
+          eligible.add(key);
         }
       }
     }
+    return eligible;
+  }
 
+  private static collectActiveAsyncChannels(content: any): any[] {
+    const channelsObj = content?.channels;
+    if (!channelsObj || typeof channelsObj !== "object") {
+      return [];
+    }
+    const operationsObj = content?.operations;
+    if (operationsObj && typeof operationsObj === "object" && Object.keys(operationsObj).length > 0) {
+      const referenced: any[] = [];
+      for (const operation of Object.values(operationsObj)) {
+        const op = operation as any;
+        const channelKey = this.extractAsyncChannelKey(op?.channel?.$ref);
+        if (channelKey && Object.prototype.hasOwnProperty.call(channelsObj, channelKey)) {
+          const channel = channelsObj[channelKey];
+          if (channel && typeof channel === "object") {
+            referenced.push(channel);
+          }
+        }
+        const replyKey = this.extractAsyncChannelKey(op?.reply?.channel?.$ref);
+        if (replyKey && Object.prototype.hasOwnProperty.call(channelsObj, replyKey)) {
+          const replyChannel = channelsObj[replyKey];
+          if (replyChannel && typeof replyChannel === "object") {
+            referenced.push(replyChannel);
+          }
+        }
+      }
+      if (referenced.length > 0) {
+        return referenced;
+      }
+    }
+    const allChannels = Object.values(channelsObj).filter(
+      (channel) => channel && typeof channel === "object",
+    );
+    const withOperations = allChannels.filter(
+      (channel: any) => channel.publish || channel.subscribe,
+    );
+    return withOperations.length > 0 ? withOperations : allChannels;
+  }
+
+  private static extractAsyncServerKey(entry: unknown): string | undefined {
+    if (typeof entry === "string" && entry.trim().length > 0) {
+      return entry;
+    }
+    if (entry && typeof entry === "object" && typeof (entry as any).$ref === "string") {
+      const ref: string = (entry as any).$ref;
+      if (ref.startsWith("#/servers/")) {
+        return decodeURIComponent(ref.slice("#/servers/".length))
+          .replace(/~1/g, "/")
+          .replace(/~0/g, "~");
+      }
+    }
     return undefined;
+  }
+
+  private static extractAsyncChannelKey(ref: unknown): string | undefined {
+    if (typeof ref !== "string") {
+      return undefined;
+    }
+    if (ref.startsWith("#/channels/")) {
+      return decodeURIComponent(ref.slice("#/channels/".length))
+        .replace(/~1/g, "/")
+        .replace(/~0/g, "~");
+    }
+    return ref;
   }
 
   /** Map a protocol name to a specification type (defaults to ASYNC). */

@@ -22,6 +22,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.AsyncapiSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +33,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.Collection;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -43,10 +44,6 @@ import java.util.stream.Stream;
 public class ProtocolExtractionService {
     private static final String UNABLE_TO_DEFINE_FILE_EXTENSION = "Can't define specification file extension";
     private static final String FILE_LIST_IS_EMPTY_ERROR_MESSAGE = "File list is empty";
-    private static final String INFO = "info";
-    private static final String SERVERS = "servers";
-    private static final String PROTOCOL = "protocol";
-    private static final String XPROTOCOL = "x-protocol";
     private static final String XSD_EXTENSION = "xsd";
     private static final String WSDL_EXTENSION = "wsdl";
     private static final String PROTOBUF_EXTENSION = "proto";
@@ -184,18 +181,12 @@ public class ProtocolExtractionService {
     }
 
     private OperationProtocol getProtocolFromAsyncSpec(JsonNode jsonNode) {
-        if (jsonNode.has(SERVERS)) {
-            List<String> protocols = jsonNode.get(SERVERS).findValuesAsText(PROTOCOL);
-            if (!protocols.isEmpty()) {
-                return OperationProtocol.fromValue(protocols.get(0));
-            }
+        try {
+            String protocol = AsyncapiSpecificationParser.resolveProtocol(jsonNode);
+            return protocol == null ? null : OperationProtocol.fromValue(protocol);
+        } catch (SpecificationParserException e) {
+            throw new SpecificationImportException(e.getMessage(), e);
         }
-
-        if (jsonNode.has(INFO) && jsonNode.get(INFO).has(XPROTOCOL)) {
-            return OperationProtocol.fromValue(jsonNode.get(INFO).get(XPROTOCOL).asText());
-        }
-
-        return null;
     }
 
     public OperationProtocol getProtocol(String specificationType) {

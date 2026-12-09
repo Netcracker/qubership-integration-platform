@@ -19,6 +19,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -224,7 +225,7 @@ public class OperationSchemaExtractor {
             if (matchesHistoricalGraphqlOperation(operation, model, parsed.historicalFields())) {
                 return new Schemas(specification, request, responses);
             }
-            throw sourceFailure(model, operation.getId(), new SpecificationImportException("The source has no matching operation"));
+            throw operationNotMatchedFailure(model, operation.getId());
         }
         if (needsDerivedSpecification(model, specification)) {
             specification = match.getSpecification();
@@ -312,7 +313,10 @@ public class OperationSchemaExtractor {
     }
 
     private record OperationLookup(
-            List<ParsedOperation> operations, Map<OperationKey, List<ParsedOperation>> byKey, Map<String, ParsedOperation> byWireName,
+            List<ParsedOperation> operations,
+            Map<OperationKey, List<ParsedOperation>> byKey,
+            Map<OperationKey, Map<String, List<ParsedOperation>>> byKeyAndName,
+            Map<String, ParsedOperation> byWireName,
             GraphqlSpecificationParser.HistoricalFields historicalFields
     ) {
         OperationLookup(List<ParsedOperation> operations) {
@@ -320,23 +324,32 @@ public class OperationSchemaExtractor {
         }
 
         OperationLookup(List<ParsedOperation> operations, GraphqlSpecificationParser.HistoricalFields historicalFields) {
-            this(operations, operations.stream().collect(Collectors.groupingBy(
-                    operation -> new OperationKey(operation.getPath(), operation.getMethod()))), wireOperations(operations), historicalFields);
-        }
-
-        private static Map<String, ParsedOperation> wireOperations(List<ParsedOperation> operations) {
-            Map<String, ParsedOperation> result = new HashMap<>();
+            this(
+                    operations,
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    new HashMap<>(),
+                    historicalFields);
             for (ParsedOperation operation : operations) {
-                String name = ServiceDocument.protobufOperationName(operation.getSpecification());
-                if (name != null) {
-                    result.putIfAbsent(name, operation);
+                OperationKey key = new OperationKey(operation.getPath(), operation.getMethod());
+                byKey.computeIfAbsent(key, ignored -> new ArrayList<>()).add(operation);
+                byKeyAndName.computeIfAbsent(key, ignored -> new HashMap<>())
+                        .computeIfAbsent(operation.getName(), ignored -> new ArrayList<>())
+                        .add(operation);
+                String wireName = ServiceDocument.protobufOperationName(operation.getSpecification());
+                if (wireName != null) {
+                    byWireName.putIfAbsent(wireName, operation);
                 }
             }
-            return result;
         }
 
         List<ParsedOperation> candidates(String path, String method) {
             return byKey.getOrDefault(new OperationKey(path, method), List.of());
+        }
+
+        List<ParsedOperation> candidates(String path, String method, String name) {
+            return byKeyAndName.getOrDefault(new OperationKey(path, method), Map.of())
+                    .getOrDefault(name, List.of());
         }
     }
 
@@ -350,7 +363,7 @@ public class OperationSchemaExtractor {
             return matchProtobuf(operation, parsed, candidates);
         }
         if (protocol == OperationProtocol.SOAP && hasWsdlBinding(operation.getSpecification())) {
-            return matchSoap(operation, candidates);
+            return matchSoap(operation, parsed.candidates(operation.getPath(), operation.getMethod(), operation.getName()));
         }
         if (candidates.size() == 1) {
             return candidates.getFirst();
@@ -358,8 +371,9 @@ public class OperationSchemaExtractor {
         if (candidates.isEmpty() && protocol == OperationProtocol.GRAPHQL) {
             return matchGraphql(operation, parsed);
         }
-        return candidates.stream().filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
-                .findFirst().orElse(null);
+        List<ParsedOperation> namedCandidates = parsed.candidates(
+                operation.getPath(), operation.getMethod(), operation.getName());
+        return namedCandidates.isEmpty() ? null : namedCandidates.getFirst();
     }
 
     private static boolean hasWsdlBinding(JsonNode specification) {
@@ -369,7 +383,6 @@ public class OperationSchemaExtractor {
     private static ParsedOperation matchSoap(Operation operation, List<ParsedOperation> candidates) {
         JsonNode specification = operation.getSpecification();
         return candidates.stream()
-                .filter(candidate -> Objects.equals(candidate.getName(), operation.getName()))
                 .filter(candidate -> candidate.getSpecification() != null
                         && specification.path(BINDING).equals(candidate.getSpecification().path(BINDING))
                         && (!specification.hasNonNull(BINDING_NAMESPACE)
@@ -407,16 +420,46 @@ public class OperationSchemaExtractor {
     }
 
     private SpecificationImportException sourceFailure(SystemModel model, String operationId, SpecificationImportException cause) {
-        String sourceNames = model.getSpecificationSources().stream()
-                .map(source -> StringUtils.defaultIfBlank(source.getArchiveFilePath(), source.getName()))
-                .collect(Collectors.joining(", "));
-        if (sourceNames.isEmpty()) {
-            sourceNames = "<missing>";
-        }
+        String sourceNames = formatSourceNames(model);
         Throwable detail = cause.getCause() == null ? cause : cause.getCause();
         return new SpecificationImportException(
                 "Cannot read source files [" + sourceNames + "] for operation '" + operationId + "'. "
                         + detail.getMessage(),
                 (Throwable) cause);
+    }
+
+    private OperationNotMatchedException operationNotMatchedFailure(SystemModel model, String operationId) {
+        String sourceNames = formatSourceNames(model);
+        return new OperationNotMatchedException(
+                operationId,
+                sourceNames,
+                "Cannot read source files [" + sourceNames + "] for operation '" + operationId
+                        + "'. The source has no matching operation");
+    }
+
+    private static String formatSourceNames(SystemModel model) {
+        String sourceNames = model.getSpecificationSources().stream()
+                .map(source -> StringUtils.defaultIfBlank(source.getArchiveFilePath(), source.getName()))
+                .collect(Collectors.joining(", "));
+        return sourceNames.isEmpty() ? "<missing>" : sourceNames;
+    }
+
+    public static final class OperationNotMatchedException extends SpecificationImportException {
+        private final String operationId;
+        private final String sourceNames;
+
+        public OperationNotMatchedException(String operationId, String sourceNames, String message) {
+            super(message);
+            this.operationId = operationId;
+            this.sourceNames = sourceNames;
+        }
+
+        public String getOperationId() {
+            return operationId;
+        }
+
+        public String getSourceNames() {
+            return sourceNames;
+        }
     }
 }

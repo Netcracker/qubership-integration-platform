@@ -115,7 +115,8 @@ export const fileApi = {
   findFiles: async (
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
-  ): Promise<Uri[]> => current.findFiles(extension, filterPredicate),
+    skipUnreadable?: boolean,
+  ): Promise<Uri[]> => current.findFiles(extension, filterPredicate, skipUnreadable),
   findAndBuildChainsRecursively: async <T>(
     folderUri: Uri,
     chainBuilder: (chainContent: any) => T | undefined,

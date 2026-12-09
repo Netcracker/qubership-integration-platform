@@ -26,6 +26,7 @@ import org.qubership.integration.platform.io.readers.migrations.system.ServiceFo
 import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileRevert;
 import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
@@ -251,7 +252,7 @@ public class ServiceSerializer {
 
     private void restoreWsdlBindings(ObjectNode document, SystemModel model) {
         JsonNode operations = document.path(CONTENT).path(OPERATIONS);
-        Map<String, JsonNode> bindings = readMissingWsdlMetadata(document.path(ID).asText(), operations, model.getSpecificationSources());
+        Map<String, JsonNode> bindings = readMissingWsdlMetadata(model, document.path(ID).asText(), operations, model.getSpecificationSources());
         for (JsonNode operation : operations) {
             JsonNode parsed = bindings.get(operation.path(ID).asText());
             if (parsed != null) {
@@ -263,7 +264,8 @@ public class ServiceSerializer {
         }
     }
 
-    private Map<String, JsonNode> readMissingWsdlMetadata(String modelId, JsonNode operations, List<SpecificationSource> sources) {
+    private Map<String, JsonNode> readMissingWsdlMetadata(
+            SystemModel model, String modelId, JsonNode operations, List<SpecificationSource> sources) {
         if (sources.stream().anyMatch(source -> source.getSource() == null)) {
             return Map.of();
         }
@@ -286,9 +288,13 @@ public class ServiceSerializer {
                 byId.put(id, candidate.getSpecification());
                 byName.computeIfAbsent(candidate.getName(), ignored -> new ArrayList<>()).add(candidate);
             }
-        } catch (SpecificationImportException e) {
+        } catch (SpecificationImportException | SpecificationParserException e) {
             log.warn("Cannot read WSDL binding data for {}", sources.getFirst().getName(), e);
-            return Map.of();
+            throw formatFailure(
+                    model,
+                    rootCauseMessage(e),
+                    "Restore that source or correct its reference in the WSDL, then retry the export.",
+                    e);
         }
         Map<String, JsonNode> bindings = new HashMap<>();
         for (JsonNode operation : missing) {
@@ -336,6 +342,12 @@ public class ServiceSerializer {
         Map<String, OperationSchemaExtractor.Schemas> schemas;
         try {
             schemas = schemaExtractor.resolveAll(model);
+        } catch (OperationSchemaExtractor.OperationNotMatchedException e) {
+            throw formatFailure(
+                    model,
+                    "Operation " + e.getOperationId() + " does not match an operation in " + e.getSourceNames(),
+                    "Correct the operation in the API version or in " + e.getSourceNames() + ", then retry the export.",
+                    e);
         } catch (SpecificationImportException e) {
             throw legacySchemaFailure(model, e.getMessage(), e);
         }
@@ -370,6 +382,17 @@ public class ServiceSerializer {
 
     private static ServiceFormatException legacySchemaFailure(SystemModel model, String reason, Throwable cause) {
         return formatFailure(model, reason, "Restore the API sources and retry.", cause);
+    }
+
+    private static String rootCauseMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null
+                && current.getCause().getMessage() != null
+                && !current.getCause().getMessage().isBlank()) {
+            current = current.getCause();
+        }
+        String message = current.getMessage();
+        return message != null && message.endsWith(".") ? message.substring(0, message.length() - 1) : message;
     }
 
     private void setDerivedSchema(ObjectNode operation, String field, Map<String, JsonNode> schema) {

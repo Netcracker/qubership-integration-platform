@@ -190,6 +190,7 @@ export class SpecificationProcessorService {
         resolveApiId,
         allocateAutomaticVersion,
         openApiCache,
+        archiveUpload,
       );
       if (specification) {
         sourcesByApi.set(specification.id, sources);
@@ -215,6 +216,7 @@ export class SpecificationProcessorService {
     resolveApiId: (version: string, candidate: string) => string,
     versionFallback?: () => string,
     openApiCache?: OpenApiSourceCache,
+    strictWsdlPaths = false,
   ): Promise<Specification | undefined> {
     const version = await this.extractVersionFromFile(file, contentCache, versionFallback);
     const candidateId = this.buildSpecificationId(systemId, specificationGroup.name, version);
@@ -229,6 +231,7 @@ export class SpecificationProcessorService {
       undefined,
       true,
       openApiCache,
+      strictWsdlPaths,
     );
     if (
       specificationType === ApiSpecificationType.GRPC &&
@@ -588,6 +591,7 @@ export class SpecificationProcessorService {
     openApiOperation?: OpenApiOperationLocation,
     requireWsdlImports = false,
     openApiCache?: OpenApiSourceCache,
+    strictWsdlPaths = false,
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -631,6 +635,7 @@ export class SpecificationProcessorService {
               fileName: file.name,
               additionalDocuments,
               requireImports: requireWsdlImports,
+              strictRelativePaths: strictWsdlPaths,
             },
           );
           return SoapSpecificationParser.createOperationsFromWsdl(

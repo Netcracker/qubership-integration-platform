@@ -112,8 +112,10 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
      * first source if none is marked. Callers that need root discovery across multiple marked
-     * documents must select the root first with {@link #selectUploadRoot(Collection)}. All
-     * external companion files referenced by operations must be present in {@code sources}.
+     * documents must select the root first with {@link #selectUploadRoot(Collection)}. External
+     * companion files referenced by operations for schemas or other required content must be
+     * present in {@code sources}, or the parse fails; missing external example sources leave
+     * those examples unresolved.
      */
     public ParsedSystemModel parseUploadedSpecification(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
@@ -125,8 +127,9 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * emitting upload-time warnings.
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
-     * first source if none is marked. Only companion files referenced by the requested operation
-     * must be present in {@code sources}.
+     * first source if none is marked. Companion files referenced by the requested operation for
+     * schemas or other required content must be present in {@code sources}, or the parse fails;
+     * missing external example sources leave those examples unresolved.
      */
     public ParsedSystemModel parseOperation(
             Collection<SpecificationSource> sources, String path, String method, Consumer<String> messageHandler) {
@@ -139,8 +142,9 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * index without emitting upload-time warnings.
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
-     * first source if none is marked. Only companion files referenced by {@code operations} must
-     * be present in {@code sources}.
+     * first source if none is marked. Companion files referenced by {@code operations} for schemas
+     * or other required content must be present in {@code sources}, or the parse fails; missing
+     * external example sources leave those examples unresolved.
      */
     public ParsedSystemModel parseOperations(
             Collection<SpecificationSource> sources,
@@ -157,8 +161,9 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * warnings.
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
-     * first source if none is marked. All external companion files referenced by operations must
-     * be present in {@code sources}.
+     * first source if none is marked. External companion files referenced by operations for schemas
+     * or other required content must be present in {@code sources}, or the parse fails; missing
+     * external example sources leave those examples unresolved.
      */
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
         return parse(sources, ignored -> { }, true, null, false);
