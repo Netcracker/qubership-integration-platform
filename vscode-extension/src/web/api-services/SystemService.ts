@@ -5,7 +5,7 @@ import { getMainService } from "../response/serviceApiRead";
 import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
 import { LabelUtils } from "./LabelUtils";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
-import { getServiceType } from "../response/file/serviceFiles";
+import { getServiceType, serviceSchema } from "../response/file/serviceFiles";
 
 /**
  * Service for managing integration systems
@@ -75,6 +75,9 @@ export class SystemService {
       if (!getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
         service.content.integrationSystemType = system.type;
       } else {
+        if (system.type) {
+          service.$schema = serviceSchema(system.type);
+        }
         delete service.content.integrationSystemType;
       }
       service.content.protocol = system.protocol?.toUpperCase() || undefined;

@@ -1,4 +1,5 @@
 import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { getApiSpecifications, getSpecificationModel } from "../../../src/web/response/serviceApiRead";
 import { FileCacheService } from "../../../src/web/services/FileCacheService";
 import {
   resetWorkspace,
@@ -201,4 +202,72 @@ content:
       ).rejects.toThrow('Duplicate operation ID "pay" in API "payments"');
     },
   );
+
+  test("resolves historical service and API prefixes against their owning service regardless of directory order", async () => {
+    seedWorkspace({
+      "services/a-svc/a-svc.service.cip.yaml": "id: svc-a\nname: Service A\ncontent: {}\n",
+      "services/a-svc/a-v1.specification.cip.yaml": `id: svc-a-v1
+content:
+  operations:
+    - id: getOrder
+      requestSchema: { type: integer }
+`,
+      "services/b-svc/b-svc.service.cip.yaml": "id: svc-b\nname: Service B\ncontent: {}\n",
+      "services/b-svc/b-v1.specification.cip.yaml": `id: svc-b-partner-v1
+content:
+  operations:
+    - id: getOrder
+      requestSchema: { type: string }
+`,
+    });
+
+    await expect(
+      getApiResponse(
+        { type: "getOperationInfo", requestId: "by-service", payload: "svc-b-getOrder" },
+        workspaceUri(CHAIN),
+      ),
+    ).resolves.toMatchObject({ id: "getOrder", requestSchema: { type: "string" } });
+
+    await expect(
+      getApiResponse(
+        { type: "getOperationInfo", requestId: "by-api", payload: "svc-b-partner-v1-getOrder" },
+        workspaceUri(CHAIN),
+      ),
+    ).resolves.toMatchObject({ id: "getOrder", requestSchema: { type: "string" } });
+
+    await expect(
+      getApiResponse(
+        { type: "getOperationInfo", requestId: "by-service-a", payload: "svc-a-getOrder" },
+        workspaceUri(CHAIN),
+      ),
+    ).resolves.toMatchObject({ id: "getOrder", requestSchema: { type: "integer" } });
+  });
+
+  test("lists healthy groups and versions when stat fails with NoPermissions on one version", async () => {
+    seedWorkspace({
+      "services/svc/g1.api-group.cip.yaml": "id: g1\nname: Group 1\ncontent: { parentId: svc, apis: [v1] }\n",
+      "services/svc/v1.api.cip.yaml": "id: v1\nname: V1\ncontent: { operations: [] }\n",
+      "services/svc/g2.api-group.cip.yaml": "id: g2\nname: Group 2\ncontent: { parentId: svc, apis: [v2, v3] }\n",
+      "services/svc/v2.api.cip.yaml": "id: v2\nname: V2\ncontent: { operations: [] }\n",
+      "services/svc/v3.api.cip.yaml": "id: v3\nname: V3\ncontent: { operations: [] }\n",
+    });
+    const blockedUri = workspaceUri("services/svc/v2.api.cip.yaml");
+    const originalStat = workspace.fs.stat.bind(workspace.fs);
+    const statSpy = jest.spyOn(workspace.fs, "stat").mockImplementation((uri) => {
+      if (uri.path === blockedUri.path) {
+        return Promise.reject(Object.assign(new Error("No permissions"), { code: "NoPermissions" }));
+      }
+      return originalStat(uri);
+    });
+    try {
+      const groups = await getApiSpecifications(workspaceUri(SERVICE), "svc");
+      expect(groups.map((g) => g.id).sort()).toEqual(["g1", "g2"]);
+      const g2Specs = await getSpecificationModel(workspaceUri(SERVICE), "svc", "g2");
+      expect(g2Specs.map((s) => s.id).sort()).toEqual(["v2", "v3"]);
+      expect(g2Specs.find((s) => s.id === "v2")?.createdWhen).toBeUndefined();
+      expect(g2Specs.find((s) => s.id === "v3")?.createdWhen).toBeDefined();
+    } finally {
+      statSpy.mockRestore();
+    }
+  });
 });

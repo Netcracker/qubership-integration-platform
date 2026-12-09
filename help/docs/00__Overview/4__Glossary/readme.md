@@ -34,10 +34,14 @@ environment addresses, and properties. There are five types — [External](../..
   data.
 - **MCP** — a service exposing chains as tools through the Model Context Protocol.
 
+<a id="api-specification-group"></a>
+
 ### API Group
 
 A grouping of a service's API versions by business or technical logic, such as one group for customer management and
 another for order management. Not available for Context and MCP services. See [Services](../../02__Services/readme.md).
+
+<a id="api-specification"></a>
 
 ### API Version
 

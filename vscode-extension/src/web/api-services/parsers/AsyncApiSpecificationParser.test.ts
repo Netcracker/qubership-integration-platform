@@ -45,13 +45,49 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       ]);
     });
 
+    it("preserves 1.8.0 AMQP operation IDs by default for explicit and unnamed operations", async () => {
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Billing", version: "1.0.0", "x-protocol": "amqp" },
+        channels: {
+          orders: {
+            publish: { operationId: "published", message: { payload: { type: "string" } } },
+            subscribe: { operationId: "received", message: { payload: { type: "string" } } },
+          },
+          invoices: {
+            publish: { message: { payload: { type: "string" } } },
+            subscribe: { message: { payload: { type: "string" } } },
+          },
+        },
+      }));
+      const defaultOps = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "billing");
+      expect(defaultOps.map(({ id, name, method }) => [id, name, method])).toEqual([
+        ["billing-published", "orders", "subscribe"],
+        ["billing-received", "orders", "publish"],
+        ["billing-subscribe-invoices", "invoices", "subscribe"],
+        ["billing-publish-invoices", "invoices", "publish"],
+      ]);
+
+      const typedOps = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "billing", {
+        allocateAmqpChannelIds: true,
+      });
+      expect(typedOps.map(({ id }) => id)).toEqual([
+        "billing-orders",
+        "billing-orders-1",
+        "billing-invoices",
+        "billing-invoices-1",
+      ]);
+    });
+
     it("allocates AMQP IDs across channels after stripping brackets", async () => {
       const data = await AsyncApiSpecificationParser.parseAsyncApiContent(JSON.stringify({
         asyncapi: "2.6.0",
         info: { title: "Orders", version: "1.0.0", "x-protocol": "amqp" },
         channels: { "orders-1": {}, "[orders]": { publish: {}, subscribe: {} } },
       }));
-      const operations = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "api");
+      const operations = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "api", {
+        allocateAmqpChannelIds: true,
+      });
       expect(operations.map(({ name, id }) => [name, id])).toEqual([
         ["orders-1", "api-orders-1"],
         ["[orders]", "api-orders"],
@@ -72,8 +108,8 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       );
       // AMQP inverts: the channel's `publish` op is mapped to method "subscribe".
       expect(notificationOps.map(({ method, id }) => [method, id])).toEqual([
-        ["subscribe", "spec-1-notifications"],
-        ["publish", "spec-1-notifications-1"],
+        ["subscribe", "spec-1-sendNotification"],
+        ["publish", "spec-1-consumeNotification"],
       ]);
       const methods = notificationOps.map((o) => o.method).sort();
       expect(methods).toEqual(["publish", "subscribe"]);
@@ -182,8 +218,8 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
         (o) => o.path === "notifications.email" && o.method === "send",
       );
       expect(operations.filter((op) => op.path === "notifications.email").map(({ method, id }) => [method, id])).toEqual([
-        ["send", "spec-1-notifications.email"],
-        ["receive", "spec-1-notifications.email-1"],
+        ["send", "spec-1-sendEmail"],
+        ["receive", "spec-1-consumeEmail"],
       ]);
       expect(email).toBeDefined();
       expect(email.specification).toEqual({

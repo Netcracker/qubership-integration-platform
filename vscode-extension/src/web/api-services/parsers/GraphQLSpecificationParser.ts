@@ -47,13 +47,80 @@ export class GraphQLSpecificationParser {
           id,
           name: operation.name,
           method,
-          path: operation.sdl,
+          path: operation.name,
           operationType: method,
           sdl: operation.sdl,
           specification: { operation: operation.sdl },
         };
       }),
     );
+  }
+
+  static selectArchiveRoot(
+    documents: Array<{ path: string; content: string }>,
+  ): string {
+    const sorted = [...documents].sort((a, b) => a.path.localeCompare(b.path));
+    const parsedDocs = sorted.map((doc) => ({
+      path: doc.path,
+      document: parse(doc.content),
+    }));
+
+    const combinedDoc: DocumentNode = {
+      kind: Kind.DOCUMENT,
+      definitions: parsedDocs.flatMap(({ document }) => document.definitions),
+    };
+    const rootTypes = this.resolveRootTypes(combinedDoc);
+    const rootTypeNames = new Set(
+      Object.values(rootTypes).filter((name): name is string => Boolean(name)),
+    );
+
+    const schemaDefiners: string[] = [];
+    const rootTypeDefiners = new Map<string, string[]>();
+    const baseRootFiles: string[] = [];
+
+    for (const { path, document } of parsedDocs) {
+      let definesRoot = false;
+      for (const definition of document.definitions) {
+        if (definition.kind === Kind.SCHEMA_DEFINITION) {
+          schemaDefiners.push(path);
+          definesRoot = true;
+        } else if (
+          definition.kind === Kind.OBJECT_TYPE_DEFINITION &&
+          rootTypeNames.has(definition.name.value)
+        ) {
+          const list = rootTypeDefiners.get(definition.name.value) ?? [];
+          if (!list.includes(path)) {
+            list.push(path);
+          }
+          rootTypeDefiners.set(definition.name.value, list);
+          definesRoot = true;
+        }
+      }
+      if (definesRoot) {
+        baseRootFiles.push(path);
+      }
+    }
+
+    if (schemaDefiners.length > 1) {
+      throw new Error(
+        `Multiple main GraphQL schema files found in the ZIP archive: ${schemaDefiners.join(", ")}.`,
+      );
+    }
+    for (const definers of rootTypeDefiners.values()) {
+      if (definers.length > 1) {
+        throw new Error(
+          `Multiple main GraphQL schema files found in the ZIP archive: ${definers.join(", ")}.`,
+        );
+      }
+    }
+
+    if (schemaDefiners.length === 1) {
+      return schemaDefiners[0];
+    }
+    if (baseRootFiles.length > 0) {
+      return baseRootFiles[0];
+    }
+    return sorted[0].path;
   }
 
   static readOperationPaths(content: string): Map<string, Map<string, string>> {

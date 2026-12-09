@@ -103,7 +103,7 @@ final class OpenApiSourceFiles {
             JsonNode specification,
             String parseableText,
             boolean requireReferencedFiles,
-            SwaggerSpecificationParser.OperationLocation operation) throws IOException {
+            Set<SwaggerSpecificationParser.OperationLocation> selectedOperations) throws IOException {
         if (specification == null) {
             return parser.readContents(parseableText, null, new ParseOptions()).getOpenAPI();
         }
@@ -120,7 +120,8 @@ final class OpenApiSourceFiles {
         Map<Path, String> available = sources.stream().filter(source -> source.getSource() != null)
                 .collect(Collectors.toMap(source -> relativePath(source.getName()), SpecificationSource::getSource));
         Path mainPath = relativePath(main.getName());
-        ReferenceScan scan = collectReferences(mainPath, specification, swagger, ScanPurpose.OPERATION_EXTRACTION, available, operation);
+        ReferenceScan scan = collectReferences(
+                mainPath, specification, swagger, ScanPurpose.OPERATION_EXTRACTION, available, selectedOperations);
         if (!scan.hasExternalReferences()) {
             boolean composed = supportsReferenceSiblings && composeSchemaReferences(scan.schemaReferences().getOrDefault(mainPath, List.of()));
             String text = pathsMerged || composed || booleanSchemasNormalized || scan.rewrittenDocuments().contains(mainPath)
@@ -128,11 +129,21 @@ final class OpenApiSourceFiles {
             return parser.readContents(text, null, new ParseOptions()).getOpenAPI();
         }
 
-        if (operation != null && !supportsReferenceSiblings) {
-            retainSelectedMethod(specification.path("paths").path(operation.path()), operation.method());
+        if (selectedOperations != null && !supportsReferenceSiblings) {
+            Map<String, Set<String>> methodsByPath = groupMethodsByPath(selectedOperations);
+            if (specification.path("paths") instanceof ObjectNode paths) {
+                for (Map.Entry<String, JsonNode> entry : paths.properties()) {
+                    if (entry.getKey().startsWith("/")) {
+                        retainSelectedMethods(entry.getValue(), methodsByPath.getOrDefault(entry.getKey(), Set.of()));
+                    }
+                }
+            }
             scan.rewrittenDocuments().add(mainPath);
+            Set<String> allSelectedMethods = selectedOperations.stream()
+                    .map(SwaggerSpecificationParser.OperationLocation::method)
+                    .collect(Collectors.toSet());
             scan.pathItems().values().forEach(target -> {
-                retainSelectedMethod(target.item(), operation.method());
+                retainSelectedMethods(target.item(), allSelectedMethods);
                 scan.rewrittenDocuments().add(target.document());
             });
         }
@@ -250,10 +261,19 @@ final class OpenApiSourceFiles {
         });
     }
 
-    private static void retainSelectedMethod(JsonNode path, String method) {
+    private static void retainSelectedMethods(JsonNode path, Set<String> methods) {
         if (path instanceof ObjectNode item) {
-            HTTP_METHODS.stream().filter(other -> !other.equals(method)).forEach(item::remove);
+            HTTP_METHODS.stream().filter(other -> !methods.contains(other)).forEach(item::remove);
         }
+    }
+
+    private static Map<String, Set<String>> groupMethodsByPath(
+            Set<SwaggerSpecificationParser.OperationLocation> selectedOperations) {
+        Map<String, Set<String>> byPath = new LinkedHashMap<>();
+        for (SwaggerSpecificationParser.OperationLocation location : selectedOperations) {
+            byPath.computeIfAbsent(location.path(), ignored -> new HashSet<>()).add(location.method());
+        }
+        return byPath;
     }
 
     // Give each Path Item in an overlay its own lookup so Swagger reads its fields in their source file.
@@ -473,10 +493,15 @@ final class OpenApiSourceFiles {
     }
 
     private static List<Reference> operationReferences(
-            JsonNode document, boolean swagger, SwaggerSpecificationParser.OperationLocation operation) {
+            JsonNode document, boolean swagger, Set<SwaggerSpecificationParser.OperationLocation> selectedOperations) {
         JsonNode paths = document.path("paths");
-        return operation == null ? references(paths, swagger, NodeKind.PATH_MAP, null)
-                : references(paths.path(operation.path()), swagger, NodeKind.PATH_ITEM, operation.method());
+        if (selectedOperations == null) {
+            return references(paths, swagger, NodeKind.PATH_MAP, null);
+        }
+        List<Reference> refs = new ArrayList<>();
+        groupMethodsByPath(selectedOperations).forEach((path, methods) ->
+                refs.addAll(references(paths.path(path), swagger, NodeKind.PATH_ITEM, methods)));
+        return refs;
     }
 
     private static JsonNode retainWebhooks(JsonNode document, Set<String> names) {
@@ -495,20 +520,20 @@ final class OpenApiSourceFiles {
         return view;
     }
 
-    private static List<Reference> references(JsonNode node, boolean swagger, NodeKind kind, String method) {
-        return references(node, swagger, kind, method, null, null, null);
+    private static List<Reference> references(JsonNode node, boolean swagger, NodeKind kind, Set<String> methods) {
+        return references(node, swagger, kind, methods, null, null, null);
     }
 
     private static List<Reference> references(
-            JsonNode node, boolean swagger, NodeKind kind, String method, URI resourceBase,
+            JsonNode node, boolean swagger, NodeKind kind, Set<String> methods, URI resourceBase,
             Map<URI, JsonPointer> resourceLocations, JsonPointer location) {
         List<Reference> refs = new ArrayList<>();
-        findReferences(node, swagger, kind, method, resourceBase, refs, resourceLocations, location);
+        findReferences(node, swagger, kind, methods, resourceBase, refs, resourceLocations, location);
         return refs;
     }
 
     private static void findReferences(
-            JsonNode node, boolean swagger, NodeKind kind, String method, URI resourceBase,
+            JsonNode node, boolean swagger, NodeKind kind, Set<String> methods, URI resourceBase,
             List<Reference> refs, Map<URI, JsonPointer> resourceLocations, JsonPointer location) {
         URI resource = !swagger && kind == NodeKind.SCHEMA
                 ? resolveSchemaBase(resourceBase, node) : resourceBase;
@@ -519,14 +544,14 @@ final class OpenApiSourceFiles {
             NodeKind itemKind = kind == NodeKind.NAMED_MAP ? NodeKind.OBJECT : kind;
             for (int i = 0; i < node.size(); i++) {
                 JsonPointer itemLocation = location == null ? null : location.appendIndex(i);
-                findReferences(node.get(i), swagger, itemKind, method, resource, refs, resourceLocations, itemLocation);
+                findReferences(node.get(i), swagger, itemKind, methods, resource, refs, resourceLocations, itemLocation);
             }
             return;
         }
         for (Map.Entry<String, JsonNode> field : node.properties()) {
             String name = field.getKey();
             JsonNode value = field.getValue();
-            if (kind == NodeKind.PATH_ITEM && method != null && HTTP_METHODS.contains(name) && !name.equals(method)) {
+            if (kind == NodeKind.PATH_ITEM && methods != null && HTTP_METHODS.contains(name) && !methods.contains(name)) {
                 continue;
             }
             if (isLiteralField(kind, name, value, swagger)) {
@@ -541,7 +566,7 @@ final class OpenApiSourceFiles {
                 NodeKind child = kind.child(name);
                 URI childBase = child == NodeKind.SCHEMA || child == NodeKind.SCHEMA_MAP ? resource : null;
                 JsonPointer childLocation = location == null ? null : location.appendProperty(name);
-                findReferences(value, swagger, child, method, childBase, refs, resourceLocations, childLocation);
+                findReferences(value, swagger, child, methods, childBase, refs, resourceLocations, childLocation);
             }
         }
     }
@@ -709,7 +734,7 @@ final class OpenApiSourceFiles {
 
     private static ReferenceScan collectReferences(
             Path mainPath, JsonNode root, boolean swagger, ScanPurpose purpose, Map<Path, String> available,
-            SwaggerSpecificationParser.OperationLocation operation) {
+            Set<SwaggerSpecificationParser.OperationLocation> selectedOperations) {
         Map<Path, JsonNode> documents = new LinkedHashMap<>();
         documents.put(mainPath, root);
         Map<Path, Map<URI, JsonPointer>> schemaResources = new HashMap<>();
@@ -725,7 +750,10 @@ final class OpenApiSourceFiles {
         Deque<DocumentReference> pending = new ArrayDeque<>();
         boolean discoveringRoot = purpose == ScanPurpose.ROOT_DISCOVERY;
         boolean openApi31 = root.path("openapi").asText().startsWith("3.1") || root.path("openapi").asText().startsWith("3.2");
-        List<Reference> roots = discoveringRoot ? documentReferences(root, swagger) : operationReferences(root, swagger, operation);
+        List<Reference> roots = discoveringRoot ? documentReferences(root, swagger)
+                : operationReferences(root, swagger, selectedOperations);
+        Set<String> selectedMethods = selectedOperations == null ? null
+                : selectedOperations.stream().map(SwaggerSpecificationParser.OperationLocation::method).collect(Collectors.toSet());
         roots.forEach(ref -> pending.add(new DocumentReference(mainPath, ref)));
         boolean external = false;
         while (!pending.isEmpty()) {
@@ -867,12 +895,11 @@ final class OpenApiSourceFiles {
                 if (fragment != null && fragment.matchesProperty(WEBHOOKS) && !fragment.tail().matches()) {
                     webhooks.computeIfAbsent(target, ignored -> new HashSet<>()).add(fragment.tail().getMatchingProperty());
                 }
-                String method = operation == null ? null : operation.method();
                 URI resource = !swagger && current.kind() == NodeKind.SCHEMA ? enclosingSchemaBase(document, fragment) : null;
                 Map<URI, JsonPointer> locations = openApi31
                         ? schemaResources.computeIfAbsent(target, key -> schemaResourceLocations(documents.get(key))) : null;
                 JsonPointer location = locations == null ? null : fragment == null ? JsonPointer.empty() : fragment;
-                references(referencedNode, swagger, current.kind(), method, resource, locations, location)
+                references(referencedNode, swagger, current.kind(), selectedMethods, resource, locations, location)
                         .forEach(ref -> pending.add(new DocumentReference(target, ref)));
             }
             if (current.kind() == NodeKind.SCHEMA && current.node().size() > 1) {

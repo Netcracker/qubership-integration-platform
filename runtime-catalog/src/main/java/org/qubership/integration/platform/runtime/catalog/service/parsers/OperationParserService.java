@@ -219,6 +219,7 @@ public class OperationParserService {
         checkSpecId(oldSystemModelsIds, preferredId);
         String systemModelId = preferredId;
         for (int suffix = 2; ; suffix++) {
+            systemModelRepository.lockSourceImportId(systemModelId);
             if (!systemModelRepository.existsById(systemModelId)) {
                 break;
             }

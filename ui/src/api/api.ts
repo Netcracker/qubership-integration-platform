@@ -409,8 +409,12 @@ export interface Api {
   /**
    * Update the edited fields of a service.
    *
-   * @param changes - Every edited value. These values override any matching fields in `current`.
-   * @param current - Existing values for other fields required by the catalog PUT. VS Code uses only `changes`.
+   * Runtime Catalog merges `changes` over `current` for the PUT payload.
+   * VS Code writes `name`, `description`, `type`, `extendedProtocol`, `specification`,
+   * and `activeEnvironmentId` from `changes`; specification import owns `protocol`.
+   *
+   * @param changes - Edited values. These values override any matching fields in `current`.
+   * @param current - Existing values for other fields required by the catalog PUT. VS Code ignores `current`.
    */
   updateService(
     id: string,

@@ -112,9 +112,9 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
                 continue;
             }
 
-            String newRef = getNewRef(ref);
+            String definitionName = definitionKey(ref);
+            String newRef = DEFINITIONS_PREFIX + escapeJsonPointerToken(definitionName);
             schema.put(REF_FIELD_NAME, newRef);
-            String definitionName = newRef.substring(DEFINITIONS_PREFIX.length());
             if (!visited.add(definitionName)) {
                 continue;
             }
@@ -171,16 +171,17 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         }
     }
 
-    private String getNewRef(String currentRef) {
-        String result;
-        if (currentRef.contains(SCHEMAS_PREFIX)) {
-            result = currentRef.replace(SCHEMAS_PREFIX, DEFINITIONS_PREFIX);
-            return result;
+    private static String definitionKey(String currentRef) {
+        if (currentRef.startsWith(SCHEMAS_PREFIX)) {
+            return currentRef.substring(SCHEMAS_PREFIX.length());
         }
-        if (currentRef.contains(MESSAGES_PREFIX)) {
-            result = currentRef.replace(MESSAGES_PREFIX, DEFINITIONS_PREFIX);
-            return result;
+        if (currentRef.startsWith(MESSAGES_PREFIX)) {
+            return currentRef.substring(MESSAGES_PREFIX.length());
         }
         return currentRef;
+    }
+
+    private static String escapeJsonPointerToken(String token) {
+        return token.replace("~", "~0").replace("/", "~1");
     }
 }

@@ -157,15 +157,23 @@ public final class V103ServiceFileMigration {
 
     private static void validateSingleRoot(ObjectNode version, String type) {
         JsonNode resources = content(version).path(SPECIFICATIONS);
-        if (List.of("openapi", "wsdl").contains(type)
-                && resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count() > 1) {
+        long rootCount = resources.valueStream().filter(resource -> resource.path("isRoot").asBoolean()).count();
+        if (List.of("openapi", "wsdl", "graphql").contains(type) && rootCount > 1) {
             throw new ApiOwnershipException("API " + version.path(ID).asText()
                     + " has multiple " + rootFormat(type) + " roots. Mark only one source as the root.");
+        }
+        if ("wsdl".equals(type) && rootCount == 0) {
+            throw new ApiOwnershipException("API " + version.path(ID).asText()
+                    + " has no WSDL root. Mark one source with isRoot: true.");
         }
     }
 
     private static String rootFormat(String type) {
-        return "wsdl".equals(type) ? "WSDL" : "OpenAPI";
+        return switch (type) {
+            case "wsdl" -> "WSDL";
+            case "graphql" -> "GraphQL";
+            default -> "OpenAPI";
+        };
     }
 
     private static String serviceSpecificationType(ObjectNode service) {
@@ -205,12 +213,25 @@ public final class V103ServiceFileMigration {
         if ("asyncapi".equals(type)) {
             validateAsyncApiDirections(version.path(ID).asText(), operations, parserSources);
         }
+        if ("wsdl".equals(type) || "graphql".equals(type)) {
+            validateOperationNames(id, type, operations);
+        }
         ServicePackages packages = "protobuf".equals(type) && !operations.isEmpty()
                 ? ProtobufSpecificationParser.readServicePackages(parserSources) : ServicePackages.EMPTY;
         for (JsonNode operation : operations) {
             ServiceDocument.readApiOperation((ObjectNode) operation, type, packages);
         }
         return apiSources;
+    }
+
+    private static void validateOperationNames(String id, String type, JsonNode operations) {
+        for (JsonNode operation : operations) {
+            if (StringUtils.isBlank(operation.path("name").textValue())) {
+                throw new ApiOwnershipException(
+                        "API " + id + " " + rootFormat(type) + " operation " + operation.path(ID).asText()
+                                + " must define a non-blank name.");
+            }
+        }
     }
 
     private static void validateAsyncApiDirections(String id, JsonNode operations, List<SpecificationSource> sources) {
@@ -226,6 +247,13 @@ public final class V103ServiceFileMigration {
                 if (!List.of("send", "receive").contains(operation.path("method").asText())) {
                     throw new ApiOwnershipException("AsyncAPI " + version + " API " + id + " uses an invalid method in operation "
                             + operation.path(ID).asText() + ". Use send or receive.");
+                }
+            }
+        } else if (version.startsWith("2.")) {
+            for (JsonNode operation : operations) {
+                if (!List.of("publish", "subscribe").contains(operation.path("method").asText())) {
+                    throw new ApiOwnershipException("AsyncAPI " + version + " API " + id + " uses an invalid method in operation "
+                            + operation.path(ID).asText() + ". Use publish or subscribe.");
                 }
             }
         }
@@ -257,7 +285,7 @@ public final class V103ServiceFileMigration {
         JsonNode sourceDocuments = content.path(SOURCES);
         boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "asyncapi", "graphql").contains(type);
         long explicitRoots = sourceDocuments.valueStream().filter(source -> source.path("mainSource").asBoolean()).count();
-        if (List.of("openapi", "wsdl").contains(type) && explicitRoots > 1) {
+        if (List.of("openapi", "wsdl", "graphql").contains(type) && explicitRoots > 1) {
             throw formatException(documents, group, id, "Cannot identify one " + rootFormat(type) + " root among multiple main sources");
         }
         boolean useFirstSource = rootMayDefault && explicitRoots == 0;

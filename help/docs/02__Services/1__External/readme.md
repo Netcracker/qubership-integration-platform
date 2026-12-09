@@ -76,6 +76,8 @@ Parameters tab contains the following information:
 - **Created** - datetime of entity creation. **`⛔ Not available via the VS Code extension`**
 - **Modified** - datetime of entity modifying. **`⛔ Not available via the VS Code extension`**
 
+<a id="view-specification-groups"></a>
+
 ### View API Groups
 When service is clicked, the system shows the table with all API groups and specifications, available for clicked service. Next columns and elements are available for the table:
 - **Name** - clickable name of the API group or specification. When clicked, system navigates to respective entity.
@@ -110,6 +112,8 @@ Column visibility and order can be adjusted using the ![setting](img/setting.svg
 
 In general at the right top the next operation is available only for <ins>Web UI</ins>:
 - ![cloud-download](img/cloud-download.svg) - Export service.
+
+<a id="view-specifications"></a>
 
 ### View API Versions
 When particular API group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
@@ -202,6 +206,8 @@ To create any service using VS Code Extension, follow the steps outlined below:
 3. Near the "Services" folder click on appearing button "CIP Create service".
 4. At the top of Visual Studio Code enter the name of the chain, select the type of the service, enter some description and click Enter. Next, it opens "Parameters" tab of the created service.
 
+<a id="add-specification-group"></a>
+
 ### Add API Group
 To add API group to the external service:
 1. Select ![plus](img/plus.svg) "**Add API Group**" option.
@@ -214,6 +220,8 @@ To add API group to the external service:
 4. Confirm operation with **Add** button.
 
 When API specification is added you will see the API group with respective name and dates. All specifications will be placed under this API group.
+
+<a id="add-api-specification"></a>
 
 ### Add API Version
 To add API specification into existing API group:

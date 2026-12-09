@@ -340,14 +340,14 @@ async function readGroupSpecifications(
     return owners.length === 1 && owners[0].document.id === groupId;
   }).map(async (api) => {
     const { document, uri, version } = api;
-    let createdWhen: number;
+    let createdWhen: number | undefined;
     try {
       createdWhen = await fileApi.getFileCreatedWhen(uri);
     } catch (error) {
       if (isFileNotFound(error)) {
         return undefined;
       }
-      throw error;
+      createdWhen = undefined;
     }
     return {
       id: document.id,
@@ -394,9 +394,37 @@ export async function getOperationInfo(
   currentFile: Uri,
   operationId: string,
 ): Promise<OperationInfo> {
-  let historical: { api: ServiceFile; operation: HistoricalOperation } | undefined;
+  let historical:
+    | { api: ServiceFile; operation: HistoricalOperation; rank: number; prefixLength: number }
+    | undefined;
+
+  function recordHistoricalCandidate(
+    api: ServiceFile,
+    operation: HistoricalOperation,
+    rank: number,
+    prefixLength: number,
+  ): void {
+    if (
+      !historical ||
+      rank > historical.rank ||
+      (rank === historical.rank && prefixLength > historical.prefixLength)
+    ) {
+      historical = { api, operation, rank, prefixLength };
+    }
+  }
 
   async function findOperation(file: Uri, historicalOnly = false): Promise<OperationInfo | undefined> {
+    let serviceId: string | undefined;
+    let serviceIdResolved = false;
+    const resolveServiceId = async (): Promise<string | undefined> => {
+      if (!serviceIdResolved) {
+        serviceIdResolved = true;
+        serviceId = hasFileExtension(file, FILE_EXTENSIONS.service)
+          ? (await getMainService(file).catch(() => undefined))?.id
+          : undefined;
+      }
+      return serviceId;
+    };
     for await (const api of serviceOperationFiles(file)) {
       const typed = isApiFile(api);
       if (typed && historicalOnly) {
@@ -413,11 +441,26 @@ export async function getOperationInfo(
           ? { id: operation.id, ...await extractOperationSchemas(api, operation) }
           : await readHistoricalOperationInfo(api, operation);
       }
-      if (!typed && !historical) {
-        const match = operations.find((entry) => typeof entry?.id === "string" &&
-          operationId.endsWith(`-${entry.id}`));
-        if (match) {
-          historical = { api, operation: match };
+      if (!typed) {
+        const apiId = typeof api.document.id === "string" ? api.document.id : undefined;
+        for (const entry of operations) {
+          if (typeof entry?.id !== "string" || !operationId.endsWith(`-${entry.id}`)) {
+            continue;
+          }
+          if (apiId && operationId === `${apiId}-${entry.id}`) {
+            recordHistoricalCandidate(api, entry, 3, apiId.length);
+          } else {
+            const ownerServiceId = await resolveServiceId();
+            if (
+              ownerServiceId &&
+              (operationId === `${ownerServiceId}-${entry.id}` ||
+                operationId.startsWith(`${ownerServiceId}-`))
+            ) {
+              recordHistoricalCandidate(api, entry, 2, ownerServiceId.length);
+            } else if (!historical) {
+              recordHistoricalCandidate(api, entry, 1, 0);
+            }
+          }
         }
       }
     }
@@ -539,11 +582,15 @@ async function parseOperations(api: ServiceFile | undefined): Promise<SystemOper
 }
 
 async function readGraphqlPaths(api: ServiceFile): Promise<Map<string, Map<string, string>> | undefined> {
-  const root = apiRootSource(apiSources(api));
-  if (root) {
+  const sources = apiSources(api).filter(({ path }) =>
+    /\.(graphql|graphqls|gql)$/i.test(path),
+  );
+  if (sources.length) {
     try {
-      const content = await fileApi.readFileContent(resourceUri(api.uri, root.path));
-      return GraphQLSpecificationParser.readOperationPaths(content);
+      const contents = await Promise.all(
+        sources.map(({ path }) => fileApi.readFileContent(resourceUri(api.uri, path))),
+      );
+      return GraphQLSpecificationParser.readOperationPaths(contents.join("\n\n"));
     } catch {
       // Keep the operation visible while its source is being edited.
     }

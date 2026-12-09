@@ -498,7 +498,8 @@ class ServiceDeserializerTest {
                 """);
 
         File serviceFile = service.toFile();
-        assertThatThrownBy(() -> deserializer.readApiOwners(serviceFile, "service"))
+        assertThat(deserializer.readApiOwners(serviceFile, "service")).containsEntry("payments-v2", "checkout-group");
+        assertThatThrownBy(() -> deserializer.deserializeSystem(serviceFile))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll("payments-v2", "multiple OpenAPI roots");
     }
 
@@ -856,6 +857,129 @@ class ServiceDeserializerTest {
         File serviceFile = files.serviceFile().toFile();
         assertThatThrownBy(() -> deserializer.deserializeSystem(serviceFile))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "openapi", protocol);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rejectsExportWhenEquivalentDotSegmentPathsHaveDistinctBytes(boolean legacy) {
+        IntegrationSystem system = buildSystemGraph();
+        SpecificationGroup group = system.getSpecificationGroups().getFirst();
+        SystemModel first = group.getSystemModels().getFirst();
+        first.getSpecificationSources().clear();
+        SpecificationSource firstSource = SpecificationSource.builder()
+                .id("s1")
+                .name("openapi.yaml")
+                .archiveFilePath("source-orders/./openapi.yaml")
+                .isMainSource(true)
+                .source("openapi: 3.0.3\ninfo: {title: First, version: '1.0'}\npaths: {}\n")
+                .build();
+        firstSource.setSystemModel(first);
+        first.addProvidedSpecificationSource(firstSource);
+
+        SystemModel second = SystemModel.builder()
+                .id("orders-v2")
+                .name("2.0")
+                .version("2.0")
+                .api(true)
+                .specificationGroup(group)
+                .build();
+        SpecificationSource secondSource = SpecificationSource.builder()
+                .id("s2")
+                .name("openapi.yaml")
+                .archiveFilePath("source-orders/openapi.yaml")
+                .isMainSource(true)
+                .source("openapi: 3.0.3\ninfo: {title: Second, version: '2.0'}\npaths: {}\n")
+                .build();
+        secondSource.setSystemModel(second);
+        second.addProvidedSpecificationSource(secondSource);
+        group.addSystemModel(second);
+
+        assertThatThrownBy(() -> serializer.serialize(system, null, legacy))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContainingAll(MODEL_ID, "orders-v2", "source-orders/openapi.yaml");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"send", "receive"})
+    void rejectsAsyncApi2OperationWithAsyncApi3Method(String invalidMethod, @TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Events\ncontent: { protocol: KAFKA }\n");
+        writeGroup(directory.resolve("events-group.api-group.cip.yaml"), "events-group");
+        writeFile(directory.resolve("payments-v2.api.cip.yaml"), """
+                id: payments-v2
+                name: Version 2
+                content:
+                  specificationType: asyncapi
+                  specificationVersion: '2.6.0'
+                  specifications:
+                    - {filePath: orders.yaml, isRoot: true}
+                  operations:
+                    - {id: op-1, name: op1, type: asyncapi, channel: orders, method: %s}
+                """.formatted(invalidMethod));
+        writeFile(directory.resolve("resources/orders.yaml"), """
+                asyncapi: 2.6.0
+                info: {title: Orders, version: '1.0.0'}
+                channels:
+                  orders:
+                    publish:
+                      message: {payload: {type: string}}
+                """);
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(service.toFile()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll("2.6.0", "op-1", "publish or subscribe");
+    }
+
+    @Test
+    void rejectsWsdlApiWithoutExplicitRoot(@TempDir Path directory) throws Exception {
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Soap\ncontent: { protocol: SOAP }\n");
+        writeGroup(directory.resolve("soap-group.api-group.cip.yaml"), "soap-group");
+        writeFile(directory.resolve("payments-v2.api.cip.yaml"), """
+                id: payments-v2
+                name: Version 2
+                content:
+                  specificationType: wsdl
+                  specifications:
+                    - {filePath: service.wsdl}
+                  operations:
+                    - {id: op-1, name: getOrder, type: wsdl, binding: OrdersBinding, protocol: SOAP}
+                """);
+        writeFile(directory.resolve("resources/service.wsdl"), "<definitions/>");
+
+        assertThat(deserializer.readApiOwners(service.toFile(), "service")).containsEntry("payments-v2", "soap-group");
+        assertThatThrownBy(() -> deserializer.deserializeSystem(service.toFile()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll("payments-v2", "no WSDL root");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SOAP", "GRAPHQL"})
+    void rejectsWsdlAndGraphqlOperationsWithoutName(String protocol, @TempDir Path directory) throws Exception {
+        boolean soap = "SOAP".equals(protocol);
+        Path service = directory.resolve("service.service.cip.yaml");
+        writeFile(service, "id: service\nname: Service\ncontent: { protocol: " + protocol + " }\n");
+        writeGroup(directory.resolve("group.api-group.cip.yaml"), "group");
+        String specType = soap ? "wsdl" : "graphql";
+        String file = soap ? "service.wsdl" : "schema.graphql";
+        String opLine = soap
+                ? "{id: op-1, type: wsdl, binding: OrdersBinding, protocol: SOAP}"
+                : "{id: op-1, type: graphql, operationType: query}";
+        writeFile(directory.resolve("payments-v2.api.cip.yaml"), """
+                id: payments-v2
+                name: Version 2
+                content:
+                  specificationType: %s
+                  specifications:
+                    - {filePath: %s, isRoot: true}
+                  operations:
+                    - %s
+                """.formatted(specType, file, opLine));
+        writeFile(directory.resolve("resources/" + file), soap ? "<definitions/>" : "type Query { order: String }");
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(service.toFile()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll("payments-v2", "op-1", "non-blank name");
     }
 
     private static void writeGroup(Path path, String id) throws Exception {

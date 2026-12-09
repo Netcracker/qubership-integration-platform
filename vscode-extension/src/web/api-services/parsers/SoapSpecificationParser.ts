@@ -14,15 +14,38 @@ interface SoapParseOptions {
 
 export class SoapSpecificationParser {
   static archiveRoot(documents: WsdlResource[]): string {
-    let root = documents[0].uri;
-    for (const { uri, document } of new WsdlDocumentRegistry(documents).getAllEntries()) {
-      const ns = document.documentElement.namespaceURI;
-      if (/\.wsdl$/i.test(uri) && document.getElementsByTagNameNS(ns, "binding").length &&
-          document.getElementsByTagNameNS(ns, "service").length) {
-        root = uri;
-      }
+    const originalByNormalized = new Map(
+      documents.map((doc) => [this.normalizePath(doc.uri), doc.uri]),
+    );
+    const imported = this.importedWsdlPaths(documents);
+    const entries = new WsdlDocumentRegistry(documents)
+      .getAllEntries()
+      .filter(({ uri }) => /\.wsdl$/i.test(uri));
+    const unimported = entries.filter(({ uri }) => !imported.has(uri));
+    const candidates = unimported.length > 0 ? unimported : entries;
+
+    if (candidates.length === 1) {
+      return originalByNormalized.get(candidates[0].uri) ?? candidates[0].uri;
     }
-    return root;
+
+    const withService = candidates.filter(({ document }) => {
+      const ns = document.documentElement.namespaceURI;
+      return document.getElementsByTagNameNS(ns, "service").length > 0;
+    });
+    if (withService.length === 1) {
+      return originalByNormalized.get(withService[0].uri) ?? withService[0].uri;
+    }
+
+    const conflicting = (withService.length > 1 ? withService : candidates)
+      .map(({ uri }) => originalByNormalized.get(uri) ?? uri)
+      .sort((a, b) => a.localeCompare(b));
+    if (conflicting.length > 1) {
+      throw new Error(
+        `Multiple main WSDL files found in the ZIP archive: ${conflicting.join(", ")}.`,
+      );
+    }
+
+    return documents[0].uri;
   }
 
   static importedWsdlPaths(documents: WsdlResource[]): Set<string> {

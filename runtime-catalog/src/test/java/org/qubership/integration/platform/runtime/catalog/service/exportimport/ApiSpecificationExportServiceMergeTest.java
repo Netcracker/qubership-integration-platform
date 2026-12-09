@@ -346,4 +346,35 @@ class ApiSpecificationExportServiceMergeTest {
         JsonNode result = (JsonNode) buildAsyncApiSpecification.invoke(service, params);
         assertNotNull(result);
     }
+
+    @Test
+    void missingOperationDefinitionErrorIdentifiesTriggerAndOperation() throws Exception {
+        OperationService operationService = mock(OperationService.class);
+        when(operationService.getSpecification("pay-v1-create")).thenReturn(null);
+        ApiSpecificationExportService exportService = new ApiSpecificationExportService(
+                "/cip-routes", null, operationService, systemModelService);
+        Method buildImplementedTrigger = ApiSpecificationExportService.class
+                .getDeclaredMethod("buildOperationForImplementedServiceTrigger", Element.class);
+        buildImplementedTrigger.setAccessible(true);
+
+        Element trigger = ElementBuilder.createNew()
+                .id("trigger-42")
+                .name("Receive payment")
+                .properties(Map.of(
+                        MODEL_ID, "pay-v1",
+                        OPERATION_ID, "pay-v1-create",
+                        OPERATION_PATH, "/payments"))
+                .build();
+
+        InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
+                () -> buildImplementedTrigger.invoke(exportService, trigger));
+
+        assertInstanceOf(ApiSpecificationExportException.class, thrown.getCause());
+        String message = thrown.getCause().getMessage();
+        assertAll(
+                () -> assertTrue(message.contains("Receive payment")),
+                () -> assertTrue(message.contains("trigger-42")),
+                () -> assertTrue(message.contains("pay-v1-create")),
+                () -> assertTrue(message.contains("chain editor")));
+    }
 }

@@ -30,6 +30,7 @@ import {
   createService,
   updateService,
 } from "../../src/web/response/serviceApiModify";
+import { CIP_DOCUMENT_SCHEMA_URLS } from "../../src/web/services/cipSchemas";
 import { SystemService } from "../../src/web/api-services/SystemService";
 import { ServiceNormalizer } from "../../src/web/api-services/ServiceNormalizer";
 import { fileApi } from "../../src/web/response/file/fileApiProvider";
@@ -117,5 +118,32 @@ describe("getService <-> updateService – the protocol on disk", () => {
 
     const written = (fileApi.writeMainService as jest.Mock).mock.calls[0][1];
     expect(written.content.protocol).toBeUndefined();
+  });
+
+  test("SystemService updates $schema when changing type on a typed service document", async () => {
+    const stored: any = {
+      id: "svc-typed",
+      name: "Typed",
+      $schema: CIP_DOCUMENT_SCHEMA_URLS.EXTERNAL_SERVICE,
+      content: { protocol: "HTTP" },
+    };
+    (fileApi.findFileById as jest.Mock).mockResolvedValue(serviceFileUri);
+    (fileApi.getMainService as jest.Mock).mockImplementation(async () => stored);
+    (fileApi.writeMainService as jest.Mock).mockImplementation(async (_uri, next) => {
+      Object.assign(stored, next);
+    });
+
+    const systemService = new SystemService();
+    const initial = await systemService.getSystemById("svc-typed");
+    expect(initial?.type).toBe("EXTERNAL");
+
+    await systemService.saveSystem({ ...initial!, type: "INTERNAL" as any });
+    expect(stored.$schema).toBe(CIP_DOCUMENT_SCHEMA_URLS.INTERNAL_SERVICE);
+    expect(stored.content.integrationSystemType).toBeUndefined();
+    expect((await systemService.getSystemById("svc-typed"))?.type).toBe("INTERNAL");
+
+    await systemService.saveSystem({ ...initial!, type: "IMPLEMENTED" as any });
+    expect(stored.$schema).toBe(CIP_DOCUMENT_SCHEMA_URLS.IMPLEMENTED_SERVICE);
+    expect((await systemService.getSystemById("svc-typed"))?.type).toBe("IMPLEMENTED");
   });
 });

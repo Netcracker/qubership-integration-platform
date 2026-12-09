@@ -97,6 +97,14 @@ allOf:
         content:
           type: object
           properties:
+            specifications:
+              type: array
+              contains:
+                type: object
+                required: [isRoot]
+                properties:
+                  isRoot:
+                    const: true
             operations:
               type: array
               items:
@@ -104,6 +112,29 @@ allOf:
                 properties:
                   type:
                     const: wsdl
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType, specificationVersion]
+          properties:
+            specificationType:
+              const: asyncapi
+            specificationVersion:
+              type: string
+              pattern: '^2\.'
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  method:
+                    enum: [publish, subscribe]
   - if:
       properties:
         content:

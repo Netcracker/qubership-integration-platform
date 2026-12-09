@@ -46,3 +46,7 @@ definitions:
       - GRAPHQL
       - METAMODEL
       - GRPC
+  Environment:
+    $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment"
+  SourceType:
+    $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/environment#/definitions/SourceType"

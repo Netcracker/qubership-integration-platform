@@ -498,17 +498,22 @@ public class SystemExportImportService {
             SystemDeserializationResult deserializationResult = getBaseSystemDeserializationResult(serviceNode);
             baseSystemOptional = Optional.ofNullable(deserializationResult.getSystem());
 
+            IntegrationSystem baseSystem = deserializationResult.getSystem();
+            if (!CollectionUtils.isEmpty(systemIds) && !systemIds.contains(baseSystem.getId())) {
+                return null;
+            }
+
+            IntegrationSystem deserializedSystem = serviceDeserializer.deserializeSystem(mainServiceFile);
+            deserializationResult.setSystem(deserializedSystem);
+            Map<String, byte[]> compiledGrpcLibraries = new HashMap<>();
+            Map<String, String> grpcCompilationErrors = new HashMap<>();
+            precompileGrpcLibraries(deserializedSystem, compiledGrpcLibraries, grpcCompilationErrors);
+
             result = transactionTemplate.execute((status) -> {
-                IntegrationSystem baseSystem = deserializationResult.getSystem();
-
-                if (!CollectionUtils.isEmpty(systemIds) && !systemIds.contains(baseSystem.getId())) {
-                    return null;
-                }
-
-                deserializationResult.setSystem(serviceDeserializer.deserializeSystem(mainServiceFile));
-
                 StringBuilder message = new StringBuilder();
-                ImportSystemStatus importStatus = enrichAndSaveIntegrationSystem(deserializationResult, deployLabel, technicalLabels, message::append);
+                ImportSystemStatus importStatus = enrichAndSaveIntegrationSystem(
+                        deserializationResult, deployLabel, technicalLabels, message::append,
+                        compiledGrpcLibraries, grpcCompilationErrors);
 
                 return ImportSystemResult.builder()
                         .id(deserializationResult.getSystem().getId())
@@ -531,7 +536,32 @@ public class SystemExportImportService {
         return result;
     }
 
-    private ImportSystemStatus enrichAndSaveIntegrationSystem(SystemDeserializationResult deserializationResult, String deployLabel, Set<String> technicalLabels, Consumer<String> messageHandler) {
+    private void precompileGrpcLibraries(
+            IntegrationSystem system,
+            Map<String, byte[]> compiledLibraries,
+            Map<String, String> compilationErrors) {
+        if (system.getProtocol() != OperationProtocol.GRPC) {
+            return;
+        }
+        for (SpecificationGroup group : system.getSpecificationGroups()) {
+            for (SystemModel model : group.getSystemModels()) {
+                try {
+                    compiledLibraries.put(model.getId(),
+                            systemModelService.compileGrpcLibrary(model.getSpecificationSources()));
+                } catch (Exception exception) {
+                    compilationErrors.put(model.getId(), exception.getMessage());
+                }
+            }
+        }
+    }
+
+    private ImportSystemStatus enrichAndSaveIntegrationSystem(
+            SystemDeserializationResult deserializationResult,
+            String deployLabel,
+            Set<String> technicalLabels,
+            Consumer<String> messageHandler,
+            Map<String, byte[]> compiledGrpcLibraries,
+            Map<String, String> grpcCompilationErrors) {
         IntegrationSystem system = deserializationResult.getSystem();
         ImportSystemStatus status;
 
@@ -564,6 +594,8 @@ public class SystemExportImportService {
         StringBuilder compilationErrors = new StringBuilder();
         boolean hasErrors = compileSystemModelLibraries(
                 newSystemModels,
+                compiledGrpcLibraries,
+                grpcCompilationErrors,
                 (str) -> compilationErrors.append(str).append(" "));
         if (hasErrors) {
             throw new RuntimeException(LIB_COMPILATION_ERROR + compilationErrors);
@@ -578,11 +610,23 @@ public class SystemExportImportService {
         return status;
     }
 
-    private boolean compileSystemModelLibraries(Collection<SystemModel> models, Consumer<String> errorHandler) {
+    private boolean compileSystemModelLibraries(
+            Collection<SystemModel> models,
+            Map<String, byte[]> compiledGrpcLibraries,
+            Map<String, String> grpcCompilationErrors,
+            Consumer<String> errorHandler) {
         return models.stream()
                 .map(model -> {
+                    if (grpcCompilationErrors.containsKey(model.getId())) {
+                        errorHandler.accept(grpcCompilationErrors.get(model.getId()));
+                        return true;
+                    }
                     try {
-                        systemModelService.patchModelWithCompiledLibrary(model);
+                        if (compiledGrpcLibraries.containsKey(model.getId())) {
+                            systemModelService.attachCompiledLibrary(model, compiledGrpcLibraries.get(model.getId()));
+                        } else {
+                            systemModelService.patchModelWithCompiledLibrary(model);
+                        }
                         return false;
                     } catch (Exception exception) {
                         errorHandler.accept(exception.getMessage());
@@ -606,6 +650,10 @@ public class SystemExportImportService {
     private void preserveApiProtocol(IntegrationSystem incoming, IntegrationSystem existing) {
         OperationProtocol current = existing.getProtocol();
         OperationProtocol requested = incoming.getProtocol();
+        if (current == null || current != requested) {
+            systemService.lockAndRefresh(existing);
+            current = existing.getProtocol();
+        }
         if (current == null || current == requested || existing.getSpecificationGroups().stream()
                 .flatMap(group -> group.getSystemModels().stream())
                 .noneMatch(SystemModel::isApi)) {

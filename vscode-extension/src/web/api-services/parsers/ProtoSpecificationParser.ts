@@ -26,6 +26,14 @@ export function protoRpcName(packageName: string, service: string, method: strin
 }
 
 export class ProtoSpecificationParser {
+  static isBuiltinImport(filename: string): boolean {
+    const normalized = normalizePath(filename);
+    return (
+      additionalProtoBuiltins.has(normalized) ||
+      Boolean(protobuf.common.get(normalized))
+    );
+  }
+
   static describeSource(content: string): { imports: string[]; hasRpc: boolean } {
     const parsed = protobuf.parse(content, { keepCase: true });
     return {
@@ -38,14 +46,21 @@ export class ProtoSpecificationParser {
     content: string,
     path = "source.proto",
     additionalDocuments: Array<{ path: string; text: string }> = [],
+    options?: { requireRootRelativeImports?: boolean },
   ): Promise<ProtoData> {
-    return this.parseProtoDocuments(content, path, additionalDocuments);
+    return this.parseProtoDocuments(
+      content,
+      path,
+      additionalDocuments,
+      options?.requireRootRelativeImports ?? false,
+    );
   }
 
   private static parseProtoDocuments(
     content: string,
     path: string,
     additionalDocuments: Array<{ path: string; text: string }>,
+    requireRootRelativeImports: boolean,
   ): ProtoData {
     const root = new protobuf.Root();
     const documents = new Map(
@@ -82,13 +97,14 @@ export class ProtoSpecificationParser {
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
       const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
       for (const imported of imports) {
+        const normalizedImport = normalizePath(imported);
         if (
-          documents.has(normalizePath(directory + imported)) ||
-          documents.has(normalizePath(imported))
+          documents.has(normalizedImport) ||
+          (!requireRootRelativeImports && documents.has(normalizePath(directory + imported)))
         ) {
           continue;
         }
-        if (!loadBuiltin(imported) && parsed.imports?.includes(imported)) {
+        if (!loadBuiltin(normalizedImport) && parsed.imports?.includes(imported)) {
           throw new Error(`Missing Protobuf source "${imported}" imported by "${filename}"`);
         }
       }

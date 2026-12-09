@@ -76,6 +76,7 @@ public class SpecificationImportService {
     private static final String IMPORT_SESSION_NOT_FOUND_MESSAGE = "Import session with specified id not found";
     private static final String SET_IMPORT_SESSION_STATUS_MESSAGE = "Unable to set import session status";
     private static final Pattern WSDL_EXTENSION_PATTERN = Pattern.compile("^.*\\.(WSDL)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern GRAPHQL_EXTENSION_PATTERN = Pattern.compile(".*\\.(?:graphql|graphqls)$", Pattern.CASE_INSENSITIVE);
 
     private final OperationParserService operationParserService;
     private final SpecificationGroupRepository specificationGroupRepository;
@@ -289,7 +290,8 @@ public class SpecificationImportService {
                 return false;
             }
         }
-        return protocol == OperationProtocol.GRAPHQL;
+        return protocol == OperationProtocol.GRAPHQL
+                && GRAPHQL_EXTENSION_PATTERN.matcher(String.valueOf(file.getOriginalFilename())).matches();
     }
 
     private List<SpecificationSource> getSpecificationSources(
@@ -313,7 +315,7 @@ public class SpecificationImportService {
         long mainSourceCount = specificationSources.stream().filter(SpecificationSource::isMainSource).count();
         if (mainSourceCount > 1 && protocol == OperationProtocol.HTTP) {
             selectOpenApiRoot(specificationSources);
-        } else if (mainSourceCount > 1 && OperationProtocol.isAsyncProtocol(protocol)) {
+        } else if (mainSourceCount > 1 && (OperationProtocol.isAsyncProtocol(protocol) || protocol == OperationProtocol.GRAPHQL)) {
             throw new SpecificationImportException(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
         }
         if (mainSourceCount == 0 && protocol != OperationProtocol.GRPC) {

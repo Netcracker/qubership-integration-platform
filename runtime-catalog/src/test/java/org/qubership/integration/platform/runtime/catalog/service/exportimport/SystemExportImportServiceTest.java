@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,6 +40,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.ImportSystemStatus;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.ImportMode;
@@ -81,6 +83,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -318,7 +322,6 @@ class SystemExportImportServiceTest {
     void importOneSystemReturnsNullWhenSystemNotInFilteredList() throws IOException {
         File file = mock(File.class);
         when(yamlMapper.readTree(file)).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
-        executeTransaction();
 
         ImportSystemResult result = service.importOneSystemInTransaction(file, null, List.of("other-system-id"), null);
 
@@ -364,7 +367,6 @@ class SystemExportImportServiceTest {
         File file = mock(File.class);
         when(yamlMapper.readTree(file)).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
         when(serviceDeserializer.deserializeSystem(file)).thenThrow(new RuntimeException("Deserialization failed"));
-        executeTransaction();
 
         ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
 
@@ -500,6 +502,67 @@ class SystemExportImportServiceTest {
         assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
         assertEquals("env-1", newSystem.getActiveEnvironmentId());
         verify(systemService).update(newSystem);
+    }
+
+    @Test
+    void compilesGrpcLibrariesBeforeAcquiringGroupLock() throws IOException {
+        IntegrationSystem current = buildSystem(IntegrationSystemType.EXTERNAL);
+        current.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("billing").name("Billing").build();
+        current.addSpecificationGroup(currentGroup);
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.EXTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("billing").name("Billing").build();
+        imported.addSpecificationGroup(importedGroup);
+        SystemModel newModel = SystemModel.builder().id("billing-v2").name("2.0").version("2.0").api(true).build();
+        SpecificationSource proto = SpecificationSource.builder().name("billing.proto").source("syntax = \"proto3\";").build();
+        newModel.addProvidedSpecificationSource(proto);
+        importedGroup.addSystemModel(newModel);
+
+        byte[] jar = new byte[]{1, 2, 3};
+        when(systemModelService.compileGrpcLibrary(newModel.getSpecificationSources())).thenReturn(jar);
+        File file = stubSystemImport(imported, current);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        InOrder order = inOrder(systemModelService, specificationGroupService);
+        order.verify(systemModelService).compileGrpcLibrary(newModel.getSpecificationSources());
+        order.verify(specificationGroupService).lockForImport(List.of("billing"));
+        order.verify(systemModelService).attachCompiledLibrary(newModel, jar);
+        verify(systemModelService, never()).patchModelWithCompiledLibrary(newModel);
+    }
+
+    @Test
+    void preserveApiProtocolLocksAndRefreshesServiceToCatchConcurrentNativeUpload() throws IOException {
+        IntegrationSystem current = buildSystem(IntegrationSystemType.EXTERNAL);
+        current.setProtocol(null);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("orders").name("Orders").build();
+        current.addSpecificationGroup(currentGroup);
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.EXTERNAL);
+        imported.setProtocol(OperationProtocol.HTTP);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("orders").name("Orders").build();
+        imported.addSpecificationGroup(importedGroup);
+        importedGroup.addSystemModel(SystemModel.builder().id("orders-v1").name("1.0").version("1.0").api(true).build());
+
+        doAnswer(invocation -> {
+            current.setProtocol(OperationProtocol.SOAP);
+            currentGroup.addSystemModel(SystemModel.builder().id("soap-v1").name("1.0").version("1.0").api(true).build());
+            return null;
+        }).when(systemService).lockAndRefresh(current);
+        File file = stubSystemImport(imported, current);
+
+        ImportSystemResult result = service.importOneSystemInTransaction(file, null, null, null);
+
+        assertAll(
+                () -> assertEquals(ImportSystemStatus.ERROR, result.getStatus()),
+                () -> assertThat(result.getMessage(), containsString("SOAP")),
+                () -> assertThat(result.getMessage(), containsString("HTTP"))
+        );
+        verify(systemService).lockAndRefresh(current);
+        verify(systemService, never()).update(any());
     }
 
     private void executeTransaction() {

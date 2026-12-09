@@ -92,6 +92,9 @@ jest.mock("../../src/web/services/ProtocolDetectorService", () => ({
   ProtocolDetectorService: {
     isZip: jest.requireActual("../../src/web/services/ProtocolDetectorService").ProtocolDetectorService.isZip,
     extractArchives: jest.fn((files: File[]) => Promise.resolve(files)),
+    extractArchiveGroups: jest.fn((files: File[]) =>
+      Promise.resolve(files.length ? [{ kind: "loose", files }] : []),
+    ),
   },
 }));
 

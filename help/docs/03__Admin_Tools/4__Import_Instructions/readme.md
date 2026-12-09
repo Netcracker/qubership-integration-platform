@@ -115,8 +115,8 @@ After all validations are done, system opens a new pop-up with the table, that c
 - **Id** - identifies the particular entity. It might contain the next data depending on the section:
   - **Chains** - unique identifier of the chain.
   - **Services** - unique identifier of the service.
-  - **Specification Groups** - unique identifier of the specification group.
-  - **Specifications** - unique identifier of the specification.
+  - **API Groups** - unique identifier of the API group.
+  - **API Versions** - unique identifier of the API version.
   - **Common Variables** - unique name of the common variable.
 - **Status** - shows delete instruction status. Possible values:  
   - **Deleted** - desired entity is successfully removed.

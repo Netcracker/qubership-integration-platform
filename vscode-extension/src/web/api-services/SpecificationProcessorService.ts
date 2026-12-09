@@ -51,6 +51,10 @@ export class SpecificationProcessorService {
     const sourcesByApi = new Map<string, File[]>();
     const archiveUpload = options?.archiveUpload ?? false;
     const versionFallback = options?.nextAutomaticVersion;
+    const initialProtoFiles = files.filter((file) => this.isProtoFile(file));
+    if (archiveUpload && initialProtoFiles.length > 0 && initialProtoFiles.length === files.length) {
+      files = await this.normalizeProtoArchiveFiles(files, cache);
+    }
     const protoFiles = files.filter((file) => this.isProtoFile(file));
     const protoImports = protoFiles.length > 1
       ? await this.groupProtoSources(protoFiles, cache, archiveUpload)
@@ -78,9 +82,14 @@ export class SpecificationProcessorService {
     let roots = candidates;
     if (archiveUpload) {
       roots = candidates.filter(({ file, type }) => type && (!openApiRoots || openApiRoots.has(normalizePath(file.name))));
-      if (roots.length > 1 && roots[0].type === ApiSpecificationType.GRAPHQL) {
-        roots = roots.slice(0, 1);
-      } else if (roots.length > 1 && roots[0].type === ApiSpecificationType.SOAP) {
+      if (roots.length > 1 && roots.every(({ type }) => type === ApiSpecificationType.GRAPHQL)) {
+        const documents = await Promise.all(roots.map(async ({ file }) => ({
+          path: normalizePath(file.name),
+          content: await SpecificationTypeDetector.readSource(file, cache),
+        })));
+        const rootPath = GraphQLSpecificationParser.selectArchiveRoot(documents);
+        roots = roots.filter(({ file }) => normalizePath(file.name) === rootPath);
+      } else if (roots.length > 1 && roots.every(({ type }) => type === ApiSpecificationType.SOAP)) {
         const documents = await Promise.all(wsdlFiles.map(async (file) => ({
           uri: file.name,
           content: await SpecificationTypeDetector.readSource(file, cache),
@@ -561,7 +570,13 @@ export class SpecificationProcessorService {
         }
 
         case ApiSpecificationType.GRPC: {
-          const protoData = await this.parseProtobuf(file, allFiles, contentCache, content);
+          const protoData = await this.parseProtobuf(
+            file,
+            allFiles,
+            contentCache,
+            content,
+            requireWsdlImports,
+          );
           return ProtoSpecificationParser.createOperationsFromProto(
             protoData,
             specificationId,
@@ -569,8 +584,28 @@ export class SpecificationProcessorService {
         }
 
         case ApiSpecificationType.GRAPHQL: {
+          const graphqlFiles = (allFiles ?? []).filter(
+            (candidate) =>
+              SpecificationTypeDetector.detectByExtension(
+                SpecificationTypeDetector.fileExtension(candidate.name),
+              ) === ApiSpecificationType.GRAPHQL,
+          );
+          let combined = content;
+          if (graphqlFiles.length > 1) {
+            const sorted = [...graphqlFiles].sort((a, b) =>
+              normalizePath(a.name).localeCompare(normalizePath(b.name)),
+            );
+            const parts = await Promise.all(
+              sorted.map(async (candidate) =>
+                candidate === file
+                  ? content
+                  : (await this.getFileContentWithCache(candidate, contentCache)) ?? "",
+              ),
+            );
+            combined = parts.join("\n\n");
+          }
           const graphqlData =
-            await GraphQLSpecificationParser.parseGraphQLContent(content);
+            await GraphQLSpecificationParser.parseGraphQLContent(combined);
           return GraphQLSpecificationParser.createOperationsFromGraphQL(
             graphqlData,
             specificationId,
@@ -600,6 +635,7 @@ export class SpecificationProcessorService {
           return AsyncApiSpecificationParser.createOperationsFromAsyncApi(
             asyncApiData,
             specificationId,
+            { allocateAmqpChannelIds: true },
           );
         }
 
@@ -625,6 +661,62 @@ export class SpecificationProcessorService {
     );
   }
 
+  private async normalizeProtoArchiveFiles(
+    files: File[],
+    cache: Map<string, Promise<string>>,
+  ): Promise<File[]> {
+    const entries = await Promise.all(
+      files.map(async (file) => {
+        const text = (await this.getFileContentWithCache(file, cache)) ?? "";
+        const { imports } = ProtoSpecificationParser.describeSource(text);
+        return { file, path: normalizePath(file.name), text, imports };
+      }),
+    );
+
+    const allImportsResolveFromRoot = (paths: Set<string>) =>
+      entries.every(({ imports }) =>
+        imports.every(
+          (imported) =>
+            paths.has(normalizePath(imported)) ||
+            ProtoSpecificationParser.isBuiltinImport(imported),
+        ),
+      );
+
+    const currentPaths = new Set(entries.map(({ path }) => path));
+    if (allImportsResolveFromRoot(currentPaths)) {
+      return files;
+    }
+
+    const splitPaths = entries.map(({ path }) => path.split("/"));
+    const minSegments = Math.min(...splitPaths.map((segments) => segments.length));
+    let commonPrefixLength = 0;
+    while (commonPrefixLength < minSegments - 1) {
+      const segment = splitPaths[0][commonPrefixLength];
+      if (!splitPaths.every((segments) => segments[commonPrefixLength] === segment)) {
+        break;
+      }
+      commonPrefixLength++;
+      const strippedPaths = new Set(
+        splitPaths.map((segments) => segments.slice(commonPrefixLength).join("/")),
+      );
+      if (allImportsResolveFromRoot(strippedPaths)) {
+        const prefix = splitPaths[0].slice(0, commonPrefixLength).join("/") + "/";
+        return await Promise.all(
+          entries.map(async ({ file, path, text }) => {
+            const strippedName = path.slice(prefix.length);
+            const renamed = new File([await file.arrayBuffer()], strippedName, {
+              type: file.type,
+            });
+            cache.set(normalizePath(strippedName), Promise.resolve(text));
+            return renamed;
+          }),
+        );
+      }
+    }
+
+    return files;
+  }
+
   private async groupProtoSources(files: File[], cache: Map<string, Promise<string>>, archiveUpload: boolean): Promise<Map<File, File[]>> {
     const filesByPath = new Map(files.map((file) => [normalizePath(file.name), file]));
     const dependencies = new Map<File, File[]>();
@@ -635,10 +727,8 @@ export class SpecificationProcessorService {
       if (hasRpc) {
         rpcFiles.push(file);
       }
-      const path = normalizePath(file.name);
-      const directory = path.slice(0, path.lastIndexOf("/") + 1);
       dependencies.set(file, imports.flatMap((name) => {
-        const target = filesByPath.get(normalizePath(directory + name)) ?? filesByPath.get(normalizePath(name));
+        const target = filesByPath.get(normalizePath(name));
         return target ? [target] : [];
       }));
     }
@@ -696,6 +786,7 @@ export class SpecificationProcessorService {
     files?: File[],
     cache?: Map<string, Promise<string>>,
     content?: string,
+    requireRootRelativeImports = false,
   ): Promise<ProtoData> {
     const source = content ?? await this.getFileContentWithCache(main, cache);
     if (!source) {
@@ -706,6 +797,7 @@ export class SpecificationProcessorService {
       source,
       normalizePath(main.name),
       await this.loadAdditionalDocuments(main, protoFiles, cache),
+      { requireRootRelativeImports },
     );
   }
 

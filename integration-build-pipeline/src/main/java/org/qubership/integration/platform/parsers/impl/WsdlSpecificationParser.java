@@ -225,6 +225,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
             reader.setFeature(WSDLReader.FEATURE_VALIDATION, true);
 
             SimpleURIResolver simpleURIResolver = new SimpleURIResolver();
+            List<SpecificationSource> dependencies = orderedSources(sources);
             Set<URI> materialized = new HashSet<>(sourceUriMap.values());
             reader.setURIResolver(uri -> {
                 URI bundled = bundledWsdlSchema(uri);
@@ -234,7 +235,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 if ("file".equals(uri.getScheme()) && materialized.contains(uri.normalize())) {
                     return simpleURIResolver.resolveURI(uri);
                 }
-                URI source = resolveSource(uri.getSchemeSpecificPart(), sources).map(sourceUriMap::get).orElse(null);
+                URI source = resolveSource(uri.getSchemeSpecificPart(), dependencies).map(sourceUriMap::get).orElse(null);
                 if (source != null) {
                     return source;
                 }
@@ -249,7 +250,11 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
             List<WsdlEndpoint> endpoints = collectWoodenEndpoints(description);
             ParsedSystemModel systemModel = toSystemModel(
-                    generateWoodenOperationsList(description, new WsdlBodySchemas(sources, mainSource), historical), endpoints);
+                    generateWoodenOperationsList(
+                            description,
+                            new WsdlBodySchemas(sources, mainSource, location -> resolveSource(location, dependencies).orElse(null)),
+                            historical),
+                    endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WSDLException e) {
             throw new SpecificationParserException(e.getMessage(), e);

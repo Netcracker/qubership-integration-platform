@@ -163,8 +163,23 @@ export class SpecificationImportService {
       const files = await this.convertSerializedFilesToFiles(
         params.serializedFiles || [],
       );
+      const inputGroups = await ProtocolDetectorService.extractArchiveGroups(files);
+      const archiveNames = inputGroups
+        .filter((group) => group.kind === "archive" && group.archiveName)
+        .map((group) => `"${group.archiveName}"`);
+      if (inputGroups.length > 1 && archiveNames.length > 0) {
+        if (archiveNames.length === 1) {
+          throw new Error(
+            `Upload ZIP archive ${archiveNames[0]} separately from loose files.`,
+          );
+        }
+        throw new Error(
+          `Upload each ZIP archive separately (${archiveNames.join(", ")}).`,
+        );
+      }
+      const archiveUpload = inputGroups.length === 1 && inputGroups[0].kind === "archive";
       const extractedFiles = await uniqueSources(
-        await ProtocolDetectorService.extractArchives(files),
+        inputGroups.flatMap((group) => group.files),
       );
       const contentCache = new Map<string, Promise<string>>();
       let importingProtocol =
@@ -203,7 +218,7 @@ export class SpecificationImportService {
           contentCache,
           resolveApiId,
           {
-            archiveUpload: files.some((file) => ProtocolDetectorService.isZip(file)),
+            archiveUpload,
             nextAutomaticVersion,
           },
         );
@@ -218,7 +233,19 @@ export class SpecificationImportService {
         );
       } catch (error) {
         if (error instanceof ImportGroupRollbackError) {
-          throw new Error(`${error.message} Remove the incomplete files ${created.map((uri) => uri.path).join(", ")} after restoring the group.`);
+          const incomplete = created.map((uri) => uri.path).join(", ");
+          if (error.isNewGroup) {
+            throw new Error(
+              incomplete
+                ? `${error.causeMessage}. Remove the newly created group file "${error.groupPath}" and the incomplete files ${incomplete} before retrying.`
+                : error.message,
+            );
+          }
+          throw new Error(
+            incomplete
+              ? `${error.message} Remove the incomplete files ${incomplete} after restoring the group.`
+              : error.message,
+          );
         }
         const remaining: string[] = [];
         for (const uri of created.reverse()) {

@@ -484,7 +484,11 @@ public class ApiSpecificationExportService {
         String operationId = getImplementedServiceTriggerOperationId(element);
         String operationSpecificationText = operationService.getSpecification(operationId);
         if (operationSpecificationText == null) {
-            throw new ApiSpecificationExportException("Missing API definition for operation '" + operationId + "'");
+            throw new ApiSpecificationExportException(
+                    "HTTP trigger '" + element.getName() + "' (ID " + element.getId()
+                            + ") uses operation '" + operationId
+                            + "', whose API definition is missing. In the chain editor, select an operation"
+                            + " with an API definition for that trigger, or exclude the trigger and retry.");
         }
         ApiSpecificationFormat format = guessFormat(operationSpecificationText);
         ObjectMapper mapper = getSpecificationMapper(format);

@@ -376,6 +376,7 @@ public class IntegrationSystemReader {
             throws IOException, MigrationException {
         ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations, schemaNormalizer);
         V103ServiceFileMigration.readOwners(documents);
+        V103ServiceFileMigration.validateApiTypes(documents);
         Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
         String systemId = systemNode.path(ID).textValue();
         for (ObjectNode group : documents.groups()) {
@@ -432,9 +433,7 @@ public class IntegrationSystemReader {
                 groups.add(migrate(document, migrations));
             }
         }
-        ServiceDocuments documents = new ServiceDocuments(service, groups, versions, new HashMap<>());
-        V103ServiceFileMigration.validateApiTypes(documents);
-        return documents;
+        return new ServiceDocuments(service, groups, versions, new HashMap<>());
     }
 
     private ImportSystemModel buildVersion(ObjectNode document, File archiveDirectory, Map<String, String> resources)

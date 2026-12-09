@@ -198,7 +198,7 @@ export class SpecificationGroupService {
     const existing = groups.find(({ document }) => document.id === group.id);
     if (!existing) {
       const uri = await this.writeNewGroup(serviceFile, systemId, group);
-      await saveProtocolWithRollback(saveProtocol, uri, () => fileApi.deleteFile(uri));
+      await saveProtocolWithRollback(saveProtocol, uri, () => fileApi.deleteFile(uri), true);
       return;
     }
 
@@ -220,7 +220,7 @@ export class SpecificationGroupService {
           delete document.content.apis;
         }
       });
-    });
+    }, false);
   }
 
   private async writeNewGroup(serviceFile: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
@@ -245,18 +245,46 @@ export class SpecificationGroupService {
 }
 
 
-export class ImportGroupRollbackError extends Error {}
+export class ImportGroupRollbackError extends Error {
+  constructor(
+    message: string,
+    public readonly isNewGroup: boolean,
+    public readonly groupPath: string,
+    public readonly causeMessage: string,
+  ) {
+    super(message);
+  }
+}
 
-async function saveProtocolWithRollback(save: () => Promise<void>, path: Uri, rollback: () => Promise<void>) {
+async function saveProtocolWithRollback(
+  save: () => Promise<void>,
+  path: Uri,
+  rollback: () => Promise<void>,
+  isNewGroup: boolean,
+) {
   try {
     await save();
   } catch (error) {
     try {
       await rollback();
     } catch (rollbackError) {
-      console.error(`Cannot restore API group "${path.path}" after import failed`, rollbackError);
       const reason = error instanceof Error ? error.message : String(error);
-      throw new ImportGroupRollbackError(`${reason}. Restore the API group file "${path.path}" before retrying.`);
+      if (isNewGroup) {
+        console.error(`Cannot remove newly created API group "${path.path}" after import failed`, rollbackError);
+        throw new ImportGroupRollbackError(
+          `${reason}. Remove the newly created group file "${path.path}" before retrying.`,
+          true,
+          path.path,
+          reason,
+        );
+      }
+      console.error(`Cannot restore API group "${path.path}" after import failed`, rollbackError);
+      throw new ImportGroupRollbackError(
+        `${reason}. Restore the API group file "${path.path}" before retrying.`,
+        false,
+        path.path,
+        reason,
+      );
     }
     throw error;
   }

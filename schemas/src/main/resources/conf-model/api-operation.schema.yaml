@@ -127,6 +127,7 @@ definitions:
         description: Namespace that identifies the binding when multiple bindings share a name
     required:
       - type
+      - name
       - protocol
       - binding
   graphqlOperation:
@@ -148,6 +149,7 @@ definitions:
           - subscription
     required:
       - type
+      - name
       - operationType
   protobufOperation:
     type: object

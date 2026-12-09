@@ -33,6 +33,8 @@ Services consist of next entities:
 
 > ℹ️ Environment's address field for **http**-based services may be inactive, which means that route registration on Egress is globally disabled on environment level. In this case, registration must be performed manually.
 
+<a id="api-specification-status-lifecycle"></a>
+
 ### API Version Status Lifecycle
 ![API Version Status Lifecycle](img/spec_lc.svg)
 

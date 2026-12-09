@@ -25,6 +25,15 @@ import java.util.List;
 import java.util.Set;
 
 public interface OperationRepository extends JpaRepository<Operation, String>, OperationFilterRepository {
+    @Query(value = """
+            select count(*) from (
+                select pg_advisory_xact_lock(hashtextextended(operation_id, 1))
+                from unnest(cast(:ids as text[])) as input(operation_id)
+                order by operation_id
+            ) as locked
+            """, nativeQuery = true)
+    long lockImportIds(String[] ids);
+
     @Query("select operation.id from Operation operation where operation.id in :ids")
     Set<String> findExistingIds(Collection<String> ids);
 

@@ -1,9 +1,10 @@
 import JSZip = require("jszip");
 import { parse } from "yaml";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { getOperationInfo } from "../../../src/web/response/serviceApiRead";
 import type { ExtensionContext } from "vscode";
 import { workspaceTree } from "../../fake-vscode";
-import { fixtureText, postImportGroup, resetImportWorkspace } from "../../helpers/importHarness";
+import { fixtureText, postImportGroup, resetImportWorkspace, serializedFile } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 
 const systemId = "71300000-0000-4000-8000-000000000000";
@@ -79,5 +80,215 @@ describe("ZIP specification import", () => {
     const { result, before } = await importZip({ [name]: source, "second.yaml": source });
     expect(result.errorMessage).toContain("Multiple main API sources");
     expect(workspaceTree()).toEqual(before);
+  });
+
+  it.each([
+    [
+      "base before extension",
+      {
+        "schema.graphql": "type Query { payment(id: ID!): String }",
+        "ext.graphql": "extend type Query { refunds(id: ID!): String }",
+      },
+    ],
+    [
+      "extension before base",
+      {
+        "ext.graphql": "extend type Query { refunds(id: ID!): String }",
+        "schema.graphql": "type Query { payment(id: ID!): String }",
+      },
+    ],
+  ])("combines GraphQL extend type files regardless of ZIP entry order (%s)", async (_label, entries) => {
+    const { result, service } = await importZip(entries, "billing.zip");
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.operations.map((op: { name: string }) => op.name).sort()).toEqual([
+      "payment",
+      "refunds",
+    ]);
+    for (const op of model.content.operations) {
+      const info = await getOperationInfo(service, op.id);
+      expect(info.specification.operation).toContain(op.name);
+    }
+  });
+
+  it.each([
+    [
+      "a before b",
+      {
+        "a.graphql": "type Query { payment: String }",
+        "b.graphql": "type Query { refunds: String }",
+      },
+    ],
+    [
+      "b before a",
+      {
+        "b.graphql": "type Query { refunds: String }",
+        "a.graphql": "type Query { payment: String }",
+      },
+    ],
+  ])("rejects ambiguous multi-root GraphQL ZIP in both entry orders (%s)", async (_label, entries) => {
+    const { result, before } = await importZip(entries, "multi-gql.zip");
+    expect(result.errorMessage).toContain("Multiple main GraphQL schema files");
+    expect(result.errorMessage).toContain("a.graphql");
+    expect(result.errorMessage).toContain("b.graphql");
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it.each([
+    ["a before b", ["a.wsdl", "b.wsdl"]],
+    ["b before a", ["b.wsdl", "a.wsdl"]],
+  ])("rejects two independent complete WSDL roots in both entry orders (%s)", async (_label, order) => {
+    const makeWsdl = (opName: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:tns="urn:${opName}"
+  targetNamespace="urn:${opName}">
+  <wsdl:types>
+    <xsd:schema targetNamespace="urn:${opName}">
+      <xsd:element name="${opName}Req" type="xsd:string"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="${opName}Msg"><wsdl:part name="body" element="tns:${opName}Req"/></wsdl:message>
+  <wsdl:portType name="${opName}Port"><wsdl:operation name="${opName}"><wsdl:input message="tns:${opName}Msg"/><wsdl:output message="tns:${opName}Msg"/></wsdl:operation></wsdl:portType>
+  <wsdl:binding name="${opName}Binding" type="tns:${opName}Port"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="${opName}"><soap:operation soapAction="${opName}"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation></wsdl:binding>
+  <wsdl:service name="${opName}Service"><wsdl:port name="${opName}Endpoint" binding="tns:${opName}Binding"><soap:address location="http://example.test/${opName}"/></wsdl:port></wsdl:service>
+</wsdl:definitions>`;
+    const entries: Record<string, string> = {};
+    for (const file of order) {
+      entries[file] = makeWsdl(file === "a.wsdl" ? "Pay" : "Refund");
+    }
+    const { result, before } = await importZip(entries, "multi-wsdl.zip");
+    expect(result.errorMessage).toContain("Multiple main WSDL files");
+    expect(result.errorMessage).toContain("a.wsdl");
+    expect(result.errorMessage).toContain("b.wsdl");
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it.each([
+    ["root first", ["service.wsdl", "binding.wsdl"]],
+    ["binding first", ["binding.wsdl", "service.wsdl"]],
+  ])("follows WSDL import to select the root regardless of archive order (%s)", async (_label, order) => {
+    const bindingWsdl = `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:tns="urn:billing"
+  targetNamespace="urn:billing">
+  <wsdl:types>
+    <xsd:schema targetNamespace="urn:billing">
+      <xsd:element name="PayReq" type="xsd:string"/>
+    </xsd:schema>
+  </wsdl:types>
+  <wsdl:message name="PayMsg"><wsdl:part name="body" element="tns:PayReq"/></wsdl:message>
+  <wsdl:portType name="BillingPort"><wsdl:operation name="Pay"><wsdl:input message="tns:PayMsg"/><wsdl:output message="tns:PayMsg"/></wsdl:operation></wsdl:portType>
+  <wsdl:binding name="BillingBinding" type="tns:BillingPort"><soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/><wsdl:operation name="Pay"><soap:operation soapAction="Pay"/><wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation></wsdl:binding>
+</wsdl:definitions>`;
+    const serviceWsdl = `<?xml version="1.0" encoding="UTF-8"?>
+<wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+  xmlns:tns="urn:billing"
+  targetNamespace="urn:billing">
+  <wsdl:import namespace="urn:billing" location="binding.wsdl"/>
+  <wsdl:service name="BillingService"><wsdl:port name="BillingEndpoint" binding="tns:BillingBinding"><soap:address location="http://example.test/billing"/></wsdl:port></wsdl:service>
+</wsdl:definitions>`;
+    const entries: Record<string, string> = {};
+    for (const file of order) {
+      entries[file] = file === "service.wsdl" ? serviceWsdl : bindingWsdl;
+    }
+    const { result } = await importZip(entries, "billing-wsdl.zip");
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.operations.map((op: { name: string }) => op.name)).toEqual(["Pay"]);
+    expect(model.content.specifications.filter((s: { isRoot: boolean }) => s.isRoot))
+      .toEqual([expect.objectContaining({ name: "service.wsdl" })]);
+  });
+
+  it("rejects mixed ZIP and loose file selections by naming the ZIP", async () => {
+    const zip = new JSZip();
+    zip.file("v1.yaml", fixtureText("orders-openapi.yaml"));
+    const zipBytes = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    const service = seedServiceDocument({ id: systemId });
+    const before = workspaceTree();
+    const result = await postImportGroup(service, {
+      systemId,
+      name: "orders",
+      files: [
+        { name: "v1.zip", type: "application/zip", lastModified: 0, size: zipBytes.byteLength, content: zipBytes },
+        serializedFile("v2.yaml", fixtureText("orders-openapi.yaml").replace("1.0.0", "2.0.0")),
+      ],
+    });
+    expect(result.errorMessage).toContain('"v1.zip"');
+    expect(result.errorMessage).toContain("separately");
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it("rejects multiple ZIP archives by naming each archive", async () => {
+    const makeZip = async (ver: string) => {
+      const zip = new JSZip();
+      zip.file("openapi.yaml", fixtureText("orders-openapi.yaml").replace("1.0.0", ver));
+      return await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
+    };
+    const z1 = await makeZip("1.0.0");
+    const z2 = await makeZip("2.0.0");
+    const service = seedServiceDocument({ id: systemId });
+    const before = workspaceTree();
+    const result = await postImportGroup(service, {
+      systemId,
+      name: "orders",
+      files: [
+        { name: "v1.zip", type: "application/zip", lastModified: 0, size: z1.byteLength, content: z1 },
+        { name: "v2.zip", type: "application/zip", lastModified: 0, size: z2.byteLength, content: z2 },
+      ],
+    });
+    expect(result.errorMessage).toContain('"v1.zip"');
+    expect(result.errorMessage).toContain('"v2.zip"');
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it("strips a single common enclosing directory from a Protobuf ZIP so imports stay root-relative", async () => {
+    const { result, service } = await importZip({
+      "project/payments.proto": 'syntax = "proto3"; package billing; import "common.proto"; service Payments { rpc Pay(Money) returns (Money); }',
+      "project/common.proto": 'syntax = "proto3"; package billing; message Money { int64 amount = 1; }',
+    }, "billing.zip");
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.specifications.map((s: { name: string }) => s.name).sort()).toEqual([
+      "common.proto",
+      "payments.proto",
+    ]);
+    const info = await getOperationInfo(service, model.content.operations[0].id);
+    expect(info.requestSchema["application/json"]).toBeDefined();
+  });
+
+  it("rejects a Protobuf ZIP whose relative import cannot resolve from the archive root", async () => {
+    const { result, before } = await importZip({
+      "a/payments.proto": 'syntax = "proto3"; package billing; import "common.proto"; service Payments { rpc Pay(Money) returns (Money); }',
+      "a/common.proto": 'syntax = "proto3"; package billing; message Money { int64 amount = 1; }',
+      "b/other.proto": 'syntax = "proto3"; package other; message Empty {}',
+    }, "broken-proto.zip");
+    expect(result.errorMessage).toContain('Missing Protobuf source "common.proto"');
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it("preserves root-relative subdirectory imports in a Protobuf ZIP", async () => {
+    const { result } = await importZip({
+      "payments.proto": 'syntax = "proto3"; package billing; import "shared/common.proto"; service Payments { rpc Pay(Money) returns (Money); }',
+      "shared/common.proto": 'syntax = "proto3"; package billing; message Money { int64 amount = 1; }',
+    }, "subdir-proto.zip");
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const modelPath = Object.keys(tree).find((name) => name.endsWith(".api.cip.yaml"))!;
+    const model = parse(tree[modelPath]);
+    expect(model.content.specifications.map((s: { name: string }) => s.name).sort()).toEqual([
+      "payments.proto",
+      "shared/common.proto",
+    ]);
   });
 });

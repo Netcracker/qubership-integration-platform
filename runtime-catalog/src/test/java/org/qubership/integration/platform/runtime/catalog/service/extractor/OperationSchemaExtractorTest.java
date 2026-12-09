@@ -8,9 +8,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.library.constants.CamelOptions;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
+import org.qubership.integration.platform.parsers.impl.OpenApiMapperResolver;
+import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
+import org.qubership.integration.platform.parsers.resolvers.SwaggerSchemaResolver;
+import org.qubership.integration.platform.parsers.schemas.impl.DefaultSchemaProcessor;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
@@ -32,7 +36,12 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class OperationSchemaExtractorTest {
@@ -396,6 +405,63 @@ class OperationSchemaExtractorTest {
         JsonNode rendered = mapper.valueToTree(design);
         assertThat(rendered.path("requestSchema").path("application/json").toString()).contains("quantity");
         assertThat(rendered.path("responseSchema").path("200").path("application/json").toString()).contains("orderId");
+    }
+
+    @Test
+    void resolveAllBatchesSelectedOpenApiOperationsWhenUnselectedEndpointFailsBulkParse() {
+        SwaggerSpecificationParser spyParser = spy(new SwaggerSpecificationParser(
+                new SwaggerSchemaResolver(),
+                List.of(new DefaultSchemaProcessor(new ObjectMapper())),
+                new OpenApiMapperResolver()));
+        OperationSchemaExtractor batchExtractor = new OperationSchemaExtractor(List.of(spyParser));
+
+        SystemModel model = model(true, OperationProtocol.HTTP);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("openapi.yaml").isMainSource(true).source("""
+                openapi: 3.0.3
+                info: {title: Orders, version: '1.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: listOrders
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'common.yaml#/components/schemas/OrderId' }
+                  /payments:
+                    post:
+                      operationId: createPayment
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'common.yaml#/components/schemas/OrderId' }
+                  /draft:
+                    get:
+                      operationId: draftEndpoint
+                      responses:
+                        '200':
+                          description: Draft
+                          content:
+                            application/json:
+                              schema: { $ref: 'missing.yaml#/components/schemas/Draft' }
+                """).build());
+        model.addProvidedSpecificationSource(SpecificationSource.builder().name("common.yaml").isMainSource(false).source("""
+                components:
+                  schemas:
+                    OrderId: { type: integer }
+                """).build());
+        model.addProvidedOperation(Operation.builder().id("op-1").name("listOrders").method("GET").path("/orders").build());
+        model.addProvidedOperation(Operation.builder().id("op-2").name("createPayment").method("POST").path("/payments").build());
+
+        var schemas = batchExtractor.resolveAll(model);
+
+        assertThat(schemas.get("op-1").responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("integer");
+        assertThat(schemas.get("op-2").responseSchemas().get("200").at("/application~1json/type").asText()).isEqualTo("integer");
+        verify(spyParser).parseOperations(anyCollection(), anyCollection(), any());
+        verify(spyParser, never()).parseOperation(anyCollection(), any(), any(), any());
     }
 
     static SystemModel model(boolean api, OperationProtocol protocol) {

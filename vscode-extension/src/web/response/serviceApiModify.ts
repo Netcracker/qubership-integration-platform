@@ -306,40 +306,42 @@ export async function updateSpecificationModel(
   modelRequest: Partial<Specification>,
 ): Promise<Specification> {
   try {
-    const { specificationFile, version } = await findSpecificationFileById(serviceFileUri, modelId);
-    const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
-    let specificationInfo: ServiceDocument | undefined;
-    await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
-      if (modelRequest.name !== undefined) {
-        document.name = modelRequest.name;
-      }
-      const content = document.content ??= {};
-      if (modelRequest.description !== undefined &&
-          modelRequest.description !== (content.description ?? document.description ?? "")) {
-        if (content.description === undefined && document.description !== undefined) {
-          document.description = modelRequest.description;
-        } else {
-          content.description = modelRequest.description;
+    return await withServiceChange(serviceFileUri, async () => {
+      const { specificationFile, version } = await findSpecificationFileById(serviceFileUri, modelId);
+      const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+      let specificationInfo: ServiceDocument | undefined;
+      await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+        if (modelRequest.name !== undefined) {
+          document.name = modelRequest.name;
         }
-      }
-      if (modelRequest.labels !== undefined && (modelRequest.labels.length || content.labels?.length)) {
-        content.labels = LabelUtils.fromEntityLabels(modelRequest.labels);
-      }
-      if (modelRequest.version !== undefined && modelRequest.version !== (version ?? "")) {
-        content.version = modelRequest.version;
-      }
-      if (modelRequest.deprecated !== undefined && modelRequest.deprecated !== (content.deprecated ?? false)) {
-        content.deprecated = modelRequest.deprecated;
-      }
-      specificationInfo = document;
-    });
+        const content = document.content ??= {};
+        if (modelRequest.description !== undefined &&
+            modelRequest.description !== (content.description ?? document.description ?? "")) {
+          if (content.description === undefined && document.description !== undefined) {
+            document.description = modelRequest.description;
+          } else {
+            content.description = modelRequest.description;
+          }
+        }
+        if (modelRequest.labels !== undefined && (modelRequest.labels.length || content.labels?.length)) {
+          content.labels = LabelUtils.fromEntityLabels(modelRequest.labels);
+        }
+        if (modelRequest.version !== undefined && modelRequest.version !== (version ?? "")) {
+          content.version = modelRequest.version;
+        }
+        if (modelRequest.deprecated !== undefined && modelRequest.deprecated !== (content.deprecated ?? false)) {
+          content.deprecated = modelRequest.deprecated;
+        }
+        specificationInfo = document;
+      });
 
-    return {
-      ...specificationInfo,
-      labels: LabelUtils.toEntityLabels(
-        specificationInfo?.content?.labels || [],
-      ),
-    } as unknown as Specification;
+      return {
+        ...specificationInfo,
+        labels: LabelUtils.toEntityLabels(
+          specificationInfo?.content?.labels || [],
+        ),
+      } as unknown as Specification;
+    });
   } catch (error) {
     console.error("updateSpecificationModel: Error:", error);
     vscode.window.showErrorMessage(`Failed to update API version: ${error}`);
@@ -352,13 +354,16 @@ export async function deprecateModel(
   modelId: string,
 ): Promise<Specification> {
   try {
-    const { specificationFile } = await findSpecificationFileById(serviceFileUri, modelId);
-    const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
-    let specificationInfo: ServiceDocument | undefined;
-    await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
-      document.content ??= {};
-      document.content.deprecated = true;
-      specificationInfo = document;
+    const specificationInfo = await withServiceChange(serviceFileUri, async () => {
+      const { specificationFile } = await findSpecificationFileById(serviceFileUri, modelId);
+      const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+      let updated: ServiceDocument | undefined;
+      await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+        document.content ??= {};
+        document.content.deprecated = true;
+        updated = document;
+      });
+      return updated;
     });
 
     vscode.window.showInformationMessage(
@@ -504,14 +509,27 @@ export async function deleteSpecificationByUri(
   specificationFileUri: Uri,
 ): Promise<void> {
   try {
+    const isTypedApiUri = hasFileExtension(specificationFileUri, FILE_EXTENSIONS.api);
     let specificationInfo: any = null;
     try {
       specificationInfo =
         await ContentParser.parseContentFromFile(specificationFileUri);
     } catch (error) {
+      if (isTypedApiUri) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `Cannot delete API version. Cannot read API file ${specificationFileUri.path}. ${detail}`,
+        );
+      }
       console.error(
         `Error reading specification file ${specificationFileUri.path}:`,
         error,
+      );
+    }
+
+    if (isTypedApiUri && !specificationInfo?.id) {
+      throw new Error(
+        `Cannot delete API version. API file ${specificationFileUri.path} has no id.`,
       );
     }
 
@@ -731,8 +749,8 @@ async function deleteSpecificationModelInService(
       );
     }
   } catch (error) {
-    console.error("[deleteSpecificationModel] Error:", error);
     if (!silent) {
+      console.error("[deleteSpecificationModel] Error:", error);
       vscode.window.showErrorMessage(
         `Failed to delete API version: ${error}`,
       );

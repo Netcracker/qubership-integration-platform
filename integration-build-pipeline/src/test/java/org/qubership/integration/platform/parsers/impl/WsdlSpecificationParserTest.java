@@ -232,6 +232,85 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void wsdlV2ResolvesIncludedXsdFromRelativeAbsoluteAndFileUriLocations() {
+        String xsd = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                            targetNamespace="http://example.com/hello"
+                            xmlns:tns="http://example.com/hello"
+                            elementFormDefault="qualified">
+                  <xsd:element name="SayHelloRequest">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="firstName" type="xsd:string"/>
+                        <xsd:element name="lastName" type="xsd:string"/>
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                  <xsd:element name="SayHelloResponse">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="greeting" type="xsd:string"/>
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                </xsd:schema>
+                """;
+        for (String schemaLocation : List.of(
+                "message-types.xsd",
+                "/contract-assets/message-types.xsd",
+                "file:///contract-assets/message-types.xsd")) {
+            String wsdl2 = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <description xmlns="http://www.w3.org/ns/wsdl"
+                                 xmlns:wsoap="http://www.w3.org/ns/wsdl/soap"
+                                 xmlns:tns="http://example.com/hello"
+                                 xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                 targetNamespace="http://example.com/hello">
+                      <types>
+                        <xsd:schema targetNamespace="http://example.com/hello">
+                          <xsd:include schemaLocation="%s"/>
+                        </xsd:schema>
+                      </types>
+                      <interface name="HelloInterface">
+                        <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-out">
+                          <input element="tns:SayHelloRequest"/>
+                          <output element="tns:SayHelloResponse"/>
+                        </operation>
+                      </interface>
+                      <binding name="HelloBinding" interface="tns:HelloInterface"
+                               type="http://www.w3.org/ns/wsdl/soap"
+                               wsoap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+                        <operation ref="tns:sayHello"/>
+                      </binding>
+                      <service name="HelloService" interface="tns:HelloInterface">
+                        <endpoint name="HelloEndpoint" binding="tns:HelloBinding"
+                                  address="http://example.com/hello"/>
+                      </service>
+                    </description>
+                    """.formatted(schemaLocation);
+            SpecificationSource main = new SpecificationSource("hello.wsdl", wsdl2, true);
+            SpecificationSource types = new SpecificationSource("message-types.xsd", xsd, false);
+
+            var result = parser.parseStoredSpecification(List.of(main, types));
+            ParsedOperation operation = result.getOperations().getFirst();
+
+            var request = operation.getRequestSchema().get("application/xml");
+            String requestRef = request.at("/properties/SayHelloRequest/$ref").asText();
+            var requestBody = requestRef.isEmpty() ? request.at("/properties/SayHelloRequest") : request.at(requestRef.substring(1));
+            assertEquals("object", requestBody.at("/type").asText(), schemaLocation);
+            assertEquals("string", requestBody.at("/properties/firstName/type").asText(), schemaLocation);
+            assertEquals("string", requestBody.at("/properties/lastName/type").asText(), schemaLocation);
+
+            var response = operation.getResponseSchemas().get("200").get("application/xml");
+            String responseRef = response.at("/properties/SayHelloResponse/$ref").asText();
+            var responseBody = responseRef.isEmpty() ? response.at("/properties/SayHelloResponse") : response.at(responseRef.substring(1));
+            assertEquals("object", responseBody.at("/type").asText(), schemaLocation);
+            assertEquals("string", responseBody.at("/properties/greeting/type").asText(), schemaLocation);
+        }
+    }
+
+    @Test
     void rejectsSourceNameThatEscapesWorkingDirectory() throws Exception {
         Path workingDir = Files.createTempDirectory("wsdl-test-");
         try {

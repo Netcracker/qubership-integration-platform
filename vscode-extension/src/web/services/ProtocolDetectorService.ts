@@ -4,6 +4,12 @@ import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { FileParserService } from "./FileParserService";
 import { SpecificationTypeDetector } from "./SpecificationTypeDetector";
 
+export interface ExtractedInputGroup {
+  kind: "archive" | "loose";
+  archiveName?: string;
+  files: File[];
+}
+
 export class ProtocolDetectorService {
   private static readonly ARCHIVE_EXTENSIONS = [
     ".zip",
@@ -207,28 +213,39 @@ export class ProtocolDetectorService {
     return file.name.toLowerCase().endsWith(".zip") || file.type === "application/x-zip-compressed";
   }
 
-  static async extractArchives(files: File[]): Promise<File[]> {
-    const sources: File[] = [];
+  static async extractArchiveGroups(files: File[]): Promise<ExtractedInputGroup[]> {
+    const groups: ExtractedInputGroup[] = [];
+    const loose: File[] = [];
     for (const file of files ?? []) {
       if (!file) {
         continue;
       }
       if (!this.isZip(file)) {
-        sources.push(file);
+        loose.push(file);
         continue;
       }
       try {
         const archive = await JSZip.loadAsync(await file.arrayBuffer());
+        const entries: File[] = [];
         for (const entry of Object.values(archive.files)) {
           if (!entry.dir) {
-            sources.push(new File([await entry.async("arraybuffer")], entry.name));
+            entries.push(new File([await entry.async("arraybuffer")], entry.name));
           }
         }
+        groups.push({ kind: "archive", archiveName: file.name, files: entries });
       } catch {
         throw new Error(`Cannot read ZIP archive "${file.name}".`);
       }
     }
-    return sources;
+    if (loose.length > 0) {
+      groups.push({ kind: "loose", files: loose });
+    }
+    return groups;
+  }
+
+  static async extractArchives(files: File[]): Promise<File[]> {
+    const groups = await this.extractArchiveGroups(files);
+    return groups.flatMap((group) => group.files);
   }
 
   /**

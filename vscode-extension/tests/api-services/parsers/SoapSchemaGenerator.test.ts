@@ -657,4 +657,50 @@ describe("SoapSchemaGenerator", () => {
       allOf: [{ anyOf: baseOptions }, { anyOf: childOptions }],
     });
   });
+
+  it("resolves named XSD model groups with reference occurrence constraints", () => {
+    const schema = requestSchema(
+      operationBody(
+        `    <wsdl:part name="payment" element="tns:Payment"/>
+    <wsdl:part name="optionalPayment" element="tns:OptionalPayment"/>`,
+        `  <wsdl:types>
+    <xsd:schema targetNamespace="${TNS}">
+      <xsd:group name="PaymentFields">
+        <xsd:sequence>
+          <xsd:element name="amount" type="xsd:integer"/>
+        </xsd:sequence>
+      </xsd:group>
+      <xsd:element name="Payment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="OptionalPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" minOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </wsdl:types>`,
+      ),
+    );
+
+    expect(schema.definitions.Element_urn_test_Payment).toEqual({
+      type: "object",
+      properties: { amount: { type: "integer" } },
+      required: ["amount"],
+    });
+    expect(schema.definitions.Element_urn_test_OptionalPayment).toEqual({
+      type: "object",
+      properties: { amount: { type: "integer" } },
+      anyOf: [
+        { required: ["amount"] },
+        { not: { anyOf: [{ required: ["amount"] }] } },
+      ],
+    });
+  });
 });

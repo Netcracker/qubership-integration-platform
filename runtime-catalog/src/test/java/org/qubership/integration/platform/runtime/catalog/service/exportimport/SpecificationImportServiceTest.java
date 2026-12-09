@@ -304,4 +304,23 @@ class SpecificationImportServiceTest {
                         .containsExactly("delete failed"));
         verify(systemModelService).delete(model);
     }
+
+    @Test
+    void rejectsMultipleGraphqlRootFilesInSingleUpload() {
+        when(systemBaseService.getByIdOrNull("system-1")).thenReturn(new IntegrationSystem("system-1"));
+        ObjectMapper mapper = new ObjectMapper();
+        ProtocolExtractionService protocolExtractor = new ProtocolExtractionService(mapper, null);
+        SpecificationGroupService groups = groupsWith(protocolExtractor);
+        SpecificationImportService uploads = new SpecificationImportService(operationParserService,
+                specificationGroupRepository, configParameterService, protocolExtractor, mapper,
+                systemBaseService, systemModelService, groups, transactionHandler, null);
+        MultipartFile[] files = new MultipartFile[]{
+                new MockMultipartFile("files", "first.graphql", "text/plain", "type Query { payment: String }".getBytes()),
+                new MockMultipartFile("files", "second.graphql", "text/plain", "type Query { refund: String }".getBytes())
+        };
+
+        assertThatThrownBy(() -> uploads.importSpecificationGroup("system-1", "billing", null, files))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage("Multiple Main specification sources found");
+    }
 }

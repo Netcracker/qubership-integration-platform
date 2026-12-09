@@ -643,25 +643,48 @@ export class CipSpecificationGenerator {
    * Converts Swagger 2.0 to OpenAPI 3.0
    */
   private static convertSwagger2ToOpenApi3(swagger2Spec: any): any {
-    const openApi3Spec = {
+    const openApi3Spec: any = {
       openapi: "3.0.0",
       info: swagger2Spec.info || {},
       servers: this.createServersFromSwagger2(swagger2Spec),
       paths: {},
       components: {
         schemas: {},
+        parameters: {},
         securitySchemes: this.convertSecurityDefinitions(
           swagger2Spec.securityDefinitions,
         ),
       },
     };
 
+    if (swagger2Spec.parameters) {
+      for (const [name, param] of Object.entries(swagger2Spec.parameters)) {
+        const cloned = JSON.parse(JSON.stringify(param));
+        this.convertRefsInSchema(cloned);
+        openApi3Spec.components.parameters[name] = cloned;
+      }
+    }
+
     // Convert paths and operations
     if (swagger2Spec.paths) {
       for (const [path, pathItem] of Object.entries(swagger2Spec.paths)) {
+        const pathItemObj = pathItem as any;
         const openApiPathItem: any = {};
 
-        for (const [method, operation] of Object.entries(pathItem as any)) {
+        if (Array.isArray(pathItemObj.parameters)) {
+          const pathParams = pathItemObj.parameters
+            .map((param: any) => {
+              const cloned = JSON.parse(JSON.stringify(param));
+              this.convertRefsInSchema(cloned);
+              return cloned;
+            })
+            .filter((param: any) => param.in !== "body" && param.in !== "formData");
+          if (pathParams.length > 0) {
+            openApiPathItem.parameters = pathParams;
+          }
+        }
+
+        for (const [method, operation] of Object.entries(pathItemObj)) {
           if (OPENAPI_HTTP_METHODS.has(method.toLowerCase())) {
             openApiPathItem[method] = this.convertSwagger2Operation(
               operation as any,
@@ -670,7 +693,7 @@ export class CipSpecificationGenerator {
           }
         }
 
-        (openApi3Spec.paths as any)[path] = openApiPathItem;
+        openApi3Spec.paths[path] = openApiPathItem;
       }
     }
 

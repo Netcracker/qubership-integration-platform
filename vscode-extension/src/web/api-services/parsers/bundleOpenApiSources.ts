@@ -225,8 +225,29 @@ function readReferencedSources(
   const scopedExternalRefs = new WeakSet<object>();
   const visited = new WeakMap<object, Set<ScanContext>>();
   const resources = new Map<string, SchemaResource>();
+  const preloaded = new Map<string, Document>();
   if (supportsReferenceSiblings) {
     indexSchemaResources(root, "object", rootUrl, swagger, resources);
+    for (const [fileUrl, sourceText] of files) {
+      if (fileUrl === rootUrl) {
+        continue;
+      }
+      try {
+        const parsed = parseStructuredContent(sourceText);
+        if (parsed && typeof parsed === "object") {
+          preloaded.set(fileUrl, parsed);
+          indexSchemaResources(
+            parsed,
+            parsed.openapi || parsed.swagger ? "object" : "schema",
+            fileUrl,
+            swagger,
+            resources,
+          );
+        }
+      } catch {
+        // Defer syntax errors until an unparseable companion file is actually referenced.
+      }
+    }
   }
   let initialNode: unknown;
   let initialContext: ScanContext;
@@ -273,44 +294,52 @@ function readReferencedSources(
           const sourceUrl = embedded?.url ?? location;
           const external = sourceUrl !== url;
           if (!sources.has(sourceUrl)) {
-            const sourceText = files.get(sourceUrl);
-            if (sourceText === undefined) {
-              if (!discoverRoot) {
-                if (context !== "example") {
-                  throw new Error(`Referenced file "${displayPath(sourceUrl)}" is missing from the API sources. Restore it or correct the reference in "${displayPath(url)}".`);
-                }
-                unresolvedExamples.add(value);
+            const preloadedSource = preloaded.get(sourceUrl);
+            if (preloadedSource) {
+              sources.set(sourceUrl, preloadedSource);
+              if (discoverRoot) {
+                pending.push({ node: preloadedSource, url: sourceUrl, context: "object" });
               }
-              continue;
-            }
-            let source: Document;
-            try {
-              source = parseStructuredContent(sourceText);
-            } catch {
-              if (discoverRoot || context === "example") {
+            } else {
+              const sourceText = files.get(sourceUrl);
+              if (sourceText === undefined) {
+                if (!discoverRoot) {
+                  if (context !== "example") {
+                    throw new Error(`Referenced file "${displayPath(sourceUrl)}" is missing from the API sources. Restore it or correct the reference in "${displayPath(url)}".`);
+                  }
+                  unresolvedExamples.add(value);
+                }
+                continue;
+              }
+              let source: Document;
+              try {
+                source = parseStructuredContent(sourceText);
+              } catch {
+                if (discoverRoot || context === "example") {
+                  if (!discoverRoot) {
+                    unresolvedExamples.add(value);
+                  }
+                  continue;
+                }
+                throw new Error(`OpenAPI source "${displayPath(sourceUrl)}", referenced by "${displayPath(url)}", is invalid JSON or YAML. Fix its syntax or correct the reference.`);
+              }
+              if (source === null || source === undefined) {
+                if (!discoverRoot && context !== "example") {
+                  throw new Error(`Referenced file "${displayPath(sourceUrl)}" is empty. Restore its contents or correct the reference in "${displayPath(url)}".`);
+                }
                 if (!discoverRoot) {
                   unresolvedExamples.add(value);
                 }
                 continue;
               }
-              throw new Error(`OpenAPI source "${displayPath(sourceUrl)}", referenced by "${displayPath(url)}", is invalid JSON or YAML. Fix its syntax or correct the reference.`);
-            }
-            if (source === null || source === undefined) {
-              if (!discoverRoot && context !== "example") {
-                throw new Error(`Referenced file "${displayPath(sourceUrl)}" is empty. Restore its contents or correct the reference in "${displayPath(url)}".`);
+              sources.set(sourceUrl, source);
+              if (supportsReferenceSiblings) {
+                indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
+                  sourceUrl, swagger, resources);
               }
-              if (!discoverRoot) {
-                unresolvedExamples.add(value);
+              if (discoverRoot) {
+                pending.push({ node: source, url: sourceUrl, context: "object" });
               }
-              continue;
-            }
-            sources.set(sourceUrl, source);
-            if (supportsReferenceSiblings) {
-              indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
-                sourceUrl, swagger, resources);
-            }
-            if (discoverRoot) {
-              pending.push({ node: source, url: sourceUrl, context: "object" });
             }
           }
           let target = embedded?.node ?? sources.get(sourceUrl);

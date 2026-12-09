@@ -106,21 +106,65 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         return parse(sources, messageHandler, false, null, true);
     }
 
+    /**
+     * Parses an uploaded OpenAPI or Swagger source set and reports version and operation warnings
+     * to {@code messageHandler}.
+     *
+     * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
+     * first source if none is marked. Callers that need root discovery across multiple marked
+     * documents must select the root first with {@link #selectUploadRoot(Collection)}. All
+     * external companion files referenced by operations must be present in {@code sources}.
+     */
     public ParsedSystemModel parseUploadedSpecification(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
         return parse(sources, messageHandler, true, null, true);
     }
 
+    /**
+     * Parses a single stored operation identified by {@code path} and {@code method} without
+     * emitting upload-time warnings.
+     *
+     * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
+     * first source if none is marked. Only companion files referenced by the requested operation
+     * must be present in {@code sources}.
+     */
     public ParsedSystemModel parseOperation(
             Collection<SpecificationSource> sources, String path, String method, Consumer<String> messageHandler) {
-        return parse(sources, messageHandler, true, new OperationLocation(path, method.toLowerCase(Locale.ROOT)), false);
+        return parse(sources, messageHandler, true,
+                Set.of(new OperationLocation(path, method.toLowerCase(Locale.ROOT))), false);
     }
 
+    /**
+     * Parses the requested stored operations in one pass against a shared root document and source
+     * index without emitting upload-time warnings.
+     *
+     * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
+     * first source if none is marked. Only companion files referenced by {@code operations} must
+     * be present in {@code sources}.
+     */
+    public ParsedSystemModel parseOperations(
+            Collection<SpecificationSource> sources,
+            Collection<OperationLocation> operations,
+            Consumer<String> messageHandler) {
+        Set<OperationLocation> selected = operations.stream()
+                .map(op -> new OperationLocation(op.path(), op.method().toLowerCase(Locale.ROOT)))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        return parse(sources, messageHandler, true, selected, false);
+    }
+
+    /**
+     * Parses all operations in a stored OpenAPI or Swagger source set without emitting upload-time
+     * warnings.
+     *
+     * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
+     * first source if none is marked. All external companion files referenced by operations must
+     * be present in {@code sources}.
+     */
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
         return parse(sources, ignored -> { }, true, null, false);
     }
 
-    record OperationLocation(String path, String method) {
+    public record OperationLocation(String path, String method) {
     }
 
     public static String selectUploadRoot(Collection<SpecificationSource> sources) {
@@ -133,10 +177,10 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private ParsedSystemModel parse(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
-            OperationLocation operation, boolean reportWarnings) {
+            Set<OperationLocation> selectedOperations, boolean reportWarnings) {
         try {
-            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, operation, reportWarnings);
-            return toSystemModel(importedOpenAPI, messageHandler, operation, reportWarnings);
+            OpenAPI importedOpenAPI = parseOpenApi(sources, messageHandler, requireReferencedFiles, selectedOperations, reportWarnings);
+            return toSystemModel(importedOpenAPI, messageHandler, selectedOperations, reportWarnings);
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
@@ -152,7 +196,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private OpenAPI parseOpenApi(
             Collection<SpecificationSource> sources, Consumer<String> messageHandler, boolean requireReferencedFiles,
-            OperationLocation operation, boolean reportWarnings) {
+            Set<OperationLocation> selectedOperations, boolean reportWarnings) {
         SpecificationSource main = (requireReferencedFiles
                 ? sources.stream().filter(SpecificationSource::isMainSource).findFirst().or(() -> sources.stream().findFirst())
                 : sources.stream().findFirst()).orElseThrow(() -> new SpecificationParserException("Missing OpenAPI source file"));
@@ -166,7 +210,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         OpenAPI importedOpenAPI;
         try {
             importedOpenAPI = OpenApiSourceFiles.read(getSwaggerParser(specificationNode),
-                    sources, main, specificationNode, parseableText, requireReferencedFiles, operation);
+                    sources, main, specificationNode, parseableText, requireReferencedFiles, selectedOperations);
         } catch (IOException e) {
             throw new SpecificationParserException(INVALID_SWAGGER_FILE_ERROR_MESSAGE, e);
         }
@@ -186,10 +230,10 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     private ParsedSystemModel toSystemModel(
-            OpenAPI importedOpenAPI, Consumer<String> messageHandler, OperationLocation operation, boolean reportWarnings) {
+            OpenAPI importedOpenAPI, Consumer<String> messageHandler, Set<OperationLocation> selectedOperations, boolean reportWarnings) {
         ObjectMapper specMapper = openApiMapperResolver.forVersion(importedOpenAPI.getSpecVersion());
         Consumer<String> warnings = reportWarnings ? messageHandler.andThen(log::warn) : messageHandler;
-        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, warnings, operation);
+        List<ParsedOperation> operationList = separate(importedOpenAPI, specMapper, warnings, selectedOperations);
         return ParsedSystemModelImpl.builder()
                 .version(importedOpenAPI.getInfo().getVersion())
                 .operations(operationList)
@@ -271,11 +315,14 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     private List<ParsedOperation> separate(
-            OpenAPI importedOpenAPI, ObjectMapper specMapper, Consumer<String> messageHandler, OperationLocation operation) {
+            OpenAPI importedOpenAPI, ObjectMapper specMapper, Consumer<String> messageHandler,
+            Set<OperationLocation> selectedOperations) {
         Map<String, PathItem> pathItems = new LinkedHashMap<>();
+        Set<String> selectedPaths = selectedOperations == null ? null
+                : selectedOperations.stream().map(OperationLocation::path).collect(Collectors.toSet());
         if (importedOpenAPI.getPaths() != null) {
             importedOpenAPI.getPaths().forEach((pathName, pathItem) -> {
-                if (operation != null && !operation.path().equals(pathName)) {
+                if (selectedPaths != null && !selectedPaths.contains(pathName)) {
                     return;
                 }
                 PathItem resolved = OpenApiSourceFiles.resolvePathItem(pathItem, importedOpenAPI);
@@ -284,7 +331,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                 }
             });
         }
-        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler, operation);
+        return generateOperationsList(pathItems, importedOpenAPI, specMapper, messageHandler, selectedOperations);
     }
 
     private List<ParsedOperation> generateOperationsList(
@@ -292,7 +339,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             OpenAPI importedOpenAPI,
             ObjectMapper specMapper,
             Consumer<String> messageHandler,
-            OperationLocation selected
+            Set<OperationLocation> selected
     ) {
         List<ParsedOperation> generatedOperations = new ArrayList<>();
         List<String> operationNames = new ArrayList<>();
@@ -310,7 +357,8 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                 PathItem pathItem = pathEntry.getValue();
                 List<Parameter> pathItemParams = OpenApiSourceFiles.resolveParameters(pathItem.getParameters(), importedComponents);
                 for (var method : pathItem.readOperationsMap().entrySet()) {
-                    if (selected != null && !method.getKey().name().equalsIgnoreCase(selected.method())) {
+                    if (selected != null && !selected.contains(
+                            new OperationLocation(pathName, method.getKey().name().toLowerCase(Locale.ROOT)))) {
                         continue;
                     }
                     io.swagger.v3.oas.models.Operation operation = method.getValue();

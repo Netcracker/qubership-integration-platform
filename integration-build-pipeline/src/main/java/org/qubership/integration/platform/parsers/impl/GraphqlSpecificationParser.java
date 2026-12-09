@@ -28,6 +28,7 @@ import graphql.parser.InvalidSyntaxException;
 import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
@@ -67,7 +68,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSource(sources.stream().findFirst().orElse(null));
+        return parseSource(selectRoot(sources));
     }
 
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
@@ -79,6 +80,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             List<ParsedOperation> operationList = getParsedOperations(parseDocument(source == null ? "" : source.getSource()));
             return ParsedSystemModelImpl.builder()
                     .operations(operationList)
+                    .rootSourceName(source == null ? null : source.getName())
                     .build();
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
@@ -86,8 +88,11 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     }
 
     private static SpecificationSource selectRoot(Collection<SpecificationSource> sources) {
-        return sources.stream().filter(SpecificationSource::isMainSource).findFirst()
-                .or(() -> sources.stream().findFirst()).orElse(null);
+        List<SpecificationSource> roots = sources.stream().filter(SpecificationSource::isMainSource).toList();
+        if (roots.size() > 1) {
+            throw new SpecificationParserException(ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
+        }
+        return roots.isEmpty() ? sources.stream().findFirst().orElse(null) : roots.getFirst();
     }
 
     private Document parseDocument(String specificationText) {

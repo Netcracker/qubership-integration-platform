@@ -42,6 +42,7 @@ import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -181,7 +182,7 @@ public class ServiceSerializer {
     }
 
     private static String sourcePath(String path, boolean legacy) {
-        String normalized = path.replace('\\', '/');
+        String normalized = Path.of(path.replace('\\', '/')).normalize().toString().replace('\\', '/');
         return !legacy && normalized.startsWith(RESOURCES_FOLDER_PREFIX)
                 ? normalized.substring(RESOURCES_FOLDER_PREFIX.length()) : normalized;
     }

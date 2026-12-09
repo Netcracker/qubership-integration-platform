@@ -93,6 +93,12 @@ describe("SpecificationTypeDetector", () => {
       expect(SpecificationTypeDetector.mapAsyncProtocolToType("kafka")).toBe(
         ApiSpecificationType.KAFKA,
       );
+      expect(SpecificationTypeDetector.mapAsyncProtocolToType("kafka-streams")).toBe(
+        ApiSpecificationType.KAFKA,
+      );
+      expect(SpecificationTypeDetector.mapAsyncProtocolToType("rabbit")).toBe(
+        ApiSpecificationType.AMQP,
+      );
       expect(SpecificationTypeDetector.mapAsyncProtocolToType("RabbitMQ")).toBe(
         ApiSpecificationType.AMQP,
       );

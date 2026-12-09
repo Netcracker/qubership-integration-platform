@@ -215,7 +215,8 @@ public class ProtobufSpecificationParser implements SpecificationParser {
                 });
         protoFiles.stream()
                 .flatMap(file -> buildFileDefinitions(file, typeNames))
-                .forEach(entry -> definitions.set(entry.getKey(), entry.getValue()));
+                .forEach(entry -> definitions.set(
+                        entry.getKey(), protoJsonType(entry.getKey(), (ObjectNode) entry.getValue())));
         return definitions;
     }
 

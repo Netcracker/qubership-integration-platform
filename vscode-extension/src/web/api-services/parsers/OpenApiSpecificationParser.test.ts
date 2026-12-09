@@ -625,4 +625,56 @@ components:
       },
     ]);
   });
+
+  it("discovers companion OpenAPI 3.1 schema by declared $id and $anchor before any physical-path reference", async () => {
+    const companion = JSON.stringify({
+      $id: "item-id",
+      type: "integer",
+      $defs: {
+        amount: { $anchor: "amountAnchor", type: "integer", minimum: 1 },
+      },
+    });
+    const root = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Items", version: "1.0.0" },
+      paths: {
+        "/items": {
+          get: {
+            operationId: "getItem",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        byId: { $ref: "./defs/item-id" },
+                        byAnchor: { $ref: "./defs/item-id#amountAnchor" },
+                        byPath: { $ref: "./defs/types.json" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = await OpenApiSpecificationParser.parseOpenApiContent(
+      root,
+      [],
+      "openapi.json",
+      [{ path: "defs/types.json", text: companion }],
+    );
+    const [op] = OpenApiSpecificationParser.createOperationsFromOpenApi(parsed, "items");
+    const response = op.responseSchemas["200"]["application/json"];
+    const resolveProp = (prop: any) =>
+      prop.$ref ? response.definitions[prop.$ref.replace("#/definitions/", "")] : prop;
+    expect(resolveProp(response.properties.byId)).toMatchObject({ type: "integer" });
+    expect(resolveProp(response.properties.byAnchor)).toMatchObject({ type: "integer", minimum: 1 });
+    expect(resolveProp(response.properties.byPath)).toMatchObject({ type: "integer" });
+  });
 });

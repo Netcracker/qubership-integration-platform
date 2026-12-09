@@ -2,6 +2,7 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,7 +20,9 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.qubership.integration.platform.library.constants.CamelOptions.MODEL_ID;
@@ -115,6 +118,18 @@ class ImportedOperationIdsTest {
                 () -> assertEquals(OPERATION, restored.getProperties().get(OPERATION_ID)),
                 () -> assertEquals("missing", missing.getProperties().get(OPERATION_ID))
         );
+    }
+
+    @Test
+    void locksCandidateOperationIdsBeforeCheckingExistingIds() {
+        SystemModel model = api(API_ID, OPERATION);
+        when(repository.findExistingIds(anyCollection())).thenReturn(Set.of());
+
+        ids.allocate(List.of(model));
+
+        InOrder order = inOrder(repository);
+        order.verify(repository).lockImportIds(any(String[].class));
+        order.verify(repository).findExistingIds(anyCollection());
     }
 
     @Test

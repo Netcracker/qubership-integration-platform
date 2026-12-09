@@ -38,6 +38,7 @@ export class AsyncApiSpecificationParser {
   static createOperationsFromAsyncApi(
     asyncApiData: AsyncApiData,
     specificationId: string,
+    options?: { allocateAmqpChannelIds?: boolean },
   ): any[] {
     const operations: any[] = [];
 
@@ -55,13 +56,15 @@ export class AsyncApiSpecificationParser {
     }
 
     const components = asyncApiData.components;
-    const usedAmqpIds = this.isAmqpProtocol(protocol) ? new Set<string>() : undefined;
+    const isAmqp = this.isAmqpProtocol(protocol);
+    const usedAmqpIds =
+      isAmqp && options?.allocateAmqpChannelIds ? new Set<string>() : undefined;
 
     Object.entries(channels).forEach(([channelName, channel]) => {
       const operationObjects = resolver.getOperationObjects(channel);
       for (const operationObject of operationObjects) {
         operations.push(this.buildOperation(
-          resolver, specificationId, channelName, channel, operationObject, components, usedAmqpIds,
+          resolver, specificationId, channelName, channel, operationObject, components, isAmqp, usedAmqpIds,
         ));
       }
     });
@@ -90,6 +93,7 @@ export class AsyncApiSpecificationParser {
       AsyncApiData["channels"][string]["publish"]
     >,
     components: AsyncApiData["components"],
+    isAmqp: boolean,
     usedAmqpIds?: Set<string>,
   ): any {
     const specification = resolver.getSpecificationJsonNode(
@@ -102,7 +106,7 @@ export class AsyncApiSpecificationParser {
       components,
     );
     const method = resolver.getMethod(channel, operationObject);
-    const name = usedAmqpIds ? channelName : operationObject.operationId ?? channelName;
+    const name = isAmqp ? channelName : operationObject.operationId ?? channelName;
     const operationSuffix = operationObject.operationId ?? `${method}-${channelName}`;
     const id = usedAmqpIds
       ? this.allocateAmqpId(specificationId, channelName, usedAmqpIds)

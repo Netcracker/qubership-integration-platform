@@ -592,4 +592,24 @@ describe("operation details from existing API documents", () => {
     });
     expect(info.responseSchemas).toEqual(responseSchemas);
   });
+
+  test("tells users to restore the source file and register it in content.specifications when missing", async () => {
+    seedWorkspace({
+      [`${BASE}/payments-v1.api.cip.yaml`]: stringify({
+        id: "payments-v1",
+        name: "Payments",
+        content: {
+          specificationType: "openapi",
+          specifications: [],
+          operations: [
+            { id: "create-payment", name: "createPayment", type: "openapi", method: "POST", path: "/payments" },
+          ],
+        },
+      }),
+    });
+
+    await expect(getOperationInfo(service, "create-payment")).rejects.toThrow(
+      /Restore the source file under the service resources directory.*content\.specifications in payments-v1\.api\.cip\.yaml/,
+    );
+  });
 });

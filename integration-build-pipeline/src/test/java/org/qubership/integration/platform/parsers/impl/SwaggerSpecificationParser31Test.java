@@ -19,6 +19,7 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
@@ -29,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
@@ -357,5 +359,102 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
         // The sibling $ref still resolves and inlines despite the boolean schema next to it.
         assertEquals("#/definitions/Tag", requestSchema.at("/properties/tag/$ref").asText());
         assertEquals("string", requestSchema.at("/definitions/Tag/properties/name/type").asText());
+    }
+
+    @Test
+    void escapesNestedComponentPointersInExtractedDefinitions() {
+        String spec = """
+                openapi: 3.1.0
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: getOrder
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema:
+                                type: object
+                                properties:
+                                  count: { $ref: '#/components/schemas/Order/$defs/Count' }
+                                  total: { $ref: '#/components/schemas/Order/$defs/Total' }
+                components:
+                  schemas:
+                    Order:
+                      type: object
+                      $defs:
+                        Count: { type: integer }
+                        Total: { type: number }
+                """;
+
+        JsonNode response = parse(spec).getOperations().getFirst()
+                .getResponseSchemas().get("200").get("application/json");
+        String countRef = response.at("/properties/count/$ref").asText();
+        String totalRef = response.at("/properties/total/$ref").asText();
+
+        assertAll(
+                () -> assertEquals("#/definitions/Order~1$defs~1Count", countRef),
+                () -> assertEquals("#/definitions/Order~1$defs~1Total", totalRef),
+                () -> assertEquals("integer", response.at(countRef.substring(1) + "/type").asText()),
+                () -> assertEquals("number", response.at(totalRef.substring(1) + "/type").asText()));
+    }
+
+    @Test
+    void parseOperationsResolvesSelectedBatchWhileIgnoringUnselectedMissingCompanion() {
+        var root = new SpecificationSource("openapi.yaml", """
+                openapi: 3.0.3
+                info: {title: Orders, version: '1.0.0'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: listOrders
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'common.yaml#/components/schemas/OrderId' }
+                  /payments:
+                    post:
+                      operationId: createPayment
+                      responses:
+                        '200':
+                          description: OK
+                          content:
+                            application/json:
+                              schema: { $ref: 'common.yaml#/components/schemas/OrderId' }
+                  /draft:
+                    get:
+                      operationId: draftEndpoint
+                      responses:
+                        '200':
+                          description: Draft
+                          content:
+                            application/json:
+                              schema: { $ref: 'missing-draft.yaml#/components/schemas/Draft' }
+                """, true);
+        var common = new SpecificationSource("common.yaml", """
+                components:
+                  schemas:
+                    OrderId: { type: integer }
+                """, false);
+        var sources = List.of(root, common);
+
+        assertThrows(SpecificationParserException.class, () -> parser.parseStoredSpecification(sources));
+
+        var batch = parser.parseOperations(sources, List.of(
+                new SwaggerSpecificationParser.OperationLocation("/orders", "GET"),
+                new SwaggerSpecificationParser.OperationLocation("/payments", "POST")), ignored -> { });
+
+        assertEquals(2, batch.getOperations().size());
+        assertEquals("integer", batch.getOperations().get(0).getResponseSchemas().get("200")
+                .at("/application~1json/type").asText());
+        assertEquals("integer", batch.getOperations().get(1).getResponseSchemas().get("200")
+                .at("/application~1json/type").asText());
+
+        assertThrows(SpecificationParserException.class, () -> parser.parseOperations(sources, List.of(
+                new SwaggerSpecificationParser.OperationLocation("/draft", "GET")), ignored -> { }));
     }
 }

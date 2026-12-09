@@ -16,6 +16,7 @@ interface SchemaBuildContext {
   definitions: Record<string, any>;
   definitionRefs: Map<string, string>;
   namespace?: string;
+  visitedGroups?: Set<string>;
 }
 
 interface SequenceElementSchema {
@@ -331,6 +332,11 @@ export class SoapSchemaGenerator {
       return this.buildChoiceSchema(choice, context);
     }
 
+    const group = this.findFirstChildElement(parent, "group");
+    if (group) {
+      return this.buildNamedGroupSchema(group, context);
+    }
+
     return undefined;
   }
 
@@ -474,7 +480,45 @@ export class SoapSchemaGenerator {
         return this.buildSequenceSchema(group, context);
       case "choice":
         return this.buildChoiceSchema(group, context);
+      case "group":
+        return this.buildNamedGroupSchema(group, context);
     }
+  }
+
+  private buildNamedGroupSchema(groupRef: Element, context: SchemaBuildContext): any {
+    if (this.occurrence(groupRef, "maxOccurs") === 0) {
+      return undefined;
+    }
+    const ref = groupRef.getAttribute("ref");
+    if (!ref) {
+      return undefined;
+    }
+    const qName = this.resolveQualifiedName(groupRef, ref, context.namespace);
+    if (!qName) {
+      return undefined;
+    }
+    const key = SoapSchemaGenerator.buildQualifiedNameKey(qName);
+    if (context.visitedGroups?.has(key)) {
+      return undefined;
+    }
+    const groupEntry = this.schemaStore.getGroup(qName);
+    if (!groupEntry) {
+      return undefined;
+    }
+    const visitedGroups = new Set(context.visitedGroups);
+    visitedGroups.add(key);
+    const nextContext: SchemaBuildContext = {
+      ...context,
+      namespace: groupEntry.namespace || qName.namespace || context.namespace,
+      visitedGroups,
+    };
+    const schema = this.buildModelGroupSchema(groupEntry.element, nextContext);
+    if (!schema) {
+      return undefined;
+    }
+    return this.occurrence(groupRef, "minOccurs") === 0
+      ? this.allowAbsentGroup(schema)
+      : schema;
   }
 
   private buildSequenceElementSchema(
@@ -919,6 +963,7 @@ class XmlSchemaStore {
   private readonly elementMap = new Map<string, Element>();
   private readonly complexTypeMap = new Map<string, Element>();
   private readonly simpleTypeMap = new Map<string, Element>();
+  private readonly groupMap = new Map<string, { element: Element; namespace: string }>();
 
   constructor(entries: WsdlSchemaEntry[]) {
     const baseUrl = "https://workspace.invalid/";
@@ -989,6 +1034,19 @@ class XmlSchemaStore {
     return undefined;
   }
 
+  getGroup(qName: WsdlQualifiedName): { element: Element; namespace: string } | undefined {
+    const direct = this.groupMap.get(XmlSchemaStore.buildKey(qName));
+    if (direct) {
+      return direct;
+    }
+    for (const [key, entry] of this.groupMap.entries()) {
+      if (key.endsWith(`#${qName.name}`)) {
+        return entry;
+      }
+    }
+    return undefined;
+  }
+
   static buildKey(qName: WsdlQualifiedName): string {
     return `${qName.namespace ?? ""}#${qName.name}`;
   }
@@ -1017,6 +1075,11 @@ class XmlSchemaStore {
         case "simpleType":
           if (!this.simpleTypeMap.has(key)) {
             this.simpleTypeMap.set(key, child);
+          }
+          break;
+        case "group":
+          if (!this.groupMap.has(key)) {
+            this.groupMap.set(key, { element: child, namespace: targetNamespace });
           }
           break;
         default:

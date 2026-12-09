@@ -32,6 +32,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Stream;
 
 
@@ -50,8 +52,12 @@ public class ProtocolExtractionService {
     private static final String PROTOBUF_EXTENSION = "proto";
     private static final String YAML_EXTENSION = "yaml";
     private static final String YML_EXTENSION = "yml";
+    private static final String JSON_EXTENSION = "json";
     private static final String GRAPHQL_EXTENSION = "graphql";
     private static final String GRAPHQLS_EXTENSION = "graphqls";
+    private static final Set<String> SUPPORTED_API_EXTENSIONS = Set.of(
+            YAML_EXTENSION, YML_EXTENSION, JSON_EXTENSION, WSDL_EXTENSION, XSD_EXTENSION,
+            PROTOBUF_EXTENSION, GRAPHQL_EXTENSION, GRAPHQLS_EXTENSION);
     private static final String SWAGGER = "swagger";
     private static final String OPENAPI = "openapi";
     private static final String ASYNCAPI = "asyncapi";
@@ -76,7 +82,8 @@ public class ProtocolExtractionService {
         }
 
         OperationProtocol detected = null;
-        SpecificationImportException failure = null;
+        SpecificationImportException supportedFailure = null;
+        SpecificationImportException otherFailure = null;
         for (MultipartFile file : files) {
             try {
                 OperationProtocol protocol = detectFileProtocol(file);
@@ -94,20 +101,39 @@ public class ProtocolExtractionService {
                 var current = new SpecificationImportException(e instanceof JsonParseException
                         ? "Cannot read the API protocol from '" + filename + "'. Correct the document syntax and retry."
                         : "Cannot read the uploaded file '" + filename + "'. Select the file again and retry.", e);
-                if (failure == null) {
-                    failure = current;
+                if (isSupportedApiExtension(filename)) {
+                    if (supportedFailure == null) {
+                        supportedFailure = current;
+                    } else {
+                        supportedFailure.addSuppressed(current);
+                    }
                 } else {
-                    failure.addSuppressed(current);
+                    if (otherFailure == null) {
+                        otherFailure = current;
+                    } else {
+                        otherFailure.addSuppressed(current);
+                    }
                 }
             }
         }
         if (detected != null) {
             return detected;
         }
-        if (failure != null) {
-            throw failure;
+        if (supportedFailure != null) {
+            if (otherFailure != null) {
+                supportedFailure.addSuppressed(otherFailure);
+            }
+            throw supportedFailure;
+        }
+        if (otherFailure != null) {
+            throw otherFailure;
         }
         return null;
+    }
+
+    private static boolean isSupportedApiExtension(String filename) {
+        String extension = FilenameUtils.getExtension(filename);
+        return extension != null && SUPPORTED_API_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT));
     }
 
     OperationProtocol detectFileProtocol(MultipartFile file) throws IOException {

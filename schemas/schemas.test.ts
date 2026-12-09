@@ -94,6 +94,78 @@ describe("Test schemas over samples", () => {
     ]);
   });
 
+  test("preserves legacy Environment and SourceType fragments on service.schema.yaml", () => {
+    const serviceSchemaId = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/service";
+    const validateEnvironment = ajv.compile({ $ref: `${serviceSchemaId}#/definitions/Environment` });
+    const validateSourceType = ajv.compile({ $ref: `${serviceSchemaId}#/definitions/SourceType` });
+
+    expect(validateSourceType("MANUAL")).toBe(true);
+    expect(validateEnvironment({ id: "env-1", name: "Local", sourceType: "MANUAL", address: "http://localhost" })).toBe(true);
+    expect(validateEnvironment({ id: "env-1", name: "Local", sourceType: "MANUAL" })).toBe(false);
+  });
+
+  test("enforces AsyncAPI 2.x publish/subscribe and rejects send/receive", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const apiDoc = (method: string) => ({
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "asyncapi",
+        specificationVersion: "2.6.0",
+        specifications: [{ filePath: "orders.yaml", isRoot: true }],
+        operations: [{ id: "op-1", name: "op-1", type: "asyncapi", channel: "orders", method }],
+      },
+    });
+
+    expect(ajv.validate(schema, apiDoc("publish"))).toBe(true);
+    expect(ajv.validate(schema, apiDoc("subscribe"))).toBe(true);
+    expect(ajv.validate(schema, apiDoc("send"))).toBe(false);
+    expect(ajv.validate(schema, apiDoc("receive"))).toBe(false);
+  });
+
+  test("requires an explicit isRoot specification for WSDL APIs", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    const wsdlDoc = (specifications: Array<Record<string, unknown>>) => ({
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "wsdl",
+        specifications,
+        operations: [{ id: "order", name: "getOrder", type: "wsdl", binding: "OrdersBinding", protocol: "SOAP" }],
+      },
+    });
+
+    expect(ajv.validate(schema, wsdlDoc([{ filePath: "service.wsdl", isRoot: true }]))).toBe(true);
+    expect(ajv.validate(schema, wsdlDoc([{ filePath: "service.wsdl" }]))).toBe(false);
+    expect(ajv.validate(schema, wsdlDoc([{ filePath: "service.wsdl", isRoot: false }]))).toBe(false);
+  });
+
+  test("requires operation name for WSDL and GraphQL operations", () => {
+    const schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api";
+    expect(ajv.validate(schema, {
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "wsdl",
+        specifications: [{ filePath: "service.wsdl", isRoot: true }],
+        operations: [{ id: "order", type: "wsdl", binding: "OrdersBinding", protocol: "SOAP" }],
+      },
+    })).toBe(false);
+    expect(ajv.validate(schema, {
+      $schema: schema,
+      id: "orders",
+      name: "Orders",
+      content: {
+        specificationType: "graphql",
+        specifications: [{ filePath: "schema.graphql", isRoot: true }],
+        operations: [{ id: "order", type: "graphql", operationType: "query" }],
+      },
+    })).toBe(false);
+  });
+
   test.each(
     getSamples().map((document) => {
       const content = parseYaml(document.content);

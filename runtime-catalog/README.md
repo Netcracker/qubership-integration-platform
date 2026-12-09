@@ -52,8 +52,8 @@ The request returns the error body in place of the archive.
 
 1. To export only the usable versions through the API, pass their IDs in `usedSystemModelIds` with
    `CIP_EXPORT_REMOVE_UNUSED_SPECS=true`.
-2. To export the complete service as it is or transfer it to Runtime Catalog 1.8.0, set
-   `CIP_EXPORT_LEGACY_FORMAT=true`, restart the catalog, and retry the export.
+2. To export the complete service for Runtime Catalog 1.8.0, use UTF-8 XML sources and service IDs that fit the
+   legacy filenames, then set `CIP_EXPORT_LEGACY_FORMAT=true`, restart the catalog, and retry the export.
 3. To use the current format for a chain that needs the affected operation, import a new version with the
    complete source files and update the chain to select that version before exporting the chain again.
 

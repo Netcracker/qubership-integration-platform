@@ -1,4 +1,10 @@
-import { deleteService, deleteSpecificationGroup, deleteSpecificationModel } from "../../../src/web/response/serviceApiModify";
+import {
+  deleteService,
+  deleteSpecificationByUri,
+  deleteSpecificationGroup,
+  deleteSpecificationModel,
+  updateSpecificationModel,
+} from "../../../src/web/response/serviceApiModify";
 import { FileCacheService } from "../../../src/web/services/FileCacheService";
 import { resetWorkspace, seedWorkspace, workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import { bindFileApi } from "../../fake-vscode/fileApi";
@@ -96,5 +102,76 @@ it("preserves a version when the file that could own it cannot be read", async (
     expect(workspaceTree()).toEqual(before);
   } finally {
     read.mockRestore();
+  }
+});
+
+it("serializes version metadata edits with deletion so an edit cannot recreate a deleted typed API", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  const api = "services/example/v1.api.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: {}\n",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [v1] }\n",
+    [api]: "id: v1\nname: Version 1\ncontent: { specificationType: openapi, specifications: [], operations: [] }\n",
+  });
+
+  const adapter = bindFileApi();
+  let reachedScan: () => void = () => {};
+  let releaseScan: () => void = () => {};
+  const scanned = new Promise<void>((resolve) => { reachedScan = resolve; });
+  const gate = new Promise<void>((resolve) => { releaseScan = resolve; });
+  const scanSpy = jest.spyOn(adapter, "findAndBuildChainsRecursively").mockImplementationOnce(async () => {
+    reachedScan();
+    await gate;
+  });
+
+  try {
+    const deletion = deleteSpecificationModel(workspaceUri(service), "v1", true);
+    await scanned;
+    const edit = updateSpecificationModel(workspaceUri(service), "v1", { name: "Edited" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    releaseScan();
+    await deletion;
+    await expect(edit).rejects.toThrow("API version with id v1 not found");
+    expect(workspaceTree()[api]).toBeUndefined();
+  } finally {
+    releaseScan();
+    scanSpy.mockRestore();
+  }
+});
+
+it("preserves a malformed or unreadable typed API file when deleteSpecificationByUri is called", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  const api = "services/example/v1.api.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: {}\n",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [v1] }\n",
+    [api]: "id: v1\nbroken: [\n",
+    "chains/read.chain.cip.yaml": "id: read-chain\nname: Read\ncontent: { elements: [{ properties: { integrationSpecificationId: v1 } }] }\n",
+  });
+
+  const before = workspaceTree();
+  await expect(deleteSpecificationByUri(workspaceUri(api))).rejects.toThrow(/Cannot delete API version/);
+  expect(workspaceTree()).toEqual(before);
+});
+
+it("emits only one error record when deleteSpecificationByUri rejects a typed API used by a chain", async () => {
+  const service = "services/example/example.service.cip.yaml";
+  const group = "services/example/group.api-group.cip.yaml";
+  const api = "services/example/v1.api.cip.yaml";
+  seedWorkspace({
+    [service]: "id: example\nname: Example\ncontent: {}\n",
+    [group]: "id: group\nname: Group\ncontent: { parentId: example, apis: [v1] }\n",
+    [api]: "id: v1\nname: V1\ncontent: { specificationType: openapi, specifications: [], operations: [{ id: op1 }] }\n",
+    "chains/read.chain.cip.yaml": "id: read-chain\nname: Read\ncontent: { elements: [{ properties: { integrationSpecificationId: v1 } }] }\n",
+  });
+
+  const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(deleteSpecificationByUri(workspaceUri(api))).rejects.toThrow("read-chain");
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+  } finally {
+    consoleErrorSpy.mockRestore();
   }
 });

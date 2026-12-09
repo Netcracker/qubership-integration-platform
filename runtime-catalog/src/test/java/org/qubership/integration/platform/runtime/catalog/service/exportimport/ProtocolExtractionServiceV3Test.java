@@ -182,6 +182,22 @@ class ProtocolExtractionServiceV3Test {
         assertEquals(OperationProtocol.HTTP, service.getOperationProtocol(List.of(openapi, companion)));
     }
 
+    @Test
+    void prefersSupportedApiExtensionDiagnosticOverUnrelatedReadmeInEitherOrder() {
+        MockMultipartFile readme = new MockMultipartFile(
+                "spec", "README.md", null, "# Billing API\n".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile brokenYaml = new MockMultipartFile(
+                "spec", "payments.yaml", null, "openapi: [\n".getBytes(StandardCharsets.UTF_8));
+
+        for (List<MultipartFile> files : List.<List<MultipartFile>>of(List.of(readme, brokenYaml), List.of(brokenYaml, readme))) {
+            SpecificationImportException error = assertThrows(
+                    SpecificationImportException.class,
+                    () -> service.getOperationProtocol(files));
+            assertEquals("Cannot read the API protocol from 'payments.yaml'. Correct the document syntax and retry.",
+                    error.getMessage());
+        }
+    }
+
     private byte[] readResourceBytes(String path) throws IOException {
         try (InputStream is = getClass().getClassLoader().getResourceAsStream(path)) {
             assertNotNull(is, "Resource not found: " + path);

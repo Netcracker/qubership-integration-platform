@@ -3,6 +3,7 @@ import type { APIOperation } from "@netcracker/qip-schemas";
 import { SpecificationProcessorService } from "../SpecificationProcessorService";
 import { SpecificationTypeDetector } from "../../services/SpecificationTypeDetector";
 import { ApiSpecificationType } from "../importApiTypes";
+import { extractFilename } from "../../response/file/fileExtensions";
 import {
   apiRootSource,
   apiSources,
@@ -50,8 +51,9 @@ export async function extractOperationSchemas(
   }
   const root = apiRootSource(sources);
   if (!root) {
+    const apiFile = extractFilename(api.uri);
     throw new Error(
-      `API "${api.document.id}" has no specification source file for operation ${operation.id}. Add a source file and retry.`,
+      `API "${api.document.id}" has no specification source file for operation ${operation.id}. Restore the source file under the service resources directory, add its relative path to content.specifications in ${apiFile}, and reopen the operation.`,
     );
   }
   const separator = root.path.indexOf("/");
@@ -92,9 +94,9 @@ export async function extractOperationSchemas(
     if (!protocol) {
       throw new Error(`Unknown specification type "${format}"`);
     }
-    const files = format === "graphql" ? [main] : (await Promise.all(sources.map((source) => source === root
+    const files = (await Promise.all(sources.map((source) => source === root
       ? Promise.resolve(main)
-      : readSource(source, protocol === ApiSpecificationType.HTTP)))).filter((file) => file !== undefined);
+      : readSource(source, protocol === ApiSpecificationType.HTTP || protocol === ApiSpecificationType.GRAPHQL)))).filter((file) => file !== undefined);
     const typed = isTypedOperation(operation) ? operation : undefined;
     const { method, path } = typed ? deriveMethodPath(typed) : {
       method: typeof operation.method === "string" ? operation.method : undefined,
@@ -123,11 +125,21 @@ export async function extractOperationSchemas(
         ? specification.operation
         : undefined;
       const field = savedSdl ?? (typeof path === "string" && path !== operation.name ? path : undefined);
-      const current = candidates.find((candidate) => candidate.path === path ||
-        candidate.name === operation.name && (field === undefined || sameGraphqlField(field, candidate.path)));
+      const current = candidates.find((candidate) => {
+        const candidateSdl = candidate.sdl ?? candidate.path;
+        return candidateSdl === path ||
+          candidate.name === operation.name && (field === undefined || sameGraphqlField(field, candidateSdl));
+      });
       if (savedSdl !== undefined && (current || typed?.type === "graphql" &&
           typeof operation.name === "string" &&
-          hasHistoricalGraphqlOperation(raw, method, operation.name, savedSdl))) {
+          hasHistoricalGraphqlOperation(
+            format === "graphql" && files.length > 1
+              ? (await Promise.all(files.map((file) => SpecificationTypeDetector.readSource(file)))).join("\n\n")
+              : raw,
+            method,
+            operation.name,
+            savedSdl,
+          ))) {
         return { specification: { ...specification }, requestSchema: {}, responseSchemas: {} };
       }
       if (current) {

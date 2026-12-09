@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.parsers.Parser;
@@ -55,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -178,6 +180,25 @@ class OperationParserServiceSystemModelIdentityTest {
         assertThatThrownBy(future::get)
                 .hasCauseInstanceOf(SpecificationSimilarIdException.class);
         assertThat(specificationGroup.getSystemModels()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("parse locks each candidate SystemModel id before checking existence")
+    void parseLocksCandidateSystemModelIdsBeforeExistsById() throws Exception {
+        String fallbackId = SYSTEM_MODEL_ID + "-2";
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID)).thenReturn(List.of());
+        when(systemModelRepository.existsById(SYSTEM_MODEL_ID)).thenReturn(true);
+        when(systemModelRepository.existsById(fallbackId)).thenReturn(false);
+
+        SystemModel result = service.parse(PARSER_NAME, GROUP_ID, List.of(), null, Set.of(), message -> { }).get();
+
+        assertThat(result.getId()).isEqualTo(fallbackId);
+        InOrder order = inOrder(systemModelRepository);
+        order.verify(systemModelRepository).lockSourceImportId(SYSTEM_MODEL_ID);
+        order.verify(systemModelRepository).existsById(SYSTEM_MODEL_ID);
+        order.verify(systemModelRepository).lockSourceImportId(fallbackId);
+        order.verify(systemModelRepository).existsById(fallbackId);
     }
 
     @Parser(PARSER_NAME)

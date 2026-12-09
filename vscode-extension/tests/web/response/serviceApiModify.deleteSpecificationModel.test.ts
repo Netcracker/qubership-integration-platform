@@ -148,7 +148,7 @@ describe("deleteSpecificationModel silent flag", () => {
       "API version with id missing not found",
     );
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith("[deleteSpecificationModel] Error:", expect.any(Error));
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(mockShowError).not.toHaveBeenCalled();
     expect(mockShowInfo).not.toHaveBeenCalled();
   });

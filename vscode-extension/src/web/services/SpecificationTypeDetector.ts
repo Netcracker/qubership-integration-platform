@@ -23,9 +23,11 @@ export class SpecificationTypeDetector {
     ApiSpecificationType
   > = {
     amqp: ApiSpecificationType.AMQP,
+    rabbit: ApiSpecificationType.AMQP,
     rabbitmq: ApiSpecificationType.AMQP,
     mqtt: ApiSpecificationType.MQTT,
     kafka: ApiSpecificationType.KAFKA,
+    "kafka-streams": ApiSpecificationType.KAFKA,
     redis: ApiSpecificationType.REDIS,
     nats: ApiSpecificationType.NATS,
     soap: ApiSpecificationType.SOAP,
