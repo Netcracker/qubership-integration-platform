@@ -205,14 +205,21 @@ export class VSCodeFileApi implements FileApi {
     for (const [name, type] of entries) {
       if ((type & vscode.FileType.File) !== 0 && isChainFile(name)) {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
+        let sourceRead = false;
         try {
-          const chainYaml = await this.parseFile(fileUri);
+          const chainYaml = await this.parseFile(fileUri, () => { sourceRead = true; });
+          sourceRead = false;
           const chain = chainBuilder(chainYaml, fileUri);
           if (chain) {
             result.push(chain);
           }
         } catch (error) {
           if (!onError) {
+            if (sourceRead) {
+              const root = this.getRootDirectory(fileUri);
+              const location = path.posix.relative(root.path, fileUri.path);
+              throw new Error(`Chain file "${location}" contains invalid YAML. Fix the file and retry.`);
+            }
             throw error;
           }
           onError(fileUri, error);

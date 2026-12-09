@@ -13,6 +13,9 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 
+import org.qubership.integration.platform.util.XmlSourceEncoding;
+
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 
@@ -109,4 +112,22 @@ class SystemModelBaseServiceTest {
         assertThat(composed).isEqualTo(
                 "type Query { payment: Payment }\n\ntype Payment { id: ID! }\nextend type Query { refunds: [Payment!]! }");
     }
+
+    @Test
+    void sourceTextDecodesXmlInItsOriginalEncoding() throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><description>Caf\u00e9</description>";
+        SpecificationSource source = SpecificationSource.builder()
+                .name("orders.wsdl")
+                .isMainSource(true)
+                .source(XmlSourceEncoding.fromBytes(xml.getBytes(StandardCharsets.ISO_8859_1)))
+                .build();
+        SystemModel model = SystemModel.builder()
+                .id(MODEL_ID)
+                .specificationSources(List.of(source))
+                .build();
+        when(systemModelRepository.findById(MODEL_ID)).thenReturn(Optional.of(model));
+
+        assertThat(systemModelService.getMainSystemModelSource(MODEL_ID)).isEqualTo(xml);
+    }
+
 }

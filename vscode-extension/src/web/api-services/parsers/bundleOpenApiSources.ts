@@ -93,7 +93,7 @@ export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSo
       }
       const fileResources = new Map<string, SchemaResource>();
       try {
-        indexSchemaResources(entry.value, "schema", fileUrl, swagger, fileResources, [], undefined, new WeakSet(), true);
+        indexSchemaResources(entry.value, "schema", fileUrl, swagger, fileResources);
         for (const [id, location] of fileResources) {
           if (!resources.has(id)) {
             resources.set(id, location);
@@ -248,7 +248,6 @@ function indexSchemaResources(
   path: string[] = [],
   resource?: string,
   ancestors = new WeakSet<object>(),
-  ignoreInvalidIds = false,
   resourceResolved = false,
 ): void {
   if (!node || typeof node !== "object" || ancestors.has(node)) {
@@ -261,18 +260,15 @@ function indexSchemaResources(
       if (!resources.has(resource)) {
         resources.set(resource, { url, path });
       }
-    } catch (error) {
+    } catch {
       ancestors.delete(node);
-      if (!ignoreInvalidIds) {
-        throw error;
-      }
       return;
     }
   }
   for (const { key, child, literal, context: next } of referenceChildren(node, context, swagger)) {
     if (!literal) {
       indexSchemaResources(child, next, url, swagger, resources, [...path, key],
-        next === "schema" || next === "schemaMap" ? resource : undefined, ancestors, ignoreInvalidIds, false);
+        next === "schema" || next === "schemaMap" ? resource : undefined, ancestors);
     }
   }
   ancestors.delete(node);
@@ -346,7 +342,7 @@ function readReferencedSources(
   let companionResources: Map<string, SchemaResource> | undefined;
   let companionResourceErrors: Map<string, Error> | undefined;
   if (supportsReferenceSiblings) {
-    indexSchemaResources(root, "object", rootUrl, swagger, resources, [], undefined, new WeakSet(), true);
+    indexSchemaResources(root, "object", rootUrl, swagger, resources);
     const companion = cache.getCompanionResources(swagger);
     companionResources = companion.resources;
     companionResourceErrors = companion.errors;
@@ -453,7 +449,7 @@ function readReferencedSources(
             sources.set(sourceUrl, source);
             if (supportsReferenceSiblings) {
               indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
-                sourceUrl, swagger, resources, [], undefined, new WeakSet(), true);
+                sourceUrl, swagger, resources);
             }
             if (discoverRoot) {
               pending.push({ node: source, url: sourceUrl, context: "object" });
@@ -512,7 +508,7 @@ function readReferencedSources(
             const entryResourceResolved = Boolean(embedded && (pointer?.length ?? 0) === 0);
             if (supportsReferenceSiblings && context === "schema") {
               indexSchemaResources(target, context, sourceUrl, swagger, resources,
-                [...(embedded?.path ?? []), ...(pointer ?? [])], targetResource, new WeakSet(), true, entryResourceResolved);
+                [...(embedded?.path ?? []), ...(pointer ?? [])], targetResource, new WeakSet(), entryResourceResolved);
             }
             pending.push({
               node: target,

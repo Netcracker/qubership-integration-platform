@@ -681,16 +681,16 @@ export class SoapSchemaGenerator {
             schema.maxLength = Number(value);
             break;
           case "minInclusive":
-            schema.minimum = Number(value);
+            this.setNumericBound(schema, "minimum", value);
             break;
           case "maxInclusive":
-            schema.maximum = Number(value);
+            this.setNumericBound(schema, "maximum", value);
             break;
           case "minExclusive":
-            schema.exclusiveMinimum = Number(value);
+            this.setNumericBound(schema, "exclusiveMinimum", value);
             break;
           case "maxExclusive":
-            schema.exclusiveMaximum = Number(value);
+            this.setNumericBound(schema, "exclusiveMaximum", value);
             break;
           default:
             break;
@@ -716,6 +716,13 @@ export class SoapSchemaGenerator {
     }
 
     return { type: "string" };
+  }
+
+  private setNumericBound(schema: Record<string, any>, key: string, value: string): void {
+    const bound = Number(value);
+    if (Number.isFinite(bound)) {
+      schema[key] = bound;
+    }
   }
 
   private restrictionBase(baseType: WsdlQualifiedName | undefined, context: SchemaBuildContext): any {

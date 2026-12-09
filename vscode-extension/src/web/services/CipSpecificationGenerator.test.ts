@@ -356,6 +356,32 @@ describe("CipSpecificationGenerator", () => {
     );
   });
 
+  it("converts a reusable Swagger 2.0 body parameter into a request schema", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Orders", version: "1.0.0" },
+        parameters: {
+          Order: { in: "body", name: "order", schema: { type: "integer" } },
+        },
+        paths: {
+          "/orders": {
+            post: {
+              parameters: [{ $ref: "#/parameters/Order" }],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "spec",
+      "orders",
+    );
+
+    expect(spec.content.operations[0].requestSchema).toMatchObject({
+      "application/json": { type: "integer" },
+    });
+  });
+
   it("rejects content that is neither OpenAPI 3.x nor Swagger 2.0", () => {
     expect(() =>
       CipSpecificationGenerator.createCipSpecificationFromOpenApi(

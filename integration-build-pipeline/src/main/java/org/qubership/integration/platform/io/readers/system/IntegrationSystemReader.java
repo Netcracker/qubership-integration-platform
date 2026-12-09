@@ -56,6 +56,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -71,6 +72,7 @@ import java.util.stream.Stream;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.API_FILE_POSTFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.API_GROUP_FILE_POSTFIX;
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ARCHIVE_RESOURCES_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
@@ -547,8 +549,8 @@ public class IntegrationSystemReader {
 
     private String readApiResourceSource(String fileName, File archiveDirectory) {
         String normalized = fileName.replace('\\', '/');
-        String resourceRelative = normalized.startsWith(RESOURCES_FOLDER_PREFIX)
-                ? normalized.substring(RESOURCES_FOLDER_PREFIX.length())
+        String resourceRelative = normalized.startsWith(ARCHIVE_RESOURCES_PREFIX)
+                ? normalized.substring(ARCHIVE_RESOURCES_PREFIX.length())
                 : normalized;
         Path resourcesDir = archiveDirectory.toPath().toAbsolutePath().normalize().resolve("resources").normalize();
         Path sourcePath = resourcesDir.resolve(resourceRelative).normalize();
@@ -565,11 +567,17 @@ public class IntegrationSystemReader {
         }
         try {
             if (XmlSourceEncoding.isXmlFile(fileName) || XmlSourceEncoding.isXmlFile(sourceName)) {
-                return XmlSourceEncoding.fromBytes(Files.readAllBytes(sourcePath));
+                byte[] bytes = Files.readAllBytes(sourcePath);
+                try {
+                    return XmlSourceEncoding.fromBytes(bytes);
+                } catch (IOException e) {
+                    throw new SpecificationParserException("Cannot decode XML source '" + fileName
+                            + "'. Save it in its declared encoding, then import the project again.", e);
+                }
             }
             return Files.readString(sourcePath);
         } catch (IOException e) {
-            throw new RuntimeException("Failed to read specification source", e);
+            throw new UncheckedIOException("Cannot read specification source '" + fileName + "'", e);
         }
     }
 

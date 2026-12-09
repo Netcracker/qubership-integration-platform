@@ -128,6 +128,7 @@ export async function extractOperationSchemas(
       requireWsdlImports,
       undefined,
       strictWsdl,
+      strictWsdl,
     );
     const candidates = parsed.filter(
       (candidate) => candidate.method?.toLowerCase() === method?.toLowerCase(),

@@ -684,8 +684,12 @@ public class SystemExportImportService {
         String message = "Cannot compile the gRPC library for service " + serviceId
                 + ", API version " + modelId
                 + ". Check the Protobuf compiler output for the failing source, then retry the import.";
-        String detail = exception.getMessage();
-        return StringUtils.isBlank(detail) ? message : message + " (" + detail + ")";
+        Throwable detail = exception;
+        while (detail.getCause() != null && detail.getCause() != detail) {
+            detail = detail.getCause();
+        }
+        String diagnostic = StringUtils.defaultIfBlank(detail.getMessage(), exception.getMessage());
+        return StringUtils.isBlank(diagnostic) ? message : message + " " + diagnostic;
     }
 
     private void touchSystemFields(IntegrationSystem system) {

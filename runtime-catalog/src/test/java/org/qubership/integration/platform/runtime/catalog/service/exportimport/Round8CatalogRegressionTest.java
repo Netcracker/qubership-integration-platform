@@ -107,7 +107,7 @@ class Round8CatalogRegressionTest {
                 ServiceFormatException.class,
                 () -> serializer.serialize(soapSystem, null, false));
         assertTrue(missingDep.getMessage().contains("Referenced WSDL source 'shipping.wsdl' is missing"));
-        assertTrue(missingDep.getMessage().contains("Restore the source or update its import in orders.wsdl."));
+        assertTrue(missingDep.getMessage().contains("Restore the source or correct its reference in the importing WSDL or XSD."));
 
         doThrow(new SpecificationParserException("Unexpected EOF in XML prolog"))
                 .when(extractor).readHistoricalWsdlOperations(any());

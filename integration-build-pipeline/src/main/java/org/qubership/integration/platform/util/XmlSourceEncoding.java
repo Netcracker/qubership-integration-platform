@@ -49,9 +49,13 @@ public final class XmlSourceEncoding {
                 : source.getBytes(StandardCharsets.UTF_8);
     }
 
+    public static String sourceText(String source) {
+        return requiresOriginalEncoding(source) ? decode(source) : source;
+    }
+
     /** Keeps the XML declaration consistent with parsers that receive UTF-8 bytes. */
     public static String parserText(String source) {
-        String text = requiresOriginalEncoding(source) ? decode(source) : source;
+        String text = sourceText(source);
         if (text.startsWith(BOM)) {
             text = text.substring(BOM.length());
         }

@@ -119,7 +119,9 @@ exactly one group's `content.apis` array.
 ### API version selection
 
 OpenAPI and AsyncAPI use `info.version` when it is present, taking precedence over any version in the filename. For
-example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`.
+example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`. If you used filenames to
+select versions in VS Code 1.8.0, update `info.version` to the intended version before uploading in the upgraded
+extension.
 
 WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`.
 For an unversioned filename, both the catalog and VS Code assign the next automatic version in the group.

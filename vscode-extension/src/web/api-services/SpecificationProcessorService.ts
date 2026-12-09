@@ -1,3 +1,4 @@
+import type { WsdlResource } from "./parsers/soap/WsdlLoader";
 import type { APIOperation } from "@netcracker/qip-schemas";
 import type { Specification, SpecificationGroup } from "@netcracker/qip-ui";
 import { ApiSpecificationType } from "./importApiTypes";
@@ -415,13 +416,13 @@ export class SpecificationProcessorService {
     mainFile: File,
     allFiles?: File[],
     cache?: Map<string, Promise<string>>,
-  ): Promise<Array<{ uri: string; content: string }>> {
+  ): Promise<WsdlResource[]> {
     if (!allFiles || allFiles.length === 0) {
       return [];
     }
 
     const mainPath = normalizePath(mainFile.name);
-    const documents: Array<{ uri: string; content: string }> = [];
+    const documents: WsdlResource[] = [];
 
     for (const candidate of allFiles) {
       const candidatePath = normalizePath(candidate.name);
@@ -434,11 +435,16 @@ export class SpecificationProcessorService {
         continue;
       }
 
-      const content = await this.getFileContentWithCache(candidate, cache);
-      if (content !== null) {
+      try {
+        const content = await SpecificationTypeDetector.readSource(candidate, cache);
+        documents.push({ uri: candidatePath, content });
+      } catch {
         documents.push({
           uri: candidatePath,
-          content,
+          content: "",
+          decodeError: new Error(
+            `Cannot decode WSDL source "${candidatePath}". Save it in its declared XML encoding and retry.`,
+          ),
         });
       }
     }
@@ -602,6 +608,7 @@ export class SpecificationProcessorService {
     requireWsdlImports = false,
     openApiCache?: OpenApiSourceCache,
     strictWsdlPaths = false,
+    allowFlatWsdlSources = false,
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -646,6 +653,7 @@ export class SpecificationProcessorService {
               additionalDocuments,
               requireImports: requireWsdlImports,
               strictRelativePaths: strictWsdlPaths,
+              allowFlatSources: allowFlatWsdlSources,
             },
           );
           return SoapSpecificationParser.createOperationsFromWsdl(

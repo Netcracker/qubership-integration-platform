@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { FILE_EXTENSIONS, hasFileExtension } from "./fileExtensions";
+import { FILE_EXTENSIONS, extractFilename, hasFileExtension } from "./fileExtensions";
 import { isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
 
 const ownershipExtensions = [
@@ -107,6 +107,22 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
         problems.push([api.uri, message]);
       }
     }
+    const versions = new Set(files.apis.map(({ document }) => document.id));
+    const unreadableNames = new Set(files.unreadableApis.map(extractFilename));
+    for (const unreadable of files.unreadableApis) {
+      problems.push([unreadable, `Cannot read API version document "${extractFilename(unreadable)}". Fix the file to check its group ownership.`]);
+    }
+    for (const group of files.groups) {
+      for (const id of new Set<string>(group.document.content.apis ?? [])) {
+        if (!versions.has(id) && !unreadableNames.has(`${id}${FILE_EXTENSIONS.api}`) &&
+            !unreadableNames.has(`${id}.api.qip.yaml`)) {
+          problems.push([
+            group.uri,
+            `API group "${group.document.id}" references missing version "${id}". Restore its API document or remove the reference.`,
+          ]);
+        }
+      }
+    }
     return problems;
   }
 
@@ -115,20 +131,24 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
       this.collection.delete(previous);
     }
     this.published.delete(key);
+    const diagnostics = new Map<string, { uri: vscode.Uri; entries: vscode.Diagnostic[] }>();
     for (const [uri, message] of problems) {
-      this.collection.set(uri, [
-        new vscode.Diagnostic(
-          new vscode.Range(0, 0, 0, 1),
-          message,
-          vscode.DiagnosticSeverity.Error,
-        ),
-      ]);
+      const uriKey = uri.toString();
+      const entry = diagnostics.get(uriKey) ?? { uri, entries: [] };
+      entry.entries.push(new vscode.Diagnostic(
+        new vscode.Range(0, 0, 0, 1),
+        message,
+        vscode.DiagnosticSeverity.Error,
+      ));
+      diagnostics.set(uriKey, entry);
     }
-    if (problems.length) {
-      this.published.set(
-        key,
-        problems.map(([uri]) => uri),
-      );
+    if (diagnostics.size) {
+      const uris: vscode.Uri[] = [];
+      for (const { uri, entries } of diagnostics.values()) {
+        this.collection.set(uri, entries);
+        uris.push(uri);
+      }
+      this.published.set(key, uris);
     }
   }
 

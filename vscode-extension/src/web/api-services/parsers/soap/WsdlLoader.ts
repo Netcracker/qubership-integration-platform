@@ -1,9 +1,10 @@
 import { DOMParser } from "@xmldom/xmldom";
-import { resolveElementXmlBase } from "./xmlBase";
+import { resolveElementXmlBase, resolveWorkspaceRelativePath } from "./xmlBase";
 
 export interface WsdlResource {
   uri: string;
   content: string;
+  decodeError?: Error;
 }
 
 export type WsdlResolver = (
@@ -40,7 +41,8 @@ export class WsdlLoader {
         : null;
       if (!resolved) {
         if (this.requireImports) {
-          throw new Error(`Missing WSDL source "${importUri}" referenced by "${uri}"`);
+          const missing = baseUri === null ? importUri : resolveWorkspaceRelativePath(baseUri, importUri) ?? importUri;
+          throw new Error(`Missing WSDL source "${missing}" referenced by "${uri}". Add the file at that path or correct the reference.`);
         }
         console.warn(
           "[WsdlLoader] Unable to resolve import",

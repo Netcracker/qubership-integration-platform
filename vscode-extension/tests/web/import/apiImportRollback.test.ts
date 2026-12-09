@@ -226,7 +226,7 @@ content:
     expect(failedResult.errorMessage).toContain("Simulated API write failure");
     const treeAfterRollback = workspaceTree();
     expect(treeAfterRollback[occupiedSourcePath]).toBe(originalSource);
-    expect(treeAfterRollback[`${serviceDir}/resources/source-orders-Orders-2.0.0-2/openapi.yaml`]).toBeUndefined();
+    expect(treeAfterRollback[`${serviceDir}/resources/source-orders-Orders-2.0.0-2`]).toBeUndefined();
     expect(treeAfterRollback[v1ApiPath]).toBeDefined();
   } finally {
     writeSpy.mockRestore();

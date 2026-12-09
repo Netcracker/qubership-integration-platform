@@ -403,13 +403,31 @@ class AsyncapiSpecificationParserV3Test {
                 """;
 
         ParsedSystemModel model = parser.parseSpecification(
-                "group-1",
-                List.of(new SpecificationSource("orders.yaml", amqpRestrictedWithKafkaFirst, true)),
-                ignored -> { });
+                List.of(new SpecificationSource("orders.yaml", amqpRestrictedWithKafkaFirst, true)), null);
 
         assertEquals(1, model.getEnvironments().size());
         assertEquals("amqpServer", model.getEnvironments().getFirst().getName());
         assertEquals("amqp.example.test:5672", model.getEnvironments().getFirst().getAddress());
+    }
+
+    @Test
+    void publicParserReturnsAllDeclaredServerEnvironments() {
+        var schemaResolver = new AsyncApiSchemaResolver();
+        var parser = parserWith(new KafkaSpecificationResolver(schemaResolver), new AMQPSpecificationResolver(schemaResolver));
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                asyncapi: '2.6.0'
+                info: { title: Orders, version: '1.0' }
+                servers:
+                  kafka: { url: 'kafka.example.test:9092', protocol: kafka }
+                  amqp: { url: 'amqp.example.test:5672', protocol: amqp }
+                channels:
+                  orders:
+                    subscribe: { message: { payload: { type: string } } }
+                """, true));
+
+        var model = parser.parseSpecification("orders", sources, ignored -> { });
+
+        assertEquals(List.of("kafka", "amqp"), model.getEnvironments().stream().map(environment -> environment.getName()).toList());
     }
 
     private AsyncapiSpecification specWithServers(Map<String, Server> servers) {

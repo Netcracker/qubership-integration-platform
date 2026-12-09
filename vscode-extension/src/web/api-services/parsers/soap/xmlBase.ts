@@ -28,7 +28,7 @@ export function resolveWorkspaceRelativePath(
   if (!withoutFragment) {
     return basePath;
   }
-  const trailingSlash = preserveTrailingSlash && withoutFragment.endsWith("/");
+  const trailingSlash = preserveTrailingSlash && /(?:^|\/)(?:\.|\.\.)$|\/$/.test(withoutFragment);
   const normalizedBase = basePath.replace(/\\/g, "/");
   const segments: string[] = [];
   if (!withoutFragment.startsWith("/")) {

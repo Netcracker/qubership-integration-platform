@@ -421,10 +421,9 @@ public class OperationSchemaExtractor {
 
     private SpecificationImportException sourceFailure(SystemModel model, String operationId, SpecificationImportException cause) {
         String sourceNames = formatSourceNames(model);
-        Throwable detail = cause.getCause() == null ? cause : cause.getCause();
         return new SpecificationImportException(
                 "Cannot read source files [" + sourceNames + "] for operation '" + operationId + "'. "
-                        + detail.getMessage(),
+                        + cause.getMessage(),
                 (Throwable) cause);
     }
 

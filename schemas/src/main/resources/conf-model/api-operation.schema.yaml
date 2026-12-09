@@ -86,11 +86,11 @@ definitions:
       channel:
         type: string
         title: Channel
-        description: AsyncAPI Operation Channel
+        description: Channel address, or the channel key when no address is set.
       method:
         type: string
         title: Method
-        description: AsyncAPI Operation method of interaction, either subscribing to or publishing messages
+        description: Message action. Publish or subscribe in AsyncAPI 2.x, or send or receive in AsyncAPI 3.x.
         enum:
           - subscribe
           - publish
@@ -147,7 +147,7 @@ definitions:
       operationType:
         type: string
         title: Operation type
-        description: Root operation type
+        description: GraphQL operation kind.
         enum:
           - query
           - mutation

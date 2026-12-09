@@ -675,8 +675,11 @@ export class CipSpecificationGenerator {
         const pathItemObj = pathItem as any;
         const openApiPathItem: any = {};
 
-        if (Array.isArray(pathItemObj.parameters)) {
-          const pathParams = pathItemObj.parameters
+        const pathParameters = (pathItemObj.parameters ?? []).map((parameter: any) =>
+          this.resolveReferencedObject(parameter, swagger2Spec),
+        );
+        if (pathParameters.length) {
+          const pathParams = pathParameters
             .map((param: any) => {
               const cloned = JSON.parse(JSON.stringify(param));
               this.convertRefsInSchema(cloned);
@@ -693,6 +696,7 @@ export class CipSpecificationGenerator {
             openApiPathItem[method] = this.convertSwagger2Operation(
               operation as any,
               swagger2Spec,
+              pathParameters,
             );
           }
         }
@@ -736,6 +740,7 @@ export class CipSpecificationGenerator {
   private static convertSwagger2Operation(
     operation: any,
     swagger2Spec: any,
+    pathParameters: any[],
   ): any {
     const openApiOperation: any = {
       ...operation,
@@ -772,8 +777,18 @@ export class CipSpecificationGenerator {
     }
 
     // Convert parameters to requestBody
-    if (operation.parameters) {
-      this.convertParametersToRequestBody(operation, openApiOperation);
+    const parameters = (operation.parameters ?? []).map((parameter: any) =>
+      this.resolveReferencedObject(parameter, swagger2Spec),
+    );
+    const inheritedBody = pathParameters.filter((parameter: any) =>
+      (parameter.in === "body" || parameter.in === "formData") &&
+      !parameters.some((own: any) => own.in === parameter.in && own.name === parameter.name),
+    );
+    if (parameters.length || inheritedBody.length) {
+      this.convertParametersToRequestBody(
+        { ...operation, parameters: [...parameters, ...inheritedBody] },
+        openApiOperation,
+      );
     }
 
     return openApiOperation;

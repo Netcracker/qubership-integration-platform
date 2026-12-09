@@ -1,6 +1,7 @@
 package org.qubership.integration.platform.parsers.impl;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.core.util.Json31;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
@@ -14,9 +15,11 @@ import io.swagger.v3.parser.reference.Traverser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -76,6 +79,7 @@ final class OpenApi31SourceDereferencer extends OpenAPIDereferencer31 {
     private static final class SourceScopedTraverser extends OpenAPI31Traverser {
         // Swagger compares schemas structurally. A relative reference also needs its resolution base.
         private final Map<URI, Traversal> traversals = new HashMap<>();
+        private final Set<URI> activeDefinitions = new HashSet<>();
 
         SourceScopedTraverser(DereferencerContext context) {
             super(context);
@@ -90,10 +94,40 @@ final class OpenApi31SourceDereferencer extends OpenAPIDereferencer31 {
             visiting = traversal.visiting();
             visitedMap = traversal.visited();
             try {
+                resolveDefinitions(schema, visitor, enclosingIds);
                 return super.traverseSchema(schema, visitor, enclosingIds);
             } finally {
                 visiting = previousVisiting;
                 visitedMap = previousVisited;
+            }
+        }
+
+        private void resolveDefinitions(Schema<?> schema, ReferenceVisitor visitor, List<String> enclosingIds) {
+            if (schema == null || schema.getExtensions() == null
+                    || !(schema.getExtensions().get("$defs") instanceof Map<?, ?> definitions)) {
+                return;
+            }
+            List<String> ids = new ArrayList<>(enclosingIds);
+            if (schema.get$id() != null) {
+                ids.add(schema.get$id());
+            }
+            URI base = schemaBase(visitor, ids);
+            if (!activeDefinitions.add(base)) {
+                return;
+            }
+            try {
+                Map<String, Object> resolved = new LinkedHashMap<>();
+                definitions.forEach((name, value) -> {
+                    Object definition = value;
+                    if (value instanceof Map<?, ?>) {
+                        Schema<?> parsed = Json31.mapper().convertValue(value, Schema.class);
+                        definition = traverseSchema(parsed, visitor, new ArrayList<>(ids));
+                    }
+                    resolved.put(name.toString(), definition);
+                });
+                schema.getExtensions().put("$defs", resolved);
+            } finally {
+                activeDefinitions.remove(base);
             }
         }
 

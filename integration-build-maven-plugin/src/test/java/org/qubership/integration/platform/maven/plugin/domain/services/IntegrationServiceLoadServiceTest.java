@@ -78,13 +78,22 @@ class IntegrationServiceLoadServiceTest {
         Files.writeString(sourceRoot.resolve("service-payments-v1.api.cip.yaml"), "");
         Files.writeString(sourceRoot.resolve("uuid-checkout.service.eu.api-group.cip.yaml"), "");
         Files.writeString(sourceRoot.resolve("specGroup-uuid-checkout.service.eu.yaml"), "");
-        Path resourcesDir = sourceRoot.resolve("services/orders/resources");
-        Files.createDirectories(resourcesDir);
-        Files.writeString(resourcesDir.resolve("orders.service.cip.yaml"), "");
 
         loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
 
         verifyNoInteractions(integrationSystemReader);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"resources.service.cip.yaml", "service-resources.yaml"})
+    void loadsAServiceNamedResourcesAndSkipsItsResourceFiles(String fileName) throws IOException {
+        Path serviceDirectory = sourceRoot.resolve("services/resources");
+        serviceFile(serviceDirectory, fileName, "resources");
+        serviceFile(serviceDirectory.resolve("resources"), "sample.service.cip.yaml", "sample");
+
+        loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
+
+        assertEquals(List.of("resources"), catalog.findAll().stream().map(service -> service.getId()).toList());
     }
 
     /** A rebuild reads its own output back in otherwise, because the output directory sits under the source root. */

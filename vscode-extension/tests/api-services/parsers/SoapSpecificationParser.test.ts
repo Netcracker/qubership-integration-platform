@@ -147,6 +147,25 @@ describe("SoapSpecificationParser strict xml:base resolution (F343)", () => {
     expect(xmlSchema.definitions[orderRef]).toMatchObject({ type: "integer" });
   });
 
+  it.each([
+    [".", "nested/order.xsd"],
+    ["..", "order.xsd"],
+  ])("keeps xml:base %s as a directory", async (base, schemaPath) => {
+    const parsed = await SoapSpecificationParser.parseWsdlContent(
+      buildWsdl(` xml:base="${base}"`, ' schemaLocation="order.xsd"'),
+      {
+        fileName: "nested/orders.wsdl",
+        additionalDocuments: [{ uri: schemaPath, content: orderXsd }],
+        requireImports: true,
+        strictRelativePaths: true,
+      },
+    );
+
+    const [operation] = SoapSpecificationParser.createOperationsFromWsdl(parsed, "orders");
+    const schema = operation.requestSchema["application/xml"];
+    expect(Object.values(schema.definitions)).toContainEqual({ type: "integer" });
+  });
+
   it("still rejects a companion at an unrelated path in strict mode", async () => {
     await expect(
       SoapSpecificationParser.parseWsdlContent(

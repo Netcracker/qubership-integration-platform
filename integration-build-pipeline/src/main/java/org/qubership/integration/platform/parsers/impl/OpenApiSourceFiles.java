@@ -782,7 +782,13 @@ final class OpenApiSourceFiles {
             Path path = next.document();
             Reference current = next.reference();
             String reference = current.value();
-            URI originalUri = URI.create(reference);
+            URI originalUri;
+            try {
+                originalUri = URI.create(reference);
+            } catch (IllegalArgumentException error) {
+                throw new SpecificationParserException(
+                        "Invalid OpenAPI reference syntax in '" + path + "'. Correct the reference and retry.");
+            }
             URI lookupBase = null;
             URI resolvedUri = null;
             if (openApi31 && current.kind() == NodeKind.SCHEMA) {
@@ -907,7 +913,7 @@ final class OpenApiSourceFiles {
                     try {
                         document = DeserializationUtils.deserializeIntoTree(source, resolvedTarget.toString());
                     } catch (RuntimeException e) {
-                        if (example && !discoveringRoot) {
+                        if (example) {
                             unresolvedExamples.add(current.node());
                             continue;
                         }
@@ -915,7 +921,7 @@ final class OpenApiSourceFiles {
                     }
                 }
                 if (document == null || document.isNull()) {
-                    if (example && !discoveringRoot) {
+                    if (example) {
                         unresolvedExamples.add(current.node());
                         continue;
                     }

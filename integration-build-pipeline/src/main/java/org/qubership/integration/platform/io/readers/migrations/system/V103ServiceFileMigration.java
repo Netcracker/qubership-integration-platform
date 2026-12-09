@@ -31,10 +31,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ARCHIVE_RESOURCES_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.*;
 
 public final class V103ServiceFileMigration {
@@ -233,9 +233,11 @@ public final class V103ServiceFileMigration {
             if (StringUtils.isBlank(path)) {
                 throw new IllegalArgumentException("Missing filePath in API " + id);
             }
+            String archivePath = path.replace('\\', '/');
             sources.add(SpecificationSourceDto.builder()
                     .id(resource.path(ID).asText(id + "-source-" + index))
-                    .name(path.startsWith(RESOURCES_FOLDER_PREFIX) ? path.substring(RESOURCES_FOLDER_PREFIX.length()) : path)
+                    .name(archivePath.startsWith(ARCHIVE_RESOURCES_PREFIX)
+                            ? archivePath.substring(ARCHIVE_RESOURCES_PREFIX.length()) : archivePath)
                     .sourceHash(resource.path("sourceHash").textValue())
                     .fileName(path)
                     .mainSource(resource.path("isRoot").asBoolean(false))
@@ -285,7 +287,7 @@ public final class V103ServiceFileMigration {
         JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
         String declaredProtocol;
         try {
-            declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document);
+            declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document, serviceProtocol);
         } catch (SpecificationParserException e) {
             throw new ApiOwnershipException("AsyncAPI API " + id + ": " + e.getMessage(), e);
         }

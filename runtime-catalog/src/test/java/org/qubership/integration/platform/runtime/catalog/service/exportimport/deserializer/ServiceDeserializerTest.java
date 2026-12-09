@@ -419,7 +419,7 @@ class ServiceDeserializerTest {
                 .hasMessageContainingAll(
                         SYSTEM_ID, GROUP_ID, MODEL_ID,
                         "Referenced WSDL source 'types/order.xsd' is missing",
-                        "Restore the source or update its import in main.wsdl.")
+                        "Restore the source or correct its reference in the importing WSDL or XSD.")
                 .hasMessageNotContaining("WSDL binding");
     }
 

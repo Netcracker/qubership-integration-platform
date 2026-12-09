@@ -439,6 +439,15 @@ class Round8PipelineRegressionTest {
         assertEquals("integer", amountResponse.path("type").asText());
         assertEquals(1, amountResponse.path("minimum").asInt());
 
+        ParsedSystemModel fullResource = parser.parseOperation(
+                List.of(
+                        new SpecificationSource("openapi.yaml", openApi31.replace("#/properties/amount", ""), true),
+                        new SpecificationSource("order.yaml", orderSchema, false),
+                        new SpecificationSource("amount.yaml", amountSchema, false)),
+                "/orders", "GET", ignored -> { });
+        JsonNode fullSchema = fullResource.getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
+        assertEquals(1, fullSchema.at("/$defs/Amount/minimum").asInt());
+
         // F346: malformed optional example YAML is skipped; structural ref to same file still fails.
         String openApiWithExample = """
                 openapi: 3.0.3

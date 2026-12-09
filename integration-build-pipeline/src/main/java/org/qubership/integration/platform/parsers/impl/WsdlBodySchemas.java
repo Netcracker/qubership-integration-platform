@@ -50,22 +50,16 @@ final class WsdlBodySchemas {
 
     WsdlBodySchemas(Collection<SpecificationSource> sources, SpecificationSource mainSource,
                     Function<String, SpecificationSource> fallback) {
-        DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultNSInstance();
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
         try {
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            builder.setErrorHandler(new DefaultHandler() {
-                @Override
-                public void fatalError(SAXParseException error) throws SAXException {
-                    throw error;
-                }
-            });
+            DocumentBuilder builder = newDocumentBuilder();
             Map<Path, SpecificationSource> available = new LinkedHashMap<>();
             sources.forEach(source -> available.put(sourcePath(source), source));
             BiFunction<Path, String, Path> resolve = (file, location) -> {
-                Path target = file.resolveSibling(location).normalize();
+                Path target = WsdlSpecificationParser.archiveDependencyPath(file, location);
+                if (target == null) {
+                    SpecificationSource found = fallback.apply(location);
+                    return found == null ? null : sourcePath(found);
+                }
                 if (available.containsKey(target)) {
                     return target;
                 }
@@ -79,6 +73,21 @@ final class WsdlBodySchemas {
         } catch (ParserConfigurationException error) {
             throw new SpecificationParserException("Cannot read WSDL message schemas", error);
         }
+    }
+
+    static DocumentBuilder newDocumentBuilder() throws ParserConfigurationException {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultNSInstance();
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        DocumentBuilder builder = factory.newDocumentBuilder();
+        builder.setErrorHandler(new DefaultHandler() {
+            @Override
+            public void fatalError(SAXParseException error) throws SAXException {
+                throw error;
+            }
+        });
+        return builder;
     }
 
     private static Path sourcePath(SpecificationSource source) {
@@ -113,7 +122,7 @@ final class WsdlBodySchemas {
         }
     }
 
-    private static String dependencyLocation(Element element) {
+    static String dependencyLocation(Element element) {
         String name = element.getLocalName();
         String namespace = element.getNamespaceURI();
         if (XSD.equals(namespace) && ("import".equals(name) || "include".equals(name) || "redefine".equals(name))) {

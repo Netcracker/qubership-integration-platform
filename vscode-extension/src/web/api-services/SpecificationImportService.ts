@@ -225,8 +225,9 @@ export class SpecificationImportService {
         );
 
       const created: Uri[] = [];
+      const createdDirectories = new Map<string, Uri>();
       try {
-        await this.saveSpecificationFiles(specificationGroup, sourcesByApi, resolveOperationId, created);
+        await this.saveSpecificationFiles(specificationGroup, sourcesByApi, resolveOperationId, created, createdDirectories);
         await this.specificationGroupService.appendImportedVersions(
           params.systemId,
           specificationGroup,
@@ -255,6 +256,17 @@ export class SpecificationImportService {
           } catch (cleanupError) {
             remaining.push(uri.path);
             console.error(`Cannot remove incomplete import file "${uri.path}"`, cleanupError);
+          }
+        }
+        for (const directory of [...createdDirectories.values()].reverse()) {
+          try {
+            if (!(await workspace.fs.readDirectory(directory)).length) {
+              await fileApi.deleteFile(directory);
+            }
+          } catch (cleanupError) {
+            if (!isFileNotFound(cleanupError)) {
+              console.warn(`Cannot remove incomplete import directory "${directory.path}"`, cleanupError);
+            }
           }
         }
         if (remaining.length) {
@@ -418,6 +430,7 @@ export class SpecificationImportService {
     sourcesByApi: Map<string, File[]>,
     resolveOperationId: (id: string) => string,
     created: Uri[],
+    createdDirectories: Map<string, Uri>,
   ): Promise<void> {
     const baseFolder = await this.getBaseFolder();
     const filesToWrite = new Set([...sourcesByApi.values()].flat());
@@ -462,7 +475,6 @@ export class SpecificationImportService {
       const sourceDir = await this.allocateSourceDirectory(
         fileUri,
         `source-${api.id}`,
-        files.map((file) => normalizePath(file.name)),
         reservedSourceDirs,
       );
       const prepareResource = (file: File): { bytes: Uint8Array; entry: SpecificationResource } => {
@@ -481,6 +493,11 @@ export class SpecificationImportService {
       const firstEntry = prepareResource(first);
       const otherEntries = rest.map(prepareResource);
       for (const { entry, bytes } of [firstEntry, ...otherEntries]) {
+        const path = entry.filePath.split("/");
+        for (let depth = 1; depth < path.length; depth++) {
+          const directory = resourceUri(fileUri, path.slice(0, depth).join("/"));
+          createdDirectories.set(directory.toString(), directory);
+        }
         const uri = resourceUri(fileUri, entry.filePath);
         await fileApi.writeFile(uri, bytes);
         created.push(uri);
@@ -510,37 +527,16 @@ export class SpecificationImportService {
   private async allocateSourceDirectory(
     fileUri: Uri,
     baseName: string,
-    relativePaths: string[],
     reservedDirs: Set<string>,
   ): Promise<string> {
     let candidate = baseName;
     let suffix = 2;
-    while (await this.isSourceDirectoryOccupied(fileUri, candidate, relativePaths, reservedDirs)) {
+    while (reservedDirs.has(candidate) || await this.pathExists(resourceUri(fileUri, candidate))) {
       candidate = `${baseName}-${suffix}`;
       suffix++;
     }
     reservedDirs.add(candidate);
     return candidate;
-  }
-
-  private async isSourceDirectoryOccupied(
-    fileUri: Uri,
-    directoryName: string,
-    relativePaths: string[],
-    reservedDirs: Set<string>,
-  ): Promise<boolean> {
-    if (reservedDirs.has(directoryName)) {
-      return true;
-    }
-    if (await this.pathExists(resourceUri(fileUri, directoryName))) {
-      return true;
-    }
-    for (const relativePath of relativePaths) {
-      if (await this.pathExists(resourceUri(fileUri, `${directoryName}/${relativePath}`))) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private async pathExists(uri: Uri): Promise<boolean> {

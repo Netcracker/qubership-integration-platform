@@ -23,6 +23,7 @@ import org.qubership.integration.platform.chain.model.ImportSystemModel;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServiceImportException;
@@ -83,7 +84,7 @@ public class ServiceDeserializer {
                     schema -> ServiceDocument.serviceType(schemas.canonicalTypedServiceSchema(schema)),
                     schemas::canonicalSchema);
             return toPersistenceEntity(importSystem);
-        } catch (ServiceImportException | ApiOwnershipException e) {
+        } catch (ServiceImportException | ApiOwnershipException | SpecificationParserException e) {
             throw e;
         } catch (Exception e) {
             throw new RuntimeException(e);

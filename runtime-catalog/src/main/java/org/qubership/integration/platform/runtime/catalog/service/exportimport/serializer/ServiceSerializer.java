@@ -51,11 +51,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ARCHIVE_RESOURCES_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ID;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.NO_MAIN_SOURCE_ERROR_MESSAGE;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.PARENT_ID;
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.APIS;
 import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration.RETRY_IN_LEGACY_FORMAT;
@@ -215,8 +214,8 @@ public class ServiceSerializer {
 
     private static String sourcePath(String path, boolean legacy) {
         String normalized = Path.of(path.replace('\\', '/')).normalize().toString().replace('\\', '/');
-        return !legacy && normalized.startsWith(RESOURCES_FOLDER_PREFIX)
-                ? normalized.substring(RESOURCES_FOLDER_PREFIX.length()) : normalized;
+        return !legacy && normalized.startsWith(ARCHIVE_RESOURCES_PREFIX)
+                ? normalized.substring(ARCHIVE_RESOURCES_PREFIX.length()) : normalized;
     }
 
     private static void validateLegacySource(SystemModel model, SpecificationSource source) {
@@ -401,7 +400,7 @@ public class ServiceSerializer {
             SystemModel model, List<SpecificationSource> sources, Exception e
     ) {
         String cause = rootCauseMessage(e);
-        if (NO_MAIN_SOURCE_ERROR_MESSAGE.equals(cause)) {
+        if (sources.stream().noneMatch(SpecificationSource::isMainSource)) {
             return formatFailure(
                     model,
                     "No WSDL source is marked as the root",
@@ -411,15 +410,10 @@ public class ServiceSerializer {
         String missingPrefix = "Missing WSDL source ";
         if (cause != null && cause.startsWith(missingPrefix)) {
             String location = cause.substring(missingPrefix.length());
-            String rootName = sources.stream()
-                    .filter(SpecificationSource::isMainSource)
-                    .map(SpecificationSource::getName)
-                    .findFirst()
-                    .orElse("the WSDL");
             return formatFailure(
                     model,
                     "Referenced WSDL source " + location + " is missing",
-                    "Restore the source or update its import in " + rootName + ".",
+                    "Restore the source or correct its reference in the importing WSDL or XSD.",
                     e);
         }
         return formatFailure(

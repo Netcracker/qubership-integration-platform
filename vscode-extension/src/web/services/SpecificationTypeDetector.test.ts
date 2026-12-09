@@ -67,11 +67,11 @@ describe("SpecificationTypeDetector", () => {
   });
 
   describe("async protocol", () => {
-    it("reads info.x-protocol first", () => {
+    it("uses the protocol hint when a declared server matches", () => {
       expect(
         SpecificationTypeDetector.extractAsyncProtocolName({
           info: { "x-protocol": "kafka" },
-          servers: { s: { protocol: "amqp" } },
+          servers: { other: { protocol: "amqp" }, selected: { protocol: "kafka" } },
         }),
       ).toBe("kafka");
     });

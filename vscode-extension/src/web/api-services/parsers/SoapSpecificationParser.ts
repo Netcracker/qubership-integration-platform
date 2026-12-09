@@ -12,6 +12,7 @@ interface SoapParseOptions {
   additionalDocuments?: WsdlResource[];
   requireImports?: boolean;
   strictRelativePaths?: boolean;
+  allowFlatSources?: boolean;
 }
 
 export class SoapSpecificationParser {
@@ -109,6 +110,7 @@ export class SoapSpecificationParser {
     const resolve = this.documentResolver(
       options?.additionalDocuments ?? [],
       options?.strictRelativePaths ?? false,
+      options?.allowFlatSources ?? false,
     );
     const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri), options?.requireImports);
     const resources = await loader.load(mainUri, content);
@@ -118,24 +120,29 @@ export class SoapSpecificationParser {
   private static documentResolver(
     documents: WsdlResource[],
     strictRelativePaths = false,
+    allowFlatSources = false,
   ) {
     const documentsMap = new Map<string, WsdlResource>();
     const documentsByName = new Map<string, WsdlResource>();
+    const hasFlatSources = documents.every(({ uri }) => !this.normalizePath(uri).includes("/"));
     documents.forEach((document) => {
       const normalizedUri = this.normalizePath(document.uri);
-      const resource = { uri: normalizedUri, content: document.content };
+      const resource = { ...document, uri: normalizedUri };
       documentsMap.set(normalizedUri, resource);
       documentsByName.set(normalizedUri.split("/").pop()!, resource);
     });
     return (importUri: string, baseUri: string): WsdlResource | null => {
-      if (strictRelativePaths) {
-        const relative = this.resolveRelativePath(baseUri, importUri);
-        return relative ? documentsMap.get(relative) ?? null : null;
-      }
+      const relative = this.resolveRelativePath(baseUri, importUri);
       const normalized = this.normalizePath(importUri);
-      const relative = this.normalizePath(`${this.getDirectory(baseUri)}/${importUri}`);
-      return documentsMap.get(relative) ?? documentsMap.get(normalized) ??
-        documentsByName.get(normalized.split("/").pop()!) ?? null;
+      const exact = relative ? documentsMap.get(relative) : undefined;
+      const fallback = !strictRelativePaths || (allowFlatSources && hasFlatSources && !baseUri.includes("/"));
+      const resource = exact ?? (fallback
+        ? documentsMap.get(normalized) ?? documentsByName.get((relative ?? normalized).split("/").pop()!)
+        : undefined);
+      if (resource?.decodeError) {
+        throw resource.decodeError;
+      }
+      return resource ?? null;
     };
   }
 
@@ -206,9 +213,4 @@ export class SoapSpecificationParser {
     return resolveWorkspaceRelativePath(baseUri, importUri);
   }
 
-  private static getDirectory(uri: string): string {
-    const normalized = this.normalizePath(uri);
-    const lastSlash = normalized.lastIndexOf("/");
-    return lastSlash >= 0 ? normalized.substring(0, lastSlash) : "";
-  }
 }

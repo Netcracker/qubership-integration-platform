@@ -91,6 +91,18 @@ describe("API ownership in Problems", () => {
     expect(workspaceTree()[API]).toBe(orphaned[API]);
   });
 
+  test("reports a group reference after its API version file is deleted", async () => {
+    await write(FIRST_GROUP, group("first", true));
+    await workspace.fs.delete(API_URI);
+
+    const groupUri = workspaceUri(FIRST_GROUP);
+    await diagnostics.refresh(API_URI);
+
+    expect(languages.getDiagnostics(groupUri).map(({ message }) => message)).toEqual([
+      'API group "first" references missing version "payments-v2". Restore its API document or remove the reference.',
+    ]);
+  });
+
   test("withholds an orphan report while a group file is unreadable", async () => {
     await write(FIRST_GROUP, "id: [broken");
     const saved = workspaceTree();

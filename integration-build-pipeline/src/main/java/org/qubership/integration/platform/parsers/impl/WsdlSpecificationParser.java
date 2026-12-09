@@ -60,11 +60,16 @@ import org.qubership.integration.platform.parsers.model.wsdl.WsdlParseResult;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersion;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
 import org.qubership.integration.platform.util.XmlSourceEncoding;
+import org.w3c.dom.Element;
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -84,7 +89,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.transform.TransformerException;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stream.StreamResult;
 
 
 /**
@@ -103,6 +114,7 @@ import javax.xml.namespace.QName;
 public class WsdlSpecificationParser implements SpecificationParser {
     private static final String POST_VERB_NAME = "POST";
     private static final String DEFAULT_PATH = "";
+    private static final URI ARCHIVE_ROOT = URI.create("https://wsdl-archive.invalid/");
     private static final String NO_MAIN_SOURCE_ERROR_MESSAGE = "Couldn't determine main specification source";
 
     private final WsdlVersionParser wsdlVersionParser;
@@ -172,9 +184,12 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
     private WsdlParseResult parse(
             Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
-        SpecificationSource root = parserSource(mainSource);
+        boolean normalizeLocations = sources.stream().map(SpecificationSource::getSource)
+                .filter(Objects::nonNull).map(XmlSourceEncoding::parserText)
+                .anyMatch(content -> content.contains("xml:base") || content.contains("%"));
+        SpecificationSource root = parserSource(mainSource, normalizeLocations);
         List<SpecificationSource> decoded = sources.stream()
-                .map(source -> source == mainSource ? root : parserSource(source))
+                .map(source -> source == mainSource ? root : parserSource(source, normalizeLocations))
                 .toList();
         WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(root.getSource());
         if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
@@ -183,10 +198,61 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return parseWsdlV1(decoded, root, historical, storedSourcesOnly);
     }
 
-    private static SpecificationSource parserSource(SpecificationSource source) {
-        String content = source.getSource();
-        return content == null ? source
-                : new SpecificationSource(source.getName(), XmlSourceEncoding.parserText(content), source.isMainSource());
+    private static SpecificationSource parserSource(SpecificationSource source, boolean normalizeLocations) {
+        if (source.getSource() == null) {
+            return source;
+        }
+        String content = XmlSourceEncoding.parserText(source.getSource());
+        if (normalizeLocations) {
+            content = normalizeDependencyLocations(source.getName(), content);
+        }
+        return new SpecificationSource(source.getName(), content, source.isMainSource());
+    }
+
+    private static String normalizeDependencyLocations(String name, String content) {
+        try {
+            var builder = WsdlBodySchemas.newDocumentBuilder();
+            var document = builder.parse(new InputSource(new StringReader(content)));
+            document.setDocumentURI(archiveUri(Path.of(Objects.toString(name, ""))).toASCIIString());
+            var elements = document.getElementsByTagName("*");
+            for (int index = 0; index < elements.getLength(); index++) {
+                Element element = (Element) elements.item(index);
+                String location = WsdlBodySchemas.dependencyLocation(element);
+                if (!location.isBlank() && element.getBaseURI() != null) {
+                    URI target = URI.create(element.getBaseURI()).resolve(referenceUri(location)).normalize();
+                    if (ARCHIVE_ROOT.getHost().equals(target.getHost())) {
+                        String attribute = XMLConstants.W3C_XML_SCHEMA_NS_URI.equals(element.getNamespaceURI())
+                                ? "schemaLocation" : "location";
+                        element.setAttribute(attribute, target.toASCIIString());
+                    }
+                }
+            }
+            var output = new StringWriter();
+            TransformerFactory.newDefaultInstance().newTransformer().transform(new DOMSource(document), new StreamResult(output));
+            return output.toString();
+        } catch (ParserConfigurationException | SAXException | IOException | TransformerException | IllegalArgumentException error) {
+            throw new SpecificationParserException("Cannot read WSDL source '" + name + "'", error);
+        }
+    }
+
+    private static URI archiveUri(Path file) {
+        try {
+            return ARCHIVE_ROOT.resolve(new URI(null, null, file.toString().replace('\\', '/'), null));
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid WSDL archive path", e);
+        }
+    }
+
+    private static URI referenceUri(String location) {
+        return URI.create(location.replace('\\', '/').replace(" ", "%20"));
+    }
+
+    static Path archiveDependencyPath(Path source, String location) {
+        URI target = archiveUri(source).resolve(referenceUri(location)).normalize();
+        if (!ARCHIVE_ROOT.getHost().equals(target.getHost())) {
+            return null;
+        }
+        return Path.of(target.getPath().substring(1));
     }
 
     private WsdlParseResult parseWsdlV1(
@@ -359,7 +425,9 @@ public class WsdlSpecificationParser implements SpecificationParser {
                         .<Object>flatMap(l -> resolveLocation(l, sources))
                         .orElseGet(() -> {
                             if (storedSourcesOnly) {
-                                throw missingWsdlSource(resolvedLocation != null ? resolvedLocation : Objects.toString(input));
+                                String missing = resolvedLocation != null ? resolvedLocation : Objects.toString(input);
+                                throw missingWsdlSource(missing.startsWith(ARCHIVE_ROOT.toString())
+                                        ? missing.substring(ARCHIVE_ROOT.toString().length()) : missing);
                             }
                             return super.resolve(input, baseDir);
                         });
@@ -402,11 +470,21 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
     private static Optional<SpecificationSource> resolveSource(String location, Collection<SpecificationSource> sources) {
         String path = location.replace('\\', '/');
-        boolean absoluteOrUri = path.startsWith("/") || path.contains("://") || path.startsWith("file:");
-        return sources.stream().filter(source -> {
+        URI uri = referenceUri(path);
+        String decoded = uri.getPath() == null ? path : uri.getPath();
+        boolean archiveUri = ARCHIVE_ROOT.getHost().equals(uri.getHost());
+        boolean absoluteOrUri = path.startsWith("/") || uri.isAbsolute();
+        String lookup = archiveUri ? decoded.substring(1) : decoded;
+        Optional<SpecificationSource> exact = sources.stream().filter(source -> {
             String name = source.getName().replace('\\', '/');
-            return path.equals(name) || (absoluteOrUri && path.endsWith("/" + name));
+            return lookup.equals(name) || (absoluteOrUri && !archiveUri && lookup.endsWith("/" + name));
         }).findFirst();
+        if (exact.isPresent() || sources.stream().anyMatch(source -> source.getName().replace('\\', '/').contains("/"))) {
+            return exact;
+        }
+        String basename = lookup.substring(lookup.lastIndexOf('/') + 1);
+        List<SpecificationSource> matches = sources.stream().filter(source -> basename.equals(source.getName())).toList();
+        return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
     }
 
     private static SpecificationParserException missingWsdlSource(String name) {

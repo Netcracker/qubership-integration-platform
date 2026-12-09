@@ -35,6 +35,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.*;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelLabelsRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -98,6 +99,7 @@ public class SystemModelBaseService {
                     .filter(SpecificationSource::isMainSource)
                     .findFirst()
                     .map(SpecificationSource::getSource)
+                    .map(XmlSourceEncoding::sourceText)
                     .orElse(EMPTY_STRING);
         }
         return EMPTY_STRING;
@@ -120,6 +122,7 @@ public class SystemModelBaseService {
                 .filter(SpecificationSource::isMainSource)
                 .findFirst()
                 .map(SpecificationSource::getSource)
+                .map(XmlSourceEncoding::sourceText)
                 .orElse(EMPTY_STRING);
     }
 

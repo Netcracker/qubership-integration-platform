@@ -176,73 +176,62 @@ export class SpecificationTypeDetector {
     return fallback;
   }
 
-  /**
-   * Async protocol name from `info.x-protocol`, or from the servers eligible for
-   * the document's active channels and operations.
-   */
   static extractAsyncProtocolName(content: any): string | undefined {
-    const infoProtocol = content?.info?.["x-protocol"];
-    if (typeof infoProtocol === "string" && infoProtocol.trim().length > 0) {
-      return infoProtocol;
-    }
+    return this.selectAsyncServers(content).protocol;
+  }
 
+  /** Lists the declared servers that supply environments for the selected transport. */
+  static extractEligibleAsyncServerKeys(content: any): string[] {
+    return this.selectAsyncServers(content).keys;
+  }
+
+  private static selectAsyncServers(content: any): { protocol?: string; keys: string[] } {
+    const hint = this.canonicalAsyncProtocol(content?.info?.["x-protocol"]);
     const servers = content?.servers;
-    if (!servers || typeof servers !== "object") {
-      return undefined;
-    }
-
-    const serverProtocols = new Map<string, string>();
-    for (const [key, server] of Object.entries(servers)) {
-      const resolved = this.resolveAsyncServer(content, server);
-      const protocol = resolved?.protocol;
-      if (typeof protocol === "string" && protocol.trim().length > 0) {
-        serverProtocols.set(key, protocol);
+    const protocols = new Map<string, string>();
+    if (servers && typeof servers === "object") {
+      for (const [key, server] of Object.entries(servers)) {
+        const protocol = this.canonicalAsyncProtocol(this.resolveAsyncServer(content, server)?.protocol);
+        if (protocol) {
+          protocols.set(key, protocol);
+        }
       }
     }
-    if (serverProtocols.size === 0) {
-      return undefined;
+    const keys = Array.from(this.collectEligibleAsyncServerKeys(content, protocols));
+    const restricted = new Set(keys.map((key) => protocols.get(key)!));
+    if (restricted.size > 1) {
+      this.rejectConflictingProtocols(restricted);
     }
+    const selected = restricted.values().next().value;
+    if (selected) {
+      return { protocol: selected, keys };
+    }
+    const declared = [...protocols.values()];
+    const declaredTransports = new Set(declared);
+    const matchingHint = hint && declaredTransports.has(hint) ? hint : undefined;
+    if (!matchingHint && String(content?.asyncapi ?? "").startsWith("3.") &&
+        declaredTransports.size > 1 && this.collectActiveAsyncChannels(content).length > 0) {
+      this.rejectConflictingProtocols(declaredTransports);
+    }
+    const protocol = matchingHint ?? declared[0] ?? hint;
+    return {
+      protocol,
+      keys: [...protocols].filter(([, value]) => value === protocol).map(([key]) => key),
+    };
+  }
 
-    const eligibleKeys = this.collectEligibleAsyncServerKeys(content, serverProtocols);
-    if (eligibleKeys.size === 0) {
-      return serverProtocols.values().next().value;
-    }
-
-    const canonicalToRaw = new Map<string, string>();
-    for (const key of eligibleKeys) {
-      const raw = serverProtocols.get(key)!;
-      const normalized = raw.trim().toLowerCase();
-      const canonical = this.ASYNC_PROTOCOL_MAP[normalized] ?? normalized;
-      if (!canonicalToRaw.has(canonical)) {
-        canonicalToRaw.set(canonical, raw);
-      }
-    }
-    if (canonicalToRaw.size === 1) {
-      return canonicalToRaw.values().next().value;
-    }
+  private static rejectConflictingProtocols(protocols: Set<string>): never {
     throw new Error(
-      `AsyncAPI specification uses conflicting server protocols (${Array.from(canonicalToRaw.values()).join(", ")}). Use one transport protocol across operations or set info.x-protocol.`,
+      `AsyncAPI specification references conflicting server protocols (${[...protocols].join(", ")}). Use one transport protocol per API or split the specification.`,
     );
   }
 
-  /**
-   * Returns the declared server keys referenced by active channels and operations,
-   * or an empty set when no channels constrain server selection.
-   */
-  static extractEligibleAsyncServerKeys(content: any): string[] {
-    const servers = content?.servers;
-    if (!servers || typeof servers !== "object") {
-      return [];
+  private static canonicalAsyncProtocol(protocol: unknown): string | undefined {
+    if (typeof protocol !== "string" || !protocol.trim()) {
+      return undefined;
     }
-    const declared = new Map<string, string>();
-    for (const [key, server] of Object.entries(servers)) {
-      const resolved = this.resolveAsyncServer(content, server);
-      const protocol = resolved?.protocol;
-      if (typeof protocol === "string" && protocol.trim().length > 0) {
-        declared.set(key, protocol);
-      }
-    }
-    return Array.from(this.collectEligibleAsyncServerKeys(content, declared));
+    const normalized = protocol.trim().toLowerCase();
+    return this.ASYNC_PROTOCOL_MAP[normalized]?.toLowerCase() ?? normalized;
   }
 
   private static resolveAsyncServer(content: any, server: unknown): any {
@@ -293,10 +282,6 @@ export class SpecificationTypeDetector {
           if (key && serverProtocols.has(key)) {
             eligible.add(key);
           }
-        }
-      } else {
-        for (const key of serverProtocols.keys()) {
-          eligible.add(key);
         }
       }
     }
