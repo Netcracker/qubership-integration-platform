@@ -1,5 +1,5 @@
 import type { EntityFilterModel } from "../components/table/filter/filterTypes.ts";
-import type {
+import  {
   Chain,
   ChainCreationRequest,
   Connection,
@@ -106,6 +106,7 @@ import type {
   TestsRunSource,
   TestCaseRunView,
   TestingValidationError,
+  ChainRuntimeConfigurations, ChainRuntimeConfiguration,
 } from "./apiTypes.ts";
 import { RestApi } from "./rest/restApi.ts";
 import { isVsCode, VSCodeExtensionApi } from "./rest/vscodeExtensionApi.ts";
@@ -755,6 +756,15 @@ export interface Api {
   exportTestCaseRunErrors(ids: string[]): Promise<File>;
 
   getSessionByExternalId(externalSessionId: string): Promise<Session>;
+
+  getRuntimeConfigurations(
+    chainId: string,
+  ): Promise<ChainRuntimeConfigurations>;
+
+  updateRuntimeConfiguration(
+    chainId: string,
+    configuration: ChainRuntimeConfiguration,
+  ): Promise<void>;
 }
 
 export const api: Api = isVsCode ? new VSCodeExtensionApi() : new RestApi();
