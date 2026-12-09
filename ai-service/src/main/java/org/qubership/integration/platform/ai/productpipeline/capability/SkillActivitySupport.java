@@ -100,12 +100,15 @@ public final class SkillActivitySupport {
     }
     WorkerBind bind = bindings.pop();
     if (bindings.isEmpty()) WORKER_BINDS.remove();
-    if (bind.session() != null) {
-      bind.session().close();
-    }
-    if (bind.emitBound()) {
-      clearParents();
-      ToolInvocationSink.unbindIfBound();
+    try {
+      if (bind.emitBound()) {
+        clearParents();
+        ToolInvocationSink.unbindIfBound();
+      }
+    } finally {
+      if (bind.session() != null) {
+        bind.session().close();
+      }
     }
   }
 

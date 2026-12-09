@@ -138,7 +138,7 @@ public class DesignInputCapability implements StageCapability {
             Uni.createFrom()
                 .item(
                     () -> {
-                      SkillActivitySupport.bindWorker(progressSkillId, turnEmit);
+                      SkillActivitySupport.bindWorker(progressSkillId, turnEmit, context.conversationId());
                       try {
                         return SkillActivitySupport.wrapTerminal(
                             progressSkillId,

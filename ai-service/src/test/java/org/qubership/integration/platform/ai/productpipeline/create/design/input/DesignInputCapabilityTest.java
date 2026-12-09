@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.ai.productpipeline.create.design.input;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -8,6 +9,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.smallrye.mutiny.Multi;
+import io.smallrye.mutiny.infrastructure.Infrastructure;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -28,6 +33,12 @@ import org.qubership.integration.platform.ai.productpipeline.recovery.E2eRecover
 import org.qubership.integration.platform.ai.schema.CamelSimplePredicateValidator;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.qubership.integration.platform.ai.chat.ChatEvent;
+import org.qubership.integration.platform.ai.chat.ToolSession;
+import org.qubership.integration.platform.ai.chat.activity.ToolInvocationSink;
 import org.qubership.integration.platform.ai.chat.UserTokenStore;
 import org.qubership.integration.platform.ai.compiler.artifact.CompilationArtifacts.Kind;
 import org.qubership.integration.platform.ai.compiler.contract.ClasspathCompilerContractRepository;
@@ -161,6 +172,48 @@ class DesignInputCapabilityTest {
     assertEquals(StageOutcomeClass.CONTRACT_FAILURE, entry.outcomeClass());
     assertEquals(DesignInputCapability.PROVIDED_IDS_REJECTED, entry.message());
     assertTrue(entry.candidates().isEmpty());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "previous-conversation")
+  void workerThreadActivityReachesTheTurnSink(String previousConversationId) throws Exception {
+    List<ChatEvent> out = new ArrayList<>();
+    ToolInvocationSink.bind(out::add, null, "conv-1");
+    DesignInputCapability capability = capturingCapability();
+    var previousExecutor = Infrastructure.getDefaultExecutor();
+    try (var worker = Executors.newSingleThreadScheduledExecutor()) {
+      Infrastructure.setDefaultExecutor(worker, false);
+      try {
+        worker.submit(() -> {
+          ToolSession.clear();
+          if (previousConversationId != null) ToolSession.bind(previousConversationId);
+        }).get(5, TimeUnit.SECONDS);
+
+        List<CapabilitySignal> signals = capability.execute(context("design-input",
+            Map.of("requirementBrief", ChainSemanticCaptureFixtures.approvedBrief())))
+            .collect().asList().await().atMost(Duration.ofSeconds(10));
+        StageOutcome result = signals.stream()
+            .filter(CapabilitySignal.Completed.class::isInstance)
+            .map(CapabilitySignal.Completed.class::cast)
+            .findFirst().orElseThrow().outcome();
+        String restoredConversation = worker.submit(ToolSession::resolveConversationId)
+            .get(5, TimeUnit.SECONDS);
+
+        assertAll(
+            () -> assertEquals(StageOutcomeClass.SUCCEEDED, result.outcomeClass(), result.message()),
+            () -> assertEquals(previousConversationId, restoredConversation, "restored worker conversation"),
+            () -> assertEquals(
+                List.of(ChatEvent.skillStep(DesignInputCapability.SKILL_ID, "running")),
+                out.stream().filter(event -> event instanceof ChatEvent.Step step
+                    && "skill".equals(step.kind())).toList(),
+                "turn skill activity"));
+      } finally {
+        Infrastructure.setDefaultExecutor(previousExecutor, false);
+        ToolInvocationSink.unbind();
+        worker.submit(ToolSession::clear).get(5, TimeUnit.SECONDS);
+      }
+    }
   }
 
   @Test
