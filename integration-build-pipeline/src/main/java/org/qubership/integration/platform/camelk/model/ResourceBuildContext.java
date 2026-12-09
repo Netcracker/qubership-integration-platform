@@ -20,12 +20,14 @@ import lombok.Getter;
 import org.qubership.integration.platform.camelk.sources.IntegrationServiceCatalog;
 
 import java.util.*;
+import java.util.function.Function;
 
 @Getter
 public class ResourceBuildContext<T> {
     private final BuildInfo buildInfo;
     private final Map<String, Object> buildCache;
     private final IntegrationServiceCatalog serviceCatalog;
+    private final Function<String, String> routeVariableLookup;
     private final T data;
 
     /**
@@ -36,22 +38,39 @@ public class ResourceBuildContext<T> {
      * a mock in tests that do not care about system resolution.
      */
     public static ResourceBuildContext<Void> create(BuildInfo buildInfo, IntegrationServiceCatalog serviceCatalog) {
-        return new ResourceBuildContext<>(buildInfo, new HashMap<>(), serviceCatalog, null);
+        return create(buildInfo, serviceCatalog, null);
+    }
+
+    /**
+     * Creates a build context with a lookup for design-time variables in egress destinations.
+     *
+     * @param routeVariableLookup lookup that receives the name inside the reference, including any Secret qualifier.
+     *                            A lookup result of {@code null} marks a name as unresolved. Pass {@code null}
+     *                            to skip variable substitution.
+     */
+    public static ResourceBuildContext<Void> create(
+            BuildInfo buildInfo,
+            IntegrationServiceCatalog serviceCatalog,
+            Function<String, String> routeVariableLookup
+    ) {
+        return new ResourceBuildContext<>(buildInfo, new HashMap<>(), serviceCatalog, routeVariableLookup, null);
     }
 
     public <U> ResourceBuildContext<U> updateTo(U data) {
-        return new ResourceBuildContext<>(buildInfo, buildCache, serviceCatalog, data);
+        return new ResourceBuildContext<>(buildInfo, buildCache, serviceCatalog, routeVariableLookup, data);
     }
 
     private ResourceBuildContext(
             BuildInfo buildInfo,
             Map<String, Object> buildCache,
             IntegrationServiceCatalog serviceCatalog,
+            Function<String, String> routeVariableLookup,
             T data
     ) {
         this.buildInfo = buildInfo;
         this.buildCache = buildCache;
         this.serviceCatalog = serviceCatalog;
+        this.routeVariableLookup = routeVariableLookup;
         this.data = data;
     }
 }

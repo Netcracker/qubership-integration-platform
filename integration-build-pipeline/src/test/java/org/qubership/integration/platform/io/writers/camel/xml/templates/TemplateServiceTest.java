@@ -58,6 +58,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -390,6 +391,40 @@ public class TemplateServiceTest {
         List<String> duplicates = findDuplicateNodeIds(route);
 
         assertTrue(duplicates.isEmpty(), "Duplicate node ids in a single route: " + duplicates);
+    }
+
+    private static Stream<Arguments> graphQlSenderUriTestData() {
+        return Stream.of(
+                Arguments.of("#{GRAPHQL_URL}/test/graphQL?tenant=blue&limit=2", true, "GetTicket",
+                        "http://egress-gateway:8080%%{route-dedf8fa3-06e4-41e1-9e60-0fe5e8aedf3f}"
+                                + "/test/graphQL?tenant=blue&limit=2&operationName=GetTicket"),
+                Arguments.of("#{GRAPHQL_URL}?include=owner", true, null,
+                        "http://egress-gateway:8080%%{route-dedf8fa3-06e4-41e1-9e60-0fe5e8aedf3f}?include=owner"),
+                Arguments.of("http://localhost:8080/test/graphQL?tenant=blue", false, "GetTicket",
+                        "http://localhost:8080/test/graphQL?tenant=blue&operationName=GetTicket")
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("graphQlSenderUriTestData")
+    void preservesGraphQlSenderQueryParameters(String uri, boolean external, String operation, String expectedUri)
+            throws IOException {
+        Element element = readRootElement("/testData/input/builder/templates/graphql_sender.yml");
+        element.getProperties().put("uri", uri);
+        element.getProperties().put("isExternalCall", external);
+        element.getProperties().put("operationName", operation);
+
+        String route = wrap(templateService.applyTemplate(element));
+        var xml = Input.fromString(route).build();
+        var xpath = new JAXPXPathEngine();
+        String expected = "graphql-custom:" + expectedUri + "&queryHeader=CamelGraphQLQuery"
+                + "&variablesHeader=CamelGraphQLVariables&httpClientConfigurer=#" + element.getId();
+
+        assertAll(
+                () -> assertEquals(expected, xpath.evaluate("string(//toD/@uri)", xml)),
+                () -> assertEquals(expected, xpath.evaluate(
+                        "string(//setProperty[@name='internalProperty_graphQLEndpointUri']/simple)", xml))
+        );
     }
 
     @ParameterizedTest

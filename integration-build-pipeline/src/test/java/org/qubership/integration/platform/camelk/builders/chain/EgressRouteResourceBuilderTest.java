@@ -6,24 +6,35 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.camelk.model.BuildInfo;
 import org.qubership.integration.platform.camelk.model.ResourceBuildContext;
+import org.qubership.integration.platform.camelk.model.ResourceBuildError;
 import org.qubership.integration.platform.camelk.model.options.ResourceBuildOptions;
 import org.qubership.integration.platform.camelk.model.routes.Route;
 import org.qubership.integration.platform.camelk.model.routes.RouteType;
 import org.qubership.integration.platform.camelk.naming.NamingStrategy;
 import org.qubership.integration.platform.camelk.naming.validation.K8sNameValidator;
+import org.qubership.integration.platform.camelk.services.ResourceBuildService;
 import org.qubership.integration.platform.camelk.services.RoutesGetterService;
 import org.qubership.integration.platform.camelk.sources.IntegrationServiceCatalog;
 import org.qubership.integration.platform.camelk.util.paths.EgressTarget;
+import org.qubership.integration.platform.chain.model.Chain;
+import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.Snapshot;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -64,10 +75,18 @@ class EgressRouteResourceBuilderTest {
     }
 
     private ResourceBuildContext<List<Snapshot>> contextWithSnapshots(Snapshot... snapshots) {
+        return contextWithSnapshots(null, snapshots);
+    }
+
+    private ResourceBuildContext<List<Snapshot>> contextWithSnapshots(
+            Function<String, String> variableLookup,
+            Snapshot... snapshots
+    ) {
         return ResourceBuildContext.create(BuildInfo.builder()
                         .options(ResourceBuildOptions.builder().name("my-domain").build())
                         .build(),
-                        mock(IntegrationServiceCatalog.class))
+                        mock(IntegrationServiceCatalog.class),
+                        variableLookup)
                 .updateTo(List.of(snapshots));
     }
 
@@ -108,9 +127,12 @@ class EgressRouteResourceBuilderTest {
     @Test
     void disabledWhenThereAreNoEgressRoutes() {
         when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
-                Route.builder().path("/chain-a").type(RouteType.EXTERNAL_TRIGGER).build()));
+                Route.builder().path("/#{chain-a}").type(RouteType.EXTERNAL_TRIGGER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> {
+            throw new AssertionError("Unexpected variable lookup for " + name);
+        }, snapshot("snap-1"));
 
-        assertFalse(builder.enabled(contextWithSnapshot("snap-1")));
+        assertFalse(builder.enabled(context));
     }
 
     @Test
@@ -138,6 +160,190 @@ class EgressRouteResourceBuilderTest {
         assertTrue(result.contains("api.example.com"));
         assertTrue(result.contains("kind: DestinationRule"));
         assertTrue(result.contains("mode: SIMPLE"));
+    }
+
+    @Test
+    void buildResolvesVariablesForSenderAndExternalServiceTargets() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("#{ordersBase}").gatewayPrefix("/http-sender/elem-a/hash")
+                        .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build(),
+                Route.builder().path("#{serviceBase}/api").gatewayPrefix("/system/elem-b")
+                        .connectTimeout(120000L).variableName("service-b").type(RouteType.EXTERNAL_SERVICE).build()));
+        Map<String, String> variables = Map.of(
+                "ordersBase", "https://orders.example.com:9443",
+                "serviceBase", "http://service.example.com:8080");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot("snap-1"));
+
+        JsonNode rules = httpRouteRules(builder.build(context));
+
+        assertEquals(2, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "orders.example.com", 9443, "/");
+        assertEgressRule(rules.get(1), "/system/elem-b/404fcd7c3c5901a81d4c2299f89f97d4d4ee65fa",
+                "service.example.com", 8080, "/api");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "#{e2e-secret-fixture:ordersBase}/v3/orders?expand=items, /prefix/v3/orders",
+        "#{e2e-secret-fixture:ordersBase}, /prefix"
+    })
+    void buildKeepsThePathFromTheSecuredBaseUrl(String destination, String rewritePath) throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path(destination)
+                        .gatewayPrefix("/http-sender/secured/hash")
+                        .variableName("secured-sender").type(RouteType.EXTERNAL_SENDER).build()));
+        Map<String, String> variables = Map.of(
+                "e2e-secret-fixture:ordersBase", "https://e2e-secured-orders.invalid:9443/prefix");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot("snap-1"));
+
+        JsonNode rules = httpRouteRules(builder.build(context));
+
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/secured/hash", "e2e-secured-orders.invalid", 9443, rewritePath);
+    }
+
+    @Test
+    void buildResolvesAHostVariableAfterTheScheme() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://#{ordersHost}/v3/orders?expand=items")
+                        .gatewayPrefix("/http-sender/literal-scheme/hash")
+                        .variableName("common-host-sender").type(RouteType.EXTERNAL_SENDER).build()));
+        Map<String, String> variables = Map.of("ordersHost", "e2e-literal-orders.invalid");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot("snap-1"));
+
+        JsonNode rules = httpRouteRules(builder.build(context));
+
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/literal-scheme/hash",
+                "e2e-literal-orders.invalid", 443, "/v3/orders");
+    }
+
+    @Test
+    void buildHandlesContextsWithoutRouteVariableLookup() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://api.example.com/v2").gatewayPrefix("/http-sender/elem-a/hash")
+                        .variableName("sender-a").type(RouteType.EXTERNAL_SENDER).build()));
+
+        JsonNode rules = httpRouteRules(builder.build(contextWithSnapshot("snap-1")));
+
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "api.example.com", 443, "/v2");
+    }
+
+    @Test
+    void buildDoesNotLookUpVariablesForALiteralUrl() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://api.example.com/v2").gatewayPrefix("/http-sender/elem-a/hash")
+                        .type(RouteType.EXTERNAL_SENDER).build()));
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> {
+            throw new AssertionError("Unexpected variable lookup for " + name);
+        }, snapshot("snap-1"));
+
+        JsonNode rules = httpRouteRules(builder.build(context));
+
+        assertEquals(1, rules.size());
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "api.example.com", 443, "/v2");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "EXTERNAL_SENDER, http-sender, HTTP Sender, URI",
+        "EXTERNAL_SERVICE, service-call, Service Call, environment address"
+    })
+    void missingVariableReportsTheOwningElementAndField(
+            RouteType type, String elementType, String component, String field
+    ) {
+        Snapshot snapshot = snapshotWithEgressDestination(type, elementType, "#{missingBase}/v2");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> null, snapshot);
+        ResourceBuildService buildService = new ResourceBuildService(List.of(), List.of(builder));
+
+        ResourceBuildError error = assertThrows(ResourceBuildError.class, () -> buildService.buildResources(context));
+
+        assertEquals("%s 'Orders' in chain 'Checkout' uses undefined variable 'missingBase' in its %s. "
+                .formatted(component, field) + "Define the variable or update the " + field + ".", error.getMessage());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "EXTERNAL_SENDER, http-sender, HTTP Sender, URI, https://synthetic.invalid/invalid space",
+        "EXTERNAL_SENDER, http-sender, HTTP Sender, URI, https://synthetic.invalid:bad-port",
+        "EXTERNAL_SENDER, http-sender, HTTP Sender, URI, https://synthetic.invalid:65536",
+        "EXTERNAL_SERVICE, service-call, Service Call, environment address, https://synthetic.invalid/invalid space",
+        "EXTERNAL_SERVICE, service-call, Service Call, environment address, https://synthetic.invalid:bad-port",
+        "EXTERNAL_SERVICE, service-call, Service Call, environment address, https://synthetic.invalid:65536"
+    })
+    void invalidSecuredUrlReportsTheReferenceAndOmitsTheValue(
+            RouteType type, String elementType, String component, String field, String securedValue
+    ) {
+        Snapshot snapshot = snapshotWithEgressDestination(type, elementType, "#{payments:ordersBase}");
+        Map<String, String> variables = Map.of("payments:ordersBase", securedValue);
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(variables::get, snapshot);
+        ResourceBuildService buildService = new ResourceBuildService(List.of(), List.of(builder));
+
+        ResourceBuildError error = assertThrows(ResourceBuildError.class, () -> buildService.buildResources(context));
+
+        assertAll(
+                () -> assertEquals("Invalid HTTP or HTTPS destination for %s 'Orders' in chain 'Checkout' (%s). "
+                        .formatted(component, field)
+                        + "Check the " + field + " and the values of these variables (payments:ordersBase).",
+                        error.getMessage()),
+                () -> assertNull(error.getCause()));
+    }
+
+    @Test
+    void variableStoreFailureReportsTheReferenceAndOmitsTheStoreError() {
+        Snapshot snapshot = snapshotWithEgressDestination(RouteType.EXTERNAL_SENDER, "http-sender",
+                "#{payments:ordersBase}");
+        ResourceBuildContext<List<Snapshot>> context = contextWithSnapshots(name -> {
+            throw new IllegalStateException("Synthetic variable-store response");
+        }, snapshot);
+        ResourceBuildService buildService = new ResourceBuildService(List.of(), List.of(builder));
+
+        ResourceBuildError error = assertThrows(ResourceBuildError.class, () -> buildService.buildResources(context));
+
+        assertAll(
+                () -> assertEquals("Could not read variable 'payments:ordersBase' for HTTP Sender 'Orders' "
+                        + "in chain 'Checkout' (URI). Check that the variable store is available and the catalog can read it.",
+                        error.getMessage()),
+                () -> assertNull(error.getCause()));
+    }
+
+    private Snapshot snapshotWithEgressDestination(RouteType type, String elementType, String destination) {
+        Snapshot snapshot = snapshot("snap-1");
+        Chain chain = mock(Chain.class);
+        when(chain.getName()).thenReturn("Checkout");
+        when(snapshot.getChain()).thenReturn(chain);
+        Element element = mock(Element.class);
+        when(element.getOriginalId()).thenReturn(Optional.of("elem-a"));
+        when(element.getType()).thenReturn(elementType);
+        when(element.getName()).thenReturn("Orders");
+        when(snapshot.getElements()).thenReturn(List.of(element));
+        when(routesGetterService.getRoutes(eq(snapshot), any())).thenReturn(List.of(
+                Route.builder().path(destination).gatewayPrefix("/" + elementType + "/elem-a/hash")
+                        .variableName("route-elem-a").type(type).build()));
+        return snapshot;
+    }
+
+    private JsonNode httpRouteRules(String yaml) throws Exception {
+        return new YAMLMapper().readValues(new YAMLFactory().createParser(yaml), JsonNode.class)
+                .readAll().stream()
+                .filter(document -> "HTTPRoute".equals(document.path("kind").asText()))
+                .findFirst()
+                .orElseThrow()
+                .at("/spec/rules");
+    }
+
+    private void assertEgressRule(JsonNode rule, String gatewayPrefix, String host, int port, String rewritePath) {
+        assertAll(gatewayPrefix,
+                () -> assertEquals(1, rule.path("matches").size()),
+                () -> assertEquals(gatewayPrefix, rule.at("/matches/0/path/value").asText()),
+                () -> assertEquals(1, rule.path("filters").size()),
+                () -> assertEquals(host, rule.at("/filters/0/urlRewrite/hostname").asText()),
+                () -> assertEquals(rewritePath, rule.at("/filters/0/urlRewrite/path/replacePrefixMatch").asText()),
+                () -> assertEquals(1, rule.path("backendRefs").size()),
+                () -> assertEquals("Hostname", rule.at("/backendRefs/0/kind").asText()),
+                () -> assertEquals(host, rule.at("/backendRefs/0/name").asText()),
+                () -> assertEquals(port, rule.at("/backendRefs/0/port").asInt()));
     }
 
     @Test

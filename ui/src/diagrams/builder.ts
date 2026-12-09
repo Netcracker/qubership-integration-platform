@@ -552,15 +552,18 @@ function getAsyncApiTriggerParticipants(
   ];
 }
 
+const HTTP_SENDER_URL_PREFIX_REGEX =
+  /^(?:https?:\/\/(?:#\{[a-zA-Z0-9:._-]+\}|[^:/?#])+|#\{[a-zA-Z0-9:._-]+\})(:\d{1,5})?/;
+
 function getHttpSenderParticipants(
   element: Element,
   _context: DiagramBuildContext,
 ): Participant[] {
   const uri = (element.properties["uri"] as string) ?? EMPTY_PROPERTY_STUB;
   const isExternalCall = element.properties["isExternalCall"];
-  const host =
-    /^https?:\/\/[^:/]+(:\\d{1,5})?/.exec(uri)?.[0] ?? EMPTY_PROPERTY_STUB;
-  const name = `${isExternalCall === undefined || isExternalCall === null || Boolean(isExternalCall) ? "External" : "Internal"} service: ${host ?? EMPTY_PROPERTY_STUB}`;
+  const urlPrefix =
+    HTTP_SENDER_URL_PREFIX_REGEX.exec(uri)?.[0] ?? EMPTY_PROPERTY_STUB;
+  const name = `${isExternalCall === undefined || isExternalCall === null || Boolean(isExternalCall) ? "External" : "Internal"} service: ${urlPrefix}`;
   return [createSimpleParticipant(name)];
 }
 
@@ -1135,8 +1138,10 @@ function getHttpSenderActions(
   const methods =
     (element.properties["httpMethod"] as string) ?? EMPTY_PROPERTY_STUB;
   const uri = element.properties["uri"] as string;
-  const host = uri ? /^https?:\/\/[^:/]+(:\d{1,5})?/.exec(uri)?.[0] : undefined;
-  const path = host ? uri.substring(host.length) : "";
+  const urlPrefix = uri
+    ? HTTP_SENDER_URL_PREFIX_REGEX.exec(uri)?.[0]
+    : undefined;
+  const path = urlPrefix ? uri.substring(urlPrefix.length) : "";
   const message = path
     ? `${methods} ${path}`
     : `${methods} ${uri ?? EMPTY_PROPERTY_STUB}`;

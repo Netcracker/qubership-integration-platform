@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.qubership.integration.platform.library.constants.CamelNames.HTTP_SENDER_COMPONENT;
 import static org.qubership.integration.platform.library.constants.CamelNames.SERVICE_CALL_COMPONENT;
 
 /**
@@ -56,6 +57,15 @@ class RoutesGetterServiceTest {
                 .originalId(originalId)
                 .type(SERVICE_CALL_COMPONENT)
                 .properties(Map.of(CamelOptions.SYSTEM_ID, systemId))
+                .build();
+    }
+
+    private Element httpSenderElement(String originalId, String uri) {
+        return ElementBuilder.createNew()
+                .id(originalId)
+                .originalId(originalId)
+                .type(HTTP_SENDER_COMPONENT)
+                .properties(Map.of(CamelOptions.URI, uri, CamelOptions.IS_EXTERNAL_CALL, true))
                 .build();
     }
 
@@ -108,5 +118,17 @@ class RoutesGetterServiceTest {
         assertEquals("/system/elem-b", routes.get(1).getGatewayPrefix());
         assertEquals("https://api.example.com", routes.get(0).getPath());
         assertEquals("https://api.example.com", routes.get(1).getPath());
+    }
+
+    @Test
+    void externalSenderRouteExtractsAFullUrlVariableAsItsTarget() {
+        Snapshot snapshot = snapshotWith(List.of(
+                httpSenderElement("sender-a", "#{ordersBase}/v2/orders?expand=items")));
+
+        List<Route> routes = routesGetterService.getRoutes(snapshot, serviceCatalog);
+
+        assertEquals(1, routes.size());
+        assertEquals(RouteType.EXTERNAL_SENDER, routes.get(0).getType());
+        assertEquals("#{ordersBase}", routes.get(0).getPath());
     }
 }

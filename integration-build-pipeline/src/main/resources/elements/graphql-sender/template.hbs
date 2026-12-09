@@ -15,11 +15,11 @@
 <setProperty name="internalProperty_graphQLEndpointUri">
     {{#if-property 'isExternalCall' not-equals='false'}}
         <simple>graphql-custom:{{gatewayProtocol}}://{{gatewayUrl}}{{routeVariable}}{{escape
-            (extractPathAndQuery (property 'uri'))}}{{escape (query)}}&amp;httpClientConfigurer=#{{identifier}}</simple>
+            (query uri=(extractPathAndQuery (property 'uri')) httpClientConfigurer=(identifier prefix='#'))}}</simple>
     {{/if-property}}
 
     {{#if-property 'isExternalCall' equals='false'}}
-        <simple>graphql-custom:{{property 'uri'}}{{escape (query)}}&amp;httpClientConfigurer=#{{identifier}}</simple>
+        <simple>graphql-custom:{{escape (query uri=(property 'uri') httpClientConfigurer=(identifier prefix='#'))}}</simple>
     {{/if-property}}
 </setProperty>
 
@@ -57,11 +57,12 @@
         <removeHeader name="Content-Type"/>
 
         {{#if-property 'isExternalCall' not-equals='false'}}
-            <toD uri="graphql-custom:{{gatewayProtocol}}://{{gatewayUrl}}{{routeVariable}}{{escape (extractPathAndQuery (property 'uri'))}}{{escape (query)}}&amp;httpClientConfigurer=#{{identifier}}"/>
+            <toD uri="graphql-custom:{{gatewayProtocol}}://{{gatewayUrl}}{{routeVariable}}{{escape
+                (query uri=(extractPathAndQuery (property 'uri')) httpClientConfigurer=(identifier prefix='#'))}}"/>
         {{/if-property}}
 
         {{#if-property 'isExternalCall' equals='false'}}
-            <toD uri="graphql-custom:{{property 'uri'}}{{escape (query)}}&amp;httpClientConfigurer=#{{identifier}}"/>
+            <toD uri="graphql-custom:{{escape (query uri=(property 'uri') httpClientConfigurer=(identifier prefix='#'))}}"/>
         {{/if-property}}
 
         <doCatch>
