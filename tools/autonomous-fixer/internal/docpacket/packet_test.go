@@ -78,6 +78,24 @@ func TestBuildEvidence(t *testing.T) {
 	if p.Documentation[0].Content != "Current documented behavior\n" {
 		t.Fatal("read dirty documentation")
 	}
+	t.Run("parent with completed child review and no residual implementation", func(t *testing.T) {
+		parent := c
+		parent.Issue.PRs = nil
+		parent.Issue.RelatedDocumentation = []RelatedDocumentation{{
+			Issue: 501, PullRequest: 57, Decision: "needed", Title: "Document the child behavior",
+			Result: "The help page now explains the supported cases.",
+		}}
+
+		packet, report, err := Build(t.Context(), parent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if packet.CanClassify() || len(report.PRs) != 0 || !strings.Contains(packet.Scope, "Remaining documentation scope") ||
+			!strings.Contains(string(packet.Issue), "The help page now explains the supported cases.") {
+			t.Errorf("Build() scope = %q, classifiable = %t, PRs = %v, issue = %s; want residual assessment with the verified child result",
+				packet.Scope, packet.CanClassify(), report.PRs, packet.Issue)
+		}
+	})
 	t.Run("manual help with a truncated supplementary source", func(t *testing.T) {
 		manual := c
 		manual.SourcePaths = []string{"src/main/run.go"}

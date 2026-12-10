@@ -151,8 +151,8 @@ func Run(ctx context.Context, req workcycle.Request, d workcycle.Driver) (report
 		report.Question = &workcycle.Question{Kind: "needs-human", Text: report.Documentation.Summary, Needed: "Resolve the documentation scope or provide the missing source evidence.", Evidence: response.Evidence}
 		return report, nil
 	case "no_change":
-		if strings.TrimSpace(report.Documentation.IssueComment) == "" {
-			return report, errors.New("no-change decision requires an issue comment")
+		if err := ValidateIssueComment(report.Documentation.IssueComment); err != nil {
+			return report, err
 		}
 		if firstStage == WriteStage && (report.Candidate.ID != initial || len(report.Candidate.ChangedPaths) != 0) {
 			return report, errors.New("direct documentation writer changed source before returning no change")
@@ -307,11 +307,13 @@ func finishReport(ctx context.Context, d workcycle.Driver, report *workcycle.Rep
 	if *err != nil {
 		report.Status = "rejected"
 		report.Error = (*err).Error()
+		report.RejectionCode = RejectionCodeOf(*err)
 	}
 	if saveErr := d.Save(context.WithoutCancel(ctx), *report); saveErr != nil {
 		*err = errors.Join(*err, saveErr)
 		report.Status = "rejected"
 		report.Error = (*err).Error()
+		report.RejectionCode = RejectionCodeOf(*err)
 	}
 }
 

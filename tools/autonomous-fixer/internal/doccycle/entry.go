@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
@@ -20,8 +21,11 @@ func entryRoute(entry *workcycle.DocumentationEntry) (string, error) {
 		if err := validateDecision(entry.Decision); err != nil {
 			return "", err
 		}
-		if entry.Decision.Decision != "no_change" || strings.TrimSpace(entry.Decision.IssueComment) == "" {
-			return "", errors.New("automatic no-change entry requires a no-change decision and issue comment")
+		if entry.Decision.Decision != "no_change" {
+			return "", errors.New("automatic no-change entry requires a no-change decision")
+		}
+		if err := ValidateIssueComment(entry.Decision.IssueComment); err != nil {
+			return "", err
 		}
 	default:
 		return "", errors.New("unknown documentation entry route")
@@ -30,4 +34,12 @@ func entryRoute(entry *workcycle.DocumentationEntry) (string, error) {
 		return "", errors.New("documentation entry requires routing evidence")
 	}
 	return entry.Route, nil
+}
+
+// ValidateIssueComment requires content after removing the signature that the publisher replaces.
+func ValidateIssueComment(comment string) error {
+	if strings.TrimSpace(agentsignature.Strip(comment)) == "" {
+		return Reject(RejectedIssueComment, errors.New("no-change completion requires an explanation in documentation.issue_comment"))
+	}
+	return nil
 }

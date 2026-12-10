@@ -6,7 +6,13 @@ import (
 	"fmt"
 )
 
-func (p *publisher) recoverStalePublication(ctx context.Context) (Publication, error) {
+var errStaleRelationships = errors.New("verified documentation relationships changed after preparation")
+
+func staleDocumentationPlan(err error) bool {
+	return errors.Is(err, errStaleBase) || errors.Is(err, errStaleRelationships)
+}
+
+func (p *publisher) recoverStalePublication(ctx context.Context, cause error) (Publication, error) {
 	if p.state.PRNumber > 0 {
 		return p.reconcilePR(ctx, true, nil)
 	}
@@ -18,12 +24,12 @@ func (p *publisher) recoverStalePublication(ctx context.Context) (Publication, e
 		var current Current
 		current, err = Revalidate(ctx, p.client, p.plan)
 		state = p.state
-		if errors.Is(err, errStaleBase) {
+		if staleDocumentationPlan(err) {
 			state, err = p.retireStalePublication(ctx, current, true)
 		}
 	}
 	if err == nil && (state.Status == "superseded" || state.Status == "publishing" || state.Status == "completing") {
-		err = errStaleBase
+		err = cause
 	}
 	return state, err
 }
@@ -32,12 +38,8 @@ func (p *publisher) supersedeStale(ctx context.Context, notice string) (bool, er
 	if !p.canSupersede() {
 		return false, nil
 	}
-	head, err := p.client.head(ctx, p.plan.DefaultBranch)
-	if err != nil || head == p.plan.BaseSHA {
-		return false, err
-	}
 	current, err := p.revalidate(ctx, "")
-	if !errors.Is(err, errStaleBase) {
+	if !staleDocumentationPlan(err) {
 		return false, err
 	}
 	state, err := p.retireStalePublication(ctx, current, false)

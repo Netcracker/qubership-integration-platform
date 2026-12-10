@@ -1,6 +1,6 @@
 # Manual documentation workflow
 
-**QIP documentation agent** runs the documentation workflow on the default branch when `AGENT_DOCS_ENABLED` is `true`. The issue must be in **In doc review** on the configured project and have a linked, merged implementing PR.
+**QIP documentation agent** runs the documentation workflow on the default branch when `AGENT_DOCS_ENABLED` is `true`. The issue must be in **In doc review** on the configured project. The agent checks its merged implementation or, for a parent, duplicate, or issue closed as not planned, the relevant GitHub records described below.
 
 Select **Run workflow**, enter the issue number, and choose an operation.
 
@@ -61,8 +61,7 @@ variable unset.
 
 The queue uses the same repository and project permissions as manual documentation work. The GitHub Actions actor and triggering actor must both be in `AGENT_ALLOWED_ACTORS`. For a cron run, GitHub chooses the actor associated with the schedule. Check that login in a scheduled preview before enabling application.
 
-The queue skips issues outside **In doc review**, issues without a merged implementing PR, and issues with
-active documentation runs. An open help-only PR that explicitly closes the issue also takes precedence. A past
+Manual runs, commands, and the queue check the implementation links before starting model work. For an ambiguous link or an existing documentation PR, the run lists the relevant PRs. The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
 scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled jobs
 share the same concurrency group for an issue.
@@ -71,13 +70,33 @@ The progress comment links to the run. The publisher edits that comment when it 
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
-If the claimed run stops before the documentation work step starts, a later queue run can try again. Once that step starts, the queue skips the same issue and implementing changes on later runs. Use the manual `run` operation to retry after inspecting the scheduled run. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either step starts, the queue skips the same issue and implementing changes on later runs. This also applies to duplicate and not-planned issues that go straight to publication. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+
+### Review parents, children, and duplicates
+
+A child can enter documentation review while its parent is still open. When a commit explicitly names
+the issue and belongs to a merged PR, the agent can assess that commit in the context of current help.
+This lets separate issues share an implementation PR.
+
+A parent waits for each child's documentation result. The run lists the children awaiting review and
+any known open documentation PRs. After the child reviews finish, the author checks whether the parent
+still needs guidance, such as a workflow spanning multiple children. The agent verifies the child's completed publication or a merged documentation PR that explicitly
+closes the child. It also checks that the issue is closed and its project card is **Done**.
+A manual review includes verified implementation PRs from descendants. For a descendant that needed no help change, the manual PR must include the revision where the agent checked that decision. The parent stays in review if the manual review has no linked documentation change or the child’s title or description changed after the documentation PR merged.
+
+For a parent, the author receives the full child results. The publication comment stores a digest so the agent can verify those results again without copying every child’s explanation into the parent issue.
+
+For a closed duplicate, the agent checks GitHub's canonical issue and its completed documentation
+result. The same title and description checks apply to a manual PR for the canonical issue. If confirmed, it records the link on the duplicate and completes that card. A closed issue
+marked **Not planned** can also complete when there is no conflicting implementation evidence.
+These two decisions use GitHub records and require no model call. Missing or conflicting evidence
+appears in the run summary and in the reply to an authorized command.
 
 ### Request documentation from an issue
 
 Post exactly `/agent docs` as a new comment on the issue. The command requires `AGENT_DOCS_ENABLED` and an allowlisted actor. Use it on an issue in **In doc review**, including an issue that is already closed. The command processes only that issue, even when the daily queue is disabled.
 
-The command uses the same eligibility, concurrency, and duplicate checks as the daily queue. An ineligible or duplicate request gets an English reply that links to its workflow run. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
+The command uses the same eligibility, concurrency, and duplicate checks as the daily queue. An ineligible or duplicate request gets an English reply that links to its workflow run and identifies any blocking issue or PR, including one linked after the initial check. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
 
 ## Model execution and evidence
 
@@ -85,20 +104,20 @@ Keep Codex subscription authentication on your local machine. Hosted work uses t
 
 A queue run builds `docs-agent` once from the trusted workflow commit. Later jobs in that run download the binary by artifact ID. A standalone run builds its own binary during preparation.
 
-- `docs-prepared-*` contains the frozen plan and context packet. `docs-prepare-log-*` contains the preparation log.
+- `docs-prepared-*` contains the frozen plan and, for model work, the context packet. `docs-prepare-log-*` contains the preparation log.
 - `docs-result-*` contains the completed result, the candidate files, the evidence bound to the completion receipt, and the feedback record. Runtime homes, authentication files, and transcripts stay on the work runner.
-- `docs-work-diagnostics-*` records the status, route, observed stages, and reported usage when available. The controller records the route and its reason before creating the worktree. The work job summary explains whether Jev recommended the route or the controller selected it, lists the models used, and shows the outcome and reported costs. Use the artifact to inspect a failed or unresolved work job.
+- `docs-work-diagnostics-*` records the status, route, observed stages, and reported usage when available. The controller records the route and its reason before creating the worktree. The work job summary explains whether Jev recommended the route or the controller selected it, lists the models used, and shows the outcome and reported costs. For a failed or unresolved work job, inspect the stop reason and next step. A request for human input also includes the question and what the author needs to proceed.
 - `docs-publish-*` and `docs-reconcile-*` contain publication and reconciliation logs. Applied publication also records its GitHub operations in a journal.
 
 If publication stops, the issue comment identifies the failed operation and links to the attempt that failed. For an issue close, check the issue state and repository permissions. For a move to **Done**, check the project item and project permissions. Reconciliation reads both states before repeating a write.
 
-Keep the workflow artifacts until publication finishes. For a transient publication error, use **Re-run failed jobs** in the same run to reuse the verified result. If the default branch has moved, follow the recovery instructions in the issue comment. When GitHub confirms that the old plan has no outstanding writes, the publisher can mark it **superseded**. A fresh assessment then uses the current default branch.
+Keep the workflow artifacts until publication finishes. For a transient publication error, use **Re-run failed jobs** in the same run to reuse the verified result. If the default branch or the verified issue relationships have changed, follow the recovery instructions in the issue comment. When GitHub confirms that the old plan has no outstanding writes, the publisher can mark it **superseded**. A fresh assessment then uses the current default branch.
 
 ## Local operation and feedback
 
 `docs-agent prepare` reads the issue, its project status, and merged implementing PRs. A PR that closes
 the issue can qualify even when it changes only tests. Preparation uses strong closing relationships to
-select implementations and records ambiguous production references as limitations. The command accepts
+select implementations and reports ambiguous production references before authoring. The command accepts
 an already-closed issue in documentation review. Preparation requires the original PR head SHA and a positive commit count
 for every merge. An ordinary merge identifies the head by its second parent. For squash, rebase, and nested
 merges, preparation checks the commit count against Git history and verifies the landed changes. If preparation cannot identify the implementing range, it stops before calling Jev.
@@ -136,9 +155,9 @@ maintainer's permission and publishes with the configured account.
 
 Human reviewers can append documentation-only corrections to the published branch. The gate and merge reconciliation check ancestry and the complete PR file list, including rename origins. The original candidate identity remains recorded, with the later merge head marked separately; added commits are an observation, not automatically a classifier error. A rewritten unrelated head or a product-code change needs separate validation.
 
-When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials.
+When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials. If the merge workflow stops before its jobs start, dispatch **QIP documentation agent** for the original issue with `operation=reconcile` and `apply=true`. Reconciliation verifies the merged PR before moving the card.
 
-The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
+If another open documentation PR links to the issue through a closing reference, the agent waits before closing the issue or moving its card to **Done**. After that PR closes, run `reconcile` for the original issue to resume. The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
 
 `docs-feedback import --run <completed-directory> --output <new-record.json>` validates a completed archive. `docs-feedback adjudicate` adds an explicit later judgment with actor, basis and evidence. `summary` separates independent observations of one dataset case from corrections to the same observation. Human and model judgments remain separate. Records use the current `docs-feedback-v2` schema and never overwrite earlier exports. Standalone downloaded archives can be validated after controlled path relocation; relocated resume chains need their original evidence layout.
 

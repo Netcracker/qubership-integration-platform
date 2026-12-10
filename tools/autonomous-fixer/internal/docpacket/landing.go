@@ -1,7 +1,6 @@
 package docpacket
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -11,7 +10,7 @@ import (
 
 type commitRange struct{ base, tip string }
 
-func landedRange(ctx context.Context, git func(...string) ([]byte, error), source func(context.Context, PR) (PRHead, error), pr PR, tip string) (commitRange, string, error) {
+func landedRange(git func(...string) ([]byte, error), head PRHead, tip string) (commitRange, string, error) {
 	parentList, err := git("show", "--no-patch", "--format=%P", tip)
 	if err != nil {
 		return commitRange{}, "", err
@@ -21,13 +20,6 @@ func landedRange(ctx context.Context, git func(...string) ([]byte, error), sourc
 		return commitRange{}, "", fmt.Errorf("landed commit %s has no parent", tip)
 	}
 	parent := parents[0]
-	if source == nil {
-		return commitRange{}, "", fmt.Errorf("provide the original PR head SHA and commit count to verify the landed changes")
-	}
-	head, err := source(ctx, pr)
-	if err != nil {
-		return commitRange{}, "", err
-	}
 	if head.SHA == "" || head.CommitCount < 1 {
 		return commitRange{}, "", fmt.Errorf("provide the original PR head SHA and commit count to verify the landed changes")
 	}

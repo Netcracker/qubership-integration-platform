@@ -143,6 +143,14 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			}
 			pr := map[string]any{"number": a.pr.Number, "merged": a.pr.Merged, "headRefOid": head, "baseRefName": a.pr.Base.Ref, "mergeCommit": map[string]string{"oid": a.mergeSHA}}
 			write(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequest": pr}}})
+		case strings.Contains(request.Query, "subIssues(first:"):
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+				"id": "ISSUE", "number": 1, "state": strings.ToUpper(a.state), "subIssues": map[string]any{"totalCount": 0},
+			}}}})
+		case strings.Contains(request.Query, "itemTypes:[REFERENCED_EVENT]"):
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
+				"number": request.Variables["number"], "timelineItems": map[string]any{"nodes": []any{}},
+			}}}})
 		case strings.Contains(request.Query, "timelineItems"):
 			mergeSHA := a.implementationSHA
 			if mergeSHA == "" {

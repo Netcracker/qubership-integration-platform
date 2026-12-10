@@ -16,6 +16,7 @@ import (
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/checkrunner"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/tasktriage"
@@ -213,7 +214,11 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	}
 	if err != nil {
 		d.failureKind = "agent_protocol"
-		return response, fmt.Errorf("decode stage result: %w", err)
+		decodeErr := fmt.Errorf("decode stage result: %w", err)
+		if inv.Request.Kind == "documentation" {
+			return response, doccycle.Reject(doccycle.RejectedResultFormat, decodeErr)
+		}
+		return response, decodeErr
 	}
 	if err = writeJSON(filepath.Join(dir, "response.json"), response); err != nil {
 		return response, err
@@ -375,18 +380,27 @@ func (d *Driver) verifyArtifacts(response workcycle.Response, outputDir string) 
 	}
 	for _, ref := range refs {
 		if !filepath.IsAbs(ref) {
-			return fmt.Errorf("evidence path must be absolute: %s", ref)
+			return doccycle.Reject(doccycle.RejectedEvidenceRelative, fmt.Errorf("evidence path must be absolute: %s", ref))
 		}
 		path, err := filepath.EvalSymlinks(ref)
 		if err != nil {
-			return err
+			if os.IsNotExist(err) {
+				return doccycle.Reject(doccycle.RejectedEvidenceMissing, fmt.Errorf("evidence file is missing: %q: %w", ref, err))
+			}
+			return fmt.Errorf("resolve evidence path %q: %w", ref, err)
 		}
 		if !inside(outputDir, path) {
-			return fmt.Errorf("result evidence must be produced by the current invocation")
+			return doccycle.Reject(doccycle.RejectedEvidenceScope, errors.New("result evidence must be produced by the current invocation"))
 		}
 		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return fmt.Errorf("evidence must be a nonempty regular file: %s", ref)
+		if err != nil {
+			return fmt.Errorf("inspect evidence file %q: %w", ref, err)
+		}
+		if !info.Mode().IsRegular() {
+			return doccycle.Reject(doccycle.RejectedEvidenceFileType, fmt.Errorf("evidence path is not a regular file: %q", ref))
+		}
+		if info.Size() == 0 {
+			return doccycle.Reject(doccycle.RejectedEvidenceEmpty, fmt.Errorf("evidence file is empty: %q", ref))
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -450,6 +464,9 @@ func (d *Driver) Save(ctx context.Context, report workcycle.Report) error {
 			validationErr = err
 		} else if current.ID != report.Candidate.ID {
 			validationErr = fmt.Errorf("candidate changed before saving the final report")
+			if report.Workflow == string(doccycle.AuthorStage) {
+				validationErr = doccycle.Reject(doccycle.RejectedSnapshotMismatch, validationErr)
+			}
 		}
 		if report.Workflow != "agent" {
 			if err := workcontext.Verify(d.Config.Workspace, d.Config.TaskDirectory, d.Packet); err != nil {
@@ -463,6 +480,7 @@ func (d *Driver) Save(ctx context.Context, report workcycle.Report) error {
 	if validationErr != nil {
 		report.Status = "rejected"
 		report.Error = validationErr.Error()
+		report.RejectionCode = doccycle.RejectionCodeOf(validationErr)
 	}
 	if err := writeJSON(path, report); err != nil {
 		return err

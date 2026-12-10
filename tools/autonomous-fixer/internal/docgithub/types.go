@@ -66,20 +66,23 @@ type Project struct {
 	DoneStatus     string `json:"done_status"`
 }
 type Plan struct {
-	PacketSHA256    string         `json:"packet_sha256,omitempty"`
-	IssueState      string         `json:"issue_state"`
-	RequestID       string         `json:"request_id,omitempty"`
-	Version         string         `json:"version"`
-	ID              string         `json:"id"`
-	Repository      string         `json:"repository"`
-	IssueNumber     int            `json:"issue_number"`
-	IssueNodeID     string         `json:"issue_node_id"`
-	IssueTitle      string         `json:"issue_title"`
-	IssueBodyHash   string         `json:"issue_body_hash"`
-	DefaultBranch   string         `json:"default_branch"`
-	BaseSHA         string         `json:"base_sha"`
-	Project         Project        `json:"project"`
-	ImplementingPRs []docpacket.PR `json:"implementing_prs"`
+	PacketSHA256         string                           `json:"packet_sha256,omitempty"`
+	IssueState           string                           `json:"issue_state"`
+	RequestID            string                           `json:"request_id,omitempty"`
+	Version              string                           `json:"version"`
+	ID                   string                           `json:"id"`
+	Repository           string                           `json:"repository"`
+	IssueNumber          int                              `json:"issue_number"`
+	IssueNodeID          string                           `json:"issue_node_id"`
+	IssueTitle           string                           `json:"issue_title"`
+	IssueBodyHash        string                           `json:"issue_body_hash"`
+	DefaultBranch        string                           `json:"default_branch"`
+	BaseSHA              string                           `json:"base_sha"`
+	Project              Project                          `json:"project"`
+	ImplementingPRs      []docpacket.PR                   `json:"implementing_prs"`
+	Resolution           *IntakeResolution                `json:"resolution,omitempty"`
+	RelatedDocumentation []docpacket.RelatedDocumentation `json:"related_documentation,omitempty"`
+	RelationshipBasis    string                           `json:"relationship_basis,omitempty"`
 }
 
 func Digest(v any) string {
@@ -90,10 +93,42 @@ func Digest(v any) string {
 func (p Plan) Validate() error {
 	id := p.ID
 	p.ID = ""
-	if p.Version != "docs-plan-v2" || (p.IssueState != "open" && p.IssueState != "closed") || p.Repository == "" || p.IssueNumber <= 0 || p.IssueNodeID == "" || p.IssueTitle == "" || p.IssueBodyHash == "" || len(p.BaseSHA) != 40 || p.DefaultBranch == "" || p.Project.ID == "" || p.Project.ItemID == "" || p.Project.StatusFieldID == "" || p.Project.ReviewOptionID == "" || p.Project.DoneOptionID == "" || len(p.ImplementingPRs) == 0 || id != Digest(p) {
+	if p.Version != "docs-plan-v2" || (p.IssueState != "open" && p.IssueState != "closed") || p.Repository == "" || p.IssueNumber <= 0 || p.IssueNodeID == "" || p.IssueTitle == "" || p.IssueBodyHash == "" || len(p.BaseSHA) != 40 || p.DefaultBranch == "" || p.Project.ID == "" || p.Project.ItemID == "" || p.Project.StatusFieldID == "" || p.Project.ReviewOptionID == "" || p.Project.DoneOptionID == "" || id != Digest(p) {
 		return fmt.Errorf("invalid documentation publication plan")
 	}
-	return nil
+	if p.RelationshipBasis != "" {
+		basis, err := hex.DecodeString(p.RelationshipBasis)
+		if err != nil || len(basis) != sha256.Size || len(p.RelatedDocumentation) != 0 ||
+			(p.Resolution != nil && (p.Resolution.Kind != resolveDuplicate || Digest(p.Resolution) != Digest(compactResolution(p.Resolution)))) {
+			return fmt.Errorf("invalid documentation relationship basis")
+		}
+	}
+	if p.Resolution == nil {
+		if len(p.ImplementingPRs) == 0 && !p.hasChildReviews() {
+			return fmt.Errorf("documentation plan has no implementation or verified child reviews")
+		}
+		return nil
+	}
+	if p.IssueState != "closed" || len(p.ImplementingPRs) != 0 || len(p.RelatedDocumentation) != 0 {
+		return fmt.Errorf("documentation intake resolution requires a closed issue")
+	}
+	switch p.Resolution.Kind {
+	case resolveNotPlanned:
+		if p.Resolution.Canonical == nil {
+			return nil
+		}
+	case resolveDuplicate:
+		canonical := p.Resolution.Canonical
+		if canonical != nil && canonical.Issue > 0 && canonical.Issue != p.IssueNumber {
+			if canonical.CommentID > 0 && canonical.PlanID != "" {
+				return nil
+			}
+			if canonical.PullRequest > 0 && canonical.Decision == "needed" && validCommitSHA.MatchString(canonical.MergeSHA) {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("invalid documentation intake resolution")
 }
 
 type Current struct {

@@ -85,11 +85,15 @@ func claimSchedule(ctx context.Context, prepared, basis, actor string) error {
 			return fmt.Errorf("documentation command changed before claim")
 		}
 	}
-	claimed, reason, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt, background)
+	claimed, hold, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt, background)
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"claimed": claimed, "reason": reason})
+	reason := ""
+	if hold != nil {
+		reason = hold.Reason
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"claimed": claimed, "reason": reason, "related": hold})
 }
 
 func schedulerAttempt(plan docgithub.Plan) (docgithub.ScheduledAttempt, error) {

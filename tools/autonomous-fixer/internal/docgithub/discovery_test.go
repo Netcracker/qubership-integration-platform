@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -21,6 +22,7 @@ type referencedPR struct {
 }
 
 type scheduleAPI struct {
+	filesStatus int
 	publicationAPI
 	activeRuns         []fixer.WorkflowRun
 	attempts           map[string]fixer.WorkflowRun
@@ -28,6 +30,10 @@ type scheduleAPI struct {
 	enabled, apply     bool
 	reference          *referencedPR
 	implementationFile string
+	secondEligible     bool
+	nextHead           string
+	repoReads          int
+	headReads          int
 }
 
 func scheduleFixture(t *testing.T) (*Client, *scheduleAPI, Plan) {
@@ -75,6 +81,9 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			page := map[string]any{"hasNextPage": true, "endCursor": "NEXT"}
 			if query.Variables["cursor"] == "NEXT" {
 				items = []any{item(1, "org/repo", "REVIEW", false), item(3, "org/repo", "REVIEW", true)}
+				if a.secondEligible {
+					items = append(items, item(4, "org/repo", "REVIEW", false))
+				}
 				page = map[string]any{"hasNextPage": false}
 			}
 			project := map[string]any{
@@ -83,6 +92,18 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 				"items": map[string]any{"nodes": items, "pageInfo": page},
 			}
 			graph(map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": project}}})
+			return
+		}
+		if strings.Contains(query.Query, "subIssues(first:") {
+			id := "ISSUE"
+			if query.Variables["number"] == float64(4) {
+				id = "ISSUE-4"
+			}
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": id, "number": query.Variables["number"], "state": strings.ToUpper(a.state), "subIssues": map[string]any{"totalCount": 0, "nodes": []any{}}}}})
+			return
+		}
+		if strings.Contains(query.Query, "itemTypes:[REFERENCED_EVENT]") {
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"number": query.Variables["number"], "timelineItems": map[string]any{"nodes": []any{}}}}})
 			return
 		}
 		if a.reference != nil && strings.Contains(query.Query, "timelineItems") {
@@ -98,7 +119,18 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path := strings.TrimPrefix(r.URL.Path, "/repos/org/repo"); {
 	case path == "":
+		a.repoReads++
 		write(map[string]string{"default_branch": "main"})
+	case path == "/git/ref/heads/main":
+		a.headReads++
+		a.publicationAPI.serve(w, r)
+		if a.nextHead != "" {
+			a.head, a.nextHead = a.nextHead, ""
+		}
+	case path == "/issues/4" && a.secondEligible:
+		write(map[string]any{"number": 4, "node_id": "ISSUE-4", "title": "Another documentation review", "body": "Issue body", "state": a.state})
+	case path == "/issues/4/comments" && a.secondEligible:
+		write([]issueComment{})
 	case path == "/users/agent-bot":
 		write(fixer.GitHubUser{Login: "agent-bot", ID: 99})
 	case path == "/users/org-bot":
@@ -126,12 +158,37 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		write(run)
+	case path == "/pulls/2/files" && a.filesStatus != 0:
+		w.WriteHeader(a.filesStatus)
 	case path == "/pulls/2/files" && a.implementationFile != "":
 		write([]map[string]string{{"filename": a.implementationFile}})
 	case path == "/pulls/3/files" && a.reference != nil:
 		write([]map[string]string{{"filename": a.reference.file}})
 	default:
 		a.publicationAPI.serve(w, r)
+	}
+}
+
+func TestScheduleDiscoverySharesOneBaseAcrossTheQueue(t *testing.T) {
+	c, a, _ := scheduleFixture(t)
+	a.secondEligible = true
+	a.repoReads, a.headReads = 0, 0
+	a.nextHead = strings.Repeat("c", 40)
+
+	report, err := Discover(t.Context(), c, c.API, 12, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Eligible) != 2 || report.Eligible[0].Issue != 1 || report.Eligible[1].Issue != 4 {
+		t.Errorf("Discover() eligible = %v, want issues #1 and #4", report.Eligible)
+	}
+	if a.repoReads != 1 || a.headReads != 1 {
+		t.Errorf("Discover() read the default branch %d times and its head %d times, want one read each", a.repoReads, a.headReads)
+	}
+	prepared, err := Prepare(t.Context(), c, 4, 12)
+	if err != nil || prepared.Plan.BaseSHA != strings.Repeat("c", 40) || a.repoReads != 2 || a.headReads != 2 {
+		t.Errorf("Prepare() base = %q, err = %v, branch reads = %d, head reads = %d, want the new branch head and one more read each",
+			prepared.Plan.BaseSHA, err, a.repoReads, a.headReads)
 	}
 }
 
@@ -152,6 +209,8 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 		{name: "open documentation PR closes a foreign issue with the same number", reference: &referencedPR{"OPEN", "OTHER_ISSUE", "help/docs/topic.md"}},
 		{name: "merged product PR closes a foreign issue with the same number", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, reason: "ambiguous-implementations"},
 		{name: "fixer evaluation mentions the issue", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "tools/autonomous-fixer/internal/docpacket/build.go"}},
+		{name: "documentation workflow cites a validation issue", reference: &referencedPR{"MERGED", "OTHER_ISSUE", ".github/workflows/agent-docs.yaml"}},
+		{name: "implementing PR changes the documentation workflow", implementationFile: ".github/workflows/agent-docs.yaml"},
 		{name: "implementing PR changes the fixer", implementationFile: "tools/autonomous-fixer/internal/docpacket/build.go"},
 		{name: "implementing PR changes only e2e tests", implementationFile: "e2e/specs/ui/navigation.spec.ts"},
 		{name: "implementing PR changes only module tests", implementationFile: "engine/src/test/java/EngineTest.java"},
@@ -167,12 +226,59 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 			if tc.reason == "" {
 				wantEligible = append(wantEligible, ScheduleCandidate{Issue: 1, Basis: scheduleBasis(plan)})
 			} else {
-				wantSkipped = slices.Insert(wantSkipped, 1, ScheduleSkip{Issue: 1, Reason: tc.reason})
+				skip := ScheduleSkip{Issue: 1, Reason: tc.reason}
+				if tc.reason == "ambiguous-implementations" || tc.reason == "existing-docs-pr" {
+					skip.Related = &ReviewHold{Reason: tc.reason, PullRequests: []int{3}}
+				}
+				wantSkipped = slices.Insert(wantSkipped, 1, skip)
 			}
 			if !reflect.DeepEqual(report, ScheduleReport{Eligible: wantEligible, Skipped: wantSkipped}) {
 				t.Fatalf("unexpected discovery result: %+v", report)
 			}
 		})
+	}
+}
+
+func TestManualPrepareReportsTheBlockingPRBeforeWork(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	for _, test := range []struct {
+		pr     referencedPR
+		reason string
+	}{
+		{referencedPR{"OPEN", "ISSUE", "help/docs/topic.md"}, "existing-docs-pr"},
+		{referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, "ambiguous-implementations"},
+	} {
+		api.reference = &test.pr
+		_, err := PrepareReview(t.Context(), c, 1, 12)
+		hold := AsReviewHold(err)
+		if hold == nil || hold.Reason != test.reason || !slices.Equal(hold.PullRequests, []int{3}) || !strings.Contains(hold.Message(c.Repository), "https://github.com/org/repo/pull/3") {
+			t.Fatalf("manual preparation: got %v, want %s and a link to PR #3", err, test.reason)
+		}
+	}
+}
+
+func TestManualPrepareListsMergedDocumentationWhenNoProductChangeIsLinked(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.implementationFile = "help/docs/README.md"
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil || hold.Reason != "missing-implementation" || !slices.Equal(hold.PullRequests, []int{2}) {
+		t.Fatalf("got %v, want the merged PR for manual inspection", err)
+	}
+}
+
+func TestManualReviewPropagatesGitHubReadFailures(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	for _, status := range []int{http.StatusForbidden, http.StatusServiceUnavailable} {
+		api.filesStatus = status
+		_, prepareErr := PrepareReview(t.Context(), c, 1, 12)
+		_, commandErr := Discover(t.Context(), c, c.API, 12, 1)
+		for _, err := range []error{prepareErr, commandErr} {
+			var response *fixer.HTTPError
+			if !errors.As(err, &response) || response.Status != status || AsReviewHold(err) != nil {
+				t.Fatalf("read failure %d: got %v, want the GitHub error", status, err)
+			}
+		}
 	}
 }
 
@@ -192,7 +298,11 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	claim := func(run int64, applied bool, reason string, commentCount int) {
 		t.Helper()
 		claimed, got, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: run, Attempt: 1}, true)
-		if err != nil || claimed != applied || got != reason || a.commentCreates != commentCount {
+		var want *ReviewHold
+		if reason != "" {
+			want = &ReviewHold{Reason: reason}
+		}
+		if err != nil || claimed != applied || !reflect.DeepEqual(got, want) || a.commentCreates != commentCount {
 			t.Fatalf("claim %d = %v/%s/%v, comments %d", run, claimed, got, err, a.commentCreates)
 		}
 	}
@@ -275,9 +385,9 @@ func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
 func TestScheduledClaimRevalidatesIssueBeforeWriting(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	a.project = "DONE"
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
-	if err != nil || claimed || reason != "outside-doc-review" || a.commentCreates != 0 {
-		t.Fatal(claimed, reason, err, a.commentCreates)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || claimed || (hold == nil || hold.Reason != "outside-doc-review") || a.commentCreates != 0 {
+		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
 }
 
@@ -302,9 +412,9 @@ func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: basis}}) {
 		t.Fatalf("discovery with the organization login: %+v, %v", report, err)
 	}
-	claimed, reason, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
-	if err != nil || !claimed || reason != "" || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
-		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, reason, api.commentCreates, err)
+	claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+	if err != nil || !claimed || hold != nil || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
+		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, hold, api.commentCreates, err)
 	}
 }
 
@@ -326,9 +436,9 @@ func TestScheduleAllowsANewAssessmentAfterSupersedingStalePublication(t *testing
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: newPlan.IssueNumber, Basis: basis}}) || api.commentCreates != 1 {
 		t.Fatalf("new assessment eligibility: report=%+v, comments=%d, err=%v", report, api.commentCreates, err)
 	}
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
-	if err != nil || !claimed || reason != "" || api.commentCreates != 2 {
-		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, reason, api.commentCreates, err)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || !claimed || hold != nil || api.commentCreates != 2 {
+		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, hold, api.commentCreates, err)
 	}
 }
 
@@ -350,9 +460,9 @@ func TestCommandDiscoveryAndClaimUseTheSameChecksWithoutCronOptIn(t *testing.T) 
 	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt, false); err == nil || a.commentCreates != 0 {
 		t.Fatal("unauthorized command claimed the documentation basis")
 	}
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
-	if err != nil || !claimed || reason != "" || a.commentCreates != 1 {
-		t.Fatal(claimed, reason, err, a.commentCreates)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
+	if err != nil || !claimed || hold != nil || a.commentCreates != 1 {
+		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
 }
 
@@ -369,5 +479,64 @@ func TestCompletedDocumentationPRDoesNotBlockNewImplementation(t *testing.T) {
 	report, err := Discover(t.Context(), c, c.API, 12, 1)
 	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(plan) {
 		t.Fatalf("new implementation after a completed documentation PR: %+v, %v", report, err)
+	}
+}
+
+func TestManualReviewWaitsForUnfinishedPublication(t *testing.T) {
+	c, _, plan := scheduleFixture(t)
+	p := &publisher{client: c, plan: plan}
+	if err := p.saveState(t.Context(), Publication{Decision: "no_change", Status: "publishing", InitialIssueState: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := PrepareReview(t.Context(), c, plan.IssueNumber, plan.Project.Number)
+	wantReviewHold(t, err, "publication-in-progress", nil, nil)
+}
+
+func TestClaimReportsDocumentationPROpenedAfterPrepare(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	api.reference = &referencedPR{state: "OPEN", closes: plan.IssueNodeID, file: "help/docs/readme.md"}
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	want := &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{3}}
+	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
+		t.Fatalf("claim = %t, %+v, %v; want a hold with PR #3 before writing a claim", claimed, hold, err)
+	}
+}
+
+func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
+	c, api := relatedReviewFixture(t)
+	prepared, err := Prepare(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := prepared.Plan
+	plan.PacketSHA256 = strings.Repeat("b", 64)
+	plan = bindRelationshipPlan(plan)
+	api.children = []int{10}
+	api.relatedComments = []issueComment{}
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	want := &ReviewHold{Reason: "parent-awaiting-children", Issues: []int{10}}
+	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
+		t.Fatalf("claim = %t, %+v, %v; want a hold with child #10 before writing a claim", claimed, hold, err)
+	}
+}
+
+func TestScheduleHistoryCountsPublicationWithoutModelWork(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	const path = "/actions/runs/500/attempts/1"
+	api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: c.Repository}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "completed"}
+	for _, tc := range []struct{ job, conclusion, want string }{
+		{"Process documentation issue #1 / publish", "failure", "basis-already-attempted"},
+		{"Documentation command / Process documentation issue #1 / publish", "success", "basis-already-attempted"},
+		{"Process documentation issue #11 / publish", "success", ""},
+		{"Process documentation issue #1 / publish", "skipped", ""},
+	} {
+		api.jobs[path] = []any{
+			map[string]any{"name": "Process documentation issue #1 / Work on documentation issue #1", "conclusion": "skipped", "steps": []any{}},
+			map[string]any{"name": tc.job, "steps": []any{map[string]string{"name": "Publish the documentation result", "status": "completed", "conclusion": tc.conclusion}}},
+		}
+		got, err := previousScheduleWork(t.Context(), c.API, c.Repository, plan.IssueNumber, ScheduledAttempt{RunID: 500, Attempt: 1})
+		if err != nil || got != tc.want {
+			t.Errorf("%s (%s): got %q, %v; want %q", tc.job, tc.conclusion, got, err, tc.want)
+		}
 	}
 }

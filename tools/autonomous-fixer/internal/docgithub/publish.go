@@ -129,7 +129,7 @@ const (
 	branchAttempted = "attempted"
 	branchObserved  = "observed"
 	legacyObserved  = "legacy-observed"
-	staleAssessment = "The default branch changed after documentation review. Start a fresh assessment with **QIP documentation agent** for this issue, with `operation` set to `run` and `apply` enabled."
+	staleAssessment = "The source revision or issue relationships changed after documentation review. Start a fresh assessment with **QIP documentation agent** for this issue, with `operation` set to `run` and `apply` enabled."
 )
 
 func (p *publisher) documentationBranch() string {
@@ -300,17 +300,47 @@ func (p *publisher) publicationBody(state Publication, current ScheduledAttempt)
 	return body
 }
 
-func (p *publisher) saveState(ctx context.Context, state Publication) error {
+const maxPublicationCommentBytes = 65536
+
+func (p *publisher) bindPublicationState(state Publication) Publication {
 	state.PlanID = p.plan.ID
 	state.Plan = &p.plan
 	state.Applied = true
 	if first, ok := p.plan.workflowAttempt(); ok && p.attempt.RunID == first.RunID && p.attempt.Attempt > first.Attempt {
 		state.WorkflowAttempt = max(state.WorkflowAttempt, p.attempt.Attempt)
 	}
+	return state
+}
+
+func (p *publisher) stateCommentBody(state Publication) string {
 	encoded, _ := json.Marshal(state)
 	body := p.publicationBody(state, ScheduledAttempt{})
-	body += "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->" + stateFooter(state)
-	if len(body) > 65536 {
+	return body + "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->" + stateFooter(state)
+}
+
+// CheckPublicationSize checks the initial receipt before author text or usage is known.
+func (p Plan) CheckPublicationSize() *ReviewHold {
+	if p.PacketSHA256 == "" {
+		p.PacketSHA256 = strings.Repeat("0", 64)
+	}
+	state := Publication{
+		Status: "publishing", Decision: "needed", InitialIssueState: p.IssueState,
+		CandidateDigest: strings.Repeat("0", 64),
+	}
+	if p.Resolution != nil {
+		state.Decision, state.IssueComment = "no_change", p.Resolution.comment(p.Repository)
+	}
+	publisher := publisher{plan: p}
+	if len(publisher.stateCommentBody(publisher.bindPublicationState(state))) > maxPublicationCommentBytes {
+		return &ReviewHold{Reason: "publication-plan-too-large"}
+	}
+	return nil
+}
+
+func (p *publisher) saveState(ctx context.Context, state Publication) error {
+	state = p.bindPublicationState(state)
+	body := p.stateCommentBody(state)
+	if len(body) > maxPublicationCommentBytes {
 		return fmt.Errorf("documentation state exceeds GitHub comment size")
 	}
 	method, path := "POST", fmt.Sprintf("/issues/%d/comments", p.plan.IssueNumber)
@@ -367,13 +397,25 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if c.Repository != plan.Repository {
 		return p.state, fmt.Errorf("publication repository mismatch")
 	}
-	candidate, e := ValidateCandidate(ctx, plan, runDir, options.SourcePath)
-	if e != nil {
-		return p.state, publicationFailed(PublicationFailedCandidate, e)
+	var candidate Candidate
+	var e error
+	if plan.Resolution != nil {
+		if e = validatePublicationPlan(plan); e != nil {
+			return p.state, publicationFailed(PublicationFailedCandidate, e)
+		}
+		p.state.CandidateDigest = plan.PacketSHA256
+		p.state.Decision = "no_change"
+		p.state.IssueComment = plan.Resolution.comment(plan.Repository)
+	} else {
+		candidate, e = ValidateCandidate(ctx, plan, runDir, options.SourcePath)
+		if e != nil {
+			return p.state, publicationFailed(PublicationFailedCandidate, e)
+		}
+		p.state.CandidateDigest = candidate.Digest
+		p.state.Decision = candidate.Report.Documentation.Decision
+		p.state.IssueComment = agentsignature.Strip(candidate.Report.Documentation.IssueComment)
 	}
-	p.state.CandidateDigest = candidate.Digest
-	p.state.Decision = candidate.Report.Documentation.Decision
-	p.state.IssueComment = agentsignature.Strip(candidate.Report.Documentation.IssueComment)
+	candidateDigest, decision := p.state.CandidateDigest, p.state.Decision
 	if !options.Apply {
 		_, e = Revalidate(ctx, c, plan)
 		return p.state, e
@@ -385,15 +427,15 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if e != nil {
 		return p.state, publicationFailed(PublicationFailedReadState, e)
 	}
-	if found && (p.state.CandidateDigest != candidate.Digest || p.state.Decision != candidate.Report.Documentation.Decision) {
+	if found && (p.state.CandidateDigest != candidateDigest || p.state.Decision != decision) {
 		return p.state, fmt.Errorf("publication state refers to a different candidate")
 	}
 	if p.state.Status == "superseded" {
 		return p.state, errStaleBase
 	}
 	current, e := p.revalidate(ctx, "")
-	if found && errors.Is(e, errStaleBase) {
-		return p.recoverStalePublication(ctx)
+	if found && staleDocumentationPlan(e) {
+		return p.recoverStalePublication(ctx, e)
 	}
 	if e != nil {
 		return p.state, e
@@ -408,6 +450,9 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	}
 	if found && p.state.Status == "completed" {
 		return p.state, fmt.Errorf("completed documentation task was reopened or moved back; prepare a new plan")
+	}
+	if e = p.checkCompetingDocumentationPR(ctx); e != nil {
+		return p.state, e
 	}
 	if !found {
 		existing, err := RecoverPlan(ctx, c, plan.IssueNumber)
@@ -429,24 +474,26 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 				}
 			}
 		}
-		signature, err := documentationSignature(runDir, candidate)
-		if err != nil {
-			return p.state, fmt.Errorf("read documentation run usage: %w", err)
+		if plan.Resolution == nil {
+			signature, err := documentationSignature(runDir, candidate)
+			if err != nil {
+				return p.state, fmt.Errorf("read documentation run usage: %w", err)
+			}
+			p.state.RunSignature = signature.Line()
 		}
 		p.state.InitialIssueState = current.IssueState
 		p.state.Status = "publishing"
-		p.state.RunSignature = signature.Line()
 		if e = p.saveState(ctx, p.state); e != nil {
 			return p.state, publicationFailed(PublicationFailedSaveState, e)
 		}
 	}
-	if candidate.Report.Status == "docs-no-change" {
+	if decision == "no_change" {
 		e = p.complete(ctx, "")
 	} else {
 		e = publicationFailed(PublicationFailedDraftPR, p.publishPR(ctx, candidate))
 	}
-	if errors.Is(e, errStaleBase) {
-		return p.recoverStalePublication(ctx)
+	if staleDocumentationPlan(e) {
+		return p.recoverStalePublication(ctx, e)
 	}
 	return p.state, e
 }
@@ -623,10 +670,19 @@ func (p *publisher) requestDocsReview(ctx context.Context, pr pullRequest) error
 	return p.client.Request(ctx, "POST", path+"/requested_reviewers", map[string][]string{"reviewers": {login}}, nil)
 }
 
+const awaitingMergeComment = "A documentation update is ready for review. The documentation task will complete after the pull request is merged."
+
+func (state Publication) completedComment() string {
+	if state.Decision == "needed" && state.PRNumber > 0 && (state.IssueComment == awaitingMergeComment || state.IssueComment == "") {
+		return fmt.Sprintf("Documentation PR #%d was merged.", state.PRNumber)
+	}
+	return state.IssueComment
+}
+
 func awaitingMerge(state Publication, pr pullRequest) Publication {
 	state.PRNumber, state.PRURL, state.Status = pr.Number, pr.HTMLURL, "awaiting-merge"
 	if state.IssueComment == "" {
-		state.IssueComment = "A documentation update is ready for review. The documentation task will complete after the pull request is merged."
+		state.IssueComment = awaitingMergeComment
 	}
 	return state
 }
@@ -714,7 +770,7 @@ func (p *publisher) revalidateBeforePublicationWrite(ctx context.Context) error 
 	if current.ProjectStatus != p.plan.Project.ReviewOptionID || current.IssueState != p.state.InitialIssueState {
 		return fmt.Errorf("issue or project status changed during documentation publication")
 	}
-	return nil
+	return p.checkCompetingDocumentationPR(ctx)
 }
 
 var closingKeyword = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)(?:#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^\s]+/issues/[0-9]+)`)

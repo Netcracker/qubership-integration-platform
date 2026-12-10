@@ -59,7 +59,9 @@ func documentationSkipMessage(reason string) string {
 	case "active-docs-run", "unidentified-active-docs-run":
 		return "A documentation run is already active."
 	case "publication-in-progress":
-		return "An existing documentation publication needs to finish."
+		return "A documentation publication is still open. If its run has stopped, use the reconcile operation in QIP documentation agent."
+	case "publication-plan-too-large":
+		return "The documentation plan exceeds GitHub's comment size limit even without an author response. Review the linked implementation and complete the documentation review manually."
 	case "basis-already-published":
 		return "The documentation queue already published a result for these implementing changes."
 	case "basis-already-attempted":
@@ -71,12 +73,12 @@ func documentationSkipMessage(reason string) string {
 	case "schedule-apply-disabled":
 		return "Documentation application is disabled."
 	default:
-		return ""
+		return relationSkipMessage(reason)
 	}
 }
 
-func ReplyToDocumentationCommand(ctx context.Context, c *Client, command DocumentationCommand, reason string, runID int64) error {
-	message := documentationSkipMessage(reason)
+func ReplyToDocumentationCommand(ctx context.Context, c *Client, command DocumentationCommand, hold ReviewHold, runID int64) error {
+	message := documentationSkipMessage(hold.Reason)
 	if command.Issue <= 0 || command.CommentID <= 0 || message == "" || runID <= 0 {
 		return fmt.Errorf("invalid documentation command reply")
 	}
@@ -112,7 +114,7 @@ func ReplyToDocumentationCommand(ctx context.Context, c *Client, command Documen
 	if exists, err := found(author.ID, bot.ID); err != nil || exists {
 		return err
 	}
-	body := fmt.Sprintf("%s\n%s [Read the documentation run](https://github.com/%s/actions/runs/%d).", marker, message, c.Repository, runID)
+	body := fmt.Sprintf("%s\n%s [Read the documentation run](https://github.com/%s/actions/runs/%d).", marker, hold.Message(c.Repository), c.Repository, runID)
 	requestErr := c.Request(ctx, "POST", path, map[string]string{"body": body}, nil)
 	if exists, err := found(author.ID); err == nil && exists {
 		return nil
