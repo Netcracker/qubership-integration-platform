@@ -231,8 +231,9 @@ export async function findApiInService(service: Uri, id: string): Promise<Servic
   if (!scoped) {
     const folder = Uri.joinPath(service, "..");
     const entries = await editorWorkspace.fs.readDirectory(folder);
-    for (const [name, type] of entries) {
-      if ((type & FileType.File) !== 0 && !candidates.has(name) && hasFileExtension(name, FILE_EXTENSIONS.api)) {
+    const files = entries.filter(([, type]) => (type & FileType.File) !== 0);
+    for (const [name] of files) {
+      if (!candidates.has(name) && hasFileExtension(name, FILE_EXTENSIONS.api)) {
         const api = await readServiceDocument(Uri.joinPath(folder, name), "api");
         if (api?.document.id === id) {
           return api;
