@@ -28,6 +28,21 @@ describe("ChainColumn", () => {
     expect(screen.getByText("No chains")).toBeInTheDocument();
   });
 
+  it("shows incomplete usage when the scan found no readable callers", () => {
+    render(<ChainColumn chains={[]} incomplete />);
+
+    expect(screen.getByText("Usage incomplete")).toBeInTheDocument();
+    expect(screen.queryByText("No chains")).not.toBeInTheDocument();
+  });
+
+  it("keeps readable callers available when usage is incomplete", async () => {
+    render(<ChainColumn chains={[{ id: "1", name: "Alpha" }]} incomplete />);
+
+    expect(screen.getByText("Usage incomplete")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /1 chain/ }));
+    expect(await screen.findByText("Alpha")).toBeInTheDocument();
+  });
+
   it("should build a menu item per chain when the chains array is not empty", async () => {
     render(
       <ChainColumn

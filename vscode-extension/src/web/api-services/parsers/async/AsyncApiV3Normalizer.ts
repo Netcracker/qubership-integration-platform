@@ -8,7 +8,7 @@ import {
   AsyncApiV3Operation,
   AsyncApiV3Server,
 } from "../parserTypes";
-import { isObject, resolveAsyncReference, resolveAsyncV3Operations } from "./asyncJsonUtils";
+import { decodeAsyncPointerSegment, isObject, resolveAsyncReference, resolveAsyncV3Operations } from "./asyncJsonUtils";
 
 const CHANNELS_REF_PREFIX = "#/channels/";
 const COMPONENTS_MESSAGES_PREFIX = "#/components/messages/";
@@ -457,10 +457,8 @@ export class AsyncApiV3Normalizer {
     if (msgIdx < 0) {
       return null;
     }
-    const channelKey = withoutPrefix.substring(0, msgIdx);
-    const messageName = withoutPrefix.substring(
-      msgIdx + MESSAGES_SEGMENT.length,
-    );
+    const channelKey = decodeAsyncPointerSegment(withoutPrefix.substring(0, msgIdx));
+    const messageName = decodeAsyncPointerSegment(withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length));
 
     const channel = v3Channels[channelKey];
     if (!channel?.messages) {
@@ -577,7 +575,7 @@ export class AsyncApiV3Normalizer {
 
   private static resolveRefToKey(ref: string): string {
     return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? decodeURIComponent(ref.substring(CHANNELS_REF_PREFIX.length)).replace(/~1/g, "/").replace(/~0/g, "~")
+      ? decodeAsyncPointerSegment(ref.substring(CHANNELS_REF_PREFIX.length))
       : ref;
   }
 }

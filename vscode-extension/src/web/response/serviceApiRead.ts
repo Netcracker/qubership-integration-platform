@@ -287,6 +287,7 @@ export async function getApiSpecifications(
         synchronization: document.content.synchronization ?? false,
         labels: LabelUtils.toEntityLabels(document.content.labels || []),
         chains: chainUsage.forGroup(document.id),
+        ...(!chainUsage.complete && { chainsIncomplete: true }),
         systemId: serviceId,
       };
     } catch (error) {
@@ -383,6 +384,7 @@ async function readGroupSpecifications(
         systemId: serviceId,
         operations: await parseOperations(api, usage),
         chains: usage.forVersion(document.id),
+        ...(!usage.complete && { chainsIncomplete: true }),
         createdWhen,
       };
     } catch (error) {
@@ -651,6 +653,7 @@ async function parseOperations(
       ...(typed?.type === "asyncapi" ? { channel: typed.channel } : {}),
       modelId: modelId,
       chains: usage.forOperation(modelId, op.id),
+      ...(!usage.complete && { chainsIncomplete: true }),
     };
   });
 }
@@ -686,6 +689,7 @@ async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | u
 }
 
 interface ChainUsageIndex {
+  complete: boolean;
   forGroup(groupId: string): BaseEntity[];
   forVersion(versionId: string): BaseEntity[];
   forOperation(versionId: string, operationId: string): BaseEntity[];
@@ -710,31 +714,40 @@ function formatChainLocation(uri?: Uri, root?: Uri): string | undefined {
   return uri.path;
 }
 
-async function scanWorkspaceChains(strict: boolean): Promise<ScannedChain[]> {
+async function scanWorkspaceChains(strict: boolean): Promise<{ chains: ScannedChain[]; complete: boolean }> {
   const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
   const chains: ScannedChain[] = [];
   const seen = new Set<string>();
+  let complete = true;
   const onError = strict ? undefined : (uri: Uri, error: unknown) => {
+    complete = false;
     console.warn(`Skipping unreadable chain ${uri.path}:`, error);
   };
   for (const root of roots) {
-    await fileApi.findAndBuildChainsRecursively(
-      root,
-      (document: any, uri?: Uri) => {
-        if (uri) {
-          const key = uri.toString();
-          if (seen.has(key)) {
-            return undefined;
+    try {
+      await fileApi.findAndBuildChainsRecursively(
+        root,
+        (document: any, uri?: Uri) => {
+          if (uri) {
+            const key = uri.toString();
+            if (seen.has(key)) {
+              return undefined;
+            }
+            seen.add(key);
           }
-          seen.add(key);
-        }
-        return { document, uri, root };
-      },
-      chains,
-      onError,
-    );
+          return { document, uri, root };
+        },
+        chains,
+        onError,
+      );
+    } catch (error) {
+      if (!onError) {
+        throw error;
+      }
+      onError(root, error);
+    }
   }
-  return chains;
+  return { chains, complete };
 }
 
 function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: BaseEntity): void {
@@ -822,18 +835,20 @@ function indexChainReferences(
 }
 
 async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsageIndex> {
-  const chains = await scanWorkspaceChains(false);
+  const scan = await scanWorkspaceChains(false);
   const byGroup = new Map<string, BaseEntity[]>();
   const byVersion = new Map<string, BaseEntity[]>();
   const byOperation = new Map<string, BaseEntity[]>();
-  for (const chain of chains) {
+  for (const chain of scan.chains) {
     try {
       indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation);
     } catch (error) {
+      scan.complete = false;
       console.warn("Skipping invalid chain while indexing API usage:", error);
     }
   }
   return {
+    complete: scan.complete,
     forGroup: (groupId) => byGroup.get(groupId) ?? [],
     forVersion: (versionId) => byVersion.get(versionId) ?? [],
     forOperation: (versionId, operationId) => byOperation.get(`${versionId}\0${operationId}`) ?? [],
@@ -850,7 +865,7 @@ export async function findChainsReferencingApi(
   const groups = new Set(groupIds);
   const versions = new Set(versionIds);
   const operations = new Set(operationIds);
-  const chains = await scanWorkspaceChains(true);
+  const { chains } = await scanWorkspaceChains(true);
   const result: BaseEntity[] = [];
   for (const entry of chains) {
     const chain = entry.document;

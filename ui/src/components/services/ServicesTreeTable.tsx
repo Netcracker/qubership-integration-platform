@@ -412,7 +412,12 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
               height: "100%",
             }}
           >
-            <ChainColumn chains={chains} />
+            <ChainColumn
+              chains={chains}
+              incomplete={
+                "chainsIncomplete" in record && record.chainsIncomplete
+              }
+            />
           </div>
         );
       },

@@ -142,7 +142,8 @@ For an unversioned filename, both the catalog and VS Code assign the next automa
 The web UI and VS Code accept a ZIP when you create an API group or add a version. In VS Code, upload one ZIP archive at a time without mixing it with other ZIP archives or loose files, and include all dependencies inside that archive. Keep the relative paths of the
 API definition and its dependencies in the archive. Include the WSDL and XSD files referenced by a WSDL definition.
 In VS Code, use Deflate compression or no compression. An archive can contain up to 1,024 entries and 100 MiB of
-expanded data. Split larger uploads into archives that each contain an API definition and its dependencies.
+expanded data. If a ZIP exceeds either limit, remove unused files and retry. When it contains several API definitions,
+put each definition and its dependencies in a separate archive and upload them one at a time.
 
 Both importers treat a Protobuf ZIP as one API version.
 

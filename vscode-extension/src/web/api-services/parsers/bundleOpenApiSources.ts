@@ -389,6 +389,17 @@ function readReferencedSources(
     { node: initialNode, url: rootUrl, context: initialContext,
       path: discoverRoot ? [] : operation ? ["paths", operation.path] : ["paths"] },
   ];
+  const readDocument = (url: string): Document | undefined => {
+    const source = sources.get(url);
+    if (source !== undefined) {
+      return source;
+    }
+    const entry = cache.getParsed(url);
+    return entry?.ok ? entry.value : undefined;
+  };
+  const overrides = operation
+    ? effectiveParameterOverrides(root.paths?.[operation.path], rootUrl, operation.method, readDocument)
+    : new Set<string>();
   let hasExternal = false;
   for (const { node, url, context, resource, resourceResolved, path } of pending) {
     function scan(
@@ -419,11 +430,9 @@ function readReferencedSources(
           continue;
         }
         if (context === "pathItem" && key === "parameters" && operation && Array.isArray(child)) {
-          const own = (value as Document)[operation.method]?.parameters;
-          const overrides = new Set((Array.isArray(own) ? own : [])
-            .map((parameter) => parameterIdentity(parameter, url, cache)).filter(Boolean));
           child.forEach((parameter, index) => {
-            if (!overrides.has(parameterIdentity(parameter, url, cache))) {
+            const identity = parameterIdentity(parameter, url, readDocument);
+            if (identity === undefined || !overrides.has(identity)) {
               scan(parameter, "object", [...childPath, String(index)]);
             }
           });
@@ -582,26 +591,62 @@ function readReferencedSources(
   return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs };
 }
 
-function parameterIdentity(parameter: Document | undefined, url: string, cache: OpenApiSourceCache): string | undefined {
+type StructuralSourceReader = (url: string) => Document | undefined;
+
+function* structuralReferenceChain(
+  node: Document | undefined,
+  url: string,
+  readDocument: StructuralSourceReader,
+): Generator<{ node: Document; url: string }> {
   const visited = new Set<string>();
-  while (typeof parameter?.$ref === "string") {
+  while (node && typeof node === "object") {
+    yield { node, url };
+    if (typeof node.$ref !== "string") {
+      return;
+    }
     try {
-      const target = new URL(parameter.$ref, url);
+      const target = new URL(node.$ref, url);
       if (visited.has(target.href)) {
-        return undefined;
+        return;
       }
       visited.add(target.href);
-      const pointer = decodePointer(target.hash);
+      const pointer = target.hash ? decodePointer(target.hash) : [];
       target.hash = "";
       url = target.href;
-      const entry = cache.getParsed(url);
-      parameter = entry?.ok && pointer ? readNode(entry.value, pointer) : undefined;
+      const source = readDocument(url);
+      node = source && readNode(source, pointer);
     } catch {
-      return undefined;
+      return;
     }
   }
-  if (typeof parameter?.in === "string" && typeof parameter.name === "string") {
-    return JSON.stringify([parameter.in, parameter.name]);
+}
+
+function effectiveParameterOverrides(
+  pathItem: Document | undefined,
+  url: string,
+  method: string,
+  readDocument: StructuralSourceReader,
+): Set<string> {
+  for (const { node, url: documentUrl } of structuralReferenceChain(pathItem, url, readDocument)) {
+    if (node[method]) {
+      const parameters = node[method].parameters;
+      return new Set((Array.isArray(parameters) ? parameters : [])
+        .map((parameter) => parameterIdentity(parameter, documentUrl, readDocument))
+        .filter((identity): identity is string => identity !== undefined));
+    }
+  }
+  return new Set();
+}
+
+function parameterIdentity(
+  parameter: Document | undefined,
+  url: string,
+  readDocument: StructuralSourceReader,
+): string | undefined {
+  for (const { node } of structuralReferenceChain(parameter, url, readDocument)) {
+    if (typeof node.$ref !== "string" && typeof node.in === "string" && typeof node.name === "string") {
+      return JSON.stringify([node.in, node.name]);
+    }
   }
 }
 

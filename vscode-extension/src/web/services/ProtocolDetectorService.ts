@@ -250,7 +250,8 @@ export class ProtocolDetectorService {
     const reader = new ZipReader(new BlobReader(file), { useWebWorkers: false, checkCrc32: true });
     const tooLarge = () => new ZipImportError(
       `ZIP archive "${file.name}" exceeds ${ZIP_ENTRY_LIMIT} entries or 100 MiB of expanded data. ` +
-      "Split its API definitions and dependencies into smaller archives and retry.",
+      "Remove unused files and retry. If the archive contains several API definitions, " +
+      "upload each definition with its dependencies in a separate archive.",
     );
     try {
       const entries: Array<{ name: string; entry: FileEntry }> = [];

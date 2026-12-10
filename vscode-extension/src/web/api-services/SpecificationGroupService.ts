@@ -38,19 +38,14 @@ export class SpecificationGroupService {
     groupId: string,
     systemId: string,
   ): Promise<SpecificationGroup | null> {
-    const folder = this.explicitDirectory();
-    let group: ServiceFile | undefined;
-    if (folder) {
-      group = await findServiceGroupInDirectory(folder, groupId, systemId);
-    } else {
-      const serviceFile = await this.serviceFileFor(systemId).catch(() => undefined);
-      if (!serviceFile) {
-        return null;
-      }
-      const { groups } = await readServiceFiles(serviceFile);
-      group = groups.find(({ document }) => document.id === groupId &&
-        (document.content.parentId ?? document.parentId) === systemId);
-    }
+    const group = await this.locateGroup(systemId, groupId)
+      .then(({ group }) => group)
+      .catch((error: unknown) => {
+        if (!isMissingService(error)) {
+          throw error;
+        }
+        return undefined;
+      });
     return group
       ? {
           id: group.document.id,
@@ -174,24 +169,28 @@ export class SpecificationGroupService {
     };
   }
 
-  private explicitDirectory() {
-    return this.serviceFile && !hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)
-      ? this.serviceFile : undefined;
+  private async locateGroup(systemId: string, groupId: string): Promise<{ folder: Uri; group?: ServiceFile }> {
+    if (this.serviceFile && !hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)) {
+      const folder = this.serviceFile;
+      return { folder, group: await findServiceGroupInDirectory(folder, groupId, systemId) };
+    }
+    const serviceFile = await this.serviceFileFor(systemId).catch((error: unknown) => {
+      if (this.serviceFile || !isMissingService(error)) {
+        throw error;
+      }
+      return undefined;
+    });
+    const folder = serviceFile ? Uri.joinPath(serviceFile, "..") : fileApi.getRootDirectory();
+    const root = !this.serviceFile && serviceFile ? fileApi.getRootDirectory() : undefined;
+    let group = await findServiceGroupInDirectory(folder, groupId, systemId);
+    if (!group && root && root.toString() !== folder.toString()) {
+      group = await findServiceGroupInDirectory(root, groupId, systemId);
+    }
+    return { folder, group };
   }
 
   async saveSpecificationGroupFile(systemId: string, group: SpecificationGroup): Promise<void> {
-    const directory = this.explicitDirectory();
-    let existing: ServiceFile | undefined;
-    let folder: Uri;
-    if (directory) {
-      folder = directory;
-      existing = await findServiceGroupInDirectory(folder, group.id, systemId);
-    } else {
-      const serviceFile = await this.serviceFileFor(systemId);
-      folder = Uri.joinPath(serviceFile, "..");
-      const { groups } = await readServiceFiles(serviceFile);
-      existing = groups.find(({ document }) => document.id === group.id);
-    }
+    const { folder, group: existing } = await this.locateGroup(systemId, group.id);
     if (existing) {
       await writeYamlChanges(existing.uri, (document) => {
         document.name = group.name;
@@ -265,6 +264,11 @@ export class SpecificationGroupService {
       },
     };
   }
+}
+
+function isMissingService(error: unknown): boolean {
+  return isFileNotFound(error) || (error instanceof Error &&
+    error.message === `Unable to find file with extension: ${FILE_EXTENSIONS.service}`);
 }
 
 function newGroupUri(folder: Uri, groupId: string): Uri {

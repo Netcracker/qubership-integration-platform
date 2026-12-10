@@ -12,7 +12,7 @@
 // `setFileApi`.
 import * as fs from "fs";
 import * as path from "path";
-import { resetWorkspace, seedWorkspace, workspaceUri } from "../fake-vscode";
+import { resetWorkspace, seedWorkspace, workspace, workspaceUri } from "../fake-vscode";
 import { bindFileApi } from "../fake-vscode/fileApi";
 import { FileCacheService } from "../../src/web/services/FileCacheService";
 import * as read from "../../src/web/response/serviceApiRead";
@@ -273,6 +273,28 @@ describe("the service read paths over the workspace fixtures", () => {
     expect(group.chains).toEqual([caller]);
     expect(group.specifications[0].chains).toEqual([caller]);
     expect(group.specifications[0].operations[0].chains).toEqual([caller]);
+  });
+
+  test("reports incomplete usage while retaining a readable caller", async () => {
+    seedWorkspace(CALLER_CHAIN);
+    const readDirectory = workspace.fs.readDirectory;
+    const spy = jest.spyOn(workspace.fs, "readDirectory").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(`/chains/${CHAIN_ID}`)) {
+        throw Object.assign(new Error("Cannot list directory"), { code: "NoPermissions" });
+      }
+      return readDirectory(uri);
+    });
+
+    try {
+      const [group] = await read.getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
+
+      expect(group.chains).toEqual([{ id: CALLER_CHAIN_ID, name: "orders-caller" }]);
+      expect(group.chainsIncomplete).toBe(true);
+      expect(group.specifications[0].chainsIncomplete).toBe(true);
+      expect(group.specifications[0].operations?.[0].chainsIncomplete).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("picks the latest specification of the service", async () => {

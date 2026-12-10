@@ -1159,6 +1159,7 @@ export interface SpecificationGroup {
   modifiedBy?: User;
   specifications: Specification[];
   chains?: BaseEntity[];
+  chainsIncomplete?: boolean;
   labels?: EntityLabel[];
 }
 
@@ -1176,6 +1177,7 @@ export interface Specification {
   modifiedWhen?: number;
   modifiedBy?: User;
   chains?: BaseEntity[];
+  chainsIncomplete?: boolean;
   labels?: EntityLabel[];
   operations?: SystemOperation[];
 }
@@ -1188,6 +1190,7 @@ export interface SystemOperation {
   path: string;
   modelId: string;
   chains: BaseEntity[];
+  chainsIncomplete?: boolean;
   channel?: string;
   topic?: string;
 }

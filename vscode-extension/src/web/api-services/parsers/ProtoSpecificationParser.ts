@@ -119,7 +119,8 @@ export class ProtoSpecificationParser {
     for (const [filename, text] of documents) {
       const fileRoot = new protobuf.Root();
       const { parsed, owner } = this.parseFile(text, fileRoot, filename);
-      if (this.isBuiltinImport(filename) && owner.packageName === "google.protobuf") {
+      const basename = filename.slice(filename.lastIndexOf("/") + 1);
+      if (owner.packageName === "google.protobuf" && this.isBuiltinImport(`google/protobuf/${basename}`)) {
         this.collectTypes(fileRoot, standardTypes);
       }
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);

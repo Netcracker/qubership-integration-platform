@@ -8,10 +8,13 @@ export class OpenApiSpecificationParser {
   private static readonly OPENAPI_31_FALLBACK_VERSION = "3.1.0";
 
   /**
-   * Parses an OpenAPI or Swagger document and bundles references from the supplied sources.
+   * Parses an OpenAPI or Swagger document.
    *
-   * Paths in `documents` and `rootPath` share the API source directory. When `operation` is
-   * provided, the bundler only follows references reachable from that operation.
+   * Pass `documents`, `operation`, or `sourceCache` to bundle references. An empty
+   * `documents` array bundles references within the root document. A `rootPath` alone
+   * returns the parsed document with its references intact. Paths in `documents` and
+   * `rootPath` share the API source directory. With `operation`, bundling follows
+   * only references reachable from that operation.
    *
    * OpenAPI 3.2 documents are rewritten to `3.1.0` so the 3.1 parser can process them. When
    * `warnings` is provided, a compatibility notice is appended to that array while the parsed

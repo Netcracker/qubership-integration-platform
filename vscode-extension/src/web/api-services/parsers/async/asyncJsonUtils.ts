@@ -26,7 +26,7 @@ export function resolveAsyncReference<T>(root: unknown, value: T, source?: strin
     for (const raw of ref.slice(2).split("/")) {
       let segment: string;
       try {
-        segment = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
+        segment = decodeAsyncPointerSegment(raw);
       } catch {
         const field = path ? ` at "${path}/$ref"` : "";
         const document = source ? ` in "${source}"` : "";
@@ -40,6 +40,10 @@ export function resolveAsyncReference<T>(root: unknown, value: T, source?: strin
     current = node;
   }
   return isObject(current) ? current as T : undefined;
+}
+
+export function decodeAsyncPointerSegment(segment: string): string {
+  return decodeURIComponent(segment).replace(/~1/g, "/").replace(/~0/g, "~");
 }
 
 export function asyncPointerSegment(name: string): string {

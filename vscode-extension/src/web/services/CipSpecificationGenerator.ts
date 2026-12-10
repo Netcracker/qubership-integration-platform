@@ -684,7 +684,7 @@ export class CipSpecificationGenerator {
         if (selected && selected.path !== path) {
           continue;
         }
-        const pathItemObj = pathItem as any;
+        const pathItemObj = this.resolveReferencedObject(pathItem, swagger2Spec);
         const openApiPathItem: any = {};
 
         const pathParameters = (pathItemObj.parameters ?? []).map((parameter: any) =>

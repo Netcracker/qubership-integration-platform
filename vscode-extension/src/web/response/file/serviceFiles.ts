@@ -184,13 +184,17 @@ export async function findServiceGroupInDirectory(folder: Uri, groupId: string, 
   const extensions = [FILE_EXTENSIONS.apiGroup, legacyQipExtension(FILE_EXTENSIONS.apiGroup),
     FILE_EXTENSIONS.specificationGroup];
   const scoped = fileApi.getServiceSpecificationFiles;
-  const listed = scoped ? (await scoped(serviceFile).catch((error: unknown) => {
+  const listed: string[] = await (scoped
+    ? scoped(serviceFile).then(({ groups }) => groups)
+    : fileApi.getSpecificationGroupFiles(serviceFile)
+  ).catch((error: unknown) => {
     if (!isFileNotFound(error)) {
       throw error;
     }
-    return { groups: [] };
-  })).groups : [];
+    return [];
+  });
   const names = new Set([...listed, ...extensions.map((extension) => `${groupId}${extension}`)]);
+  let unreadable: unknown;
   for (const name of names) {
     const uri = Uri.joinPath(folder, name);
     if (Uri.joinPath(uri, "..").toString() !== folder.toString()) {
@@ -201,13 +205,16 @@ export async function findServiceGroupInDirectory(folder: Uri, groupId: string, 
       document = await fileApi.parseFile(uri);
     } catch (error) {
       if (listed.includes(name) && !isFileNotFound(error)) {
-        throw error;
+        unreadable ??= error;
       }
       continue;
     }
     if (document?.id === groupId && (document.content?.parentId ?? document.parentId) === systemId) {
       return { uri, document: { ...document, content: document.content ?? {} } } as ServiceFile;
     }
+  }
+  if (unreadable !== undefined) {
+    throw unreadable;
   }
 }
 
@@ -222,9 +229,11 @@ export async function findApiInService(service: Uri, id: string): Promise<Servic
     }
   }
   if (!scoped) {
-    for (const name of await legacyAdapterNames(service, "api")) {
-      if (!candidates.has(name)) {
-        const api = await readServiceDocument(Uri.joinPath(service, "..", name), "api");
+    const folder = Uri.joinPath(service, "..");
+    const entries = await editorWorkspace.fs.readDirectory(folder);
+    for (const [name, type] of entries) {
+      if ((type & FileType.File) !== 0 && !candidates.has(name) && hasFileExtension(name, FILE_EXTENSIONS.api)) {
+        const api = await readServiceDocument(Uri.joinPath(folder, name), "api");
         if (api?.document.id === id) {
           return api;
         }

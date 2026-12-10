@@ -78,6 +78,21 @@ const barrels: [string, Record<string, unknown>][] = [
   ["exportImageUtils", exportImageUtilsBarrel],
 ];
 
+function bindReleasedFileApi(): FileApi {
+  const adapter = bindFileApi();
+  const legacy = Object.assign(Object.create(adapter), {
+    findServiceFileInDirectory: undefined,
+    getServiceSpecificationFiles: undefined,
+    validateServiceResource: undefined,
+    getSpecificationGroupFiles: async (service: ReturnType<typeof workspaceUri>) =>
+      (await adapter.getSpecificationGroupFiles(service)).filter((name) => name.endsWith(".specification-group.cip.yaml")),
+    getSpecificationFiles: async (service: ReturnType<typeof workspaceUri>) =>
+      (await adapter.getSpecificationFiles(service)).filter((name) => name.endsWith(".specification.cip.yaml")),
+  });
+  setFileApi(legacy);
+  return legacy;
+}
+
 describe("public API surface for custom actions in apps based on this extension", () => {
   it.each([
     "deleteSpecificationByUri",
@@ -147,13 +162,7 @@ describe("the FileApi contract the consumer implements", () => {
   it("saves a group to the constructor folder through an older adapter when the service file is absent", async () => {
     const ids = resetImportWorkspace("c1f00001");
     try {
-      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "getServiceSpecificationFiles" | "validateServiceResource"> =
-        Object.assign(Object.create(bindFileApi()), {
-          findServiceFileInDirectory: undefined,
-          getServiceSpecificationFiles: undefined,
-          validateServiceResource: undefined,
-        });
-      setFileApi(adapter);
+      bindReleasedFileApi();
       const targetDir = "services/orders";
       const writer = new SpecificationGroupService(workspaceUri(targetDir));
       const group = await writer.createSpecificationGroup(
@@ -176,6 +185,46 @@ describe("the FileApi contract the consumer implements", () => {
     }
   });
 
+  it("saves a group draft in the default workspace without a service file", async () => {
+    const ids = resetImportWorkspace("c1f00001");
+    try {
+      const groups = new SpecificationGroupService();
+      const draft = { id: "orders-draft", name: "Draft", systemId: "orders", specifications: [], synchronization: false };
+
+      await groups.saveSpecificationGroupFile("orders", draft);
+
+      await expect(groups.getSpecificationGroupById(draft.id, "orders")).resolves.toEqual(draft);
+      expect(workspaceTree()["orders-draft.api-group.cip.yaml"]).toBeDefined();
+    } finally {
+      ids.restore();
+    }
+  });
+
+  it("updates a renamed legacy group in the constructor directory through an older adapter", async () => {
+    const ids = resetImportWorkspace("c1f00001");
+    try {
+      const legacyFile = "services/orders/checkout.specification-group.cip.yaml";
+      seedWorkspace({
+        [legacyFile]: "id: orders-draft\nname: Draft\ncontent: { parentId: orders }\n",
+      });
+      bindReleasedFileApi();
+      const groups = new SpecificationGroupService(workspaceUri("services/orders"));
+      const draft = { id: "orders-draft", name: "Checkout", systemId: "orders", specifications: [], synchronization: true };
+
+      await groups.saveSpecificationGroupFile("orders", draft);
+
+      await expect(groups.getSpecificationGroupById(draft.id, "orders")).resolves.toEqual(draft);
+      expect(parse(workspaceTree()[legacyFile])).toMatchObject({
+        name: "Checkout",
+        content: { synchronization: true },
+      });
+      expect(workspaceTree()["services/orders/orders-draft.api-group.cip.yaml"]).toBeUndefined();
+    } finally {
+      ids.restore();
+      bindFileApi();
+    }
+  });
+
   it("saves a group to the constructor folder through an older adapter even when another project has the same service id", async () => {
     const ids = resetImportWorkspace("c1f00002");
     try {
@@ -183,13 +232,7 @@ describe("the FileApi contract the consumer implements", () => {
         "other-project/services/orders/orders.service.cip.yaml":
           "id: orders\nname: Other Orders\ncontent:\n  integrationSystemType: EXTERNAL\n",
       });
-      const adapter: Omit<FileApi, "findServiceFileInDirectory" | "getServiceSpecificationFiles" | "validateServiceResource"> =
-        Object.assign(Object.create(bindFileApi()), {
-          findServiceFileInDirectory: undefined,
-          getServiceSpecificationFiles: undefined,
-          validateServiceResource: undefined,
-        });
-      setFileApi(adapter);
+      bindReleasedFileApi();
       const targetDir = "workspace/services/orders";
       const writer = new SpecificationGroupService(workspaceUri(targetDir));
       const group = await writer.createSpecificationGroup(

@@ -156,8 +156,8 @@ export class GraphQLSpecificationParser {
       return schemaDefiners[0];
     }
     for (const method of OPERATION_TYPES) {
-      const rootType = ROOT_TYPES[method].name;
-      const root = rootTypeDefiners.get(rootType)?.[0];
+      const rootType = rootTypes[method];
+      const root = rootType && rootTypeDefiners.get(rootType)?.[0];
       if (root) {
         return root;
       }

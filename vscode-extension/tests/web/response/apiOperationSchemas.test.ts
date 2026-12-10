@@ -166,6 +166,47 @@ describe("operation details from existing API documents", () => {
   });
 
   test.each([
+    { name: "a reusable parameter in the root", reference: "#/components/parameters/GetLimit", externalPath: false },
+    { name: "a standalone parameter file", reference: "get-limit.yaml", externalPath: false },
+    { name: "a path item with inherited parameters", reference: "get-limit.yaml", externalPath: true },
+  ])("reopens a selected operation that overrides $name", async ({ reference, externalPath }) => {
+    const getLimit = { name: "limit", in: "query", schema: { type: "integer", minimum: 1 } };
+    const pathLevel = [{ name: "limit", in: "query", schema: { $ref: "inherited.yaml" } }];
+    const response = { responses: { "200": { description: "OK" } } };
+    const doc = {
+      openapi: "3.0.3", info: { title: "Orders", version: "1.0.0" },
+      paths: { "/orders": {
+        ...(externalPath ? { $ref: "orders-path.yaml" } : { parameters: pathLevel, post: response }),
+        get: { ...response, parameters: [{ $ref: reference }] },
+      } },
+      components: { parameters: { GetLimit: getLimit } },
+    };
+    const imported = await postImportGroup(service, {
+      systemId: SERVICE, name: "Orders",
+      files: [
+        serializedFile("orders.yaml", stringify(doc)),
+        serializedFile("inherited.yaml", "type: integer\nminimum: 3"),
+        ...(reference === "get-limit.yaml" ? [serializedFile(reference, stringify(getLimit))] : []),
+        ...(externalPath ? [serializedFile("orders-path.yaml", stringify({ parameters: pathLevel, post: response }))] : []),
+      ],
+    });
+    expect(imported.errorMessage).toBeUndefined();
+    const api = parse(Object.entries(workspaceTree()).find(([file]) => file.endsWith(".api.cip.yaml"))![1]);
+    const operations = await getOperations(service, api.id);
+    const get = operations.find(({ method }) => method.toLowerCase() === "get")!;
+    const post = operations.find(({ method }) => method.toLowerCase() === "post")!;
+    const dependency = api.content.specifications.find(({ filePath }: { filePath: string }) =>
+      filePath.endsWith("/inherited.yaml"));
+
+    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${dependency.filePath}`));
+
+    await expect(getOperationInfo(service, get.id)).resolves.toMatchObject({
+      requestSchema: { parameters: [{ name: "limit", schema: { minimum: 1 } }] },
+    });
+    await expect(getOperationInfo(service, post.id)).rejects.toThrow("inherited.yaml");
+  });
+
+  test.each([
     ["missing fragment", "#/Details", 'Cannot resolve OpenAPI reference "#/Details" in "responses/nested.yaml"', ""],
     ["empty document", "./types.yaml", 'Referenced file "responses/types.yaml" is empty', ""],
     ["malformed document", "./types.yaml", 'OpenAPI source "responses/types.yaml", referenced by "responses/nested.yaml", is invalid JSON or YAML', "["],

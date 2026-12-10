@@ -1,7 +1,7 @@
 import JSZip = require("jszip");
 import { resetImportWorkspace, postImportGroup, serializedFile } from "../../helpers/importHarness";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
-import { getOperationInfo } from "../../../src/web/response/serviceApiRead";
+import { getOperationInfo, getOperations } from "../../../src/web/response/serviceApiRead";
 
 beforeEach(() => {
   resetImportWorkspace("review-openapi");
@@ -73,6 +73,37 @@ async function zipFile(name: string, entries: Record<string, string>) {
   const content = await zip.generateAsync({ type: "arraybuffer", compression: "DEFLATE" });
   return { name, type: "application/zip", lastModified: 0, size: content.byteLength, content };
 }
+
+it.each(["ZIP", "loose files", "local reference"])(
+  "keeps both Swagger routes that share a Path Item in %s",
+  async (source) => {
+    const servicePath = "services/example/example.service.cip.yaml";
+    seedWorkspace({
+      [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL }",
+    });
+    const pathItem = { get: { responses: { "200": { description: "OK", schema: { type: "string" } } } } };
+    const external = source !== "local reference";
+    const document = JSON.stringify({
+      swagger: "2.0", info: { title: "Customers", version: "2.0.0" },
+      paths: {
+        "/customers": external ? { $ref: "./list.json" } : pathItem,
+        "/partners": { $ref: external ? "./list.json" : "#/paths/~1customers" },
+      },
+    });
+    const entries = { "customers.json": document, "list.json": JSON.stringify(pathItem) };
+    const files = source === "ZIP" ? [await zipFile("customers.zip", entries)] : [
+      serializedFile("customers.json", document),
+      ...(external ? [serializedFile("list.json", entries["list.json"])] : []),
+    ];
+    const uri = workspaceUri(servicePath);
+
+    const result = await postImportGroup(uri, { systemId: "example", name: "Group", files });
+
+    expect(result.errorMessage).toBeUndefined();
+    const operations = await getOperations(uri, "example-Group-2.0.0");
+    expect(operations.map(({ path }) => path).sort()).toEqual(["/customers", "/partners"]);
+  },
+);
 
 it.each([
   ["at root", JSON.stringify({ $id: "http://", title: "Metadata" })],
