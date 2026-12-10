@@ -101,7 +101,17 @@ class OpenApiSpecGeneratorTest {
             "/v3/import, validateByHash"
     })
     void documentsOptionalImportParameterInBothLocations(String path, String name) {
-        JsonNode spec = restTemplate.getForObject("/v3/api-docs", JsonNode.class);
+        String rawJson = RestTestClient.bindToServer()
+                .baseUrl("http://localhost:" + port)
+                .build()
+                .get()
+                .uri("/v3/api-docs")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+        JsonNode spec = new ObjectMapper().readTree(rawJson);
         JsonNode operation = spec.path("paths").path(path).path("post");
         JsonNode form = operation.at("/requestBody/content/multipart~1form-data/schema");
 
