@@ -35,6 +35,34 @@ func TestDocumentationAuthorNoChangeExample(t *testing.T) {
 	}
 }
 
+func TestDocumentationCommentPlacement(t *testing.T) {
+	for _, tt := range []struct {
+		name, raw, want string
+	}{
+		{"nested", `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`, "Covered."},
+		{"both agree", `{"issue_comment":"Covered.","documentation":{"decision":"no_change","issue_comment":"Covered."}}`, "Covered."},
+		{"conflict", `{"issue_comment":"A","documentation":{"decision":"no_change","issue_comment":"B"}}`, ""},
+		{"missing decision", `{"issue_comment":"Covered."}`, ""},
+		{"patch decision", `{"issue_comment":"Covered.","documentation":{"decision":"needed"}}`, ""},
+		{"unknown field", `{"issue_comment":"Covered.","documentation":{"decision":"no_change","typo":1}}`, ""},
+		{"extra object", `{"issue_comment":"Covered.","documentation":{"decision":"no_change"}} {}`, ""},
+		{"null", `{"issue_comment":null,"documentation":{"decision":"no_change"}}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := decodeDocumentationResponse(tt.raw)
+			if tt.want == "" {
+				if err == nil {
+					t.Fatal("accepted invalid documentation response")
+				}
+				return
+			}
+			if err != nil || got.Documentation == nil || got.Documentation.IssueComment != tt.want {
+				t.Fatalf("decoded documentation = %+v, error = %v, want comment %q", got.Documentation, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestDocumentationVerificationEvidence(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "check.log")
@@ -80,6 +108,7 @@ func TestDocumentationNativeFlow(t *testing.T) {
 				}
 			}
 			if noChange {
+				cfg.Environment["QIP_WORK_TEST_DOCS_ROOT_COMMENT"] = "1"
 				cfg.Environment["QIP_WORK_TEST_DOCS_NO_CHANGE"] = "1"
 				cfg.RequiredChecks = nil
 			}

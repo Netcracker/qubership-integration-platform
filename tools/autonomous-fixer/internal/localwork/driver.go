@@ -199,7 +199,7 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		return response, finalErr
 	}
 	if inv.Request.Kind == "documentation" {
-		err = Decode(strings.NewReader(final), &response)
+		response, err = decodeDocumentationResponse(final)
 	} else {
 		if err = os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(final), 0600); err != nil {
 			return response, err
@@ -265,6 +265,32 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		return response, err
 	}
 	return response, nil
+}
+
+func decodeDocumentationResponse(raw string) (workcycle.Response, error) {
+	var wire struct {
+		workcycle.Response
+		RootComment json.RawMessage `json:"issue_comment"`
+	}
+	if err := Decode(strings.NewReader(raw), &wire); err != nil {
+		return workcycle.Response{}, err
+	}
+	if wire.RootComment == nil {
+		return wire.Response, nil
+	}
+	doc := wire.Documentation
+	if doc == nil || doc.Decision != "no_change" {
+		return workcycle.Response{}, errors.New("top-level issue_comment requires a no_change documentation decision")
+	}
+	var comment string
+	if err := json.Unmarshal(wire.RootComment, &comment); err != nil || strings.TrimSpace(comment) == "" {
+		return workcycle.Response{}, errors.New("top-level issue_comment must contain a nonempty string")
+	}
+	if doc.IssueComment != "" && doc.IssueComment != comment {
+		return workcycle.Response{}, errors.New("conflicting issue_comment values in documentation result")
+	}
+	doc.IssueComment = comment
+	return wire.Response, nil
 }
 
 func normalizeDocumentationResponse(r workcycle.Response, candidate string) workcycle.Response {
