@@ -4354,9 +4354,9 @@ paths:
         required: true
         schema:
           type: string
-      - description: Returns the main source by default. When true, composes multi-file
-          GraphQL SDL with zero or one marked root. Uses the first stored source when
-          several GraphQL roots are marked. Other formats return the main source.
+      - description: "Returns the main source by default. When true, composes multi-file\
+          \ GraphQL SDL with zero or one marked root. Uses the first stored source\
+          \ when several GraphQL roots are marked. Other formats return the main source."
         in: query
         name: composed
         required: false

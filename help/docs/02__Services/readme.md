@@ -33,6 +33,13 @@ Services consist of next entities:
 
 > ℹ️ Environment's address field for **http**-based services may be inactive, which means that route registration on Egress is globally disabled on environment level. In this case, registration must be performed manually.
 
+### Editing a shared service project in VS Code
+
+Upgrade VS Code extensions, Runtime Catalog imports, and Maven plugins that read a shared project before adding an API
+version with the upgraded extension. The extension saves V103 API documents when it adds versions, including versions in
+an existing historical group. Runtime Catalog, the Maven plugin, and VS Code releases 1.8.0 and 1.9.0 require the older
+files. `CIP_EXPORT_LEGACY_FORMAT` changes archives exported by Catalog.
+
 <a id="api-specification-status-lifecycle"></a>
 
 ### API Version Status Lifecycle
@@ -134,6 +141,9 @@ For an unversioned filename, both the catalog and VS Code assign the next automa
 
 The web UI and VS Code accept a ZIP when you create an API group or add a version. In VS Code, upload one ZIP archive at a time without mixing it with other ZIP archives or loose files, and include all dependencies inside that archive. Keep the relative paths of the
 API definition and its dependencies in the archive. Include the WSDL and XSD files referenced by a WSDL definition.
+In VS Code, use Deflate compression or no compression. An archive can contain up to 1,024 entries and 100 MiB of
+expanded data. Split larger uploads into archives that each contain an API definition and its dependencies.
+
 Both importers treat a Protobuf ZIP as one API version.
 
 When you select individual files in VS Code, a `.proto` file that declares RPC methods supplies a version unless

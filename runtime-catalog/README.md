@@ -109,8 +109,11 @@ Application parameters can be set by environment variables.
 | INTERNAL_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/internal-service` | Additional schema URI the catalog recognizes for internal-service documents on import. Export writes the default URI. |
 | IMPLEMENTED_SERVICE_JSON_SCHEMA_URI | `http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/implemented-service` | Additional schema URI the catalog recognizes for implemented-service documents on import. Export writes the default URI. |
 
-An import that checks `$schema` accepts the configured value and the value that exports wrote before the move to
-the CIP namespace, `http://qubership.org/schemas/product/qip/<type>`.
+Rollout imports match API and API group documents by their canonical schema URIs or the configured values in
+`API_JSON_SCHEMA_URI` and `API_GROUP_JSON_SCHEMA_URI`. Typed service documents also accept the pre-CIP URI
+`http://qubership.org/schemas/product/qip/<type>.schema.yaml`, where `<type>` is `external-service`, `internal-service`,
+or `implemented-service`. Historical document kinds may use their corresponding pre-CIP URI. Service ZIP imports also
+recognize service, group, and API documents by filename.
 
 Configuration can be overridden with values stored in Consul.
 The ```config/${NAMESPACE}``` prefix is used.
