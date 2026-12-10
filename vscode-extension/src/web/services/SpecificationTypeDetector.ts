@@ -185,6 +185,20 @@ export class SpecificationTypeDetector {
     return this.selectAsyncServers(content).keys;
   }
 
+  static extractAsyncEnvironmentServers(content: any): {
+    protocol?: string;
+    servers: Array<{ name: string; url?: string }>;
+  } {
+    const { protocol, keys } = this.selectAsyncServers(content);
+    return {
+      protocol,
+      servers: keys.map((name) => ({
+        name,
+        url: this.resolveAsyncServer(content, content.servers[name])?.url,
+      })),
+    };
+  }
+
   private static selectAsyncServers(content: any): { protocol?: string; keys: string[] } {
     const hint = this.canonicalAsyncProtocol(content?.info?.["x-protocol"]);
     const servers = content?.servers;
@@ -197,20 +211,25 @@ export class SpecificationTypeDetector {
         }
       }
     }
-    const keys = Array.from(this.collectEligibleAsyncServerKeys(content, protocols));
+    const channels = this.collectActiveAsyncChannels(content);
+    const keys = Array.from(this.collectEligibleAsyncServerKeys(channels, protocols));
     const restricted = new Set(keys.map((key) => protocols.get(key)!));
     if (restricted.size > 1) {
       this.rejectConflictingProtocols(restricted);
     }
     const selected = restricted.values().next().value;
     if (selected) {
-      return { protocol: selected, keys };
+      const unrestricted = channels.some((channel) => !Array.isArray(channel.servers) || channel.servers.length === 0);
+      return {
+        protocol: selected,
+        keys: unrestricted ? [...protocols].filter(([, value]) => value === selected).map(([key]) => key) : keys,
+      };
     }
     const declared = [...protocols.values()];
     const declaredTransports = new Set(declared);
     const matchingHint = hint && declaredTransports.has(hint) ? hint : undefined;
     if (!matchingHint && String(content?.asyncapi ?? "").startsWith("3.") &&
-        declaredTransports.size > 1 && this.collectActiveAsyncChannels(content).length > 0) {
+        declaredTransports.size > 1 && channels.length > 0) {
       this.rejectConflictingProtocols(declaredTransports);
     }
     const protocol = matchingHint ?? declared[0] ?? hint;
@@ -267,10 +286,9 @@ export class SpecificationTypeDetector {
   }
 
   private static collectEligibleAsyncServerKeys(
-    content: any,
+    activeChannels: any[],
     serverProtocols: Map<string, string>,
   ): Set<string> {
-    const activeChannels = this.collectActiveAsyncChannels(content);
     const eligible = new Set<string>();
     if (activeChannels.length === 0) {
       return eligible;

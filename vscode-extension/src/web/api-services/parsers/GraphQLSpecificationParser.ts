@@ -121,14 +121,11 @@ export class GraphQLSpecificationParser {
 
     const schemaDefiners: string[] = [];
     const rootTypeDefiners = new Map<string, string[]>();
-    const baseRootFiles: string[] = [];
 
     for (const { path, document } of parsedDocs) {
-      let definesRoot = false;
       for (const definition of document.definitions) {
         if (definition.kind === Kind.SCHEMA_DEFINITION) {
           schemaDefiners.push(path);
-          definesRoot = true;
         } else if (
           definition.kind === Kind.OBJECT_TYPE_DEFINITION &&
           rootTypeNames.has(definition.name.value)
@@ -138,11 +135,7 @@ export class GraphQLSpecificationParser {
             list.push(path);
           }
           rootTypeDefiners.set(definition.name.value, list);
-          definesRoot = true;
         }
-      }
-      if (definesRoot) {
-        baseRootFiles.push(path);
       }
     }
 
@@ -162,8 +155,12 @@ export class GraphQLSpecificationParser {
     if (schemaDefiners.length === 1) {
       return schemaDefiners[0];
     }
-    if (baseRootFiles.length > 0) {
-      return baseRootFiles[0];
+    for (const method of OPERATION_TYPES) {
+      const rootType = ROOT_TYPES[method].name;
+      const root = rootTypeDefiners.get(rootType)?.[0];
+      if (root) {
+        return root;
+      }
     }
     return sorted[0].path;
   }

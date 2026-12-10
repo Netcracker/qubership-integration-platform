@@ -107,6 +107,12 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
         problems.push([api.uri, message]);
       }
     }
+    for (const unreadable of files.unreadableGroups) {
+      problems.push([
+        unreadable,
+        `Cannot check API ownership in "${extractFilename(unreadable)}". Fix its YAML and make sure content.apis, when present, is a list of API version IDs.`,
+      ]);
+    }
     const versions = new Set(files.apis.map(({ document }) => document.id));
     const unreadableNames = new Set(files.unreadableApis.map(extractFilename));
     for (const unreadable of files.unreadableApis) {

@@ -4,6 +4,7 @@ import { fileApi } from "../../../src/web/response/file/fileApiProvider";
 import { CipFileType } from "../../../src/web/response/serviceApiUtils";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
+  getFileByteReader: () => jest.fn().mockResolvedValue(new Uint8Array()),
   fileApi: {
     getFileType: jest.fn(),
     getMainService: jest.fn().mockResolvedValue({ id: "svc", name: "Service" }),

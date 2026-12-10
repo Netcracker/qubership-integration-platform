@@ -87,6 +87,27 @@ test("refuses deletion when a nested operation is referenced from another worksp
     .rejects.toThrow('is used by chain "Second checkout"');
 });
 
+test("refuses API deletion before changing a WSDL when the provider can only read text", async () => {
+  const relative = "services/payments/resources/orders.wsdl";
+  const xml = '<?xml version="1.0" encoding="UTF-16"?><definitions/>';
+  const bytes = Buffer.concat([Buffer.of(0xff, 0xfe), Buffer.from(xml, "utf16le")]);
+  seedWorkspace({
+    [apiPath]: workspaceTree()[apiPath].replace("filePath: orders.yaml", "filePath: orders.wsdl"),
+  });
+  await workspace.fs.writeFile(workspaceUri(relative), bytes);
+  await workspace.fs.delete(workspaceUri(chainPath));
+  const adapter = bindFileApi();
+  adapter.readFileContent = async (uri) => new TextDecoder().decode(await workspace.fs.readFile(uri));
+  Object.defineProperty(adapter, "readFileBytes", { value: undefined });
+  const before = workspaceTree();
+
+  await expect(deleteSpecificationModel(workspaceUri(servicePath), "orders-v1"))
+    .rejects.toThrow('Cannot delete API version "orders-v1" because this file provider cannot back up "orders.wsdl"');
+
+  expect(workspaceTree()).toEqual(before);
+  expect(await workspace.fs.readFile(workspaceUri(relative))).toEqual(new Uint8Array(bytes));
+});
+
 test("concurrent API writes preserve labels and deprecation", async () => {
   const initial = workspaceTree()[apiPath].replace("deprecated: true", "deprecated: false");
   seedWorkspace({ [apiPath]: initial });

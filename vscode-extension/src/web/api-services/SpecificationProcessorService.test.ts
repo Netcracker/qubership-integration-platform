@@ -288,6 +288,67 @@ describe("SpecificationProcessorService", () => {
     ]);
   });
 
+  test.each(["with an unrelated literal server", "as the sole server"])("uses a Kafka server reference %s", (layout) => {
+    const service = new SpecificationProcessorService();
+    const candidates = service.extractEnvironmentCandidates({
+      asyncapi: "2.6.0",
+      servers: {
+        production: { $ref: "#/components/servers/kafka" },
+        ...(layout === "with an unrelated literal server" && {
+          unused: { url: "amqp.example.test:5672", protocol: "amqp" },
+        }),
+      },
+      components: {
+        servers: { kafka: { url: "kafka.example.test:9092", protocol: "kafka" } },
+      },
+      channels: {
+        orders: { servers: ["production"], publish: { operationId: "sendOrder" } },
+      },
+    });
+
+    expect(candidates).toEqual([
+      { name: "production", address: "kafka.example.test:9092", protocol: "KAFKA" },
+    ]);
+  });
+
+  it("uses the root version when an archived OpenAPI Path Item has another version", async () => {
+    const target = group();
+    const root = specFile(JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Orders", version: "2.0.0" },
+      paths: { "/orders": { $ref: "shared.json#/paths/~1orders" } },
+    }), "orders.json");
+    const shared = specFile(JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Shared", version: "3.0.0" },
+      paths: { "/orders": { get: { operationId: "listOrders", responses: { "204": { description: "OK" } } } } },
+    }), "shared.json");
+
+    await new SpecificationProcessorService().processSpecificationFilesWithSources(
+      target, [shared, root], "sys1", undefined, undefined, { archiveUpload: true },
+    );
+
+    expect(target.specifications).toEqual([
+      expect.objectContaining({ version: "2.0.0", operations: [expect.objectContaining({ name: "listOrders" })] }),
+    ]);
+  });
+
+  it("chooses the Query source version for a split GraphQL archive", async () => {
+    const target = group();
+
+    await new SpecificationProcessorService().processSpecificationFilesWithSources(
+      target,
+      [specFile("type Mutation { cancel: Boolean }", "a-mutations.graphql"),
+       specFile("type Query { orders: [String] }", "z-orders-v2.0.0.graphql")],
+      "sys1",
+      undefined,
+      undefined,
+      { archiveUpload: true },
+    );
+
+    expect(target.specifications.map(({ version }: { version: string }) => version)).toEqual(["2.0.0"]);
+  });
+
   it("includes failing filename and line number on Protobuf syntax errors in multi-file uploads (F360)", async () => {
     const service = new SpecificationProcessorService();
     const group: any = { id: "g1", name: "Orders", specifications: [] };

@@ -126,7 +126,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     }
 
     console.log(`CIP Explorer: Total chains found: ${chains.length}`);
-    return chains.sort((a, b) => a.label.localeCompare(b.label));
+    return this.uniqueFiles(chains).sort((a, b) => a.label.localeCompare(b.label));
   }
 
   private async findChainFilesRecursively(
@@ -212,8 +212,9 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       ["MCP", "MCP"],
       ["", "Unspecified"],
     ];
+    const uniqueServices = this.uniqueFiles(services);
     return categories.flatMap(([type, label]) => {
-      const children = services.filter((service) =>
+      const children = uniqueServices.filter((service) =>
         type === "" ? !service.serviceType : service.serviceType === type,
       );
       children.sort((a, b) => a.label.localeCompare(b.label));
@@ -307,6 +308,10 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     } catch (error) {
       console.error(`Failed to read directory ${folderUri.fsPath}:`, error);
     }
+  }
+
+  private uniqueFiles(items: CipExplorerItem[]): CipExplorerItem[] {
+    return [...new Map(items.map((item) => [item.fileUri?.toString() ?? item.id, item])).values()];
   }
 
   private async getChainChildren(

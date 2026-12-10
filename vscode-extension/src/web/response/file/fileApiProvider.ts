@@ -100,6 +100,10 @@ export function setFileApi(api: FileApi) {
 }
 
 // Delegating facade so existing imports can keep using `fileApi`
+export function getFileByteReader(): FileApi["readFileBytes"] {
+  return current.readFileBytes?.bind(current);
+}
+
 export const fileApi = {
   getRootDirectory: (uri?: Uri) => current.getRootDirectory(uri),
   getMainChain: async (parameters: any): Promise<ChainSchema> =>

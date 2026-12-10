@@ -105,6 +105,25 @@ describe("the SOAP import", () => {
     });
   });
 
+  test.each(["import", "schema"])("reopens a loose WSDL with XML Base on the %s", async (tag) => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const main = fixtureText(WSDL).replace(`<xsd:${tag} `, `<xsd:${tag} xml:base="types/" `);
+
+    const result = await postImportGroup(service, {
+      systemId: SERVICE_ID,
+      name: GROUP_NAME,
+      files: [serializedFile(WSDL, main, "text/xml"), fixtureFile(XSD, "text/xml")],
+    });
+
+    expect(result).toMatchObject({ done: true });
+    expect(errorMessagesShown()).toEqual([]);
+    const api = yaml.parse(workspaceTree()[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    const info = await getOperationInfo(service, api.content.operations[0].id);
+    expect(info.requestSchema).toMatchObject({
+      "application/xml": { properties: { createOrderRequest: expect.any(Object) } },
+    });
+  });
+
   test.each(["SOAP", "HTTP"] as const)("imports the %s binding alongside a vendor binding", async (protocol) => {
     const service = seedServiceDocument({ id: SERVICE_ID });
     const original = fixtureText(WSDL);

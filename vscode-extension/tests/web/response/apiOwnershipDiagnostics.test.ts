@@ -103,12 +103,22 @@ describe("API ownership in Problems", () => {
     ]);
   });
 
-  test("withholds an orphan report while a group file is unreadable", async () => {
-    await write(FIRST_GROUP, "id: [broken");
+  test("reports an unreadable group's membership field in Problems", async () => {
+    const groupUri = workspaceUri(FIRST_GROUP);
+    await write(FIRST_GROUP, "id: first\ncontent: { parentId: svc, apis: payments-v2 }\n");
     const saved = workspaceTree();
-    await diagnostics.refresh(workspaceUri(FIRST_GROUP));
+
+    await diagnostics.refresh(groupUri);
+
+    expect(languages.getDiagnostics(groupUri).map(({ message }) => message)).toEqual([
+      'Cannot check API ownership in "first.specification-group.cip.yaml". Fix its YAML and make sure content.apis, when present, is a list of API version IDs.',
+    ]);
     expect(languages.getDiagnostics(API_URI)).toEqual([]);
     expect(workspaceTree()).toEqual(saved);
+
+    await write(FIRST_GROUP, group("first", true));
+    await diagnostics.refresh(groupUri);
+    expect(languages.getDiagnostics(groupUri)).toEqual([]);
   });
 
   test("shows one directory error when a read fails and clears it after a successful scan", async () => {

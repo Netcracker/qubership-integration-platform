@@ -7,6 +7,7 @@ import { FILE_EXTENSIONS } from "../../../src/web/response/file/fileExtensions";
 import * as serviceApiRead from "../../../src/web/response/serviceApiRead";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
+  getFileByteReader: () => jest.fn().mockResolvedValue(new Uint8Array()),
   fileApi: {
     parseFile: (...args: unknown[]) => (require("../../../src/web/api-services/parsers/ContentParser").ContentParser.parseContentFromFile as jest.Mock)(...args),
     getSpecificationGroupFiles: jest.fn(),

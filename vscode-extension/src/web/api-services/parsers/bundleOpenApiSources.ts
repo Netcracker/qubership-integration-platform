@@ -115,23 +115,25 @@ export function openApiRootPaths(
   documents: SourceDocument[],
   candidatePaths: string[],
   cache: OpenApiSourceCache = createOpenApiSourceCache(documents),
+  mode: "loose" | "archive" = "loose",
 ): Set<string> {
   const candidates = new Map(candidatePaths.map((path) => {
     const url = sourceUrl(path);
     const entry = cache.getParsed(url);
     const root = entry?.ok ? entry.value : parseStructuredContent(cache.files.get(url)!);
-    const { pathSources } = readReferencedSources(root, url, cache, Boolean(root.swagger), {
+    const { sources, pathSources } = readReferencedSources(root, url, cache, Boolean(root.swagger), {
       discoverRoot: true,
       supportsReferenceSiblings: supportsReferenceSiblingsVersion(root.openapi),
     });
-    return [path, { version: root.info?.version, pathSources }] as const;
+    const dependencies = mode === "archive" ? new Set(sources.keys()) : pathSources;
+    return [path, { version: root.info?.version, dependencies }] as const;
   }));
   return new Set(candidatePaths.filter((path) => {
     const candidate = candidates.get(path)!;
     return !candidatePaths.some((other) => {
       const parent = candidates.get(other)!;
-      return other !== path && candidate.version === parent.version &&
-        parent.pathSources.has(sourceUrl(path)) && !candidate.pathSources.has(sourceUrl(other));
+      return other !== path && (mode === "archive" || candidate.version === parent.version) &&
+        parent.dependencies.has(sourceUrl(path)) && !candidate.dependencies.has(sourceUrl(other));
     });
   }));
 }

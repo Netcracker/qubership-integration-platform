@@ -22,7 +22,7 @@ import * as vscode from "vscode";
 import { type ExtensionContext, Uri } from "vscode";
 import { ContentParser } from "../api-services/parsers/ContentParser";
 import { extractFilename, FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { fileApi } from "./file/fileApiProvider";
+import { fileApi, getFileByteReader } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { apiSources, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
@@ -653,7 +653,7 @@ async function deleteSpecificationGroupInService(
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
     await requireUnusedApi(groupInfo.content?.parentId ?? groupInfo.parentId, groupId, members.map(({ document }) => document));
     const sources = unusedSourceUris(members, retainedSourcePaths(files, specificationFiles));
-    await deleteWithRollback(async (remove) => {
+    await deleteWithRollback(`delete API group "${groupInfo.name}"`, sources, async (remove) => {
       for (const { uri } of members) {
         await remove(uri);
       }
@@ -809,7 +809,7 @@ async function deleteApiVersion(
 ): Promise<void> {
   const owners = files.owners({ uri: api, document });
   const sources = unusedSourceUris([{ uri: api, document }], retained);
-  await deleteWithRollback(async (remove, undo) => {
+  await deleteWithRollback(`delete API version "${document.id}"`, sources, async (remove, undo) => {
     await remove(api);
     for (const uri of sources) {
       await removeSource(api, uri, remove);
@@ -836,11 +836,19 @@ async function deleteApiVersion(
 type DeletedFile = { uri: Uri; restore: () => Promise<void> };
 
 async function deleteWithRollback(
+  action: string,
+  sources: Uri[],
   apply: (remove: (uri: Uri) => Promise<void>, undo: DeletedFile[]) => Promise<void>,
 ): Promise<void> {
+  const readBytes = getFileByteReader();
+  if (sources.length > 0 && !readBytes) {
+    throw new Error(
+      `Cannot ${action} because this file provider cannot back up "${extractFilename(sources[0])}". Use a provider that supports reading the original file bytes.`,
+    );
+  }
   const undo: DeletedFile[] = [];
   const remove = async (uri: Uri) => {
-    const content = await fileApi.readFileBytes(uri);
+    const content = await (readBytes ?? fileApi.readFileBytes)(uri);
     await fileApi.deleteFile(uri);
     undo.push({ uri, restore: () => fileApi.writeFile(uri, content) });
   };
@@ -890,7 +898,7 @@ async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
       throw new Error(`Service "${service.name}" is used by chain "${chains[0].name}" (ID ${chains[0].id}). Remove that reference before deleting the service.`);
     }
     const sources = unusedSourceUris(versions, retainedSourcePaths(files, versions.map(({ uri }) => extractFilename(uri))));
-    await deleteWithRollback(async (remove) => {
+    await deleteWithRollback(`delete service "${service.name}"`, sources, async (remove) => {
       for (const { uri } of [...versions, ...groups]) {
         await remove(uri);
       }

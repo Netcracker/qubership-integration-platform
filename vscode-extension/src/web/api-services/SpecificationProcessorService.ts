@@ -98,6 +98,7 @@ export class SpecificationProcessorService {
         openApiDocuments,
         openApiFiles.map((file) => normalizePath(file.name)),
         openApiCache,
+        archiveUpload ? "archive" : "loose",
       )
       : undefined;
     let roots = candidates;
@@ -350,50 +351,21 @@ export class SpecificationProcessorService {
     }
 
     if (specData.asyncapi) {
+      const selection = SpecificationTypeDetector.extractAsyncEnvironmentServers(specData);
+      const protocol = this.resolveProtocolName(selection.protocol);
       const initialCandidateCount = candidates.length;
-      if (specData.servers && typeof specData.servers === "object") {
-        const eligibleKeys =
-          SpecificationTypeDetector.extractEligibleAsyncServerKeys(specData);
-        const serverEntries =
-          eligibleKeys.length > 0
-            ? eligibleKeys
-                .filter((key) =>
-                  Object.prototype.hasOwnProperty.call(specData.servers, key),
-                )
-                .map((key): [string, any] => [key, specData.servers[key]])
-            : Object.entries(specData.servers);
-        serverEntries.forEach(
-          ([key, value]: [string, any]) => {
-            const normalizedAddress = this.normalizeEnvironmentAddress(
-              value?.url,
-            );
-            if (normalizedAddress) {
-              candidates.push({
-                name: key,
-                address: normalizedAddress,
-                protocol:
-                  (
-                    value?.protocol ||
-                    specData.info?.["x-protocol"] ||
-                    ""
-                  ).toUpperCase() || undefined,
-              });
-            }
-          },
-        );
+      for (const { name, url } of selection.servers) {
+        const address = this.normalizeEnvironmentAddress(url);
+        if (address) {
+          candidates.push({ name, address, protocol });
+        }
       }
 
-      if (candidates.length === initialCandidateCount) {
-        const fallbackAddress =
-          AsyncApiSpecificationParser.extractAddressFromAsyncApiData(specData);
-        const normalizedAddress = this.normalizeEnvironmentAddress(
-          fallbackAddress || undefined,
-        );
-        if (normalizedAddress) {
-          candidates.push({
-            address: normalizedAddress,
-            protocol: this.resolveProtocolName(specData.info?.["x-protocol"]),
-          });
+      if (candidates.length === initialCandidateCount && selection.protocol ===
+          SpecificationTypeDetector.extractAsyncProtocolName({ info: specData.info })) {
+        const address = this.normalizeEnvironmentAddress(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(specData));
+        if (address) {
+          candidates.push({ address, protocol });
         }
       }
     }

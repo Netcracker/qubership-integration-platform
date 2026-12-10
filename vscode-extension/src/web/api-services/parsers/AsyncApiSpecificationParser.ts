@@ -145,23 +145,8 @@ export class AsyncApiSpecificationParser {
       return protocolUrls[protocol.toLowerCase()] || `${protocol}://localhost`;
     }
 
-    // Check servers if no x-protocol
-    const servers = asyncApiData.servers;
-    if (servers) {
-      const serverMap = servers as Record<string, { url?: string }>;
-      for (const key of SpecificationTypeDetector.extractEligibleAsyncServerKeys(asyncApiData)) {
-        if (serverMap[key]?.url) {
-          return serverMap[key].url;
-        }
-      }
-      for (const server of Object.values(serverMap)) {
-        if (server?.url) {
-          return server.url;
-        }
-      }
-    }
-
-    return null;
+    const { servers } = SpecificationTypeDetector.extractAsyncEnvironmentServers(asyncApiData);
+    return servers.find(({ url }) => url)?.url ?? null;
   }
 
   private static resolveProtocol(asyncApiData: AsyncApiData): string {

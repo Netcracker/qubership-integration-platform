@@ -7,7 +7,7 @@
 // level-2 explorer cases walk the same two lines, but over plain files, where a mask and a strict
 // comparison answer alike.
 import { FileType, TreeItemCollapsibleState } from "vscode";
-import { resetWorkspace, seedWorkspace, workspace } from "../fake-vscode";
+import { resetWorkspace, seedWorkspace, workspace, workspaceUri } from "../fake-vscode";
 import { bindFileApi } from "../fake-vscode/fileApi";
 import {
   CipExplorerItem,
@@ -87,6 +87,26 @@ describe("the explorer tree over a symbolic link", () => {
       `plain service-http-${PLAIN_SERVICE_ID}`,
     ]);
   });
+});
+
+test.each(["Chains", "Services"])("lists each %s document once across overlapping roots", async (label) => {
+  resetWorkspace();
+  bindFileApi();
+  seedWorkspace({
+    "chains/order.chain.cip.yaml": chainYaml(PLAIN_CHAIN_ID, "Order"),
+    "services/order.service.cip.yaml": serviceYaml(PLAIN_SERVICE_ID, "Order"),
+  });
+  const root = workspace.workspaceFolders![0];
+  const nested = workspaceUri(label.toLowerCase());
+  workspace.workspaceFolders = [root, { ...root, name: label, uri: nested }];
+  const provider = new CipExplorerProvider();
+
+  const children = await provider.getChildren(category(label));
+  const items = label === "Chains" ? children : await provider.getChildren(children[0]);
+
+  expect(items.map((item) => provider.getTreeItem(item).id)).toEqual([
+    workspaceUri(label === "Chains" ? "chains/order.chain.cip.yaml" : "services/order.service.cip.yaml").toString(),
+  ]);
 });
 
 describe("chain element identity in CIP Explorer", () => {

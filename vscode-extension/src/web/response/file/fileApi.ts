@@ -76,6 +76,7 @@ export interface FileApi {
 
   readFileContent(fileUri: Uri): Promise<string>;
 
+  /** Reads the original file bytes. Deleting APIs with source files requires this method for rollback. */
   readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
 
   deleteFile(fileUri: Uri): Promise<void>;
