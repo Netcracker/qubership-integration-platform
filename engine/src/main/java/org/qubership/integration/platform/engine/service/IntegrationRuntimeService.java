@@ -35,6 +35,7 @@ import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
+import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
@@ -568,6 +569,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     ) throws Exception {
         SpringCamelContext context = new SpringCamelContext(applicationContext);
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
+        context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 
         context.getTypeConverterRegistry().addTypeConverter(
             FormData.class,

@@ -31,11 +31,57 @@ def prepare(issue, number, repo):
         return None, "The issue is closed."
     if any(label["name"] == "ready-for-agent" for label in issue["labels"]):
         return None, "The issue already has the ready-for-agent label."
+    if pr := issue.get("open_closing_pr"):
+        return None, f"Open pull request #{pr} already closes this issue."
     return {
         "task_id": f"{repo}#{number}",
         "phase": "pre-ready",
         "task": issue["title"] + "\n\n" + (issue["body"] or ""),
     }, None
+
+
+def repository_facts(task):
+    """Report public identifiers from the checkout used to prepare the issue."""
+    repo = Path(__file__).resolve().parents[3]
+    facts = []
+    if re.search(
+        r"\b(?:vs\s*code|visual studio code)\b", task, re.IGNORECASE
+    ) and re.search(
+        r"\b(?:command|palette|right[- ]click|context menu)\b", task, re.IGNORECASE
+    ):
+        manifest = read_json(repo / "vscode-extension/package.json")
+        titles = [entry["title"] for entry in manifest["contributes"]["commands"]]
+        facts.append(
+            "Command titles declared by vscode-extension/package.json "
+            "(other UI labels may differ): " + ", ".join(sorted(titles))
+        )
+    mentioned = set(re.findall(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b", task))
+    if mentioned:
+        config = repo / "runtime-catalog/src/main/resources/application.yml"
+        names = set(re.findall(r"\$\{([A-Z][A-Z0-9_]+)[:}]", config.read_text()))
+        matched = sorted(mentioned & names)
+        if matched:
+            facts.append(
+                "Settings referenced by runtime-catalog: " + ", ".join(matched)
+            )
+    identifiers = set(re.findall(r"\b[a-z]+(?:[A-Z][a-zA-Z0-9]*)+\b", task))
+    if identifiers:
+        schema_dir = repo / "schemas/src/main/resources/conf-model/element"
+        locations = {}
+        for schema in sorted(schema_dir.glob("*.schema.yaml")):
+            keys = set(
+                re.findall(r"^ +([A-Za-z][A-Za-z0-9]*):", schema.read_text(), re.M)
+            )
+            for key in sorted(identifiers & keys):
+                locations.setdefault(key, []).append(schema.name)
+        for key, files in sorted(locations.items()):
+            if len(files) == 1:
+                facts.append(f"{files[0]} declares: {key}")
+            else:
+                facts.append(
+                    f"{key} occurs in {len(files)} element schemas, including {files[0]}"
+                )
+    return "\n".join(facts)
 
 
 def json_bytes(value):
@@ -172,8 +218,11 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
         lines.append(
             f"Discussion changed during triage. The issue now has {current_issue['comments']} comments."
         )
-    latest, _ = prepare(current_issue, number, repo)
-    if latest is None or source_digest(current_issue, repo) != source_sha256:
+    _, skip = prepare(current_issue, number, repo)
+    if skip:
+        lines.append(skip)
+        return "issue_changed", None
+    if source_digest(current_issue, repo) != source_sha256:
         lines.append(
             "The issue changed during triage. Capture and assess a new snapshot before using the result."
         )
@@ -204,6 +253,16 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
                 key=lambda item: item[1],
                 reverse=True,
             )
+            if (
+                raw == "ready"
+                and len(scores) == len(ACTIONS)
+                and scores[0][0] == "ready"
+                and scores[0][1] < 0.70
+                and scores[0][1] - scores[1][1] >= 0.30
+            ):
+                lines[comment_start] = (
+                    "**Jev leans toward implementation. Confirm before assigning**."
+                )
             if scores:
                 lines.append(
                     "Model scores: "
@@ -234,6 +293,9 @@ def main():
         if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
             manual_assessment()
         if packet:
+            facts = repository_facts(packet["task"])
+            if facts:
+                packet["repository_facts"] = facts
             (root / "packet.json").write_bytes(json_bytes(packet))
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as f:

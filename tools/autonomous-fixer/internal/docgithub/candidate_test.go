@@ -140,7 +140,7 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool) (Plan, strin
 		doc.Decision = "needed"
 		doc.Reason = "stale_guidance"
 		doc.PRTitle = "docs: update instruction"
-		doc.PRBody = "Describe the shipped control.\n\n<sub>🤖 draft-model in=999</sub>"
+		doc.PRBody = "Describe the shipped control.\n\nRelated #1\n\nRelated #1\n\n<sub>🤖 draft-model in=999</sub>"
 		doc.Claims[0].Attribution = "change_related"
 		doc.Claims[0].NeedsChange = true
 		report.Request.DocumentationEntry.Decision = nil

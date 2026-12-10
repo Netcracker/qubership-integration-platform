@@ -57,7 +57,7 @@ func manualRevisionTarget(ctx context.Context, client *fixer.GitHubClient, data 
 
 func run(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("agent-ci", flag.ContinueOnError)
-	apply := flags.Bool("apply", false, "Update the pull request CI observation comment")
+	flags.Bool("apply", false, "Deprecated: observations are read-only")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	options := agentci.Options{EventName: os.Getenv("GITHUB_EVENT_NAME"), Repository: repository,
-		Ref: os.Getenv("GITHUB_REF"), RequiredChecks: os.Getenv("AGENT_CI_REQUIRED_CHECKS"), Apply: *apply}
+		Ref: os.Getenv("GITHUB_REF"), RequiredChecks: os.Getenv("AGENT_CI_REQUIRED_CHECKS")}
 	if err := json.Unmarshal(data, &options.Event); err != nil {
 		return fmt.Errorf("invalid GitHub event: %w", err)
 	}

@@ -4,11 +4,18 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var shaPattern = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func nonempty(s string) bool { return strings.TrimSpace(s) != "" }
+
+func validStateTime(value string) bool {
+	_, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil
+}
+
 func (c Contract) validRequirements() bool {
 	if c.RequirementsSHA256 == "" {
 		return nonempty(c.Requirements)
@@ -24,10 +31,18 @@ func (c Contract) matchesRequirements(requirements string) bool {
 	return c.RequirementsSHA256 == requirementsSHA256(requirements)
 }
 
+func errIssueCommentsTooLarge() error {
+	return fmt.Errorf("authorized issue comments exceed the %d KiB task state limit. Move longer requirements into the issue description, shorten the comments, and start again", maxIssueCommentBytes/1024)
+}
+
 func NewState(seed Seed, actor string) (*State, error) {
+	if !issueCommentsFit(seed.issueComments) {
+		return nil, errIssueCommentsTooLarge()
+	}
 	contract := Contract{
 		Version: 1, BaseSHA: seed.BaseSHA, TrustedSHA: seed.TrustedSHA,
 		ScopePaths: append([]string{}, seed.ScopePaths...), Criteria: []string{},
+		IssueComments: seed.issueComments,
 	}
 	if nonempty(seed.Requirements) {
 		contract.RequirementsSHA256 = requirementsSHA256(seed.Requirements)
@@ -56,8 +71,14 @@ func ValidateState(s *State) error {
 	if c.Version <= 0 || !shaPattern.MatchString(c.BaseSHA) || !shaPattern.MatchString(c.TrustedSHA) || !c.validRequirements() || len(c.ScopePaths) == 0 {
 		return bad("contract")
 	}
+	if !issueCommentsFit(c.IssueComments) {
+		return bad("contract.issueComments")
+	}
 	if s.ControllerSHA != "" && !shaPattern.MatchString(s.ControllerSHA) {
 		return bad("controllerSha")
+	}
+	if s.RetryAvailableAt != "" && !validStateTime(s.RetryAvailableAt) {
+		return bad("retryAvailableAt")
 	}
 	for _, p := range c.ScopePaths {
 		if !canonicalPath(strings.TrimSuffix(p, "/")) {
@@ -113,6 +134,9 @@ func ValidateState(s *State) error {
 		if !unique(d.ID) || d.Version <= 0 || d.ContractVersion <= 0 || d.ContractVersion > c.Version || !contains(StopReasons, d.Reason) || !contains([]string{"decision", "authorization", "no-change"}, d.Kind) || !contains([]string{"open", "answered", "superseded"}, d.Status) || !nonempty(d.Question) || !nonempty(d.ResumeCondition) {
 			return bad("decision")
 		}
+		if d.OpenedAt != "" && !validStateTime(d.OpenedAt) {
+			return bad("decision.openedAt")
+		}
 		if d.Status == "answered" && (d.Answer == nil || !validLogin(d.Answer.Actor) || !nonempty(d.Answer.Text) || !nonempty(d.Answer.Source)) {
 			return bad("decision.answer")
 		}
@@ -123,7 +147,7 @@ func ValidateState(s *State) error {
 			return bad("decision.evidence")
 		}
 		if report := d.HostedResult; report != nil {
-			if !validHostedIssueResult(report) || d.Kind != "decision" || !contains([]string{"decision-required", "verification-blocked"}, d.Reason) || reportedRuns[report.Run] {
+			if !validHostedIssueResult(report) || d.Kind != "decision" || !supportsHostedIssueResult(d.Reason) || reportedRuns[report.Run] {
 				return bad("decision.hostedResult")
 			}
 			reportedRuns[report.Run] = true
@@ -176,6 +200,16 @@ func ValidateState(s *State) error {
 	for _, r := range s.Receipts {
 		if !unique(r) {
 			return bad("receipts")
+		}
+	}
+	commandReceipts := map[string]bool{}
+	for _, execution := range s.Executions {
+		if c := execution.Command; c != nil {
+			key := EventKey(c.event())
+			if (c.Type != "fix" && c.Type != "retry") || !validLogin(c.Actor) || !ids[key] || commandReceipts[key] {
+				return bad("execution.command")
+			}
+			commandReceipts[key] = true
 		}
 	}
 	if s.HostedCandidate != nil && validateHostedCandidate(s, *s.HostedCandidate) != nil {

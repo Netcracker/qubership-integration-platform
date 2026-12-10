@@ -27,10 +27,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.camelk.services.RoutesGetterService;
 import org.qubership.integration.platform.camelk.sources.IntegrationServiceCatalog;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment;
 import org.qubership.integration.platform.library.constants.CamelNames;
 import org.qubership.integration.platform.runtime.catalog.configuration.aspect.DeploymentModificationAspectConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulService;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.DeploymentProcessingException;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.engine.EngineDeploymentsDTO;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.update.DeploymentUpdate;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.update.DeploymentsUpdate;
@@ -385,6 +387,28 @@ class DeploymentServiceTest {
         assertThatThrownBy(() -> service.create(deployment, chain(), snapshotWithChain(), null))
                 .isInstanceOf(EntityExistsException.class)
                 .hasMessage("Found similar Job Ids registered on scheduling-service (SDS) on other domains or by other chains on this domain: [job-1]");
+        verify(deploymentRepository, never()).save(any());
+    }
+
+    @Test
+    void createRefusesASnapshotWhoseBrokerElementHasNoEnvironmentProperties() {
+        runTransactionsImmediately();
+        Snapshot snapshot = snapshotWithChain();
+        ChainElement element = ChainElement.builder()
+                .type(CamelNames.SERVICE_CALL_COMPONENT)
+                .name("Send Task Error")
+                .properties(Map.of(CamelNames.OPERATION_PROTOCOL_TYPE_PROP, CamelNames.OPERATION_PROTOCOL_TYPE_KAFKA))
+                .environment(new ServiceEnvironment())
+                .build();
+        element.setId("elem-1");
+        snapshot.setElements(List.of(element));
+        Deployment deployment = new Deployment();
+        deployment.setDomain("domainA");
+
+        assertThatThrownBy(() -> service.create(deployment, chain(), snapshot, null))
+                .isInstanceOf(DeploymentProcessingException.class)
+                .hasMessageContaining("Send Task Error")
+                .hasMessageContaining("CREATE_NEW");
         verify(deploymentRepository, never()).save(any());
     }
 

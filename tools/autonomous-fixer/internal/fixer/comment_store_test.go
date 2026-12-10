@@ -45,7 +45,7 @@ func TestCommentStorePreflightAndCanonicalIdentity(t *testing.T) {
 	state := commentState(t)
 	body, _ := EncodeStateComment(state)
 	bot := GitHubUser{ID: 3, Login: ActionsBotLogin, Type: "Bot"}
-	comments := []Comment{{ID: 10, Body: body, User: bot}}
+	comments := []Comment{{ID: 10, Body: body, User: bot}, {ID: 11, Body: formatHostedReport("Inspect `qip-agent-state:v1`."), User: bot}}
 	writes := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {

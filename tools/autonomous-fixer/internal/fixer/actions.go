@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type ActionConfig struct {
@@ -23,6 +24,7 @@ type ActionConfig struct {
 	Checkpoint                                               *Checkpoint
 	HostedResult                                             *HostedResult
 	HostedPublication                                        *HostedPublication
+	HostedMetricsDir                                         string
 }
 
 func (cfg ActionConfig) IsCompletionEvent() bool {
@@ -50,10 +52,11 @@ func (cfg ActionConfig) allowedActors(ctx context.Context) (string, error) {
 }
 
 type ActionResult struct {
-	Outputs    map[string]string
-	Result     *Result
-	Checkpoint *Checkpoint
-	Dispatch   *DispatchDiagnostic
+	Outputs           map[string]string
+	Result            *Result
+	Checkpoint        *Checkpoint
+	Dispatch          *DispatchDiagnostic
+	CommandReplyError error
 }
 type Checkpoint struct {
 	SchemaVersion   int            `json:"schemaVersion"`
@@ -235,6 +238,7 @@ func (s *actionSession) callback(kind string, id int64) Event {
 }
 func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 	payload := s.cfg.Payload
+	var eventTime string
 	if s.cfg.EventName == "issue_comment" {
 		var current Comment
 		if err := s.cfg.Client.Request(ctx, "GET", fmt.Sprintf("/issues/comments/%d", payload.Comment.ID), nil, &current); err != nil {
@@ -244,6 +248,7 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			return nil, nil
 		}
 		payload.Issue = s.issue
+		eventTime = current.CreatedAt
 	}
 	if s.cfg.EventName == "issues" && payload.Action == "edited" {
 		if payload.Issue.ID != s.issue.ID || payload.Issue.Title != s.issue.Title || !reflect.DeepEqual(payload.Issue.Body, s.issue.Body) {
@@ -259,7 +264,9 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		var laterRemoval int64
+		var laterRemoval, firstAssignment int64
+		var firstAssignmentTime string
+		labelChanges := 0
 		for _, data := range raw {
 			var event struct {
 				ID        int64      `json:"id"`
@@ -274,6 +281,12 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			if event.Label.Name != "ready-for-agent" {
 				continue
 			}
+			if event.Event == "labeled" || event.Event == "unlabeled" {
+				labelChanges++
+			}
+			if event.Event == "labeled" && event.Actor.ID == payload.Sender.ID {
+				firstAssignment, firstAssignmentTime = event.ID, event.CreatedAt
+			}
 			if event.Event == "unlabeled" && event.ID > laterRemoval {
 				laterRemoval = event.ID
 			}
@@ -282,7 +295,11 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 					return nil, fmt.Errorf("label event identity is ambiguous")
 				}
 				labelID = event.ID
+				eventTime = event.CreatedAt
 			}
+		}
+		if labelID == 0 && labelChanges == 1 && s.state == nil && payload.Action == "labeled" && s.issue.ReadyForAgent() {
+			labelID, eventTime = firstAssignment, firstAssignmentTime
 		}
 		if labelID == 0 {
 			return nil, fmt.Errorf("label event identity is unavailable")
@@ -291,7 +308,18 @@ func (s *actionSession) currentEvent(ctx context.Context) (*Event, error) {
 			return nil, nil
 		}
 	}
-	return DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID), nil
+	event := DecodeGitHubEvent(s.cfg.EventName, payload, s.cfg.Repository, s.state, labelID)
+	if event != nil && (event.shortAnswer || event.Type == "retry") {
+		event.commentCreatedAt = &eventTime
+	}
+	if s.state == nil && s.cfg.Mode == "hosted" && event != nil && (event.Type == "fix" || event.Type == "label-added") {
+		cutoff, err := time.Parse(time.RFC3339Nano, eventTime)
+		if err != nil {
+			return nil, fmt.Errorf("cannot determine when the assignment event occurred")
+		}
+		event.admissionTime = cutoff
+	}
+	return event, nil
 }
 func (s *actionSession) validateCheckpoint(checkpoint *Checkpoint) error {
 	if checkpoint == nil {
@@ -347,6 +375,10 @@ func (s *actionSession) workerArtifactName() string {
 	return fmt.Sprintf("agent-checkpoint-%d-%d", s.run.ID, s.run.RunAttempt)
 }
 
+func (s *actionSession) metricsArtifact(ctx context.Context) (int64, error) {
+	return s.artifact(ctx, *s.run, fmt.Sprintf("agent-hosted-metrics-%d-%d", s.run.ID, s.run.RunAttempt))
+}
+
 func (s *actionSession) activeWorker() bool {
 	e, st := s.execution, s.state
 	return e.Run != nil && e.Run.RunID == s.run.ID && e.Run.RunAttempt == s.run.RunAttempt && e.Status == "running" && st.Desired == "running" && e.Generation == st.Generation && e.ContractVersion == st.Contract.Version
@@ -368,15 +400,21 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			}
 			output.Outputs["run_id"] = strconv.FormatInt(session.run.ID, 10)
 			output.Outputs["run_attempt"] = strconv.Itoa(session.run.RunAttempt)
-			if session.activeWorker() && session.run.Conclusion == "success" {
-				name := session.workerArtifactName()
-				id, err := session.artifact(ctx, *session.run, name)
-				if err != nil {
-					return output, err
+			if session.activeWorker() {
+				if session.run.Conclusion == "success" {
+					name := session.workerArtifactName()
+					id, err := session.artifact(ctx, *session.run, name)
+					if err != nil {
+						return output, err
+					}
+					output.Outputs["artifact_name"] = name
+					output.Outputs["artifact_id"] = strconv.FormatInt(id, 10)
+					output.Outputs["download"] = "true"
+				} else if session.execution.Mode == "hosted" {
+					if id, err := session.metricsArtifact(ctx); err == nil {
+						output.Outputs["metrics_artifact_id"] = strconv.FormatInt(id, 10)
+					}
 				}
-				output.Outputs["artifact_name"] = name
-				output.Outputs["artifact_id"] = strconv.FormatInt(id, 10)
-				output.Outputs["download"] = "true"
 			}
 			output.Outputs["process"] = "true"
 		} else if cfg.EventName == "workflow_dispatch" {
@@ -439,8 +477,11 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 		}
 		result, err := controller.Handle(ctx, session.callback("run-started", 1))
 		output.Result = &result
-		if err == nil && result.Disposition == "accepted" {
-			output.Outputs["admitted"] = "true"
+		if err == nil {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, session.execution.ID)
+			if result.Disposition == "accepted" {
+				output.Outputs["admitted"] = "true"
+			}
 		}
 		return output, err
 	case "control":
@@ -491,13 +532,48 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 			if event == nil {
 				return output, nil
 			}
-			if session.issue.State != "open" && event.Type != "stop" && event.Type != "status" && event.Type != "label-removed" {
+			command := event.dispatchCommand()
+			if session.issue.State != "open" && command == nil && event.Type != "stop" && event.Type != "status" && event.Type != "label-removed" {
 				return output, fmt.Errorf("issue is not open")
 			}
+			var reply *Comment
+			if command != nil {
+				if session.adapter.Store.authors.Contains(cfg.Payload.Comment.User) {
+					return output, nil
+				}
+				reply, eventErr = session.adapter.findAgentComment(ctx, nil, commandReplyMarker(*event))
+				if eventErr != nil {
+					return output, eventErr
+				}
+				if reply != nil && session.state.commandExecution(*command) == nil {
+					output.Result = &Result{State: session.state, Disposition: "ignored", Reason: "Event already handled."}
+					return output, nil
+				}
+			}
 			result, err = controller.Handle(ctx, *event)
+			if command != nil && err == nil {
+				controllerRun := &RunIdentity{RunID: cfg.RunID, RunAttempt: cfg.RunAttempt}
+				output.CommandReplyError = session.adapter.replyToDispatchCommand(ctx, *command, reply, result, controllerRun)
+			}
+			if event.Type == "answer" && err == nil && result.State != nil && result.Disposition != "recovery-required" && result.Reason != actorNotAllowed {
+				err = session.adapter.replyToCommand(ctx, *event, "answer", answerReply(*event, result))
+			}
+			if event.Type == "status" {
+				output.Result = &result
+				if err == nil && result.Disposition == "status" {
+					err = session.adapter.replyToStatus(ctx, *event, result.State)
+				}
+				return output, err
+			}
 		}
 		output.Result = &result
 		output.Dispatch = session.adapter.dispatch
+		if err == nil && cfg.EventName == "workflow_dispatch" && !cfg.IsCompletionEvent() {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, "")
+		}
+		if err == nil && cfg.IsCompletionEvent() {
+			output.CommandReplyError = session.adapter.repairDispatchReply(ctx, result.State, session.execution.ID)
+		}
 		if cfg.IsCompletionEvent() && err == nil && result.Disposition == "ignored" && result.State != nil {
 			err = session.adapter.repairHostedReport(ctx, RunIdentity{RunID: session.run.ID, RunAttempt: session.run.RunAttempt})
 		}
@@ -551,6 +627,14 @@ func (s *actionSession) handleWorkerResult(ctx context.Context, controller *Cont
 		decision.Question = "The hosted worker produced no usable candidate. Inspect the run and its evidence before continuing."
 	}
 	if s.run.Conclusion != "success" {
+		if s.execution.Mode == "hosted" && s.cfg.HostedMetricsDir != "" {
+			usage, err := LoadHostedUsage(s.cfg.HostedMetricsDir, s.state.TaskID)
+			if err == nil && usage != nil {
+				if id, err := s.metricsArtifact(ctx); err == nil {
+					decision.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: usage.SHA256, Signature: usage.Signature}
+				}
+			}
+		}
 		return controller.Handle(ctx, decision)
 	}
 	id, err := s.artifact(ctx, *s.run, s.workerArtifactName())

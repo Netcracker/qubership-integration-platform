@@ -20,6 +20,9 @@ import (
 )
 
 type publicationAPI struct {
+	expectedProjectOption                            string
+	reviewRequests, reviewFailure                    int
+	reviewed                                         bool
 	disableDocs                                      bool
 	defaultBranch                                    string
 	markDoneOnClose                                  bool
@@ -105,7 +108,11 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		case strings.Contains(request.Query, "viewer"):
 			write(map[string]any{"data": map[string]any{"viewer": map[string]any{"databaseId": 99, "login": a.viewerLogin}}})
 		case strings.Contains(request.Query, "updateProjectV2ItemFieldValue"):
-			if request.Variables["option"] != "DONE" || request.Variables["item"] != "ITEM" {
+			option := a.expectedProjectOption
+			if option == "" {
+				option = "DONE"
+			}
+			if request.Variables["option"] != option || request.Variables["item"] != "ITEM" {
 				w.WriteHeader(400)
 				write(map[string]string{})
 				return
@@ -115,7 +122,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 				fmt.Fprint(w, a.projectFailure)
 				return
 			}
-			a.project = "DONE"
+			a.project = option
 			write(map[string]any{"data": map[string]any{"updateProjectV2ItemFieldValue": map[string]any{"projectV2Item": map[string]string{"id": "ITEM"}}}})
 		case strings.Contains(request.Query, "projectV2(number"):
 			if a.failFirstProjectReadAfterUpdate && a.doneCalls > 0 {
@@ -124,7 +131,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 				write(map[string]string{})
 				return
 			}
-			write(map[string]any{"data": map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": map[string]any{"id": "PROJECT", "fields": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "FIELD", "name": "Status", "options": []any{map[string]string{"id": "REVIEW", "name": "In doc review"}, map[string]string{"id": "DONE", "name": "Done"}}}}}}}}, "node": map[string]any{"projectItems": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "ITEM", "project": map[string]string{"id": "PROJECT"}, "fieldValueByName": map[string]any{"optionId": a.project, "field": map[string]string{"id": "FIELD"}}}}}}}})
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": map[string]any{"id": "PROJECT", "fields": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "FIELD", "name": "Status", "options": []any{map[string]string{"id": "BACKLOG", "name": "Backlog"}, map[string]string{"id": "WORK", "name": "In progress"}, map[string]string{"id": "PR", "name": "In review"}, map[string]string{"id": "REVIEW", "name": "In doc review"}, map[string]string{"id": "DONE", "name": "Done"}}}}}}}}, "node": map[string]any{"projectItems": map[string]any{"pageInfo": map[string]bool{"hasNextPage": false}, "nodes": []any{map[string]any{"id": "ITEM", "project": map[string]string{"id": "PROJECT"}, "fieldValueByName": map[string]any{"optionId": a.project, "field": map[string]string{"id": "FIELD"}}}}}}}})
 		case strings.Contains(request.Query, "pullRequest(number:"):
 			if a.pr == nil || request.Variables["number"] != float64(a.pr.Number) || request.Variables["owner"] != "org" || request.Variables["repo"] != "repo" {
 				fail()
@@ -156,6 +163,8 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			branch = "main"
 		}
 		write(map[string]string{"full_name": a.plan.Repository, "default_branch": branch})
+	case path == "/actions/variables/AGENT_DOCS_REVIEWER":
+		write(map[string]string{"value": "kitsuldaniil"})
 	case path == "/actions/variables/AGENT_DOCS_ENABLED":
 		value := "true"
 		if a.disableDocs {
@@ -265,6 +274,24 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]string{"sha": strings.Repeat("c", 40)})
 	case path == "/git/commits" && r.Method == "POST":
 		write(map[string]string{"sha": strings.Repeat("d", 40)})
+	case path == "/pulls/3/reviews":
+		if a.reviewed {
+			write([]any{map[string]any{"state": "APPROVED", "submitted_at": "2026-12-01T12:00:00Z", "user": map[string]string{"login": "KitsulDaniil"}}})
+		} else {
+			write([]any{})
+		}
+	case path == "/pulls/3/requested_reviewers" && r.Method == "POST":
+		var body struct{ Reviewers []string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Reviewers) != 1 || body.Reviewers[0] != "kitsuldaniil" {
+			w.WriteHeader(400)
+			return
+		}
+		a.reviewRequests++
+		if a.reviewFailure != 0 {
+			w.WriteHeader(a.reviewFailure)
+			return
+		}
+		write(a.pr)
 	case path == "/pulls/3/files":
 		write(a.prFiles)
 		if a.changeHeadDuringFiles {
@@ -284,7 +311,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Draft            bool
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if !body.Draft || hasClosingKeyword(body.Body) {
+		if body.Draft || hasClosingKeyword(body.Body) {
 			w.WriteHeader(400)
 			write(map[string]string{})
 			return
@@ -326,7 +353,7 @@ func TestPublishNoChangeIsIdempotentForClosedIssue(t *testing.T) {
 			t.Fatal(result, e)
 		}
 	}
-	if a.commentCreates != 1 || a.prCreates != 0 || a.closeCalls != 0 || a.doneCalls != 1 || a.project != "DONE" {
+	if a.commentCreates != 1 || a.prCreates != 0 || a.closeCalls != 0 || a.doneCalls != 1 || a.reviewRequests != 0 || a.project != "DONE" {
 		t.Fatalf("%+v", a)
 	}
 	const signature = "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.0042</sub>"
@@ -764,6 +791,15 @@ func TestPublicationStopsForStaleMovedOrUnauthorizedTask(t *testing.T) {
 		})
 	}
 }
+func TestRelatedIssueFooterKeepsExamplesAndProse(t *testing.T) {
+	const prose = "See #1 for the affected screen.\n```/agent docs```"
+	const example = "~~~text\nRelated #1\n~~~"
+	lines, count := relatedIssueLines(prose+"\n"+example+"\nRelated #1\r\nRelated #1", 1)
+	if got := strings.Join(lines, "\n"); got != prose+"\n"+example || count != 2 {
+		t.Errorf("kept %q and found %d footer lines", got, count)
+	}
+}
+
 func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	plan, run, _ := publicationFixture(t, true)
 	c, a := apiFixture(t, plan)
@@ -777,7 +813,13 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	if a.prCreates != 1 || a.doneCalls != 0 || a.closeCalls != 0 {
 		t.Fatal("PR was duplicated or task completed before merge")
 	}
+	if a.reviewRequests != 1 {
+		t.Fatalf("review requests = %d, want 1", a.reviewRequests)
+	}
 	prBody := a.pr.Body
+	if strings.Count(prBody, "\nRelated #1\n") != 1 {
+		t.Fatalf("expected one issue reference: %s", prBody)
+	}
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
 	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 {
 		t.Fatalf("missing author signature on the final PR line: %s", prBody)
@@ -794,6 +836,37 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	}
 	if a.doneCalls != 1 || a.pr.Body != prBody || strings.Contains(a.comments[0].Body, "<sub>🤖") {
 		t.Fatal("merge completion repeated the signature or updated the PR")
+	}
+}
+
+func TestReconcileRecoversReviewRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		pending, reviewed bool
+		want              int
+	}{
+		{"retry rejected request", false, false, 2},
+		{"request already pending", true, false, 1},
+		{"review already submitted", false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, run, _ := publicationFixture(t, true)
+			c, api := apiFixture(t, plan)
+			options := PublishOptions{Actor: "alice", Apply: true}
+			api.reviewFailure = http.StatusForbidden
+			if _, err := Publish(t.Context(), c, plan, run, options); err == nil || !strings.Contains(err.Error(), "request documentation review on PR #3") {
+				t.Fatalf("publish error = %v", err)
+			}
+			api.reviewFailure = 0
+			if tc.pending {
+				api.pr.RequestedReviewers = []fixer.GitHubUser{{Login: "KitsulDaniil"}}
+			}
+			api.reviewed = tc.reviewed
+			state, err := Reconcile(t.Context(), c, plan, options)
+			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.prCreates != 1 || api.doneCalls != 0 {
+				t.Fatalf("status=%s requests=%d PRs=%d completions=%d err=%v", state.Status, api.reviewRequests, api.prCreates, api.doneCalls, err)
+			}
+		})
 	}
 }
 
@@ -829,8 +902,8 @@ func TestSaveStateVerifiesPRURL(t *testing.T) {
 			if p.state.PRURL != state.PRURL {
 				t.Fatalf("publication state has PR URL %q, want %q", p.state.PRURL, state.PRURL)
 			}
-			if !strings.Contains(api.comments[0].Body, "[Draft documentation PR]("+state.PRURL+")") {
-				t.Fatal("publication comment has no draft PR link")
+			if !strings.Contains(api.comments[0].Body, "[Documentation PR]("+state.PRURL+")") {
+				t.Fatal("publication comment has no documentation PR link")
 			}
 		})
 	}
@@ -871,7 +944,7 @@ func TestDryRunAndClosedUnmergedPR(t *testing.T) {
 	plan, run, _ := publicationFixture(t, true)
 	c, a := apiFixture(t, plan)
 	result, e := Publish(context.Background(), c, plan, run, PublishOptions{})
-	if e != nil || result.Applied || a.commentCreates != 0 {
+	if e != nil || result.Applied || a.commentCreates != 0 || a.reviewRequests != 0 {
 		t.Fatal(result, e)
 	}
 	if _, e = Publish(context.Background(), c, plan, run, PublishOptions{Actor: "alice", Apply: true}); e != nil {

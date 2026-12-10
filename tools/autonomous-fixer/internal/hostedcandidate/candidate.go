@@ -141,20 +141,40 @@ func RecoveryPatch(ctx context.Context, workspace, base string, scope []string) 
 	if err := Validate(candidate, base, scope); err != nil {
 		return nil, omitted, err
 	}
-	tree, err := candidateTree(ctx, workspace, candidate)
+	patch, err := candidatePatch(ctx, workspace, candidate)
 	if err != nil {
 		return nil, omitted, err
 	}
-	diff, err := git(ctx, workspace, "", nil, "diff-tree", "-r", "--binary", "--full-index", "--no-color",
-		"--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
-	if err != nil {
-		return nil, omitted, err
-	}
-	patch := append([]byte("Base-Commit: "+base+"\n\n"), diff...)
 	if len(patch) > fixer.MaxHostedCandidateBytes {
 		return nil, omitted, fmt.Errorf("the recovery patch exceeds the hosted artifact limit")
 	}
 	return patch, omitted, nil
+}
+
+// ReviewPatch compares the working copy with base, including untracked files and changes outside the approved scope.
+func ReviewPatch(ctx context.Context, workspace, base string) ([]byte, error) {
+	candidate, err := Pack(ctx, workspace, base)
+	if errors.Is(err, errNoChanges) {
+		return []byte("Base-Commit: " + base + "\n\nThe candidate has no changes.\n"), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return candidatePatch(ctx, workspace, candidate)
+}
+
+func candidatePatch(ctx context.Context, workspace string, candidate Candidate) ([]byte, error) {
+	tree, err := candidateTree(ctx, workspace, candidate)
+	if err != nil {
+		return nil, err
+	}
+	base := candidate.BaseSHA
+	diff, err := git(ctx, workspace, "", nil, "diff-tree", "-r", "--binary", "--full-index", "--no-color",
+		"--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", base, tree)
+	if err != nil {
+		return nil, err
+	}
+	return append([]byte("Base-Commit: "+base+"\n\n"), diff...), nil
 }
 
 func Read(path, digest string) (Candidate, error) {

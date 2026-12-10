@@ -8,7 +8,7 @@
  * specs across four files; this turns it into one named failure that says which service and when.
  *
  * `process-snapshot` records the readings after api, runtime, and ui, before `env` restarts a
- * service. This teardown project checks that saved state after the dependent projects finish.
+ * service. This project checks the saved state independently of the restart tests.
  *
  * Nothing here names `docker` or `jcmd`. The reading comes through `Env.processEnvelope`, because
  * "did the services survive the run" is exactly the question that has to be answerable against a

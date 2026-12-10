@@ -1,9 +1,7 @@
 package agentci
 
 import (
-	"encoding/json"
 	"net/http"
-	"strings"
 	"sync"
 	"testing"
 
@@ -17,11 +15,8 @@ type observerFixture struct {
 	repository   fixer.Repository
 	pr           agentpr.PullRequest
 	stateComment fixer.Comment
-	prComments   []fixer.Comment
 	opts         Options
 	checkStatus  string
-	posted       int
-	patched      int
 	checkReads   int
 	prReads      int
 	changeOnRead bool
@@ -50,7 +45,7 @@ func observerTestFixture(t *testing.T) *observerFixture {
 		t.Fatal(err)
 	}
 	f := &observerFixture{repository: repo, pr: pr, stateComment: fixer.Comment{ID: 1000, User: bot, Body: body}, checkStatus: "pending",
-		opts: Options{EventName: "workflow_dispatch", Repository: repo.FullName, Ref: "refs/heads/main", PullRequest: pr.Number, Apply: true,
+		opts: Options{EventName: "workflow_dispatch", Repository: repo.FullName, Ref: "refs/heads/main", PullRequest: pr.Number,
 			Event: Event{Repository: repo}, RequiredChecks: "build\nexpected"}}
 	f.client = testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -99,26 +94,6 @@ func observerTestFixture(t *testing.T) *observerFixture {
 				statuses = append(statuses, map[string]string{"context": "expected", "state": f.checkStatus})
 			}
 			fixture(w, statuses)
-		case "GET /repos/org/repo/issues/44/comments":
-			comments := f.prComments
-			if comments == nil {
-				comments = []fixer.Comment{}
-			}
-			fixture(w, comments)
-		case "POST /repos/org/repo/issues/44/comments", "PATCH /repos/org/repo/issues/comments/177":
-			var comment fixer.Comment
-			if err := json.NewDecoder(r.Body).Decode(&comment); err != nil {
-				t.Errorf("invalid comment body: %v", err)
-			}
-			comment.ID, comment.User = 177, bot
-			if r.Method == "POST" {
-				f.posted++
-				f.prComments = append(f.prComments, comment)
-			} else {
-				f.patched++
-				f.prComments[len(f.prComments)-1] = comment
-			}
-			fixture(w, comment)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL)
 			http.NotFound(w, r)
@@ -127,38 +102,16 @@ func observerTestFixture(t *testing.T) *observerFixture {
 	return f
 }
 
-func TestObservationUpdatesOneVerifiedCommentAfterMissingCheckAppears(t *testing.T) {
-	f := observerTestFixture(t)
-	f.checkStatus = ""
-	// A copied marker on a human comment carries no publication authority.
-	f.prComments = []fixer.Comment{{ID: 9, User: fixer.GitHubUser{ID: 12, Type: "User"}, Body: "<!-- qip-agent-ci:v1 100 44 -->"}}
-	first, err := Observe(t.Context(), f.client, f.opts)
-	if err != nil || len(first) != 1 || first[0].Disposition != "published" || first[0].CI.Status != "missing" || first[0].CI.HeadSHA != testHead || first[0].PublicationSHA != testPriorHead {
-		t.Fatalf("first observation = %+v, %v", first, err)
-	}
-	f.mu.Lock()
-	comment := f.prComments[1]
-	f.checkStatus = "success"
-	f.mu.Unlock()
-	for _, want := range []string{testHead, "| expected | missing | Head | Yes |", "Check whether their workflows ran", "<sub>Observed by QIP agent CI in GitHub Actions.</sub>"} {
-		if !strings.Contains(comment.Body, want) {
-			t.Errorf("observation comment missing %q", want)
-		}
-	}
-	opts := f.opts
-	opts.EventName = "schedule"
-	second, err := Observe(t.Context(), f.client, opts)
-	if err != nil || len(second) != 1 || second[0].Disposition != "published" || second[0].CI.Status != "passed" || second[0].CommentID != first[0].CommentID {
-		t.Fatalf("second observation = %+v, %v", second, err)
-	}
-	third, err := Observe(t.Context(), f.client, opts)
-	if err != nil || len(third) != 1 || third[0].Disposition != "unchanged" {
-		t.Fatalf("duplicate observation = %+v, %v", third, err)
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.posted != 1 || f.patched != 1 || len(f.prComments) != 2 || f.prComments[0].ID != 9 {
-		t.Fatal("CI wrote duplicate comments or modified a human comment")
+func TestObservationReturnsCIWithoutWritingComments(t *testing.T) {
+	for _, tc := range []struct{ check, want string }{{"", "missing"}, {"pending", "pending"}, {"failure", "failed"}, {"success", "passed"}} {
+		t.Run(tc.want, func(t *testing.T) {
+			f := observerTestFixture(t)
+			f.checkStatus = tc.check
+			reports, err := Observe(t.Context(), f.client, f.opts)
+			if err != nil || len(reports) != 1 || reports[0].Disposition != "observed" || reports[0].CI.Status != tc.want || reports[0].PullRequest != f.pr.Number {
+				t.Fatalf("observed %+v, error %v", reports, err)
+			}
+		})
 	}
 }
 
@@ -179,7 +132,7 @@ func TestObservationRequiresCanonicalPublicationAndUnchangedPR(t *testing.T) {
 				f.opts.EventName, f.opts.Event.Action = "workflow_run", "completed"
 				run := fixer.WorkflowRun{Event: "pull_request", Status: "completed", ID: 144, HeadRepository: f.repository, HeadBranch: "refs/pull/44/merge", HeadSHA: testPriorHead}
 				if name == "test merge completion" {
-					run.HeadSHA, want = testMerge, "published"
+					run.HeadSHA, want = testMerge, "observed"
 				}
 				f.opts.Event.WorkflowRun.WorkflowRun = run
 			}
@@ -195,20 +148,9 @@ func TestObservationRequiresCanonicalPublicationAndUnchangedPR(t *testing.T) {
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			if want == "" && f.checkReads != 0 || want != "published" && (f.posted != 0 || f.patched != 0) {
+			if want == "" && f.checkReads != 0 {
 				t.Fatal("observer queried or modified a pull request without current authorization")
 			}
 		})
-	}
-}
-
-func TestCommentEscapesUntrustedCheckNames(t *testing.T) {
-	snapshot := Snapshot{HeadSHA: testHead, Status: "failed", Checks: []Check{{Name: "[label](https://example.com)\n@everyone | <!-- fake -->",
-		SHA: testHead, Status: "failed", URL: "https://github.com/outside/repo/actions/runs/123"}}}
-	body := commentBody(snapshot, "org/repo", "<!-- qip-agent-ci:v1 100 44 -->")
-	for _, unexpected := range []string{"<-- fake", "<!-- fake", "[label]", "@everyone", "https://github.com/outside"} {
-		if strings.Contains(body, unexpected) {
-			t.Fatal("untrusted check data rendered literal markdown", body)
-		}
 	}
 }

@@ -104,8 +104,86 @@ func validSource(e Event) bool {
 	}
 	return contains(callbackEvents, e.Type) && e.Source.Kind == "workflow"
 }
+func (s *State) executionRun(execution Execution) *RunIdentity {
+	if execution.Run != nil {
+		return execution.Run
+	}
+	for _, effect := range s.Effects {
+		if effect.ExecutionID == execution.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil {
+			return &RunIdentity{RunID: effect.Result.RunID, RunAttempt: effect.Result.RunAttempt}
+		}
+	}
+	return nil
+}
+
+const (
+	actorNotAllowed  = "Actor is not allowed."
+	existingTask     = "Use resume or retry for an existing task."
+	activeWorkerRun  = "Wait for active executions to finish."
+	staleShortAnswer = "The task state changed before this answer could be matched to a question."
+)
+
+func (e Event) dispatchCommand() *dispatchCommand {
+	if e.Source.Kind == "comment" && (e.Type == "fix" || e.Type == "retry") {
+		return &dispatchCommand{Type: e.Type, Actor: e.Actor, CommentID: e.Source.ID}
+	}
+	return nil
+}
+
+func (c dispatchCommand) event() Event {
+	return Event{Type: c.Type, Actor: c.Actor, Source: Source{Kind: "comment", ID: c.CommentID, Action: "created"}}
+}
+
+func continuationBlock(s *State, retry bool) string {
+	if len(active(s)) > 0 {
+		return activeWorkerRun
+	}
+	for _, i := range openQuestions(s) {
+		d := s.Decisions[i]
+		if d.Kind != "authorization" && !(retry && d.workerBlocked()) {
+			return "Answer the open questions first."
+		}
+	}
+	if !contains([]string{"stopped", "waiting-human"}, s.Phase) {
+		return "Task is not waiting for continuation."
+	}
+	return ""
+}
+
+func preserveCommandTimes(previous, next *State, updatedAt string) {
+	if previous == nil {
+		return
+	}
+	if !validStateTime(updatedAt) {
+		updatedAt = ""
+	}
+	// GitHub supplies the write time on readback. Preserve it when a later write replaces the comment's timestamp.
+	for i, old := range previous.Decisions {
+		d := &next.Decisions[i]
+		if old.Status == "open" && d.Status == "open" && d.OpenedAt == "" {
+			d.OpenedAt = updatedAt
+		}
+	}
+	if previous.Generation != next.Generation || previous.Phase != next.Phase || continuationBlock(previous, true) != "" || continuationBlock(next, true) != "" {
+		next.RetryAvailableAt = ""
+	} else if next.RetryAvailableAt == "" {
+		next.RetryAvailableAt = updatedAt
+	}
+}
+
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
-	reject := func(reason string) (Result, error) { return Result{previous, "ignored", reason}, nil }
+	key := EventKey(event)
+	recordRejection := false
+	reject := func(reason string) (Result, error) {
+		s := previous
+		if recordRejection {
+			s = cloneState(previous)
+			s.Receipts = append(s.Receipts, key)
+			s.Revision++
+			preserveCommandTimes(previous, s, context.stateUpdatedAt)
+		}
+		return Result{s, "ignored", reason}, nil
+	}
 	if previous != nil {
 		if err := ValidateState(previous); err != nil {
 			return Result{}, err
@@ -126,6 +204,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 				e.Result = event.EffectResult
 				s = cloneState(s)
 				s.Revision++
+				preserveCommandTimes(previous, s, context.stateUpdatedAt)
 				if err := ValidateState(s); err != nil {
 					return Result{}, err
 				}
@@ -134,7 +213,6 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		}
 		return reject("Effect is no longer pending.")
 	}
-	key := EventKey(event)
 	if key == "" || !validSource(event) {
 		return reject("Unsupported event source or edited command.")
 	}
@@ -142,10 +220,13 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		return reject("Event already handled.")
 	}
 	if contains(humanEvents, event.Type) && !Allowed(context.AllowedActors, event.Actor) {
-		return reject("Actor is not allowed.")
+		return reject(actorNotAllowed)
 	}
 	if contains(callbackEvents, event.Type) && !context.TrustedWorkflow {
 		return reject("Workflow provenance is not trusted.")
+	}
+	if event.Type == "status" {
+		return Result{previous, "status", "State read without changes."}, nil
 	}
 	if previous == nil && event.Type != "fix" && event.Type != "label-added" {
 		return reject("Task has not started.")
@@ -153,12 +234,10 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	if previous != nil && (previous.Phase == "recovery-required" || previous.Phase == "completed") {
 		return reject("Task cannot continue in this phase.")
 	}
-	if event.Type == "status" {
-		return Result{previous, "status", "State read without changes."}, nil
-	}
 	if previous != nil && previous.HostedPublication != nil && contains([]string{"fix", "label-added", "resume", "retry", "answer", "requirements"}, event.Type) {
-		return reject("The hosted draft pull request is published. Continue in the pull request.")
+		return reject("The hosted pull request is published. Continue in the pull request.")
 	}
+	recordRejection = event.Type == "retry"
 	if context.IssueUnavailable && contains([]string{"fix", "label-added", "resume", "retry", "answer"}, event.Type) {
 		return reject("The issue must be open and have the ready-for-agent label.")
 	}
@@ -179,6 +258,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	accept := func(reason string) (Result, error) {
 		s.Receipts = append(s.Receipts, key)
 		s.Revision++
+		preserveCommandTimes(previous, s, context.stateUpdatedAt)
 		if err := ValidateState(s); err != nil {
 			return Result{}, err
 		}
@@ -186,10 +266,11 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	if previous == nil {
 		dispatch(s)
+		s.Executions[0].Command = event.dispatchCommand()
 		return accept("Task accepted.")
 	}
 	if event.Type == "fix" || event.Type == "label-added" {
-		return reject("Use resume or retry for an existing task.")
+		return reject(existingTask)
 	}
 	switch event.Type {
 	case "stop", "label-removed":
@@ -214,6 +295,10 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if s.Contract.matchesRequirements(event.Requirements) {
 			return reject("Requirements already match the contract.")
 		}
+		if !issueCommentsFit(context.Task.issueComments) {
+			return Result{}, errIssueCommentsTooLarge()
+		}
+		s.Contract.IssueComments = context.Task.issueComments
 		s.Contract.Version++
 		s.Contract.Requirements = ""
 		s.Contract.RequirementsSHA256 = requirementsSHA256(event.Requirements)
@@ -242,6 +327,15 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 				idx = i
 			}
 		}
+		if event.shortAnswer && event.commentCreatedAt != nil {
+			openedAt := context.stateUpdatedAt
+			if event.numberedAnswer && idx >= 0 && s.Decisions[idx].OpenedAt != "" {
+				openedAt = s.Decisions[idx].OpenedAt
+			}
+			if !commentAfterState(*event.commentCreatedAt, openedAt) {
+				return reject(staleShortAnswer)
+			}
+		}
 		if idx < 0 {
 			return reject("Answer does not match the current question.")
 		}
@@ -249,8 +343,11 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if d.Version != event.QuestionVersion || d.ContractVersion != s.Contract.Version || d.ContractVersion != event.ContractVersion || !nonempty(event.Answer) {
 			return reject("Answer does not match the current question.")
 		}
-		if d.Kind == "no-change" && !contains([]string{"confirm", "continue"}, event.Answer) {
-			return reject("Answer confirm or continue.")
+		if d.Kind == "no-change" {
+			event.Answer = strings.TrimSpace(event.Answer)
+			if !contains([]string{"confirm", "continue"}, event.Answer) {
+				return reject("Answer confirm or continue.")
+			}
 		}
 		d.Status = "answered"
 		d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: event.Answer, Source: key}
@@ -266,33 +363,44 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		continueWork(s)
 		return accept("Answer recorded.")
 	case "resume", "retry":
-		if len(active(s)) > 0 {
-			return reject("Wait for active executions to finish.")
+		retry := event.Type == "retry"
+		if reason := continuationBlock(s, retry); reason != "" {
+			return reject(reason)
+		}
+		if retry && event.commentCreatedAt != nil {
+			availableAt := s.RetryAvailableAt
+			if availableAt == "" {
+				availableAt = context.stateUpdatedAt
+			}
+			if !commentAfterState(*event.commentCreatedAt, availableAt) {
+				return reject("Post a new /agent retry after the task is ready to continue.")
+			}
 		}
 		for _, i := range openQuestions(s) {
 			d := &s.Decisions[i]
-			if d.Kind != "authorization" {
-				return reject("Answer the open questions first.")
+			if retry && d.workerBlocked() {
+				d.Status = "superseded"
+			} else {
+				d.Status = "answered"
+				d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
 			}
-			d.Status = "answered"
-			d.Answer = &Answer{Actor: strings.ToLower(event.Actor), Text: "resume", Source: key}
 			for j := range s.StopEpisodes {
 				if s.StopEpisodes[j].DecisionID == d.ID {
 					s.StopEpisodes[j].Status = "resolved"
 				}
 			}
 		}
-		if !contains([]string{"stopped", "waiting-human"}, s.Phase) {
-			return reject("Task is not waiting for continuation.")
-		}
 		s.Initiator = strings.ToLower(event.Actor)
 		s.Desired = "running"
-		if event.Type == "retry" {
+		if retry {
 			s.NoChangeConfirmed = false
 			s.Attempt.Number++
 			s.Attempt.ID = fmt.Sprintf("%s/attempt/%d", s.TaskID, s.Attempt.Number)
 		}
 		continueWork(s)
+		if len(s.Executions) > len(previous.Executions) {
+			s.Executions[len(s.Executions)-1].Command = event.dispatchCommand()
+		}
 		return accept("Continuation accepted.")
 	}
 	idx := -1
@@ -306,13 +414,9 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	e := &s.Executions[idx]
 	if event.Type == "run-finished" {
-		unadmitted := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				unadmitted = e.Run == nil
-			}
-		}
-		if !sameRun(*e, event.Source) && !unadmitted {
+		run := s.executionRun(*e)
+		unadmitted := e.Run == nil
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run identity does not match.")
 		}
 		if !contains([]string{"completed", "cancelled"}, event.Result) {
@@ -392,13 +496,8 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if e.Status != "planned" || e.Run != nil {
 			return reject("Execution was already admitted.")
 		}
-		matched := false
-		for _, effect := range s.Effects {
-			if effect.ExecutionID == e.ID && effect.Kind == "dispatch" && effect.Status == "confirmed" && effect.Result != nil && effect.Result.RunID == event.Source.RunID && effect.Result.RunAttempt == event.Source.RunAttempt {
-				matched = true
-			}
-		}
-		if !matched {
+		run := s.executionRun(*e)
+		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
 			return reject("Run does not match the observed dispatch.")
 		}
 		e.Run = &RunIdentity{RunID: event.Source.RunID, RunAttempt: event.Source.RunAttempt}
@@ -443,7 +542,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if !contains(StopReasons, reason) {
 			return reject("Unknown stop reason.")
 		}
-		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !contains([]string{"decision-required", "verification-blocked"}, reason)) {
+		if event.HostedIssueResult != nil && (!validHostedIssueResult(event.HostedIssueResult) || event.Type != "decision-request" || e.Mode != "hosted" || event.HostedIssueResult.Run != *e.Run || !supportsHostedIssueResult(reason)) {
 			return reject("The signed report does not match this worker decision.")
 		}
 		d := question(s, event.QuestionID, reason, event.Question, event.ResumeCondition, kind)

@@ -14,7 +14,9 @@ import { test, expect } from "../../support/page-guard.js";
 import { FilterDialog } from "../../pages/FilterDialog.js";
 import { TableView } from "../../pages/TableView.js";
 import { DEPLOY_TIMEOUT, ENGINE_CASE_TIMEOUT, waitForDeployed } from "../../support/corpus.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { tokenizedChain } from "../../support/deployable.js";
+import { addTag } from "../../support/pick-option.js";
 import { callToken } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
 
@@ -41,9 +43,9 @@ test.describe("access control", () => {
 
       await page.getByTestId("access-control-add-roles").click();
       const dialog = page.getByRole("dialog", { name: "Add Roles" });
+      await waitForDialogReady(dialog);
       const roles = dialog.getByRole("combobox");
-      await roles.fill(role);
-      await roles.press("Enter");
+      await addTag(page, roles, role);
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog).toBeHidden();
       await expect(row.getByText(role, { exact: true })).toBeVisible();
@@ -55,6 +57,7 @@ test.describe("access control", () => {
       await expect(redeploy).toBeEnabled();
       await redeploy.click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Redeploy Chains" });
+      await waitForDialogReady(confirm);
       await confirm.getByRole("button", { name: "OK" }).click();
       await expect(confirm).toBeHidden();
 

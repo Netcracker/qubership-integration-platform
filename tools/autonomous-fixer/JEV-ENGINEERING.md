@@ -2,7 +2,7 @@
 
 ## Pre-ready issue advice
 
-Set the repository variable `AGENT_PRE_READY_ON_OPEN` to `true` to run **QIP issue triage** when an issue opens. Any issue author can trigger an automatic run. The workflow reads the issue from GitHub and uses code from the default branch.
+Set the repository variable `AGENT_PRE_READY_ON_OPEN` to `true` to run **QIP issue triage** when an issue opens. Automatic triage waits until the issue is five minutes old, then skips issues with an open pull request that closes them. A plain mention in a PR does not count. The workflow checks again before posting the recommendation. Manual runs bypass the delay and the closing PR check. The workflow reads the issue from GitHub and uses code from the default branch.
 
 Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable manual triage. The workflow checks both the original operator and the user requesting a rerun against that list.
 
@@ -19,8 +19,10 @@ Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable 
      --packet "$snapshot_dir/packet.json" --output "$snapshot_dir/request"
    GITHUB_REPOSITORY="$repo" ISSUE_NUMBER="$issue" \
      python3 tools/autonomous-fixer/scripts/pre_ready.py snapshot "$snapshot_dir"
-   jq -r '.state.issue_at_intake' "$snapshot_dir/snapshot.json"
+   jq -r '.state | .issue_at_intake, .known_access_and_scope, (.repository_facts // empty)' "$snapshot_dir/snapshot.json"
    ```
+
+   The snapshot lists VS Code command titles for issues about extension commands. It also lists catalog setting names and element schema keys found in the checkout. Jev receives a bounded excerpt of these repository facts separately from any known access and scope. Command titles can differ from menu labels.
 
 2. Assess the printed excerpt before looking at a Jev recommendation for the issue. Keep the local capture private. Check that the excerpt can be stored as a repository artifact before dispatching.
 3. Select **QIP issue triage** in GitHub Actions on the default branch. Enter the issue number, the printed SHA-256 hash, and your assessment. If the snapshot differs from the one the workflow prepares, capture and assess the issue again.
@@ -71,7 +73,7 @@ observations and does not audit the recheck again. Model errors and uncertainty 
 verification result in force. Set `coverage_audit` to `shadow` to record predictions without a recheck. Omit
 the option to skip the audit.
 
-Reports record the Jev request and cost under `evidence/engineering-triage-*.json`. A recheck has its own verifier invocation and native usage. The audit cannot add required cases or decide that a case passes. Pre-ready and coverage advice use the `engineering-advice-v1` policy. Documentation triage keeps its own policy.
+Reports record the Jev request and cost under `evidence/engineering-triage-*.json`. A recheck has its own verifier invocation and native usage. The audit cannot add required cases or decide that a case passes. Pre-ready advice uses `engineering-advice-v2`. Coverage advice uses `engineering-advice-v1`. Documentation triage keeps its own policy.
 
 ## Legacy engineering routing
 

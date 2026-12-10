@@ -95,20 +95,21 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	}
 	if name == "issue_comment" {
 		c := payload.Comment
-		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 || strings.ContainsAny(c.Body, "\r\n") {
+		body := strings.TrimRight(c.Body, " \t\r\n")
+		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 {
 			return nil
 		}
 		event := &Event{Actor: c.User.Login, Source: Source{Kind: "comment", ID: c.ID, Action: "created"}}
-		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(c.Body)
+		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(body)
 		if command != nil {
 			event.Type = command[1]
-			if event.Type == "fix" && state == nil && !issue.ReadyForAgent() {
-				return nil
-			}
 			return event
 		}
-		answer := regexp.MustCompile(`^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*) ([^\r\n]+)$`).FindStringSubmatch(c.Body)
-		if answer == nil || strings.TrimSpace(answer[4]) == "" {
+		answer := regexp.MustCompile(`(?s)^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*)(?:[ \t]*\r?\n| )(.+)$`).FindStringSubmatch(body)
+		if answer == nil || (state != nil && !versionedQuestionID(state, answer[1])) {
+			return bindShortAnswer(event, body, state)
+		}
+		if strings.TrimSpace(answer[4]) == "" {
 			return nil
 		}
 		version, e := strconv.Atoi(answer[2])
@@ -150,6 +151,9 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	updated, e := time.Parse(time.RFC3339Nano, issue.UpdatedAt)
 	if e != nil || updated.UnixMilli() <= 0 {
 		return nil
+	}
+	if state != nil && state.Mode == "hosted" {
+		event.admissionTime = updated
 	}
 	event.Type = "requirements"
 	event.Requirements = issue.Requirements()

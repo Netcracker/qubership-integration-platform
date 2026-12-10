@@ -1,0 +1,5 @@
+The revised micro test now uses the suite’s route-readiness helper and distinct variable names. I’m waiting for the healthy micro control and the two E2E delta reviews before making further changes. No final outcome is assigned yet.
+
+The candidate micro-engine control still returned `503` after the image rebuild, so the allocated environment has not demonstrated a healthy micro route. The review round also found an E2E variable-name race; I’ve separated the names and corrected the micro readiness check.
+
+The base/candidate comparison for the reviewer-selected escaped-overload inputs and the final review checks remain outstanding. This is an interim status, not the final run report; no outcome is assigned yet.

@@ -115,6 +115,37 @@ public class SecuredVariablesServiceTest {
         verify(defaultSecretPolicyService, never()).filterSecretsForList(any());
     }
 
+    @Test
+    void readsOnlyTheDefaultSecretWhenItIsEnabled() {
+        doReturn(true).when(defaultSecretPolicyService).isDefaultSecretEnabled();
+        doReturn(Map.of("foo", "bar")).when(secretService).getSecuredSecretData(DEFAULT_SECRET_NAME);
+
+        assertThat(securedVariableService.getDefaultVariablesForResolution(), equalTo(Map.of("foo", "bar")));
+        verify(secretService, never()).getAllSecretsData();
+    }
+
+    @Test
+    void skipsReadingSecretsWhenTheDefaultIsDisabled() {
+        doReturn(false).when(defaultSecretPolicyService).isDefaultSecretEnabled();
+
+        assertThat(securedVariableService.getDefaultVariablesForResolution(), equalTo(Map.of()));
+        verifyNoInteractions(secretService);
+    }
+
+    @Test
+    void namedSecretLookupExcludesTheDefaultSecret() {
+        assertThat(securedVariableService.getNamedVariablesForResolution(DEFAULT_SECRET_NAME), equalTo(Map.of()));
+        verify(secretService, never()).getSecuredSecretData(anyString());
+    }
+
+    @Test
+    void readsOnlyTheNamedSecret() {
+        doReturn(Map.of("quux", "gee")).when(secretService).getSecuredSecretData("fiz");
+
+        assertThat(securedVariableService.getNamedVariablesForResolution("fiz"), equalTo(Map.of("quux", "gee")));
+        verify(secretService, never()).getAllSecretsData();
+    }
+
     @DisplayName("deleteVariables should return early when variable name set is empty")
     @Test
     void deleteVariablesShouldReturnEarlyWhenVariableNamesEmpty() {

@@ -20,6 +20,7 @@ STAGE = (
     "profile.json",
     "process.json",
     "response-raw.txt",
+    "submitted-result.json",
     "observed-agent.json",
     "provider-requests.json",
 )
@@ -183,6 +184,7 @@ class Evidence:
         self.bytes = 0
         self.entries = 0
         self.status = None
+        self.steps = {"final_author_step": None, "visual_author_step": None}
 
     def omit(self, path, reason):
         record = self.omissions.setdefault(reason, {"count": 0, "examples": []})
@@ -287,6 +289,10 @@ class Evidence:
                 self.status = parsed["status"][:100]
         self.record(path, data)
 
+    def submitted_result(self, step, path):
+        captured = self.read(step, (*path, "submitted-result.json"), 256)
+        return json_object(captured[0]) if captured else {}
+
     def runtime_failure(self, root, path):
         captured = self.read(root, (*path, "process.json"), 4096)
         if captured is None:
@@ -343,13 +349,9 @@ class Evidence:
             report[stream] = details
         if not reason_identified:
             report["reason"] = "unknown"
-        captured = self.read(root, (*path, "response-raw.txt"), 1024, tail=True)
-        if captured is not None:
-            outcome = captured[0].strip().rpartition(b"\n")[2].strip().lower()
-            for value in ("fixed", "needs-human", "blocked"):
-                if outcome == f"outcome: {value}".encode():
-                    report["author_reported_outcome"] = value
-                    break
+        outcome = self.submitted_result(root, path).get("outcome")
+        if outcome in ("fixed", "needs-human", "blocked"):
+            report["author_reported_outcome"] = outcome
         self.record(
             (*path, "runtime-failure.json"),
             (json.dumps(report, indent=2) + "\n").encode(),
@@ -391,6 +393,20 @@ class Evidence:
                 else:
                     self.file(root, child)
 
+    def collect_visual_evidence(self, step, name):
+        target = ("result", "evidence", name)
+        with self.source_dir(step, ("result", name, "evidence")) as alternate:
+            if alternate is None:
+                return
+            with directory(self.destination, target, create=True) as staged:
+                for phase in ("before", "after"):
+                    for suffix in ("light.png", "dark.png", "measurements.json"):
+                        filename = f"{phase}-{suffix}"
+                        try:
+                            os.stat(filename, dir_fd=staged, follow_symlinks=False)
+                        except FileNotFoundError:
+                            self.file(alternate, (*target, filename))
+
     def collect(self, source):
         with self.source_dir(source, ("preparation",)) as prep:
             if prep is not None:
@@ -401,6 +417,8 @@ class Evidence:
                 return
             for name in RESULT:
                 self.file(result, ("result", name))
+            author_steps = []
+            visual_sources = {}
             with os.scandir(result) as contents:
                 for index, entry in enumerate(contents):
                     if index >= MAX_ENTRIES:
@@ -413,9 +431,32 @@ class Evidence:
                                 self.runtime_failure(step, path)
                                 for name in STAGE:
                                     self.file(step, (*path, name))
+                                author_steps.append(path)
+                                receipt = self.submitted_result(step, path)
+                                if receipt.get("outcome") == "fixed":
+                                    visual_sources[entry.name] = receipt.get(
+                                        "evidence_step"
+                                    )
+                else:
+                    if author_steps:
+                        final = max(author_steps)[-1]
+                        visual = visual_sources.get(final)
+                        if ("result", visual) not in author_steps:
+                            visual = final
+                        self.steps = {
+                            "final_author_step": final,
+                            "visual_author_step": visual,
+                        }
             with self.source_dir(result, ("result", "evidence")) as evidence:
                 if evidence is not None:
                     self.walk(evidence, ("result", "evidence"), 1)
+            for path in author_steps:
+                with self.source_dir(result, path) as step:
+                    if step is not None:
+                        try:
+                            self.collect_visual_evidence(step, path[-1])
+                        except NotADirectoryError:
+                            self.omit(("result", "evidence", path[-1]), "path_conflict")
 
 
 def stage(source, destination):
@@ -445,6 +486,7 @@ def stage(source, destination):
                         json.dumps(
                             {
                                 "reported_status": evidence.status,
+                                **evidence.steps,
                                 "files": sorted(
                                     evidence.files, key=lambda file: file["path"]
                                 ),

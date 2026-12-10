@@ -20,23 +20,38 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: qip-pre-ready-${{ github.event.issue.number || inputs.issue }}
-  cancel-in-progress: false
-  queue: max
-
 jobs:
-  triage:
+  wait-for-pr:
     if: >-
+      github.event_name == 'issues' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'issues' && github.event.sender.type == 'User' &&
-         github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN && vars.AGENT_PRE_READY_ON_OPEN == 'true'))
+      github.event.sender.type == 'User' && github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN &&
+      vars.AGENT_PRE_READY_ON_OPEN == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - name: Allow time for a closing pull request
+        env:
+          OPENED_AT: ${{ github.event.issue.created_at }}
+        run: |
+          remaining=$(( $(date -d "$OPENED_AT" +%s) + 300 - $(date +%s) ))
+          if (( remaining > 0 )); then sleep "$remaining"; fi
+
+  triage:
+    needs: wait-for-pr
+    if: >-
+      ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (needs.wait-for-pr.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    concurrency:
+      group: qip-pre-ready-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     env:
       ISSUE_NUMBER: ${{ github.event_name == 'issues' && github.event.issue.number || inputs.issue }}
       ASSESSMENT_SNAPSHOT: ${{ inputs.assessment_snapshot }}
@@ -67,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -m 700 "$RUNNER_TEMP/triage"
-          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > "$RUNNER_TEMP/triage/issue.json"
+          bash tools/autonomous-fixer/scripts/read_triage_issue.sh > "$RUNNER_TEMP/triage/issue.json"
           python3 tools/autonomous-fixer/scripts/pre_ready.py prepare "$RUNNER_TEMP/triage"
       - name: Build the classifier
         if: steps.snapshot.outputs.eligible == 'true'
@@ -96,7 +111,7 @@ jobs:
           (github.event_name == 'issues' || steps.assessment.outputs.matches == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE_NUMBER" > "$RUNNER_TEMP/triage/rechecked.json" && mv "$RUNNER_TEMP/triage/rechecked.json" "$RUNNER_TEMP/triage/current.json"
+        run: bash tools/autonomous-fixer/scripts/read_triage_issue.sh > "$RUNNER_TEMP/triage/rechecked.json" && mv "$RUNNER_TEMP/triage/rechecked.json" "$RUNNER_TEMP/triage/current.json"
       - name: Write the recommendation to the run summary
         id: summary
         if: always() && steps.snapshot.outcome == 'success'

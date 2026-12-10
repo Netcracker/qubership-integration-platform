@@ -21,17 +21,17 @@
                 {{#if-property 'chainFailureHandlerContainer' presented=''}}
                     {{#if-property 'handleChainFailureAction' equals='script'}}
                         {{#with-property 'chainFailureHandlerContainer'}}
-                            {{> script}}
+                            {{> script embedded=true}}
                         {{/with-property}}
                     {{/if-property}}
                     {{#if-property 'handleChainFailureAction' equals='mapper-2'}}
                         {{#with-property 'chainFailureHandlerContainer'}}
-                            {{> mapper-2}}
+                            {{> mapper-2 embedded=true}}
                         {{/with-property}}
                     {{/if-property}}
                     {{#if-property 'handleChainFailureAction' equals='chain-call'}}
                         {{#with-property 'chainFailureHandlerContainer'}}
-                            {{> chain-call-2}}
+                            {{> chain-call-2 embedded=true}}
                         {{/with-property}}
                     {{/if-property}}
                 {{/if-property}}
@@ -149,12 +149,12 @@
                         {{#if-property 'handlerContainer' presented=''}}
                             {{#if-property 'handleValidationAction' equals='script'}}
                                 {{#with-property 'handlerContainer'}}
-                                    {{> script}}
+                                    {{> script embedded=true}}
                                 {{/with-property}}
                             {{/if-property}}
                             {{#if-property 'handleValidationAction' equals='mapper-2'}}
                                 {{#with-property 'handlerContainer'}}
-                                    {{> mapper-2}}
+                                    {{> mapper-2 embedded=true}}
                                 {{/with-property}}
                             {{/if-property}}
                         {{/if-property}}

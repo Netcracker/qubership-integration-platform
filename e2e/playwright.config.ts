@@ -133,7 +133,6 @@ const suite: SuiteProject[] = [
     testMatch: /.*\.setup\.ts$/,
     workers: 1,
     dependencies: ["api", "runtime", "ui"],
-    teardown: "process-envelope",
   },
   {
     name: "process-envelope",
@@ -141,6 +140,7 @@ const suite: SuiteProject[] = [
     testDir: "./specs/env",
     testMatch: /process-envelope\.spec\.ts$/,
     workers: 1,
+    dependencies: ["process-snapshot"],
   },
   {
     // Specs here restart a service to change how it runs. A restart costs about 30 s against
@@ -175,7 +175,7 @@ const suite: SuiteProject[] = [
     // overlap with this project stays reasoned, never measured: only Playwright's scheduling, which
     // starts a project once every project of a lower dependency depth has finished, keeps them apart.
     //
-    // Capture process state before restarts; its assertions run afterward without gating this project.
+    // Capture process state before restarts. The checks read the saved file independently.
     dependencies: ["process-snapshot"],
   },
   {
@@ -343,7 +343,10 @@ export default defineConfig<PlaywrightTestOptions, PlaywrightWorkerOptions & Sui
   globalTeardown: "./support/fixtures.ts",
   // The JSON report carries this, and `npm run reconcile` reads each registry row against a run on
   // the row's own target.
-  metadata: { target: target() },
+  metadata: {
+    target: target(),
+    channelRequestIdPropagation: process.env.E2E_CHANNEL_REQUEST_ID_PROPAGATION === "1",
+  },
   // A shared stack cannot absorb a retry that re-runs a half-applied scenario. A spec that needs to
   // tolerate timing waits for a condition instead, through expect.poll or expect.toPass.
   retries: 0,

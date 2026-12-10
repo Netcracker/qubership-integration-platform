@@ -10,6 +10,10 @@ helm lint "$CHART"
 
 # Default-off render must succeed with an empty public URL (localhost fallback at runtime).
 helm template qip-dev "$CHART" > "$RENDERED"
+if ! grep -Fq 'QIP_AI_AUTH_REQUIRED: "false"' "$RENDERED"; then
+    echo "FAIL: cip-dev must render QIP_AI_AUTH_REQUIRED=false by default" >&2
+    exit 1
+fi
 
 # Enabling A2A without a public Agent Card URL must fail closed.
 if helm template qip-dev "$CHART" --set global.qip.ai.a2aEnabled=true > /dev/null 2>&1; then
@@ -22,14 +26,30 @@ echo "OK: enable without public URL fails"
 ENABLE_RENDERED="$(mktemp)"
 TAG_OUTPUT="$(mktemp)"
 trap 'rm -f "$RENDERED" "$ENABLE_RENDERED" "$TAG_OUTPUT"' EXIT
-REF_NAME=main GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
-RELEASE_TAG="$(sed -n 's/^list=//p' "$TAG_OUTPUT")"
+assert_image_tags() {
+    local branch="$1" version="$2" expected="$3" actual
+    : > "$TAG_OUTPUT"
+    REF_NAME="$branch" VERSION="$version" GITHUB_OUTPUT="$TAG_OUTPUT" bash "$CHART/../../../scripts/compute-image-tags.sh" > /dev/null
+    actual="$(cat "$TAG_OUTPUT")"
+    if [[ "$actual" != "list=$expected" ]]; then
+        echo "Expected $branch to produce list=$expected, got $actual" >&2
+        exit 1
+    fi
+}
+assert_image_tags main 1.2.3 '1.2.3,latest'
+assert_image_tags release/0.5 0.5.7 '0.5.7,release-0.5'
+
 helm template qip-dev "$CHART" \
     --set global.qip.ai.a2aEnabled=true \
     --set global.qip.ai.a2aPublicBaseUrl=https://ai.example.com \
+    --set global.qip.ai.authRequired=true \
     --set-string global.qip.ai.minioEndpoint=https://storage.example.com \
     --set-string global.qip.ai.minioCredentialsSecret=custom-storage \
     > "$ENABLE_RENDERED"
+if ! grep -Fq 'QIP_AI_AUTH_REQUIRED: "true"' "$ENABLE_RENDERED"; then
+    echo "FAIL: global.qip.ai.authRequired=true must render QIP_AI_AUTH_REQUIRED=true" >&2
+    exit 1
+fi
 if ! grep -Fq 'QIP_AI_A2A_PUBLIC_BASE_URL: "https://ai.example.com"' "$ENABLE_RENDERED"; then
     echo "FAIL: missing configured public Agent Card URL in enable render" >&2
     exit 1
@@ -83,8 +103,8 @@ assert_contains 'key: accessKey' 'MinIO access key Secret entry'
 assert_contains 'key: secretKey' 'MinIO secret key Secret entry'
 assert_contains 'name: qip-dev-postgres-auth' 'existing postgres Secret reference'
 assert_contains 'QIP_AI_A2A_ENABLED' 'A2A feature flag env'
-assert_contains "image: ghcr.io/netcracker/qubership-integration-ai-service:$RELEASE_TAG" 'published AI image tag'
-assert_contains "image: ghcr.io/netcracker/qubership-integration-knowledge-sidecar:$RELEASE_TAG" 'published sidecar image tag'
+assert_contains "image: ghcr.io/netcracker/qubership-integration-ai-service:latest" 'published AI image tag'
+assert_contains "image: ghcr.io/netcracker/qubership-integration-knowledge-sidecar:latest" 'published sidecar image tag'
 python3 - "$RENDERED" << 'PY'
 import pathlib
 import re

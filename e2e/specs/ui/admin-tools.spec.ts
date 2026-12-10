@@ -27,6 +27,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../../support/page-guard.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { TableView } from "../../pages/TableView.js";
 import { ENGINE_CASE_TIMEOUT, readCorpusState, seedChain } from "../../support/corpus.js";
 import { hold, untilListed } from "../../support/held-call.js";
@@ -187,10 +188,10 @@ test.describe("admin tools", () => {
         await page.getByRole("heading", { name: "Live Exchanges" }).hover();
         await row.hover();
         await row.getByTestId("live-exchanges-terminate").click();
+        await waitForDialogReady(dialog);
       };
 
       await terminate();
-      await expect(dialog).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
       // Cancelling sends nothing, so the exchange is still running.

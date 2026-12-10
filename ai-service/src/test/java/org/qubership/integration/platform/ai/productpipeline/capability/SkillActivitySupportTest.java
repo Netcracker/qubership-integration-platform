@@ -1,14 +1,22 @@
 package org.qubership.integration.platform.ai.productpipeline.capability;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.ai.chat.ChatEvent;
+import org.qubership.integration.platform.ai.chat.ToolSession;
 import org.qubership.integration.platform.ai.chat.activity.ToolInvocationSink;
 
 class SkillActivitySupportTest {
@@ -16,6 +24,7 @@ class SkillActivitySupportTest {
   @AfterEach
   void tearDown() {
     ToolInvocationSink.unbind();
+    ToolSession.clear();
   }
 
   @Test
@@ -57,6 +66,80 @@ class SkillActivitySupportTest {
     } finally {
       ToolInvocationSink.unbind("active-b");
       ToolInvocationSink.unbind("active-a");
+    }
+  }
+
+  @Test
+  void bindWorkerBindsTheConversationAndRestoresTheOuterOne() {
+    ToolSession.bind("conv-outer");
+    SkillActivitySupport.bindWorker("cip-design-executor", "conv-design-exec");
+    assertEquals("conv-design-exec", ToolSession.resolveConversationId());
+
+    SkillActivitySupport.unbindWorker();
+
+    assertEquals("conv-outer", ToolSession.resolveConversationId());
+  }
+
+  @Test
+  void nestedWorkerBindsRestoreInStackOrder() {
+    ToolSession.bind("conv-outer");
+    SkillActivitySupport.bindWorker("cip-design-executor", "conv-a");
+    SkillActivitySupport.bindWorker("cip-design-executor", "conv-b");
+
+    SkillActivitySupport.unbindWorker();
+    assertEquals("conv-a", ToolSession.resolveConversationId());
+    SkillActivitySupport.unbindWorker();
+    assertEquals("conv-outer", ToolSession.resolveConversationId());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "skill:parent-a")
+  void shouldPreserveThePreviousTurnParentWhenWorkerActivityEnds(String previousParentSkillId)
+      throws Exception {
+    List<ChatEvent> previousTurn = new ArrayList<>();
+    List<ChatEvent> workerTurn = new ArrayList<>();
+    ToolInvocationSink.bind(previousTurn::add, previousParentSkillId, "conv-a");
+    try (var worker = Executors.newSingleThreadExecutor()) {
+      Optional<String> restoredParent = worker.submit(() -> {
+        ToolSession.bind("conv-a");
+        try {
+          SkillActivitySupport.bindWorker(
+              "cip-design-executor", Optional.of(workerTurn::add), "conv-b");
+          try {
+            ToolInvocationSink.onInvoke("runOnce");
+          } finally {
+            SkillActivitySupport.unbindWorker();
+          }
+          assertEquals("conv-a", ToolSession.resolveConversationId(), "restored worker conversation");
+          Optional<String> parent = ToolInvocationSink.currentParentSkillId();
+          ToolInvocationSink.onInvoke("afterWorker");
+          return parent;
+        } finally {
+          ToolSession.clear();
+        }
+      }).get(5, TimeUnit.SECONDS);
+
+      assertAll(
+          () -> assertEquals(Optional.ofNullable(previousParentSkillId), restoredParent,
+              "restored turn parent"),
+          () -> assertEquals(
+              List.of(ChatEvent.step("tool:afterWorker", "tool", "running", "afterWorker",
+                  previousParentSkillId)),
+              previousTurn,
+              "previous turn activity"),
+          () -> assertEquals(
+              List.of(
+                  ChatEvent.skillStep("cip-design-executor", "running"),
+                  ChatEvent.step("tool:runOnce", "tool", "running", "runOnce",
+                      "skill:cip-design-executor")),
+              workerTurn,
+              "worker turn activity"),
+          () -> assertEquals(Optional.empty(), SkillActivitySupport.captureTurnEmit("conv-b"),
+              "released worker turn"));
+    } finally {
+      ToolInvocationSink.unbind("conv-b");
+      ToolInvocationSink.unbind("conv-a");
     }
   }
 

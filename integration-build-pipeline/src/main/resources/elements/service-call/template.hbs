@@ -144,13 +144,13 @@
             {{#if-property 'before' presented=''}}
                 {{#with-property 'before'}}
                     {{#if-property 'type' equals='script'}}
-                        {{> script}}
+                        {{> script embedded=true}}
                     {{/if-property}}
                     {{#if-property 'type' equals='mapper'}}
-                        {{> mapper}}
+                        {{> mapper embedded=true}}
                     {{/if-property}}
                     {{#if-property 'type' equals='mapper-2'}}
-                        {{> mapper-2}}
+                        {{> mapper-2 embedded=true}}
                     {{/if-property}}
                 {{/with-property}}
             {{/if-property}}
@@ -485,12 +485,12 @@
                             {{#if-property 'handlerContainer' presented=''}}
                                 {{#if-property 'handleValidationAction' equals='script'}}
                                     {{#with-property 'handlerContainer'}}
-                                        {{> script}}
+                                        {{> script embedded=true}}
                                     {{/with-property}}
                                 {{/if-property}}
                                 {{#if-property 'handleValidationAction' equals='mapper-2'}}
                                     {{#with-property 'handlerContainer'}}
-                                        {{> mapper-2}}
+                                        {{> mapper-2 embedded=true}}
                                     {{/with-property}}
                                 {{/if-property}}
                             {{/if-property}}
@@ -516,13 +516,13 @@
                             </simple>
                             <step id="Handle response {{escape (property 'code')}}--{{identifier}}">
                                 {{#if-property 'type' equals='script'}}
-                                    {{> script}}
+                                    {{> script embedded=true}}
                                 {{/if-property}}
                                 {{#if-property 'type' equals='mapper'}}
-                                    {{> mapper}}
+                                    {{> mapper embedded=true}}
                                 {{/if-property}}
                                 {{#if-property 'type' equals='mapper-2'}}
-                                    {{> mapper-2}}
+                                    {{> mapper-2 embedded=true}}
                                 {{/if-property}}
                                 <choice>
                                     <when>
@@ -540,13 +540,13 @@
                     <otherwise>
                         <step id="Handle response {{escape (property 'code')}}--{{identifier}}">
                             {{#if-property 'type' equals='script'}}
-                                {{> script}}
+                                {{> script embedded=true}}
                             {{/if-property}}
                             {{#if-property 'type' equals='mapper'}}
-                                {{> mapper}}
+                                {{> mapper embedded=true}}
                             {{/if-property}}
                             {{#if-property 'type' equals='mapper-2'}}
-                                {{> mapper-2}}
+                                {{> mapper-2 embedded=true}}
                             {{/if-property}}
                             <choice>
                                 <when>
@@ -568,13 +568,13 @@
                         </simple>
                         <step id="Handle response {{escape (property 'code')}}--{{identifier}}">
                             {{#if-property 'type' equals='script'}}
-                                {{> script}}
+                                {{> script embedded=true}}
                             {{/if-property}}
                             {{#if-property 'type' equals='mapper'}}
-                                {{> mapper}}
+                                {{> mapper embedded=true}}
                             {{/if-property}}
                             {{#if-property 'type' equals='mapper-2'}}
-                                {{> mapper-2}}
+                                {{> mapper-2 embedded=true}}
                             {{/if-property}}
                             <choice>
                                 <when>

@@ -86,15 +86,22 @@ class SchedulerSnapshotFixtureProvider implements SnapshotFixtureProvider {
         }
 
         @Override
-        public void beforeRouteLoad(CamelContext camelContext) throws Exception {
-            context = camelContext;
+        public void start() throws Exception {
             dependencies = CDI.current().select(SchedulerSnapshotDependencies.class).get();
             boolean inactive = bindings.stream().flatMap(binding -> binding.interactionsByInvocationId().values().stream())
                     .map(Fixture::properties).anyMatch(properties -> Boolean.TRUE.equals(properties.get("initialInactive")));
+            boolean blueGreen = inactive || bindings.stream().flatMap(binding -> binding.interactionsByInvocationId().values().stream())
+                    .map(Fixture::properties).anyMatch(properties -> "blue-green".equals(properties.get("action"))
+                            || properties.containsKey("blueGreenState"));
             boolean overlap = bindings.stream().flatMap(binding -> binding.interactionsByInvocationId().values().stream())
                     .map(Fixture::properties).anyMatch(properties -> Boolean.TRUE.equals(properties.get("overlap")));
-            dependencies.initialize(inactive, overlap);
+            dependencies.initialize(inactive, overlap, blueGreen);
             scheduler = dependencies.scheduler();
+        }
+
+        @Override
+        public void beforeRouteLoad(CamelContext camelContext) {
+            context = camelContext;
             service = CDI.current().select(QuartzSchedulerService.class).get();
             QuartzComponent component = context.getComponent("quartz", QuartzComponent.class);
             component.setScheduler(service.getSchedulerProxy());
@@ -367,17 +374,20 @@ class SchedulerSnapshotFixtureProvider implements SnapshotFixtureProvider {
 
         @Override
         public void close() throws Exception {
-            releasePendingWork();
-            if (context != null && lifecycle != null) {
-                context.getManagementStrategy().removeEventNotifier(lifecycle);
-            }
-            if (scheduler != null && !scheduler.isShutdown()) {
-                if (jobListenerName != null) {
+            try {
+                releasePendingWork();
+                if (context != null && lifecycle != null) {
+                    context.getManagementStrategy().removeEventNotifier(lifecycle);
+                }
+                if (scheduler != null && !scheduler.isShutdown() && jobListenerName != null) {
                     scheduler.getListenerManager().removeJobListener(jobListenerName);
                     scheduler.getListenerManager().removeTriggerListener(triggerListenerName);
                     scheduler.getListenerManager().removeSchedulerListener(schedulerListener);
                 }
-                dependencies.close();
+            } finally {
+                if (dependencies != null) {
+                    dependencies.close();
+                }
             }
         }
 

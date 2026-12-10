@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-parent-quarkus</artifactId>
-        <version>1.8.0-SNAPSHOT</version>
+        <version>1.9.0-SNAPSHOT</version>
         <relativePath>../parents/quarkus/pom.xml</relativePath>
     </parent>
 
@@ -16,7 +16,7 @@
     <description>Quarkus AI service for QIP chain design, planning, and catalog implementation</description>
 
     <properties>
-        <revision>1.6.1</revision>
+        <revision>1.6.2</revision>
         <changelist>-SNAPSHOT</changelist>
 
         <maven.compiler.release>21</maven.compiler.release>

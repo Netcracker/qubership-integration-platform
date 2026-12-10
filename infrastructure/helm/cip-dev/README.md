@@ -146,6 +146,17 @@ empty, because a micro pod that mounts a missing Secret stays in `ContainerCreat
 `cip-runtime-catalog.microDomainMetrics` (default `false`) sets `CIP_METRICS_ENABLED` in every micro
 domain, which then serves the chain meters on `/metrics`. It creates no ServiceMonitor.
 
+Set `global.qip.monitoring.enabled=true` to register the platform's metrics with Prometheus. Install
+the Prometheus Operator ServiceMonitor CRD first. The monitors scrape `/actuator/prometheus` on
+runtime catalog, sessions management, and the classic engine. The micro-domain monitor scrapes
+`/metrics` on each micro domain and copies the Service's `cip-domain` label to `cip_domain` in
+Prometheus. Each engine monitor follows its corresponding `global.qip.deploy` flag. Enabling
+monitoring also turns on chain metrics for the classic engine and micro domains.
+
+`global.qip.monitoring.serviceMonitorLabels` defaults to `release: kube-prom-stack`. Set the labels
+to match your Prometheus instance's ServiceMonitor selector and configure it to watch the platform
+namespace.
+
 The proxy takes `global.qip.ui.loadBalancerPort` and `global.qip.ui.podAnnotations`, with the same
 meaning as above, and `global.qip.ui.e2eLocations` (default `false`) adds two nginx locations for
 the end-to-end suite:

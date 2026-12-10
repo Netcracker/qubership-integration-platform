@@ -92,7 +92,7 @@ jobs:
       checks: read
       contents: read
       issues: read
-      pull-requests: write
+      pull-requests: read
       statuses: read
     concurrency:
       group: qip-agent-ci
@@ -128,9 +128,9 @@ jobs:
         run: |
           result="$RUNNER_TEMP/agent-ci-observation.json"
           status=0
-          "$RUNNER_TEMP/agent-ci" --apply > "$result" || status=$?
+          "$RUNNER_TEMP/agent-ci" > "$result" || status=$?
           if [[ -s "$result" ]]; then
-            prs=$(jq -c '[.[] | select(.disposition == "published" or .disposition == "unchanged") | .pull_request] | unique' "$result")
+            prs=$(jq -c '[.[] | select(.disposition == "observed") | .pull_request] | unique' "$result")
             printf 'pull_requests=%s\n' "$prs" >> "$GITHUB_OUTPUT"
           fi
           if jq -e 'length > 0' "$result" > /dev/null; then

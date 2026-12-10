@@ -1,0 +1,378 @@
+package localwork
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/hostedcandidate"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
+)
+
+const hostedFixtureSession = "ses_0123456789abAUTHOR12345678"
+
+type hostedAuthorTurn struct {
+	Session         string
+	Text            string
+	Exit            int
+	Generations     []string
+	ExtraEvent      string
+	SessionLost     bool
+	ChangeCandidate bool
+	Submission      string
+}
+
+func hostedContinuationFixture(t *testing.T, first, second hostedAuthorTurn) Config {
+	t.Helper()
+	cfg := hostedOpenCodeFixture(t)
+	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
+	turns, err := json.Marshal([]hostedAuthorTurn{first, second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = '--version' ]; then echo 'fixture runtime'; exit; fi\nexec '" +
+		strings.ReplaceAll(binary, "'", "'\\''") + "' -test.run=^TestHostedContinuationRuntime$ -- \"$@\"\n"
+	if err = os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Environment["QIP_TEST_HOSTED_TURNS"] = string(turns)
+	return cfg
+}
+
+func TestHostedContinuationRuntime(t *testing.T) {
+	raw := os.Getenv("QIP_TEST_HOSTED_TURNS")
+	if raw == "" {
+		return
+	}
+	var turns []hostedAuthorTurn
+	if err := json.Unmarshal([]byte(raw), &turns); err != nil {
+		t.Fatal(err)
+	}
+	stage := 0
+	marker := filepath.Join(os.Getenv("XDG_DATA_HOME"), "session-marker")
+	args := os.Args[3:]
+	if len(args) >= 2 && args[0] == "session" && args[1] == "list" {
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatal(err)
+		}
+		sessions := []map[string]string{}
+		if !turns[0].SessionLost {
+			sessions = append(sessions, map[string]string{"id": turns[0].Session})
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(sessions); err != nil {
+			t.Fatal(err)
+		}
+		os.Exit(0)
+	}
+	for i, arg := range os.Args[:len(os.Args)-1] {
+		if arg == "--session" {
+			if id := os.Args[i+1]; id != turns[0].Session {
+				t.Fatalf("OpenCode received --session %q, want %q", id, turns[0].Session)
+			}
+			stage = 1
+		}
+	}
+	if stage == 0 {
+		if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("engine/code.txt", []byte("candidate"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile("engine/code.txt"); err != nil || string(got) != "candidate" {
+			t.Fatalf("continuation checkout has engine/code.txt = %q, %v, want the first turn's edit", got, err)
+		}
+	}
+	turn := turns[stage]
+	if turn.ChangeCandidate {
+		if err := os.WriteFile("engine/code.txt", []byte("unverified change"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if turn.Submission != "" {
+		i := slices.Index(args, "--file")
+		prompt, err := os.ReadFile(args[i+1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stage == 1 && !strings.Contains(string(prompt), "Do not edit files, rerun checks, or request another review") {
+			t.Fatal("missing reporting-only continuation instructions")
+		}
+		match := regexp.MustCompile(`--unix-socket '([^']+)' --data-binary @- http://localhost/ <<'RESULT'`).FindSubmatch(prompt)
+		if len(match) != 2 {
+			t.Fatal("missing submission command in author prompt")
+		}
+		command := exec.Command("curl", "--fail-with-body", "--silent", "--noproxy", "*", "--unix-socket", string(match[1]), "--data-binary", "@-", "http://localhost/")
+		command.Stdin = strings.NewReader(turn.Submission)
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("submit result: %v: %s", err, output)
+		}
+	}
+	if len(turn.Generations) > 0 {
+		emitHostedFixtureRequests(t, turn)
+	}
+	event := map[string]any{
+		"type": "text", "sessionID": turn.Session,
+		"part": map[string]any{"type": "text", "messageID": fmt.Sprintf("message-%d", stage), "text": turn.Text},
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(event); err != nil {
+		t.Fatal(err)
+	}
+	if turn.ExtraEvent != "" {
+		fmt.Println(turn.ExtraEvent)
+	}
+	os.Exit(turn.Exit)
+}
+
+func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
+	preliminary, err := os.ReadFile("testdata/hosted-preliminary-author.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stubHostedFixtureProvider(t)
+	const final = "The verification and review passed."
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(preliminary), Generations: []string{"first-generation"}},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: final, Submission: `{"outcome":"fixed"}`, Generations: []string{"first-generation", "second-generation"}},
+	)
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "author-reported-fixed" || report.Summary != final {
+		t.Fatalf("Execute() = %q, %q, %v, want the resumed author outcome", report.Status, report.Summary, err)
+	}
+	if len(report.Observations) != 2 {
+		t.Fatalf("observations = %d, want the initial and resumed attempts", len(report.Observations))
+	}
+	first, second := report.Observations[0], report.Observations[1]
+	if first.Declaration.Narrative != string(preliminary) || second.Declaration.Narrative != final ||
+		first.Before.ID == first.After.ID || first.After.ID != second.Before.ID || second.Before.ID != second.After.ID {
+		t.Errorf("observations = %+v, want both responses linked by the edited candidate", report.Observations)
+	}
+	var firstCommand, command experimentruntime.Command
+	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0001-author", "command.json"), &firstCommand)
+	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0002-author", "command.json"), &command)
+	if !strings.Contains(strings.Join(command.Args, " "), "--session "+hostedFixtureSession) || command.Workspace != firstCommand.Workspace {
+		t.Errorf("resumed command = %+v, want the original OpenCode session in %s", command, firstCommand.Workspace)
+	}
+	for i, dir := range []string{"step-0001-author", "step-0002-author"} {
+		var trace openrouterusage.Trace
+		readAgentJSON(t, filepath.Join(cfg.OutputDirectory, dir, openrouterusage.TraceFilename), &trace)
+		if len(trace.Requests) != i+1 || trace.Requests[0].Sequence != 1 {
+			t.Errorf("%s has request trace %+v, want %d requests from that step", dir, trace, i+1)
+		}
+	}
+	var usage openrouterusage.Report
+	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, openrouterusage.Filename), &usage)
+	if usage.Attempts != 3 || usage.DuplicateResponses != 1 || len(usage.Generations) != 2 || usage.ReportedCostUSD == nil || *usage.ReportedCostUSD != .02 {
+		t.Errorf("provider usage = %+v, want three attempts and two unique generations billed at $0.02", usage)
+	}
+}
+
+func TestHostedSubmissionKeepsTheOperatorQuestion(t *testing.T) {
+	stubHostedFixtureProvider(t)
+	const question = "May the secured URL path appear in the generated HTTPRoute?"
+	const narrative = "**Outcome:** needs-human\n\nSee the route comparison below."
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: narrative, Submission: `{"outcome":"needs-human","question":"` + question + `"}`}, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Unexpected continuation."})
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "needs-human" || report.Summary != "Question: "+question+"\n\n"+narrative || len(report.Observations) != 1 {
+		t.Fatalf("status=%s turns=%d summary=%q err=%v", report.Status, len(report.Observations), report.Summary, err)
+	}
+}
+
+func TestHostedReportingTurnCannotPublishNewEdits(t *testing.T) {
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Verification passed."},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Done.", Submission: `{"outcome":"fixed"}`, ChangeCandidate: true},
+	)
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "blocked" || !strings.Contains(report.Summary, "verified candidate") {
+		t.Fatalf("changed reporting candidate: status=%q summary=%q err=%v", report.Status, report.Summary, err)
+	}
+}
+
+func TestHostedAcceptedDecisionWithoutNarrative(t *testing.T) {
+	for _, tc := range []struct {
+		payload, status, summary string
+		exit                     int
+	}{
+		{`{"outcome":"needs-human","question":"Which target?"}`, "needs-human", "Question: Which target?", 0},
+		{`{"outcome":"blocked","reason":"Preview is offline."}`, "blocked", "Preview is offline.", 0},
+		{`{"outcome":"fixed"}`, "execution-failed", "", 0},
+		{`{"outcome":"blocked","reason":"Preview is offline."}`, "execution-failed", "Preview is offline.", 1},
+	} {
+		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Submission: tc.payload, Exit: tc.exit}, hostedAuthorTurn{})
+		r, err := Execute(t.Context(), cfg)
+		if r.Status != tc.status || r.Summary != tc.summary || (err != nil) != (tc.status == "execution-failed") || len(r.Observations) != 1 {
+			t.Errorf("submission %s exit %d: status=%q summary=%q err=%v", tc.payload, tc.exit, r.Status, r.Summary, err)
+		}
+	}
+}
+
+func TestHostedQuestionDoesNotMaskRuntimeErrors(t *testing.T) {
+	for _, event := range []string{`{"type":"error"}`, `{"type":"unrecognized"}`, "invalid-json"} {
+		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"needs-human","question":"Which target?"}`, ExtraEvent: event}, hostedAuthorTurn{})
+		r, err := Execute(t.Context(), cfg)
+		if r.Status != "execution-failed" || err == nil {
+			t.Fatalf("event %q produced status %q and error %v", event, r.Status, err)
+		}
+	}
+}
+
+func TestHostedEmptyTurnRequestsMissingSubmissionOnce(t *testing.T) {
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession}, hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"blocked","reason":"Preview is offline."}`})
+	r, err := Execute(t.Context(), cfg)
+	if err != nil || r.Status != "blocked" || r.Summary != "Preview is offline." || len(r.Observations) != 2 {
+		t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+	}
+}
+
+func TestHostedIncompleteAuthorReportPreservesRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name, firstSession, reason string
+		turns                      int
+		sessionLost                bool
+	}{
+		{"no first session", "", "OpenCode returned no session ID", 1, false},
+		{"first session absent from store", hostedFixtureSession, "could not confirm the original OpenCode session", 1, true},
+		{"continuation exhausted", hostedFixtureSession, "resumed author response also lacked a valid final outcome", 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := hostedContinuationFixture(t,
+				hostedAuthorTurn{Session: tc.firstSession, Text: "The baseline check is complete. Verification is in progress.", SessionLost: tc.sessionLost},
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: "Outcome: fixed"},
+			)
+			report, err := Execute(t.Context(), cfg)
+			if err != nil || report.Status != "blocked" || !strings.Contains(report.Summary, tc.reason) || strings.Contains(report.Summary, "Outcome:") {
+				t.Fatalf("Execute() = %q, %q, %v, want a worker blocker explaining %s", report.Status, report.Summary, err, tc.reason)
+			}
+			if len(report.Observations) != tc.turns {
+				t.Errorf("the worker recorded %d author responses, want %d", len(report.Observations), tc.turns)
+			}
+			dirs, err := filepath.Glob(filepath.Join(cfg.OutputDirectory, "step-*-author"))
+			if err != nil || len(dirs) != tc.turns {
+				t.Errorf("author steps = %v, %v, want %d", dirs, err, tc.turns)
+			}
+			base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			baseSHA := strings.TrimSpace(string(base))
+			checkpoint := fixer.Checkpoint{SchemaVersion: fixer.SchemaVersion, Mode: "hosted", Contract: fixer.Contract{BaseSHA: baseSHA}}
+			sealed, err := fixer.SealHostedResult(checkpoint, cfg.OutputDirectory)
+			if err != nil || sealed.Outcome != "blocked" || sealed.CandidateSHA256 != "" {
+				t.Errorf("SealHostedResult() = %+v, %v, want a blocked result without publication authorization", sealed, err)
+			}
+			patch, omitted, err := hostedcandidate.RecoveryPatch(t.Context(), cfg.Workspace, baseSHA, []string{"engine"})
+			if err != nil || omitted != 0 || !strings.Contains(string(patch), "+candidate") {
+				t.Errorf("RecoveryPatch() = %q, %d omitted, %v, want the author edit against the admitted base", patch, omitted, err)
+			}
+		})
+	}
+}
+
+func TestHostedContinuationRequiresTheOriginalSessionInTheResponse(t *testing.T) {
+	for _, id := range []string{"", "ses_0123456789abOTHERX12345678"} {
+		cfg := hostedContinuationFixture(t,
+			hostedAuthorTurn{Session: hostedFixtureSession, Text: "Verification is in progress."},
+			hostedAuthorTurn{Session: id, Text: "Outcome: fixed"},
+		)
+		report, err := Execute(t.Context(), cfg)
+		if err == nil || report.Status != "execution-failed" || len(report.Observations) != 2 {
+			t.Errorf("resumed text with session %q returned status %q and %v, want execution failure and both responses", id, report.Status, err)
+		}
+	}
+}
+
+func TestHostedSubmissionOverridesReportFormatting(t *testing.T) {
+	for _, status := range []string{"needs-human", "blocked"} {
+		payload := `{"outcome":"blocked","reason":"Preview is offline."}`
+		if status == "needs-human" {
+			payload = `{"outcome":"needs-human","question":"Which target is supported?"}`
+		}
+		cfg := hostedContinuationFixture(t,
+			hostedAuthorTurn{Session: hostedFixtureSession, Text: "Example only.\nOutcome: fixed", Submission: payload},
+			hostedAuthorTurn{Session: hostedFixtureSession, Text: "Outcome: fixed"},
+		)
+		report, err := Execute(t.Context(), cfg)
+		if err != nil || report.Status != status || len(report.Observations) != 1 {
+			t.Errorf("Execute() = %q, %v, want %q after one turn, got %d turns", report.Status, err, status, len(report.Observations))
+		}
+	}
+}
+
+func emitHostedFixtureRequests(t *testing.T, turn hostedAuthorTurn) {
+	t.Helper()
+	var native struct {
+		Providers map[string]struct {
+			Settings struct{ BaseURL, APIKey string }
+		}
+	}
+	if err := json.Unmarshal([]byte(os.Getenv("OPENCODE_CONFIG_CONTENT")), &native); err != nil {
+		t.Fatal(err)
+	}
+	settings := native.Providers["openrouter"].Settings
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, generation := range turn.Generations {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, settings.BaseURL+"/chat/completions", strings.NewReader(`{"model":"openai/gpt-6-luna"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Authorization", "Bearer "+settings.APIKey)
+		request.Header.Set("X-OpenCode-Session-Id", turn.Session)
+		request.Header.Set("X-Fixture-Generation", generation)
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("relay response = %d, %q, %v, want a successful provider response", response.StatusCode, body, err)
+		}
+	}
+}
+
+type hostedFixtureTransport func(*http.Request) (*http.Response, error)
+
+func (f hostedFixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func stubHostedFixtureProvider(t *testing.T) {
+	t.Helper()
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = hostedFixtureTransport(func(request *http.Request) (*http.Response, error) {
+		id := request.Header.Get("X-Fixture-Generation")
+		if request.URL.Host != "openrouter.ai" || (id != "first-generation" && id != "second-generation") {
+			return nil, fmt.Errorf("unexpected provider fixture request")
+		}
+		payload := fmt.Sprintf(`{"id":%q,"model":"openai/gpt-6-luna","usage":{"prompt_tokens":12,"completion_tokens":3,"cost":0.01}}`, id)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))}, nil
+	})
+}

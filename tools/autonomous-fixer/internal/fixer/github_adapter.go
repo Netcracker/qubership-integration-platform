@@ -72,6 +72,17 @@ func (a *GitHubAdapter) Context(ctx context.Context, event *Event) (TransitionCo
 	result := TransitionContext{Task: a.Task, WorkflowSHA: a.Task.TrustedSHA, AllowedActors: actors, Mode: a.Mode,
 		IssueUnavailable:    issue.Number != a.Task.IssueNumber || issue.State != "open" || !issue.ReadyForAgent(),
 		RequirementsCurrent: a.state != nil && a.state.Contract.matchesRequirements(issue.Requirements())}
+	if event != nil && !event.admissionTime.IsZero() && Allowed(actors, event.Actor) &&
+		((a.state == nil && !result.IssueUnavailable) || (event.Type == "requirements" && !result.RequirementsCurrent)) {
+		items, err := a.Client.List(ctx, fmt.Sprintf("/issues/%d/comments", issue.Number), "")
+		if err != nil {
+			return result, err
+		}
+		result.Task.issueComments, err = selectIssueComments(items, *event, actors, a.Store.authors)
+		if err != nil {
+			return result, err
+		}
+	}
 	if event != nil && event.Source.Kind == "workflow" {
 		execution, err := a.execution(event.ExecutionID)
 		if err != nil || event.Source.RunID <= 0 || event.Source.RunAttempt <= 0 {

@@ -22,6 +22,8 @@ import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.qubership.integration.platform.camelk.k8s.CamelKConstants.CAMEL_K_INTEGRATION_LABEL;
 
@@ -37,6 +39,7 @@ public class SourceConfigMapBuilder implements ResourceBuilder<Snapshot> {
     private final NamingStrategy<ResourceBuildContext<Snapshot>> configMapNamingStrategy;
     private final NamingStrategy<ResourceBuildContext<List<Snapshot>>> integrationResourceNamingStrategy;
     private final K8sNameValidator k8sNameValidator;
+    private final Optional<EgressRouteResourceBuilder> egressRouteResourceBuilder;
 
     @Value("${cip.cr.labels.domain}")
     String domainLabel;
@@ -49,6 +52,8 @@ public class SourceConfigMapBuilder implements ResourceBuilder<Snapshot> {
 
     @Autowired
     public SourceConfigMapBuilder(
+            Optional<EgressRouteResourceBuilder> egressRouteResourceBuilder,
+
             @Qualifier("customResourceYamlMapper") YAMLMapper yamlMapper,
 
             IntegrationSourceBuilderFactory integrationSourceBuilderFactory,
@@ -59,14 +64,26 @@ public class SourceConfigMapBuilder implements ResourceBuilder<Snapshot> {
             @Qualifier("integrationResourceNamingStrategy")
             NamingStrategy<ResourceBuildContext<List<Snapshot>>> integrationResourceNamingStrategy,
 
-            K8sNameValidator k8sNameValidator,
-            IntegrationServiceCatalog serviceCatalog
+            K8sNameValidator k8sNameValidator
     ) {
         this.yamlMapper = yamlMapper;
         this.integrationSourceBuilderFactory = integrationSourceBuilderFactory;
         this.configMapNamingStrategy = configMapNamingStrategy;
         this.integrationResourceNamingStrategy = integrationResourceNamingStrategy;
         this.k8sNameValidator = k8sNameValidator;
+        this.egressRouteResourceBuilder = egressRouteResourceBuilder;
+    }
+
+    public SourceConfigMapBuilder(
+            YAMLMapper yamlMapper,
+            IntegrationSourceBuilderFactory integrationSourceBuilderFactory,
+            NamingStrategy<ResourceBuildContext<Snapshot>> configMapNamingStrategy,
+            NamingStrategy<ResourceBuildContext<List<Snapshot>>> integrationResourceNamingStrategy,
+            K8sNameValidator k8sNameValidator,
+            IntegrationServiceCatalog serviceCatalog
+    ) {
+        this(Optional.empty(), yamlMapper, integrationSourceBuilderFactory, configMapNamingStrategy,
+                integrationResourceNamingStrategy, k8sNameValidator);
     }
 
     @Override
@@ -117,13 +134,16 @@ public class SourceConfigMapBuilder implements ResourceBuilder<Snapshot> {
         }
     }
 
-    private SourceBuilderContext createSourceBuilderContext(ResourceBuildContext<?> context) {
+    private SourceBuilderContext createSourceBuilderContext(ResourceBuildContext<Snapshot> context) {
         return SourceBuilderContext.builder()
                 .domainName(context.getBuildInfo().getOptions().getName())
                 .buildName(context.getBuildInfo().getName())
                 .buildTimestamp(context.getBuildInfo().getTimestamp())
                 .createdBy(context.getBuildInfo().getCreatedBy())
                 .integrationServiceCatalog(context.getServiceCatalog())
+                .deployedServiceGatewayPrefixes(egressRouteResourceBuilder
+                        .map(builder -> builder.serviceGatewayPrefixes(context))
+                        .orElseGet(Map::of))
                 .build();
     }
 }

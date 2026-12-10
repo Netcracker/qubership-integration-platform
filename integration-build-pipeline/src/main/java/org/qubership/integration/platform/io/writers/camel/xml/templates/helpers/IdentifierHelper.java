@@ -29,9 +29,19 @@ import java.util.Optional;
 public class IdentifierHelper implements Helper<Object> {
     private static final String PREFIX = "prefix";
     private static final String SUFFIX = "suffix";
+    private static final String EMBEDDED_TEMPLATE_PROPERTY = "embedded";
 
     @Override
     public Object apply(Object context, Options options) throws IOException {
+        boolean embedded = Optional.ofNullable(options.context)
+            .map(ctx -> ctx.get(EMBEDDED_TEMPLATE_PROPERTY))
+            .map(String::valueOf)
+            .map(Boolean::parseBoolean)
+            .orElse(false);
+        if (embedded) {
+            return null;
+        }
+
         if (!(context instanceof Element)) {
             Context parentContext = options.context.parent();
             if (parentContext != null) {

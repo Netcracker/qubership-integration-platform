@@ -103,7 +103,7 @@ spec:
                   ROUTES_REGISTRATION_ENABLED: 'false',
                   {{- /* The catalog overwrites MONITORING_ENABLED here with cip.cr.build.monitoring.enabled,
                        which also creates a ServiceMonitor, so the engine's own property is set instead. */}}
-                  {{- if .Values.microDomainMetrics }}
+                  {{- if or .Values.microDomainMetrics .Values.global.qip.monitoring.enabled }}
                   CIP_METRICS_ENABLED: 'true',
                   {{- end }}
                   {{- /* Mocking is a property of the engine that runs the chain, so a micro

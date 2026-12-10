@@ -27,6 +27,8 @@ on:
         required: true
         type: string
     secrets:
+      AGENT_DOCS_GITHUB_TOKEN:
+        required: false
       AGENT_PUBLICATION_TOKEN:
         required: false
       GH_ACCESS_TOKEN:
@@ -103,7 +105,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
-      - name: Publish the selected draft pull request
+      - name: Publish the selected pull request
         if: steps.authorize.outputs.process == 'true'
         env:
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}
@@ -123,10 +125,12 @@ jobs:
             --repository "$GITHUB_REPOSITORY" \
             --issue "$INPUT_ISSUE" --run "$WORKER_RUN_ID" --attempt "$WORKER_ATTEMPT" \
             --default-branch "$DEFAULT_BRANCH" --scope-paths "$SCOPE_PATHS" > "$AGENT_HOSTED_PUBLICATION_PATH"
-      - name: Record the draft pull request
+      - name: Record the pull request
         if: steps.authorize.outputs.process == 'true'
         run: '"$RUNNER_TEMP/qip-agent" confirm-publish'
         env:
+          AGENT_PROJECT_TOKEN: ${{ secrets.AGENT_DOCS_GITHUB_TOKEN }}
+          AGENT_PROJECT_NUMBER: ${{ vars.AGENT_DOCS_PROJECT_NUMBER || '12' }}
           GITHUB_TOKEN: ${{ github.token }}
           GH_ACCESS_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN || '' }}
           AGENT_PUBLICATION_TOKEN: ${{ vars.AGENT_USE_ORG_BOT != 'true' && secrets.AGENT_PUBLICATION_TOKEN || '' }}

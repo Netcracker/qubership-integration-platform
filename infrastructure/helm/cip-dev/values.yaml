@@ -83,6 +83,7 @@ cip-runtime-catalog:
   # truststore:/app/truststore.
   microDomainEmptyDirs: []
   # Sets CIP_METRICS_ENABLED, so every micro domain serves the chain meters on /metrics.
+  # global.qip.monitoring.enabled sets it too.
   microDomainMetrics: false
   podAnnotations: {}
   strategy: {}
@@ -147,6 +148,14 @@ global:
       # Proxy routes for the e2e suite: /e2e/svc/<service>/ reaches port 8080 of
       # any Service in the namespace, and /e2e/gateway/ reaches the public gateway.
       e2eLocations: false
+    # Registers platform metrics with Prometheus and enables chain metrics on the engines.
+    # Requires the Prometheus Operator ServiceMonitor CRD.
+    monitoring:
+      enabled: false
+      # Labels on the ServiceMonitors. kube-prometheus-stack selects the ones that
+      # carry release: <its release name>.
+      serviceMonitorLabels:
+        release: kube-prom-stack
     variables:
       defaultSecret:
         enabled: false
@@ -191,3 +200,6 @@ global:
       a2aEnabled: "false"
       # Public base URL for the Agent Card. Set before enabling A2A (for example https://ai.example.com).
       a2aPublicBaseUrl: ""
+      # This stack has no identity provider and its standalone UI sends no bearer, so catalog calls
+      # use the service identity. The ai-service default is true; only cip-dev turns it off.
+      authRequired: "false"

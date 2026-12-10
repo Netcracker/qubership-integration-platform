@@ -6,6 +6,7 @@ import com.netcracker.cloud.context.propagation.core.ContextProvider;
 import com.netcracker.cloud.context.propagation.core.RequestContextPropagation;
 import com.netcracker.cloud.context.propagation.core.contextdata.IncomingContextData;
 import com.netcracker.cloud.context.propagation.core.contextdata.OutgoingContextData;
+import com.netcracker.cloud.framework.contexts.xchannelrequestid.XChannelRequestIdContextProvider;
 import io.quarkus.arc.Arc;
 import io.quarkus.arc.ArcContainer;
 import io.quarkus.arc.ManagedContext;
@@ -306,15 +307,17 @@ class CamelExchangeContextPropagationTest {
     }
 
     @Test
-    void shouldRemoveDownstreamContextHeadersFromExchangeHeaders() {
+    void shouldKeepChannelIdWhenRemovingDownstreamContextHeaders() {
         Map<String, Object> exchangeHeaders = new LinkedHashMap<>();
         exchangeHeaders.put("X-Request-Id", "0350d916-60f2-4a5f-a7de-2eb154468643");
         exchangeHeaders.put("X-Tenant", "default-tenant");
+        exchangeHeaders.put("x-Channel-Request-ID", "channel-123");
         exchangeHeaders.put("Other-Header", "other-value");
 
         Set<String> downstreamHeaders = CaseInsensitiveNameSet.construct(Set.of(
             "x-request-id",
-            "x-tenant"
+            "x-tenant",
+            "X-Channel-Request-Id"
         ));
 
         when(contextPropsProvider.getDownstreamHeaders()).thenReturn(downstreamHeaders);
@@ -327,7 +330,7 @@ class CamelExchangeContextPropagationTest {
 
             contextPropagation.removeContextHeaders(exchangeHeaders);
 
-            assertEquals(Map.of("Other-Header", "other-value"), exchangeHeaders);
+            assertEquals(Map.of("Other-Header", "other-value", "x-Channel-Request-ID", "channel-123"), exchangeHeaders);
         }
     }
 
@@ -400,6 +403,23 @@ class CamelExchangeContextPropagationTest {
             contextPropagation.overrideHeadersForCurrentContext(overrideHeaders);
 
             contextManager.verify(() -> ContextManager.set("tenant", "override-tenant"));
+        }
+    }
+
+    @Test
+    void shouldPreserveChannelRequestIdWhenOnlyOtherContextHeadersAreOverridden() {
+        XChannelRequestIdContextProvider channelIdProvider = new XChannelRequestIdContextProvider();
+        ContextProvider tenantProvider = contextProvider("tenant", "override-tenant");
+
+        try (MockedStatic<RequestContextPropagation> ignored = mockStatic(RequestContextPropagation.class);
+             MockedStatic<ContextManager> contextManager = mockStatic(ContextManager.class)) {
+            contextManager.when(ContextManager::getContextProviders)
+                .thenReturn(List.of(channelIdProvider, tenantProvider));
+
+            contextPropagation.overrideHeadersForCurrentContext(Map.of("X-Tenant", "override-tenant"));
+
+            contextManager.verify(() -> ContextManager.set("tenant", "override-tenant"));
+            contextManager.verify(() -> ContextManager.set(eq(channelIdProvider.contextName()), any()), never());
         }
     }
 

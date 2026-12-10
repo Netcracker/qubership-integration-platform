@@ -15,9 +15,11 @@ import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.util.Map;
 
+import static com.netcracker.cloud.framework.contexts.xchannelrequestid.XChannelRequestIdContextObject.X_CHANNEL_REQUEST_ID;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -55,7 +57,7 @@ class ContextPropagationProcessorTest {
 
         verify(camelExchangeContextPropagation).overrideHeadersForCurrentContext(overrideMap);
         verify(camelExchangeContextPropagation).removeContextHeaders(headers);
-        verify(camelExchangeContextPropagation).propagateExchangeHeaders(headers);
+        verify(camelExchangeContextPropagation).propagateExchangeHeaders(anyMap());
     }
 
     @Test
@@ -65,11 +67,9 @@ class ContextPropagationProcessorTest {
 
         processor.process(exchange);
 
-        verify(camelExchangeContextPropagation, never()).overrideHeadersForCurrentContext(
-            org.mockito.ArgumentMatchers.anyMap()
-        );
+        verify(camelExchangeContextPropagation, never()).overrideHeadersForCurrentContext(anyMap());
         verify(camelExchangeContextPropagation).removeContextHeaders(headers);
-        verify(camelExchangeContextPropagation).propagateExchangeHeaders(headers);
+        verify(camelExchangeContextPropagation).propagateExchangeHeaders(anyMap());
     }
 
     @Test
@@ -78,6 +78,7 @@ class ContextPropagationProcessorTest {
         exchange.getMessage().setHeader(HttpHeaders.AUTHORIZATION, "Bearer asd12345");
         exchange.getMessage().setHeader("X-Request-Id", "abe5e22e-023c-49ce-96e2-2fdfb2de9d84");
         exchange.getMessage().setHeader("Other-Header", "other-value");
+        exchange.getMessage().setHeader(X_CHANNEL_REQUEST_ID, "caller-channel-id");
 
         Map<String, Object> headers = exchange.getMessage().getHeaders();
 
@@ -92,19 +93,22 @@ class ContextPropagationProcessorTest {
             Map<String, Object> exchangeHeaders = invocation.getArgument(0);
             exchangeHeaders.put(HttpHeaders.AUTHORIZATION, "Bearer 54321dsa");
             exchangeHeaders.put("X-Tenant", "default-tenant");
+            exchangeHeaders.put("x-channel-request-id", "serialized-channel-id");
             return null;
-        }).when(camelExchangeContextPropagation).propagateExchangeHeaders(headers);
+        }).when(camelExchangeContextPropagation).propagateExchangeHeaders(anyMap());
 
         processor.process(exchange);
 
         assertEquals("Bearer asd12345", headers.get(HttpHeaders.AUTHORIZATION));
         assertEquals("default-tenant", headers.get("X-Tenant"));
         assertEquals("other-value", headers.get("Other-Header"));
+        assertEquals("caller-channel-id", headers.get(X_CHANNEL_REQUEST_ID));
+        assertFalse(headers.containsKey("x-channel-request-id"));
         assertFalse(headers.containsKey("X-Request-Id"));
 
         InOrder inOrder = inOrder(camelExchangeContextPropagation);
         inOrder.verify(camelExchangeContextPropagation).removeContextHeaders(headers);
-        inOrder.verify(camelExchangeContextPropagation).propagateExchangeHeaders(headers);
+        inOrder.verify(camelExchangeContextPropagation).propagateExchangeHeaders(anyMap());
     }
 
     @Test
@@ -125,7 +129,7 @@ class ContextPropagationProcessorTest {
         assertFalse(headers.containsKey(HttpHeaders.AUTHORIZATION));
         assertFalse(headers.containsKey("X-Request-Id"));
         verify(camelExchangeContextPropagation).removeContextHeaders(headers);
-        verify(camelExchangeContextPropagation).propagateExchangeHeaders(headers);
+        verify(camelExchangeContextPropagation).propagateExchangeHeaders(anyMap());
     }
 
     @Test

@@ -1,6 +1,6 @@
-{{#if-property (requestFilterHeaderAllowlistName) presented=''}}
-    <setProperty name="internalProperty_{{requestFilterHeaderAllowlistName}}">
-        <constant>{{escape (property-json (requestFilterHeaderAllowlistName))}}</constant>
+{{#if-property 'requestFilterHeaderAllowlist' presented=''}}
+    <setProperty name="internalProperty_requestFilterHeaderAllowlist">
+        <constant>{{escape (property-json 'requestFilterHeaderAllowlist')}}</constant>
     </setProperty>
 {{/if-property}}
 {{#if-property 'integrationOperationProtocolType' equals='amqp'}}
@@ -12,7 +12,7 @@
                     autoDeclare='false'
                     maximumRetryAttempts='1'
                     metricsCollector=(identifier prefix='#'))}}"/>
-    {{#if-property (requestFilterHeaderAllowlistName) presented=''}}
+    {{#if-property 'requestFilterHeaderAllowlist' presented=''}}
         <process ref="requestFilterProcessor"/>
     {{/if-property}}
     {{#if-property 'after' not-empty=''}}
@@ -37,7 +37,7 @@
                     headerDeserializer='#kafkaHeaderStringDeserializer'
                     reconnectBackoffMaxMs=(property 'reconnectDelay')
                     kafkaClientFactory=(identifier prefix='#' suffix='-v2'))}}"/>
-    {{#if-property (requestFilterHeaderAllowlistName) presented=''}}
+    {{#if-property 'requestFilterHeaderAllowlist' presented=''}}
         <process ref="requestFilterProcessor"/>
     {{/if-property}}
     {{#if-property 'after' not-empty=''}}

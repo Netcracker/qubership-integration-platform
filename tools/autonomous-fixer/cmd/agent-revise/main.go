@@ -81,8 +81,24 @@ func writeOutput(body string) error {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish") {
-		return fmt.Errorf("usage: agent-revise admit|work|publish")
+	if len(args) == 1 && args[0] == "authorize-cache" {
+		parent, err := fixer.PositiveID(os.Getenv("PARENT_RUN"))
+		if err != nil {
+			return err
+		}
+		repo := os.Getenv("GITHUB_REPOSITORY")
+		client, err := fixer.EngineeringClientFromEnv(repo, os.Getenv("GITHUB_TOKEN"), "")
+		if err != nil {
+			return err
+		}
+		sha, err := hostedrevision.AuthorizeCacheWarm(ctx, client, repo, os.Getenv("GITHUB_REF"), parent)
+		if err != nil {
+			return err
+		}
+		return writeOutput("source_sha=" + sha + "\n")
+	}
+	if len(args) != 1 || (args[0] != "admit" && args[0] != "work" && args[0] != "publish" && args[0] != "recheck") {
+		return fmt.Errorf("usage: agent-revise admit|work|publish|recheck|authorize-cache")
 	}
 	c, err := controller(ctx, args[0] == "work")
 	if err != nil {
@@ -108,17 +124,20 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "publish" {
 		return publish(ctx, c, a)
 	}
-	a, checkpoint, err := c.VerifyWork(ctx, a)
-	if err != nil {
-		return err
+	if args[0] == "recheck" {
+		return c.Recheck(ctx, a)
 	}
-	if _, err = c.CheckHead(ctx, a, ""); err != nil {
+	work, checkpoint, err := c.VerifyWork(ctx, a)
+	if err == nil {
+		_, err = c.CheckHead(ctx, a, "")
+	}
+	if err != nil {
 		return err
 	}
 	if err = writeJSON(os.Getenv("AGENT_CHECKPOINT_PATH"), checkpoint); err != nil {
 		return err
 	}
-	if err = writeJSON(os.Getenv("AGENT_REVISION_ASSIGNMENT_PATH"), a); err != nil {
+	if err = writeJSON(os.Getenv("AGENT_REVISION_ASSIGNMENT_PATH"), work); err != nil {
 		return err
 	}
 	return writeOutput(fmt.Sprintf("base_sha=%s\nissue=%d\n", checkpoint.Contract.BaseSHA, checkpoint.IssueNumber))
@@ -135,13 +154,12 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	if err != nil || done {
 		return err
 	}
-	report := func(result hostedrevision.Result) error { return c.Report(ctx, a, result) }
 	if os.Getenv("REVISION_WORK_RESULT") != "success" {
-		_, err := c.CheckHead(ctx, a, "")
-		if err == nil && a.Automatic {
-			_, err = c.Verify(ctx, a)
-		}
-		return finishRevision(hostedrevision.Result{Status: "failed"}, err, report)
+		return c.ReportWorkerFailure(ctx, a, hostedrevision.Result{
+			CacheWarmFailed:   os.Getenv("REVISION_CACHE_WARM_FAILED") == "true",
+			PreparationFailed: os.Getenv("REVISION_PREPARATION_FAILED") == "true",
+			CacheMissing:      os.Getenv("REVISION_CACHE_MISSING") == "true",
+		}, os.Getenv("AGENT_HOSTED_METRICS_DIR"))
 	}
 	dir := os.Getenv("AGENT_HOSTED_ARTIFACT_DIR")
 	if !filepath.IsAbs(dir) {
@@ -159,7 +177,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 		if _, err = c.CheckHead(ctx, a, ""); err == nil {
 			_, err = c.Verify(ctx, a)
 		}
-		return finishRevision(result, err, report)
+		return c.ReportOutcome(ctx, a, result, err)
 	}
 	candidate, err := hostedcandidate.Read(filepath.Join(dir, "candidate.json"), sealed.CandidateSHA256)
 	if err != nil {
@@ -167,22 +185,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	}
 	tip, err := publishCandidate(ctx, c, a, sealed.Checkpoint, candidate)
 	result.Status, result.Commit = "published", tip
-	return finishRevision(result, err, report)
-}
-
-func finishRevision(result hostedrevision.Result, err error, report func(hostedrevision.Result) error) error {
-	switch {
-	case err == nil:
-	case errors.Is(err, hostedrevision.ErrClosed):
-		result.Status = "closed"
-	case errors.Is(err, hostedrevision.ErrStale):
-		result.Status = "stale"
-	case errors.Is(err, hostedrevision.ErrUnauthorized):
-		result.Status = "withdrawn"
-	default:
-		return err
-	}
-	return report(result)
+	return c.ReportOutcome(ctx, a, result, err)
 }
 
 func publishCandidate(ctx context.Context, c *hostedrevision.Controller, a hostedrevision.Assignment, checkpoint fixer.Checkpoint, candidate hostedcandidate.Candidate) (string, error) {

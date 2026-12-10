@@ -23,6 +23,8 @@ const fromCheckout = (file) => import(pathToFileURL(path.join(workspace, file)).
 
 switch (action) {
   case "stand": {
+    // Kubernetes can run the packaged application under a different UID from the image owner.
+    process.umask(0o022);
     const { provisionK8s } = await fromCheckout("e2e/env/provision/k8s.ts");
     console.log(JSON.stringify(await provisionK8s("auto", []), null, 2));
     break;

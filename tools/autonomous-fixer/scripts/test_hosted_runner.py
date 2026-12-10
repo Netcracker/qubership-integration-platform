@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from urllib.request import Request
 
 import hosted_issue
@@ -99,6 +99,30 @@ class HostedIssueTest(unittest.TestCase):
                 checkpoint["contract"]["requirements"],
                 (directory / "task.md").read_text(),
             )
+
+    def test_assignment_includes_frozen_issue_comments_with_provenance(self):
+        checkpoint, issue = admitted_issue("Original acceptance criteria.")
+        checkpoint["contract"]["issueComments"] = [
+            {
+                "commentId": 21,
+                "actor": "maintainer",
+                "actorId": 40,
+                "createdAt": "2026-11-06T09:00:00Z",
+                "updatedAt": "2026-11-06T09:01:00Z",
+                "body": f"Keep the original schema.\n![Example]({IMAGE})",
+            }
+        ]
+        fetch = Mock(return_value=("image/png", b"example PNG data"))
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "assignment"
+            hosted_issue.snapshot(checkpoint, issue, REPO, directory, None, fetch)
+            task = (directory / "task.md").read_text()
+            self.assertIn(
+                f"[@maintainer](https://github.com/{REPO}/issues/878#issuecomment-21)"
+                f" (2026-11-06T09:01:00Z)\n\n> Keep the original schema.\n> ![Example]({IMAGE})",
+                task,
+            )
+            self.assertEqual(fetch.call_args_list, [call(IMAGE, REPO, None)])
 
     def test_binds_the_authorized_answers_to_the_assignment(self):
         checkpoint, issue = admitted_issue()
@@ -429,7 +453,10 @@ test "$E2E_PROVISION" = never
                 'jq -e \'.workflow == "fix-issue" and .hosted and .environment.CIP_TARGET == "k8s" '
                 'and (.environment | has("OPENROUTER_API_KEY") | not)\' "$1"\n'
                 """result=$(jq -r '.output_directory' "$1")
-mkdir "$result"
+mkdir -p "$result/step-0001-author"
+cat > "$result/step-0001-author/stdout.jsonl" <<'JSON'
+{"type":"tool_use","part":{"tool":"read","state":{"status":"completed","input":{"filePath":"e2e/package.json"}}}}
+JSON
 cat > "$result/runtime-progress.json" <<'JSON'
 {"stage":"author", "last_event_type":"tool_use", "last_tool":"edit",
  "last_event_at":"2026-12-01T10:01:02Z", "last_command":{"command":"private-fixture"}}
@@ -463,10 +490,11 @@ JSON
                 workspace / "e2e/env/provision/k8s.ts",
                 """
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { expected } from './check.js';
 export async function provisionK8s(mode: string) {
   assert.equal(mode, 'auto');
+  mkdirSync(new URL('../../../quarkus-app-boot', import.meta.url));
 """
                 + maven_check
                 + """
@@ -549,6 +577,11 @@ export async function releaseUiServer(owner: number) {
 
             prepare = "hosted_prepare_revision.sh" if revision else "hosted_prepare.sh"
             execute("bash", SCRIPTS / prepare, trusted, workspace, hosted)
+            self.assertEqual(
+                (workspace / "quarkus-app-boot").stat().st_mode & 0o005, 0o005
+            )
+            for private in ("kubeconfig", "runner.json", "preparation/stand.log"):
+                self.assertEqual((hosted / private).stat().st_mode & 0o077, 0, private)
             runner = (hosted / "runner.json").read_text()
             self.assertIn("kind-qip-20-1", runner)
             self.assertNotIn("read-fixture", runner)
@@ -576,6 +609,7 @@ export async function releaseUiServer(owner: number) {
                 tools / "opencode",
                 expected=exit_code,
             )
+            self.assertIn("author | read e2e/package.json | completed", log)
             self.assertIn("author | last event: edit at 10:01:02 UTC", log)
             self.assertNotIn("private-fixture", log)
             self.assertEqual(

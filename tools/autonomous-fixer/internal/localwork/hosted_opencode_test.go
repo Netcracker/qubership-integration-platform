@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -16,6 +17,11 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 )
+
+const submitFixedFixture = `while [ "$1" != '--file' ]; do shift; done
+socket=$(sed -n "s/.*--unix-socket '\([^']*\)' --data-binary @- .*<<'RESULT'.*/\1/p" "$2")
+curl --silent --fail --noproxy '*' --unix-socket "$socket" --data '{"outcome":"fixed"}' http://localhost/ >/dev/null
+`
 
 func hostedOpenCodeFixture(t *testing.T) Config {
 	t.Helper()
@@ -49,7 +55,7 @@ case "$OPENCODE_CONFIG_CONTENT" in
 esac
 mkdir -p "$XDG_DATA_HOME"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
-printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token.\n\nPR title: fix(schemas): Preserve boolean defaults\n## Why\nImporting a chain dropped its false default.\n## What\nThe import preserves explicit false defaults.\n## How to verify\nCommand: npm test\nThe schema regression test passed.\nEnd-to-end decision: The module test exercises the importer.\n## For the reviewer\n\nOutcome: fixed"}}'
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token.\n\nPR title: fix(schemas): Preserve boolean defaults\n## Why\nImporting a chain dropped its false default.\n## What\nThe import preserves explicit false defaults.\n## How to verify\nCommand: npm test\nThe schema regression test passed.\nEnd-to-end decision: The module test exercises the importer.\n## For the reviewer\n\nOutcome: fixed"}}'
 `
 	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -87,12 +93,13 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 		t.Fatal(string(prompt), err)
 	}
 	for _, required := range []string{
+		"Refresh the candidate diff immediately before each review",
 		"the base reproduction and a healthy control fail at the same environment prerequisite",
 		"record both results as an environment failure",
 		"Retry the live check only when there is evidence that the prerequisite has recovered",
 		"another check that exercises the affected behavior",
 		"report what the live run could not verify",
-		"Outcome: blocked if the environment still prevents verification of a required criterion",
+		"Submit blocked if the environment still prevents verification of a required criterion",
 		"After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion",
 		"Complete the required final verification",
 		"Finish when the evidence covers the current candidate",
@@ -113,6 +120,116 @@ printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messa
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, openrouterusage.Filename), &providerUsage)
 	if providerUsage.Attempts != 0 || providerUsage.ReportedCostUSD != nil {
 		t.Fatal(providerUsage)
+	}
+}
+
+func TestHostedReviewRefreshUsesTheFrozenTaskAndCurrentDiff(t *testing.T) {
+	cfg := hostedOpenCodeFixture(t)
+	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
+	const task = "# Issue #1434\n\nPreserve the visible candidate value.\n\n## Maintainer clarification\n\nPreserve empty values as well.\n"
+	cfg.Environment["QIP_TEST_TASK_PATH"] = filepath.Join(cfg.TaskDirectory, "task.md")
+	if err := os.WriteFile(cfg.Environment["QIP_TEST_TASK_PATH"], []byte(task), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+set -eu
+if [ "$1" = '--version' ]; then echo 'fixture runtime'; exit; fi
+while [ "$1" != '--file' ]; do shift; done
+refresh=$(sed -n '/^curl --noproxy/p' "$2")
+test -n "$refresh"
+mkdir -p "$XDG_DATA_HOME"
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
+printf 'staged value\n' > engine/code.txt
+git add -- engine/code.txt
+printf 'first candidate value\n' > engine/code.txt
+printf 'preliminary regression\n' > 'engine/old test.txt'
+first=$(sh -c "$refresh")
+task=$(printf '%s\n' "$first" | sed -n 's/^Original task: //p')
+diff=$(printf '%s\n' "$first" | sed -n 's/^Candidate diff: //p')
+cp "$diff" "$XDG_DATA_HOME/first.diff"
+printf 'Edited issue text without the approved clarification.\n' > "$QIP_TEST_TASK_PATH"
+rm 'engine/old test.txt'
+printf 'repaired candidate value\n' > engine/code.txt
+printf 'empty value regression\n' > 'engine/regression test.txt'
+sh -c "$refresh" >/dev/null
+cp "$task" "$XDG_DATA_HOME/reviewer-task.md"
+cp "$diff" "$XDG_DATA_HOME/second.diff"
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
+`
+	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "author-reported-fixed" {
+		t.Fatalf("Execute() = %s, %v, want author-reported-fixed", report.Status, err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, "author-home", "data", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if got := read("reviewer-task.md"); got != task {
+		t.Errorf("reviewer task = %q, want %q", got, task)
+	}
+	base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, round := range []struct {
+		name        string
+		want        []string
+		wantMissing string
+	}{
+		{"first.diff", []string{"-baseline", "+first candidate value", "+++ b/engine/old test.txt", "+preliminary regression"}, "+staged value"},
+		{"second.diff", []string{"-baseline", "+repaired candidate value", "+++ b/engine/regression test.txt", "+empty value regression"}, "engine/old test.txt"},
+	} {
+		t.Run(round.name, func(t *testing.T) {
+			diff := read(round.name)
+			for _, want := range append(round.want, "Base-Commit: "+strings.TrimSpace(string(base))) {
+				if !strings.Contains(diff, want) {
+					t.Errorf("candidate diff lacks %q:\n%s", want, diff)
+				}
+			}
+			if strings.Contains(diff, round.wantMissing) {
+				t.Errorf("candidate diff contains %q:\n%s", round.wantMissing, diff)
+			}
+		})
+	}
+	var native struct {
+		Agents map[string]struct {
+			Prompt      string
+			Permissions []map[string]string
+		}
+	}
+	if err := json.Unmarshal([]byte(read("native-config.json")), &native); err != nil {
+		t.Fatal(err)
+	}
+	reviewer := native.Agents[experimentruntime.HostedOpenCodeReviewer]
+	reviewInputs := filepath.Join(cfg.OutputDirectory, ".review-input")
+	for _, name := range []string{"task.md", "candidate.diff"} {
+		if path := filepath.Join(reviewInputs, name); !strings.Contains(reviewer.Prompt, path) {
+			t.Errorf("reviewer prompt = %q, want a reference to %s", reviewer.Prompt, path)
+		}
+	}
+	wantPermissions := []map[string]string{
+		{"action": "*", "resource": "*", "effect": "deny"},
+		{"action": "read", "resource": "*", "effect": "allow"},
+		{"action": "glob", "resource": "*", "effect": "allow"},
+		{"action": "grep", "resource": "*", "effect": "allow"},
+		{"action": "external_directory", "resource": filepath.Join(reviewInputs, "*"), "effect": "allow"},
+	}
+	if !slices.EqualFunc(reviewer.Permissions, wantPermissions, maps.Equal) {
+		t.Errorf("reviewer permissions = %v, want %v", reviewer.Permissions, wantPermissions)
+	}
+	staged, err := git(t.Context(), cfg.Workspace, "show", ":engine/code.txt")
+	if err != nil || string(staged) != "staged value\n" {
+		t.Errorf("staged file = %q, %v, want the author's staged value", staged, err)
+	}
+	if paths := report.Candidate.ChangedPaths; !slices.Equal(paths, []string{"engine/code.txt", "engine/regression test.txt"}) {
+		t.Errorf("candidate paths = %v, want the two edited source paths", paths)
 	}
 }
 
@@ -142,7 +259,7 @@ func TestHostedFixIssueRejectsNonzeroExitAfterFixedOutcome(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
 	script := `#!/bin/sh
 if [ "$1" = '--version' ]; then echo 'fixture runtime'; exit; fi
-printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
+` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
 printf '%s\n' '{"type":"error","sessionID":"fixture","error":{"type":"provider.rate-limit","status":429,"message":"private response"}}'
 exit 1
 `

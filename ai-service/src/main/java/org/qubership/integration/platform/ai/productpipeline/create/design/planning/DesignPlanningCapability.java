@@ -141,7 +141,7 @@ public class DesignPlanningCapability implements StageCapability {
                 .item(
                     () -> {
                       SkillActivitySupport.bindWorker(
-                          CipDesignPlannerAdapter.SKILL_ID, turnEmit);
+                          CipDesignPlannerAdapter.SKILL_ID, turnEmit, context.conversationId());
                       try {
                         return SkillActivitySupport.wrapTerminal(
                             CipDesignPlannerAdapter.SKILL_ID, List.of(executeBlocking(context)));
