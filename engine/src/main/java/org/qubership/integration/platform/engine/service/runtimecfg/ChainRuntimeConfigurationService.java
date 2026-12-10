@@ -76,7 +76,8 @@ public class ChainRuntimeConfigurationService {
             response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
                 false, cache.version(), WAIT_TIMEOUT_STRING);
         } catch (KVNotFoundException e) {
-            // do nothing
+            cache = new VersionedValue<>(Collections.emptyMap(), 0L);
+            return;
         }
         long version = response.getLeft();
         boolean hasChanges = version != cache.version();
@@ -104,11 +105,7 @@ public class ChainRuntimeConfigurationService {
             return Pair.of(chainId, new VersionedValue<>(chainRuntimeConfiguration, keyResponse.getModifyIndex()));
         } catch (Exception e) {
             log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
-            return Pair.of(chainId, new VersionedValue<>(
-                Optional.ofNullable(cache.value().get(chainId))
-                    .map(VersionedValue::value)
-                    .orElseGet(ChainRuntimeConfiguration::new),
-                keyResponse.getModifyIndex()));
+            return Pair.of(chainId, new VersionedValue<>(null, keyResponse.getModifyIndex()));
         }
     }
 

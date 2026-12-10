@@ -3,6 +3,7 @@ package org.qubership.integration.platform.runtime.catalog.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
+import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
@@ -36,8 +37,6 @@ class ChainsDeletedEventListenerTest {
     ActionsLogService actionsLogService;
     @MockitoBean
     ChainFinderService chainFinderService;
-    @MockitoBean(name = "primaryObjectMapper")
-    ObjectMapper objectMapper;
 
     @Autowired
     ApplicationEventPublisher publisher;
@@ -78,6 +77,11 @@ class ChainsDeletedEventListenerTest {
     @EnableTransactionManagement
     @Import(ChainRuntimeConfigurationService.class)
     static class Config {
+        @Bean
+        ObjectMapper primaryObjectMapper() {
+            return new MapperAutoConfiguration().primaryObjectMapper();
+        }
+
         @Bean
         ConsulKeysProperties consulKeysProperties() {
             ConsulKeysProperties properties = new ConsulKeysProperties();

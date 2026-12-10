@@ -61,9 +61,36 @@ class ChainRuntimeConfigurationServiceTest {
     }
 
     @Test
-    void fallsBackToBuiltInSettingsWhenConsulHasNoRuntimeConfiguration() {
+    void fallsBackToConsulDefaultsWhenChainSettingsBecomeMalformed() {
+        KeyResponse defaults = settings("default-settings", "{\"sessionsLoggingLevel\":\"INFO\"}");
+        KeyResponse chain = settings(CHAIN_ID, """
+            {"sessionsLoggingLevel":"DEBUG","maskedFields":[{"name":"customerToken"}]}
+            """);
         when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(defaults, chain)));
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 10, "20s"))
+            .thenReturn(Pair.of(11L, List.of(defaults, settings(CHAIN_ID, "invalid-json"))));
+
+        service.updateRuntimeConfigurationCache();
+        assertEquals(SessionsLoggingLevel.DEBUG, service.getEffectiveRuntimeConfiguration(CHAIN_ID).getSessionsLoggingLevel());
+
+        service.updateRuntimeConfigurationCache();
+
+        ChainRuntimeConfiguration effective = service.getEffectiveRuntimeConfiguration(CHAIN_ID);
+        assertEquals(SessionsLoggingLevel.INFO, effective.getSessionsLoggingLevel());
+        assertTrue(effective.getMaskedFields().isEmpty());
+    }
+
+    @Test
+    void fallsBackToBuiltInSettingsWhenConsulDeletesTheLastConfiguration() {
+        KeyResponse chain = settings(CHAIN_ID, "{\"sessionsLoggingLevel\":\"DEBUG\"}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(chain)));
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 10, "20s"))
             .thenThrow(new KVNotFoundException());
+
+        service.updateRuntimeConfigurationCache();
+        assertEquals(SessionsLoggingLevel.DEBUG, service.getEffectiveRuntimeConfiguration(CHAIN_ID).getSessionsLoggingLevel());
 
         service.updateRuntimeConfigurationCache();
 

@@ -1,6 +1,9 @@
 package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -54,7 +57,7 @@ public class ChainRuntimeConfigurationService {
 
     private final ChainFinderService chainFinderService;
     private final ConsulClient consulClient;
-    private final ObjectMapper objectMapper;
+    private final ObjectReader runtimeConfigurationReader;
     private final ActionsLogService actionLogger;
     private final ConsulKeysProperties consulKeysProperties;
 
@@ -68,7 +71,13 @@ public class ChainRuntimeConfigurationService {
     ) {
         this.chainFinderService = chainFinderService;
         this.consulClient = consulClient;
-        this.objectMapper = objectMapper;
+        // Enum deserializers cache the mapper's case-sensitivity setting.
+        ObjectMapper runtimeConfigurationMapper = objectMapper.copy();
+        this.runtimeConfigurationReader = runtimeConfigurationMapper.reader()
+            .with(runtimeConfigurationMapper.getDeserializationConfig()
+                .without(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
+                .without(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL))
+            .forType(ChainRuntimeConfigurationImpl.class);
         this.actionLogger = actionLogger;
         this.consulKeysProperties = consulKeysProperties;
     }
@@ -153,10 +162,12 @@ public class ChainRuntimeConfigurationService {
     }
 
     public Map<String, ChainRuntimeConfiguration> getCachedConfigurations() {
-        return cache.value().entrySet().stream().collect(Collectors.toMap(
-            Map.Entry::getKey,
-            entry -> entry.getValue().value())
-        );
+        return cache.value().entrySet().stream()
+            .filter(entry -> nonNull(entry.getValue().value()))
+            .collect(Collectors.toMap(
+                Map.Entry::getKey,
+                entry -> entry.getValue().value())
+            );
     }
 
     public void updateRuntimeConfigurationCache() {
@@ -165,7 +176,8 @@ public class ChainRuntimeConfigurationService {
             response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
                 false, cache.version(), WAIT_TIMEOUT_STRING);
         } catch (KVNotFoundException e) {
-            // do nothing
+            cache = new VersionedValue<>(Collections.emptyMap(), 0L);
+            return;
         }
         long version = response.getLeft();
         boolean hasChanges = version != cache.version();
@@ -189,15 +201,11 @@ public class ChainRuntimeConfigurationService {
         }
         String value = keyResponse.getDecodedValue();
         try {
-            ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(value, ChainRuntimeConfigurationImpl.class);
+            ChainRuntimeConfiguration chainRuntimeConfiguration = runtimeConfigurationReader.readValue(value);
             return Pair.of(chainId, new VersionedValue<>(chainRuntimeConfiguration, keyResponse.getModifyIndex()));
         } catch (Exception e) {
             log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
-            return Pair.of(chainId, new VersionedValue<>(
-                Optional.ofNullable(cache.value().get(chainId))
-                    .map(VersionedValue::value)
-                    .orElseGet(ChainRuntimeConfigurationImpl::new),
-                keyResponse.getModifyIndex()));
+            return Pair.of(chainId, new VersionedValue<>(null, keyResponse.getModifyIndex()));
         }
     }
 

@@ -5,7 +5,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
-import org.qubership.integration.platform.engine.model.logging.MaskedField;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
@@ -59,7 +58,7 @@ class ChainRuntimePropertiesUpdateParserTest {
     }
 
     @Test
-    void shouldRetainLastValidSettingsWhenOneEntryCannotBeDeserialized() {
+    void shouldUseDefaultsWhenAnEntryCannotBeDeserialized() {
         ChainRuntimePropertiesService service = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
         service.updateRuntimeProperties(parser.apply(List.of(
                 entry(PREFIX + "malformed", "{\"maskedFields\":[{\"name\":\"customerToken\"}]}"),
@@ -68,17 +67,18 @@ class ChainRuntimePropertiesUpdateParserTest {
         )));
 
         service.updateRuntimeProperties(parser.apply(List.of(
+                entry(PREFIX + "default-settings", "{\"sessionsLoggingLevel\":\"ERROR\"}"),
                 entry(PREFIX + "malformed", "invalid-json"),
                 entry(PREFIX + "updated", "{\"sessionsLoggingLevel\":\"INFO\"}"),
                 entry(PREFIX + "new-malformed", "invalid-json")
         )));
 
-        assertEquals(List.of(new MaskedField("customerToken")),
-                service.getActualProperties("malformed").getMaskedFields());
+        assertTrue(service.getActualProperties("malformed").getMaskedFields().isEmpty());
+        assertEquals(SessionsLoggingLevel.ERROR, service.getActualProperties("malformed").getSessionsLoggingLevel());
         assertEquals(SessionsLoggingLevel.INFO, service.getActualProperties("updated").getSessionsLoggingLevel());
-        assertEquals(SessionsLoggingLevel.OFF, service.getActualProperties("removed").getSessionsLoggingLevel());
+        assertEquals(SessionsLoggingLevel.ERROR, service.getActualProperties("removed").getSessionsLoggingLevel());
         assertEquals(
-                SessionsLoggingLevel.OFF, service.getActualProperties("new-malformed").getSessionsLoggingLevel());
+                SessionsLoggingLevel.ERROR, service.getActualProperties("new-malformed").getSessionsLoggingLevel());
     }
 
     @Test
