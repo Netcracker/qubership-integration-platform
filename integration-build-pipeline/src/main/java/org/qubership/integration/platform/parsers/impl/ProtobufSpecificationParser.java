@@ -162,6 +162,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return wellKnownFiles;
     }
 
+    public static String selectRootSourceName(Collection<SpecificationSource> sources) {
+        return rootSourceName(parseProtoFiles(sources), sources);
+    }
+
     private static String rootSourceName(List<ProtoFileElement> protoFiles, Collection<SpecificationSource> sources) {
         Set<String> markedRoots = sources.stream()
                 .filter(SpecificationSource::isMainSource)

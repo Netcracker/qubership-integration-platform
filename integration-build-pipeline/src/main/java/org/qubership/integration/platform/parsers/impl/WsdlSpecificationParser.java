@@ -276,7 +276,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
         try {
             WSDLParser parser = new WSDLParser();
             List<SpecificationSource> dependencies = orderedSources(sources);
-            parser.setResourceResolver(buildResourceResolver(dependencies, storedSourcesOnly));
+            parser.setResourceResolver(buildResourceResolver(dependencies, mainSource.getName(), storedSourcesOnly));
 
             WSDLParserContext wsdlParserContext = new WSDLParserContext();
             wsdlParserContext.setInput(new ByteArrayInputStream(mainSource.getSource().getBytes(StandardCharsets.UTF_8)));
@@ -326,7 +326,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
                     return source;
                 }
                 if (storedSourcesOnly) {
-                    throw missingWsdlSource(uri.toString());
+                    throw missingWsdlDependency(uri.toString(), mainSource.getName());
                 }
                 return simpleURIResolver.resolveURI(uri);
             });
@@ -413,7 +413,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return sourceUriMap;
     }
 
-    private ResourceResolver buildResourceResolver(Collection<SpecificationSource> sources, boolean storedSourcesOnly) {
+    private ResourceResolver buildResourceResolver(Collection<SpecificationSource> sources, String mainSourceName,
+                                                   boolean storedSourcesOnly) {
         return new ExternalResolver() {
             @Override
             public Object resolve(Object input, Object baseDir) {
@@ -441,9 +442,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
                         .<Object>flatMap(l -> resolveLocation(l, sources))
                         .orElseGet(() -> {
                             if (storedSourcesOnly) {
-                                String missing = resolvedLocation != null ? resolvedLocation : Objects.toString(input);
-                                throw missingWsdlSource(missing.startsWith(ARCHIVE_ROOT.toString())
-                                        ? missing.substring(ARCHIVE_ROOT.toString().length()) : missing);
+                                throw missingWsdlDependency(resolvedLocation, mainSourceName);
                             }
                             return super.resolve(input, baseDir);
                         });
@@ -501,6 +500,29 @@ public class WsdlSpecificationParser implements SpecificationParser {
         String basename = lookup.substring(lookup.lastIndexOf('/') + 1);
         List<SpecificationSource> matches = sources.stream().filter(source -> basename.equals(source.getName())).toList();
         return matches.size() == 1 ? Optional.of(matches.getFirst()) : Optional.empty();
+    }
+
+    private static SpecificationParserException missingWsdlDependency(String location, String source) {
+        return new SpecificationParserException("Missing WSDL source '" + safeWsdlName(location)
+                + "' referenced by '" + safeWsdlName(source) + "'. Include the file or correct the reference, then retry.");
+    }
+
+    private static String safeWsdlName(String location) {
+        if (StringUtils.isBlank(location)) {
+            return "the WSDL document";
+        }
+        try {
+            URI uri = URI.create(location.replace('\\', '/'));
+            String path = uri.getPath();
+            if (path == null) {
+                return "the WSDL document";
+            }
+            String name = uri.isAbsolute() || uri.getRawAuthority() != null || path.startsWith("/")
+                    ? path.substring(path.lastIndexOf('/') + 1) : path;
+            return StringUtils.defaultIfBlank(name, "the WSDL document");
+        } catch (IllegalArgumentException e) {
+            return "the WSDL document";
+        }
     }
 
     private static SpecificationParserException missingWsdlSource(String name) {

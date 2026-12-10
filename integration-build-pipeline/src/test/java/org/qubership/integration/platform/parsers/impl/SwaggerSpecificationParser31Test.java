@@ -38,6 +38,72 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
 
     @ParameterizedTest
+    @CsvSource({"'#', ''", "'#category', '$anchor: category'", "'#', '$id: definitions/category.json'"})
+    void preservesRecursionInAnUploadedResponseSchema(String reference, String identity) {
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /categories:
+                    get:
+                      operationId: findCategories
+                      responses:
+                        '200':
+                          description: Categories
+                          content:
+                            application/json:
+                              schema: { $ref: category.yaml }
+                """, true), new SpecificationSource("category.yaml", """
+                %s
+                type: object
+                properties:
+                  name: { type: string, minLength: 3 }
+                  children:
+                    type: array
+                    items: { $ref: '%s' }
+                """.formatted(identity, reference), false));
+        var uploaded = parser.parseUploadedSpecification(sources, ignored -> { });
+        var reopened = parser.parseOperation(sources, "/categories", "get", ignored -> { });
+        JsonNode schema = uploaded.getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
+        JsonNode item = schema.at("/properties/children/items");
+        String referenceToDefinition = item.path("$ref").asText();
+        assertTrue(referenceToDefinition.startsWith("#/definitions/"), () -> "Recursive item schema: " + item);
+        String pointer = referenceToDefinition.substring(1);
+        assertAll(
+                () -> assertEquals(3, schema.at(pointer + "/properties/name/minLength").asInt()),
+                () -> assertEquals(item, schema.at(pointer + "/properties/children/items")),
+                () -> assertEquals(schema, reopened.getOperations().getFirst().getResponseSchemas().get("200").get("application/json")));
+    }
+
+    @Test
+    void reopensAnOperationThatReferencesAResponseInAnotherMethod() {
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                openapi: 3.0.3
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders: { $ref: './orders-path.yaml' }
+                """, true), new SpecificationSource("orders-path.yaml", """
+                get:
+                  operationId: findOrder
+                  responses:
+                    '200': { $ref: './orders-path.yaml#/post/responses/200' }
+                post:
+                  operationId: createOrder
+                  responses:
+                    '200':
+                      description: Order
+                      content:
+                        application/json:
+                          schema: { type: integer, minimum: 5 }
+                """, false));
+        var model = parser.parseOperation(sources, "/orders", "get", ignored -> { });
+        var operation = model.getOperations().getFirst();
+        assertAll(
+                () -> assertEquals(List.of("findOrder"), model.getOperations().stream().map(ParsedOperation::getName).toList()),
+                () -> assertEquals(5, operation.getResponseSchemas().get("200").at("/application~1json/minimum").asInt()));
+    }
+
+    @ParameterizedTest
     @CsvSource({
         "3.0.3, #/components/responses/Order%2EResponse",
         "3.1.0, #/components/responses/Order%2EResponse",

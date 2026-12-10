@@ -91,11 +91,8 @@ import static org.qubership.integration.platform.io.model.exportimport.system.Se
  * specification groups, system models, operations, and specification sources. The catalog turns the
  * finished model into its JPA entities in a later step and no longer walks the archive itself.
  *
- * <p>A modern export keeps each specification group and system model in its own file that shares the
- * archive directory with the system YAML; the reader walks that directory to collect them. A legacy
- * export instead embeds the groups in the system YAML. The reader maps each embedded group, stamps
- * it with its parent system, and descends into the system models the group carries inline, so a
- * legacy archive imports the same graph a modern one does.
+ * <p>Current and legacy exports store groups and versions beside the service file. The reader also
+ * accepts historical service documents with embedded groups and versions.
  */
 @Slf4j
 @Component
@@ -143,10 +140,8 @@ public class IntegrationSystemReader {
     /**
      * Reads the integration system rooted at {@code systemFile}.
      *
-     * <p>The archive directory is the file's parent. For a modern export the reader collects the
-     * specification groups and system models from the sibling files there and loads each
-     * specification source's text; for a legacy export it maps the groups embedded in the system
-     * YAML.
+     * <p>Current and legacy archives can store groups and versions beside the service file.
+     * Historical archives can embed groups in the service document.
      *
      * @param systemFile the exported integration-system YAML file
      * @throws IllegalArgumentException if the file cannot be read or migrated
@@ -167,7 +162,7 @@ public class IntegrationSystemReader {
         try {
             File archiveDirectory = systemFile.getParentFile();
             JsonNode originalSystemNode = yamlMapper.readTree(systemFile);
-            String migratedYaml = migrateToCurrentFileVersion(Files.readString(systemFile.toPath()));
+            String migratedYaml = migrateToCurrentFileVersion(Files.readString(systemFile.toPath()), systemFile.getName());
             IntegrationSystemType serviceType = serviceTypeResolver.apply(originalSystemNode.path(ServiceDocument.SCHEMA).textValue());
             IntegrationSystemDto dto = readSystemDto(migratedYaml, serviceType);
 
@@ -176,10 +171,10 @@ public class IntegrationSystemReader {
             if (hasEmbeddedGroups(dto)) {
                 ObjectNode migratedSystemNode = (ObjectNode) yamlMapper.readTree(migratedYaml);
                 model.setSpecificationGroups(readLegacyGroups(
-                        model, dto, migratedSystemNode, migrationsOf(originalSystemNode), archiveDirectory));
+                        model, dto, migratedSystemNode, migrationsOf(originalSystemNode, systemFile.getName()), archiveDirectory));
             } else {
                 model.setSpecificationGroups(readSeparateGroupsAndModels(
-                        systemFile, (ObjectNode) originalSystemNode, migrationsOf(originalSystemNode), schemaNormalizer));
+                        systemFile, (ObjectNode) originalSystemNode, migrationsOf(originalSystemNode, systemFile.getName()), schemaNormalizer));
             }
             return model;
         } catch (RuntimeException e) {
@@ -205,8 +200,7 @@ public class IntegrationSystemReader {
     /**
      * Maps an already deserialized integration-system export to the library model. Package-visible
      * so tests can exercise the mapping without a file on disk. The mapped model carries only the
-     * system-level fields and, for a legacy export, the embedded specification groups; the reader
-     * fills in the separate-file groups and the specification-source text.
+     * system-level fields and any embedded groups. The reader supplies separate groups and source text.
      */
     ImportSystem toModel(IntegrationSystemDto dto) {
         return SystemImportModelMapper.toModel(dto);
@@ -407,10 +401,11 @@ public class IntegrationSystemReader {
         try {
             ObjectNode service = readObjectNode(systemFile);
             return V103ServiceFileMigration.readApiOwners(
-                    readServiceDocuments(systemFile, service, migrationsOf(service), schemaNormalizer));
+                    readServiceDocuments(systemFile, service, migrationsOf(service, systemFile.getName()), schemaNormalizer));
         } catch (IOException | MigrationException e) {
             throw new UnreadableServiceDocumentException("Cannot read service " + systemId + " from "
-                    + systemFile.getName() + ". Correct the file and retry.", e);
+                    + systemFile.getName() + ". " + (e instanceof MigrationException
+                            ? e.getMessage() : "Correct the file and retry."), e);
         }
     }
 
@@ -704,19 +699,24 @@ public class IntegrationSystemReader {
         }
     }
 
-    private String migrateToCurrentFileVersion(String systemYaml) throws IOException, MigrationException {
+    private String migrateToCurrentFileVersion(String systemYaml, String fileName) throws IOException, MigrationException {
         ObjectNode service = (ObjectNode) yamlMapper.readTree(systemYaml);
-        String migrations = migrationsOf(service);
+        String migrations = migrationsOf(service, fileName);
         return yamlMapper.writeValueAsString(migrate(service, migrations));
     }
 
     /**
-     * The migrations of the system YAML, stamped on every separate file that still needs migrating.
-     * {@code null} when the system file has none, so the separate files are read as current.
+     * Returns the service document's migration versions, excluding V103, or {@code null} when it declares none.
      */
-    private String migrationsOf(JsonNode systemNode) {
-        return versionsGetterService.getVersions(systemNode)
-                .map(versions -> versions.stream().filter(version -> version != V103ServiceFileMigration.VERSION).sorted().toList().toString())
-                .orElse(null);
+    private String migrationsOf(JsonNode systemNode, String fileName) throws MigrationException {
+        try {
+            return versionsGetterService.getVersions(systemNode)
+                    .map(versions -> versions.stream().filter(version -> version != V103ServiceFileMigration.VERSION)
+                            .sorted().toList().toString())
+                    .orElse(null);
+        } catch (NumberFormatException e) {
+            throw new MigrationException("Cannot read migration metadata in " + fileName
+                    + ". Correct content.migrations and retry the import.", e);
+        }
     }
 }

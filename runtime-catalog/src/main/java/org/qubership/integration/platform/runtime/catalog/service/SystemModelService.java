@@ -98,8 +98,9 @@ public class SystemModelService extends SystemModelBaseService {
 
     public void checkApiOwnershipAfterDeletes(
             Collection<String> apiIds, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
+        Map<String, Boolean> removableGroups = new HashMap<>();
         for (SystemModel model : systemModelRepository.findAllById(apiIds)) {
-            if (!isOwnershipCleared(model, groupId, deletions, removableServices)) {
+            if (!isOwnershipCleared(model, groupId, deletions, removableServices, removableGroups)) {
                 throw ownershipConflict(model, groupId);
             }
         }
@@ -111,6 +112,7 @@ public class SystemModelService extends SystemModelBaseService {
             Map<String, String> archiveOwners, ImportDeletions deletions) {
         List<String> ids = new ArrayList<>(archiveOwners.keySet());
         Map<String, Boolean> removableServices = new HashMap<>();
+        Map<String, Boolean> removableGroups = new HashMap<>();
         int batchSize = 1000;
         for (int offset = 0; offset < ids.size(); offset += batchSize) {
             var batch = ids.subList(offset, Math.min(offset + batchSize, ids.size()));
@@ -120,7 +122,7 @@ public class SystemModelService extends SystemModelBaseService {
                     continue;
                 }
                 if (deletions == null || !deletions.affectsOwners()
-                        || !isOwnershipCleared(model, groupId, deletions, removableServices)) {
+                        || !isOwnershipCleared(model, groupId, deletions, removableServices, removableGroups)) {
                     return Optional.of(new ArchiveOwnershipConflict(model.getId(), ownershipConflict(model, groupId).getMessage()));
                 }
             }
@@ -129,7 +131,8 @@ public class SystemModelService extends SystemModelBaseService {
     }
 
     private boolean isOwnershipCleared(
-            SystemModel model, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
+            SystemModel model, String groupId, ImportDeletions deletions,
+            Map<String, Boolean> removableServices, Map<String, Boolean> removableGroups) {
         SpecificationGroup owner = model.getSpecificationGroup();
         if (owner.getId().equals(groupId)) {
             return true;
@@ -144,9 +147,11 @@ public class SystemModelService extends SystemModelBaseService {
             return true;
         }
         if (deletions.groups().contains(owner.getId())) {
-            List<SystemModel> surviving = owner.getSystemModels().stream()
-                    .filter(version -> !canDeleteVersion(version, deletions)).toList();
-            return !elementHelperService.isSpecificationUsedByElement(owner.getId(), surviving, deletions.chains());
+            return removableGroups.computeIfAbsent(owner.getId(), id -> {
+                List<SystemModel> surviving = owner.getSystemModels().stream()
+                        .filter(version -> !canDeleteVersion(version, deletions)).toList();
+                return !elementHelperService.isSpecificationUsedByElement(id, surviving, deletions.chains());
+            });
         }
         return false;
     }

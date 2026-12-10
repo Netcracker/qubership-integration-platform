@@ -33,6 +33,7 @@ import graphql.parser.Parser;
 import graphql.parser.ParserOptions;
 import lombok.Getter;
 import lombok.Setter;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -249,7 +250,8 @@ public abstract class CustomDocumentParser extends DocumentParser {
         ParserOptions newDefault = ParserOptions.newParserOptions().maxTokens(configuration.getMaxTokens()).build();
         ParserOptions.setDefaultParserOptions(newDefault);
 
-        documents.stream().forEach(this::parseOneDocument);
+        Map<String, String> roots = GraphqlSpecificationParser.operationRootTypes(documents);
+        documents.forEach(document -> parseOneDocument(document, roots));
 
         logger.debug("Documents have been parsed. Executing internal finalizations");
 
@@ -277,30 +279,12 @@ public abstract class CustomDocumentParser extends DocumentParser {
      * @param document
      */
     public void parseOneDocument(Document document) {
-        // List of all the names of the query types. There should be only one. But we're ready for more (for instance if
-        // several schema files have been merged)
-        List<String> queryObjectNames = new ArrayList<>();
-        // List of all the names of the mutation types. There should be only one. But we're ready for more (for instance
-        // if several schema files have been merged)
-        List<String> mutationObjectNames = new ArrayList<>();
-        // List of all the names of the subscription types. There should be only one. But we're ready for more (for
-        // instance if several schema files have been merged)
-        List<String> subscriptionObjectNames = new ArrayList<>();
+        parseOneDocument(document, GraphqlSpecificationParser.operationRootTypes(List.of(document)));
+    }
 
-        // The Directives must be read first, as they may be found on almost any kind of definition in the GraphQL
-        // schema
+    private void parseOneDocument(Document document, Map<String, String> roots) {
         document.getDefinitions().stream().filter(n -> (n instanceof DirectiveDefinition))
                 .forEach(node -> directives.add(readDirectiveDefinition((DirectiveDefinition) node)));
-
-        // Looks for a schema definitions, to list the defined queries, mutations and subscriptions (should be only one
-        // of each), but we're ready for more. (for instance if several schema files have been merged)
-        logger.debug("Looking for schema definition");
-        for (Definition<?> node : document.getDefinitions()) {
-            if (node instanceof SchemaDefinition) {
-                readSchemaDefinition((SchemaDefinition) node, queryObjectNames, mutationObjectNames,
-                        subscriptionObjectNames);
-            } // if
-        } // for
 
         logger.debug("Reading node definitions");
         for (Definition<?> node : document.getDefinitions()) {
@@ -331,7 +315,7 @@ public abstract class CustomDocumentParser extends DocumentParser {
                                 if (node instanceof ObjectTypeDefinition) {
                                     // Let's check what kind of ObjectDefinition we have
                                     String name = ((ObjectTypeDefinition) node).getName();
-                                    if (queryObjectNames.contains(name) || DEFAULT_QUERY_NAME.equals(name)) {
+                                    if (name.equals(roots.get("query"))) {
                                         // We first read the object type, that'll go to the main package
                                         ObjectType o = readObjectTypeDefinition((ObjectTypeDefinition) node);
                                         o.setRequestType("query");
@@ -344,7 +328,7 @@ public abstract class CustomDocumentParser extends DocumentParser {
                                                             + queryType.getName() + "'");
                                         }
                                         queryType = o;
-                                    } else if (mutationObjectNames.contains(name) || DEFAULT_MUTATION_NAME.equals(name)) {
+                                    } else if (name.equals(roots.get("mutation"))) {
                                         // We first read the object type, that'll go to the main package
                                         ObjectType o = readObjectTypeDefinition((ObjectTypeDefinition) node);
                                         o.setRequestType("mutation");
@@ -357,7 +341,7 @@ public abstract class CustomDocumentParser extends DocumentParser {
                                                             + mutationType.getName() + "'");
                                         }
                                         mutationType = o;
-                                    } else if (subscriptionObjectNames.contains(name) || DEFAULT_SUBSCRIPTION_NAME.equals(name)) {
+                                    } else if (name.equals(roots.get("subscription"))) {
                                         // We first read the object type, that'll go to the main package
                                         ObjectType o = readObjectTypeDefinition((ObjectTypeDefinition) node);
                                         o.setRequestType("subscription");

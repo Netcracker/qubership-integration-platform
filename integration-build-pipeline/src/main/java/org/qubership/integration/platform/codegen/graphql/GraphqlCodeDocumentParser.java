@@ -42,6 +42,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -152,16 +153,13 @@ public class GraphqlCodeDocumentParser extends CustomDocumentParser {
             return parsed;
         }
         Document root = parsed.getFirst();
-        boolean rootDefinesQuery = definesRootObjectType(root, "Query");
-        boolean rootDefinesMutation = definesRootObjectType(root, "Mutation");
-        boolean rootDefinesSubscription = definesRootObjectType(root, "Subscription");
+        var roots = GraphqlSpecificationParser.operationRootTypes(parsed).values().stream()
+                .filter(name -> definesRootObjectType(root, name)).toList();
         List<Document> compatible = new ArrayList<>(parsed.size());
         compatible.add(root);
         for (int i = 1; i < parsed.size(); i++) {
             Document candidate = parsed.get(i);
-            boolean redefinesRoot = (rootDefinesQuery && definesRootObjectType(candidate, "Query"))
-                    || (rootDefinesMutation && definesRootObjectType(candidate, "Mutation"))
-                    || (rootDefinesSubscription && definesRootObjectType(candidate, "Subscription"));
+            boolean redefinesRoot = roots.stream().anyMatch(name -> definesRootObjectType(candidate, name));
             if (!redefinesRoot) {
                 compatible.add(candidate);
             }

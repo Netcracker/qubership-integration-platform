@@ -234,6 +234,12 @@ final class WsdlBodySchemas {
             return modelGroup(group, context);
         }
         Element content = child(type, "simpleContent", "complexContent");
+        Element restriction = content != null && "complexContent".equals(content.getLocalName())
+                ? child(content, "restriction") : null;
+        if (restriction != null) {
+            Element restrictedGroup = child(restriction, "sequence", "all", "choice", "group");
+            return restrictedGroup == null ? object() : modelGroup(restrictedGroup, context);
+        }
         Element extension = content == null ? null : child(content, "extension");
         if (extension == null) {
             return JSON.objectNode().put("type", "object");

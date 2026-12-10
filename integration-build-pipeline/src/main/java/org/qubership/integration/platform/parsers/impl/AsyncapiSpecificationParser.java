@@ -409,16 +409,32 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
             return null;
         }
         String version = rootNode.path("asyncapi").asText();
+        if (!(rootNode instanceof ObjectNode original)) {
+            return mapper.treeToValue(rootNode, AsyncapiSpecification.class);
+        }
+        ObjectNode resolved = original.deepCopy();
+        resolveSection(original, resolved, "servers");
         if (AsyncApiVersion.detect(version) == AsyncApiVersion.V3) {
-            ObjectNode normalized = rootNode.deepCopy();
-            if (normalized.get("servers") instanceof ObjectNode servers) {
-                rootNode.path("servers").properties().forEach(entry ->
-                        servers.set(entry.getKey(), resolveLocalRef(rootNode, entry.getValue())));
+            resolveSection(original, resolved, "channels");
+            resolveSection(original, resolved, "operations");
+            if (resolved.get("operations") instanceof ObjectNode operations) {
+                for (JsonNode candidate : operations) {
+                    if (candidate instanceof ObjectNode operation && operation.has("reply")) {
+                        operation.set("reply", resolveLocalRef(original, operation.get("reply")).deepCopy());
+                    }
+                }
             }
-            AsyncapiV3Specification v3 = mapper.treeToValue(normalized, AsyncapiV3Specification.class);
+            AsyncapiV3Specification v3 = mapper.treeToValue(resolved, AsyncapiV3Specification.class);
             return v3Normalizer.normalize(v3);
         }
-        return mapper.treeToValue(rootNode, AsyncapiSpecification.class);
+        return mapper.treeToValue(resolved, AsyncapiSpecification.class);
+    }
+
+    private static void resolveSection(ObjectNode original, ObjectNode resolved, String section) {
+        if (resolved.get(section) instanceof ObjectNode values) {
+            original.path(section).properties().forEach(entry ->
+                    values.set(entry.getKey(), resolveLocalRef(original, entry.getValue()).deepCopy()));
+        }
     }
 
     /**

@@ -72,6 +72,47 @@ class AsyncapiSpecificationParserV3Test {
     }
 
     @Test
+    void readsAddressFromAnAliasedV2Server() throws Exception {
+        var spec = parser.read("""
+                asyncapi: 2.6.0
+                info: { title: Orders, version: '1' }
+                servers:
+                  production: { $ref: '#/components/servers/broker' }
+                components:
+                  servers:
+                    broker: { url: 'broker.example.org:9092', protocol: kafka }
+                """);
+        var server = spec.getServers().get("production");
+        assertEquals("broker.example.org:9092", server.getUrl());
+    }
+
+    @Test
+    void readsAliasedOperationAndChannelWithAnEscapedKey() throws Exception {
+        var spec = parser.read("""
+                asyncapi: 3.0.0
+                info: { title: Orders, version: '1' }
+                channels:
+                  orders/eu: { $ref: '#/components/channels/Orders' }
+                operations:
+                  sendOrder: { $ref: '#/components/operations/Send' }
+                components:
+                  channels:
+                    Orders:
+                      address: orders.eu
+                      messages:
+                        Order: { payload: { type: string, minLength: 3 } }
+                  operations:
+                    Send:
+                      action: send
+                      channel: { $ref: '#/channels/orders~1eu' }
+                """);
+        var operation = spec.getChannels().get("orders.eu").getPublish();
+        assertAll(
+                () -> assertEquals("sendOrder", operation.getOperationId()),
+                () -> assertEquals(3, operation.getMessage().getPayload().get("minLength")));
+    }
+
+    @Test
     void readV3JsonSpec() throws Exception {
         String data = readResource("asyncapi/v3/kafka-v3-no-servers.json");
         AsyncapiSpecification spec = parser.read(data);

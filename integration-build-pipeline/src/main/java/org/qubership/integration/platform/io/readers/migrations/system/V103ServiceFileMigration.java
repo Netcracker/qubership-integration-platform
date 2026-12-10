@@ -254,6 +254,11 @@ public final class V103ServiceFileMigration {
         }
         String type = content.path(SPECIFICATION_TYPE).textValue();
         JsonNode operations = content.path(OPERATIONS);
+        if ("protobuf".equals(type) && apiSources.stream().noneMatch(ImportSpecificationSource::isMainSource)) {
+            String root = ProtobufSpecificationParser.selectRootSourceName(parserSources);
+            apiSources.stream().filter(source -> source.getName().equals(root))
+                    .forEach(source -> ((ImportSpecificationSourceImpl) source).setMainSource(true));
+        }
         if ("asyncapi".equals(type)) {
             validateAsyncApi(id, serviceProtocol, operations, parserSources);
         }
@@ -364,6 +369,16 @@ public final class V103ServiceFileMigration {
             hasRoot |= root;
             if (source.hasNonNull("sourceHash")) {
                 resource.set("sourceHash", source.get("sourceHash"));
+            }
+        }
+        if (!hasRoot && "protobuf".equals(type)) {
+            String root = ProtobufSpecificationParser.selectRootSourceName(sources);
+            for (int index = 0; index < sources.size(); index++) {
+                if (sources.get(index).getName().equals(root)) {
+                    ((ObjectNode) specifications.get(index)).put("isRoot", true);
+                    hasRoot = true;
+                    break;
+                }
             }
         }
         if (!hasRoot) {

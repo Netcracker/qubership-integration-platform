@@ -18,6 +18,7 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import graphql.parser.ParserOptions;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.input.XmlStreamReaderException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
@@ -90,6 +92,10 @@ public class SpecificationImportService {
     private final SpecificationGroupService specificationGroupService;
     private final TransactionHandler transactionHandler;
     private final WsdlRootFileParser wsdlRootFileParser;
+
+    @Autowired
+    @Qualifier("graphqlOperationParserOptions")
+    private ParserOptions graphqlParserOptions = GraphQLCodegenConfiguration.graphqlOperationParserOptions();
 
     @Autowired
     public SpecificationImportService(OperationParserService operationParserService,
@@ -194,11 +200,17 @@ public class SpecificationImportService {
                 throw new SpecificationImportException("Unsupported protocol: " + requestedProtocol);
             }
         }
+        if (protocol == null) {
+            List<String> schemas = extractedFiles.stream().map(MultipartFile::getOriginalFilename)
+                    .filter(Objects::nonNull).filter(name -> StringUtils.endsWithIgnoreCase(name, ".xsd")).toList();
+            if (!schemas.isEmpty()) {
+                throw new SpecificationImportException("No WSDL definition was found alongside " + String.join(", ", schemas)
+                        + ". Upload a WSDL file with its XSD dependencies.");
+            }
+            throw new SpecificationImportException("Unsupported specification protocol");
+        }
         if (expectedProtocol != null && expectedProtocol != protocol) {
             throw new SpecificationImportException(ExportImportConstants.DIFFERENT_PROTOCOL_ERROR_MESSAGE);
-        }
-        if (protocol == null) {
-            throw new SpecificationImportException("Unsupported specification protocol");
         }
         systemBaseService.validateSpecificationProtocol(system, protocol);
         return new SpecificationUpload(protocol, getSpecificationSources(protocol, extractedFiles));
@@ -389,13 +401,13 @@ public class SpecificationImportService {
         }
     }
 
-    private static void selectGraphqlRoot(List<SpecificationSource> sources) {
+    private void selectGraphqlRoot(List<SpecificationSource> sources) {
         var parserSources = sources.stream()
                 .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
                         source.getName(), source.getSource(), source.isMainSource()))
                 .toList();
         try {
-            String root = GraphqlSpecificationParser.selectUploadRoot(parserSources);
+            String root = GraphqlSpecificationParser.selectUploadRoot(parserSources, graphqlParserOptions);
             sources.forEach(source -> source.setMainSource(root.equals(source.getName())));
         } catch (SpecificationParserException | IllegalArgumentException e) {
             throw new SpecificationImportException(e.getMessage(), e);

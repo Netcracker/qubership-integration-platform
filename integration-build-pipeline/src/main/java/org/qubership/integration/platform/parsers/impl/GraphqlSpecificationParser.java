@@ -29,6 +29,7 @@ import graphql.parser.InvalidSyntaxException;
 import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
@@ -140,6 +141,10 @@ public class GraphqlSpecificationParser implements SpecificationParser {
     }
 
     public static String selectUploadRoot(Collection<SpecificationSource> sources) {
+        return selectUploadRoot(sources, GraphQLCodegenConfiguration.graphqlOperationParserOptions());
+    }
+
+    public static String selectUploadRoot(Collection<SpecificationSource> sources, ParserOptions options) {
         List<SpecificationSource> sdlSources = filterSdlSources(sources, SpecificationSource::getName);
         List<SpecificationSource> candidates = sdlSources.stream()
                 .filter(SpecificationSource::isMainSource)
@@ -150,7 +155,6 @@ public class GraphqlSpecificationParser implements SpecificationParser {
                     .orElseThrow(() -> new SpecificationParserException("Missing GraphQL source file"));
         }
         graphql.parser.Parser parser = new graphql.parser.Parser();
-        ParserOptions options = ParserOptions.getDefaultSdlParserOptions();
         List<SpecificationSource> schemaRoots = new ArrayList<>();
         List<SpecificationSource> queryRoots = new ArrayList<>();
         List<SpecificationSource> mutationRoots = new ArrayList<>();
@@ -312,9 +316,7 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         return null;
     }
 
-    private List<ParsedOperation> getParsedOperations(List<Document> documents) {
-        List<ParsedOperation> operations = new ArrayList<>();
-
+    public static Map<String, String> operationRootTypes(List<Document> documents) {
         Map<String, String> declaredRoots = new HashMap<>();
         List<SchemaDefinition> schemas = documents.stream()
                 .flatMap(document -> document.getDefinitionsOfType(SchemaDefinition.class).stream())
@@ -335,6 +337,12 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             }
         }
 
+        return declaredRoots;
+    }
+
+    private List<ParsedOperation> getParsedOperations(List<Document> documents) {
+        List<ParsedOperation> operations = new ArrayList<>();
+        Map<String, String> declaredRoots = operationRootTypes(documents);
         for (Document document : documents) {
             for (ObjectTypeDefinition definition : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
                 String typeName = definition.getName();

@@ -4345,7 +4345,7 @@ paths:
       - compiled-library-controller
   /v1/models/{modelId}/source:
     get:
-      description: Get raw contents of specification source
+      description: Get specification source text
       operationId: getSystemModelSource
       parameters:
       - description: Specification id
@@ -4354,10 +4354,9 @@ paths:
         required: true
         schema:
           type: string
-      - description: "Defaults to false. When true, returns a composed schema across\
-          \ companion SDL sources for multi-file GraphQL definitions with a single\
-          \ marked root, and returns the main source text for other formats and historical\
-          \ multi-main GraphQL definitions."
+      - description: Returns the main source by default. When true, composes multi-file
+          GraphQL SDL with zero or one marked root. Uses the first stored source when
+          several GraphQL roots are marked. Other formats return the main source.
         in: query
         name: composed
         required: false

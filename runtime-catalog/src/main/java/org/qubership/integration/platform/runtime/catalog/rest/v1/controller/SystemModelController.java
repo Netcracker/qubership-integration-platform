@@ -84,11 +84,11 @@ public class SystemModelController {
     }
 
     @GetMapping(value = "/{modelId}/source", produces = "text/plain")
-    @Operation(description = "Get raw contents of specification source")
+    @Operation(description = "Get specification source text")
     public String getSystemModelSource(
             @PathVariable @Parameter(description = "Specification id") String modelId,
             @RequestParam(required = false, defaultValue = "false")
-            @Parameter(description = "Defaults to false. When true, returns a composed schema across companion SDL sources for multi-file GraphQL definitions with a single marked root, and returns the main source text for other formats and historical multi-main GraphQL definitions.")
+            @Parameter(description = "Returns the main source by default. When true, composes multi-file GraphQL SDL with zero or one marked root. Uses the first stored source when several GraphQL roots are marked. Other formats return the main source.")
             boolean composed) {
         if (log.isDebugEnabled()) {
             log.debug("Request to get system model {} source (composed={})", modelId, composed);

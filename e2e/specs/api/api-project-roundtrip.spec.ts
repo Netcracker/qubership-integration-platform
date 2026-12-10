@@ -261,21 +261,96 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
     }
   });
 
-  test("imports a healthy service beside malformed service YAML", async ({ catalog, run }) => {
-    const healthy = randomUUID();
-    const broken = randomUUID();
-    const { service } = project(healthy, tokenized(run, "healthy-service"), run);
-    const archive = await zipOf([service, [`services/${broken}/${broken}.service.cip.yaml`, "content: ["]]);
+  for (const malformed of ["YAML syntax", "migration metadata"]) {
+    test(`imports a healthy service beside invalid ${malformed}`, async ({ catalog, run }) => {
+      const healthy = randomUUID();
+      const broken = randomUUID();
+      const { service } = project(healthy, tokenized(run, "healthy-service"), run);
+      const [brokenPath, brokenDocument] = project(broken, tokenized(run, "invalid-service"), run).service;
+      const invalid = malformed === "YAML syntax" ? "content: [" : `${brokenDocument.trimEnd()}\n  migrations: '[100, draft]'\n`;
+      const archive = await zipOf([service, [brokenPath, invalid]]);
+      try {
+        const response = await catalog.importArchive("/v1/import/system", archive);
+        expect(response.status(), await response.text()).toBe(207);
+        expect(await response.json()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: healthy, status: "CREATED" }),
+          expect.objectContaining({ id: broken, status: "ERROR" }),
+        ]));
+        expect(await catalog.holds(`/v1/systems/${healthy}`)).toBe(true);
+      } finally {
+        if (await catalog.holds(`/v1/systems/${healthy}`)) await catalog.deleteSystem(healthy);
+        if (await catalog.holds(`/v1/systems/${broken}`)) await catalog.deleteSystem(broken);
+      }
+    });
+  }
+
+  test("reads operation schemas from an AsyncAPI archive with local references", async ({ catalog, run }) => {
+    const id = randomUUID();
+    const root = `services/${id}`;
+    const group = `${id}-orders`;
+    const model = `${group}-1.0.0`;
+    const operation = `${model}-sendOrder`;
+    const sourcePath = "source-orders/orders.yaml";
+    const source = `asyncapi: 3.0.0
+info: { title: Orders, version: '1.0.0' }
+servers:
+  broker: { host: 'broker.example.test:9092', protocol: kafka }
+channels:
+  orders/eu: { $ref: '#/components/channels/Orders' }
+operations:
+  sendOrder: { $ref: '#/components/operations/Send' }
+components:
+  channels:
+    Orders:
+      address: orders.eu
+      messages:
+        Order: { payload: { type: string, minLength: 3 } }
+  operations:
+    Send:
+      action: send
+      channel: { $ref: '#/channels/orders~1eu' }
+`;
     try {
-      const response = await catalog.importArchive("/v1/import/system", archive);
-      expect(response.status(), await response.text()).toBe(207);
-      expect(await response.json()).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: healthy, status: "CREATED" }),
-        expect.objectContaining({ id: broken, status: "ERROR" }),
-      ]));
-      expect(await catalog.holds(`/v1/systems/${healthy}`)).toBe(true);
+      await importProject(catalog, [
+        projectDocument(root, id, "external-service", tokenized(run, "reference-orders"), { protocol: "KAFKA" }, "service"),
+        projectDocument(root, group, "api-group", "Orders", { parentId: id, apis: [model] }),
+        projectDocument(root, model, "api", "1.0.0", {
+          source: "MANUAL", version: "1.0.0", specificationType: "asyncapi", specificationVersion: "3.0.0",
+          specifications: [{ filePath: sourcePath, isRoot: true }],
+          operations: [{ id: operation, name: "sendOrder", type: "asyncapi", channel: "orders.eu", method: "send" }],
+        }),
+        [`${root}/resources/${sourcePath}`, source],
+      ], id);
+      expect((await catalog.listOperations(model)).map(({ id: saved }) => saved)).toEqual([operation]);
+      expect((await catalog.operationInfo(operation)).responseSchemas).toMatchObject({
+        payload: { type: "string", minLength: 3 },
+      });
     } finally {
-      if (await catalog.holds(`/v1/systems/${healthy}`)) await catalog.deleteSystem(healthy);
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("keeps metadata and operation schemas when a service edit overlaps its first API upload", async ({ catalog, run }) => {
+    const service = await catalog.createSystem(tokenized(run, "new-graphql-service"), "EXTERNAL");
+    const newName = tokenized(run, "renamed-graphql-service");
+    try {
+      const group = await catalog.createSpecificationGroup(service.id, "Orders");
+      const started = await catalog.importSpecification(group.id, {
+        name: "orders.graphql",
+        mimeType: "text/plain",
+        buffer: Buffer.from("type Query { find: Order } type Order { id: ID! }"),
+      });
+      const [imported, saved] = await Promise.all([
+        catalog.awaitSpecificationImport(started),
+        catalog.updateSystem(service.id, { ...service, name: newName }),
+      ]);
+      expect(saved.name).toBe(newName);
+      expect(imported.operations.map(({ name }) => name)).toEqual(["find"]);
+      const operation = imported.operations[0];
+      expect(await catalog.operationInfo(operation.id)).toMatchObject({ id: operation.id });
+      expect(await catalog.getSystem(service.id)).toMatchObject({ name: newName, protocol: "graphql" });
+    } finally {
+      if (await catalog.holds(`/v1/systems/${service.id}`)) await catalog.deleteSystem(service.id);
     }
   });
 
