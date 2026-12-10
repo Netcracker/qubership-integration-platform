@@ -284,7 +284,7 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
     });
   }
 
-  test("reads operation schemas from an AsyncAPI archive with local references", async ({ catalog, run }) => {
+  test("reads AsyncAPI schemas through local references", async ({ catalog, run }) => {
     const id = randomUUID();
     const root = `services/${id}`;
     const group = `${id}-orders`;
@@ -330,7 +330,7 @@ components:
     }
   });
 
-  test("keeps metadata and operation schemas when a service edit overlaps its first API upload", async ({ catalog, run }) => {
+  test("keeps the first API readable during a service edit", async ({ catalog, run }) => {
     const service = await catalog.createSystem(tokenized(run, "new-graphql-service"), "EXTERNAL");
     const newName = tokenized(run, "renamed-graphql-service");
     try {
