@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Checkbox, Col, Form, Row, Select, SelectProps, Spin } from "antd";
+import {
+  Checkbox,
+  Col,
+  Flex,
+  Form,
+  Row,
+  Select,
+  SelectProps,
+  Spin,
+} from "antd";
 import { useParams } from "react-router";
 import {
   ChainRuntimeConfiguration,
@@ -144,7 +153,15 @@ export const LoggingSettings: React.FC = () => {
   const formDisabled = isLoading || disabled;
 
   return (
-    <>
+    <div
+      style={{
+        height: "100%",
+        width: "100%",
+        display: "flex",
+        flexDirection: "column",
+        overflow: "hidden",
+      }}
+    >
       <ChainHeaderActions>
         <Require permissions={{ loggingSettings: ["update"] }}>
           <ApplyFormButton
@@ -167,78 +184,101 @@ export const LoggingSettings: React.FC = () => {
           }
         }}
         onFinish={(values) => void updateChainRuntimeConfiguration(values)}
+        style={{ flexGrow: 1 }}
       >
-        <Row className={styles.pageContainer} gutter={16}>
-          <Col span={6}>
-            {isLoading && (
-              <Spin
-                size="large"
-                style={{
-                  position: "absolute",
-                  left: "calc(50% - 16px)",
-                  top: "calc(50% - 16px)",
-                }}
-              />
-            )}
-            <Form.Item label={null} name="custom" valuePropName="checked">
-              <Checkbox>Override default properties</Checkbox>
-            </Form.Item>
-            <Form.Item
-              label="Logging settings source"
-              name="loggingSettingsSource"
+        <Row
+          className={styles.pageContainer}
+          gutter={16}
+          style={{ height: "100%" }}
+        >
+          <Col span={6} style={{ display: "flex", flexDirection: "column" }}>
+            <Flex
+              vertical
+              style={{
+                height: 0,
+                flexShrink: 1,
+                flexGrow: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                scrollbarGutter: "stable",
+                display: "flex",
+                flexDirection: "column",
+              }}
             >
-              <LoggingSettingsSourceTag
-                isCustom={isCustom}
-                isConsulDefault={configurations?.consulDefault !== undefined}
-              />
-            </Form.Item>
-            <Form.Item label="Session level" name="sessionsLoggingLevel">
-              <Select<SessionsLoggingLevel>
-                disabled={formDisabled || !isCustom}
-                options={sessionLevelOptions}
-              ></Select>
-            </Form.Item>
-            <Form.Item label="Session log details" name="sessionLogDetails">
-              <Select<SessionLogDetails>
-                disabled={formDisabled || !isCustom}
-                options={sessionLogDetailsOptions}
-              ></Select>
-            </Form.Item>
-            <Form.Item label="Log level" name="logLoggingLevel">
-              <Select<LogLoggingLevel>
-                disabled={formDisabled || !isCustom}
-                options={logLoggingLevelOptions}
-              ></Select>
-            </Form.Item>
-            <Form.Item label="Log payload" name="logPayload">
-              <Select<LogPayload[]>
-                disabled={formDisabled || !isCustom}
-                mode="multiple"
-                allowClear
-                options={logPayloadOptions}
-              ></Select>
-            </Form.Item>
-            <Form.Item
-              label={null}
-              name="dptEventsEnabled"
-              valuePropName="checked"
-            >
-              <Checkbox disabled={formDisabled || !isCustom}>
-                Produce DPT Events
-              </Checkbox>
-            </Form.Item>
-            <Form.Item
-              label={null}
-              name="maskingEnabled"
-              valuePropName="checked"
-            >
-              <Checkbox disabled={formDisabled || !isCustom}>
-                Enable logging masking
-              </Checkbox>
-            </Form.Item>
+              {isLoading && (
+                <Spin
+                  size="large"
+                  style={{
+                    position: "absolute",
+                    left: "calc(50% - 16px)",
+                    top: "calc(50% - 16px)",
+                  }}
+                />
+              )}
+              <Form.Item label={null} name="custom" valuePropName="checked">
+                <Checkbox>Override default properties</Checkbox>
+              </Form.Item>
+              <Form.Item
+                label="Logging settings source"
+                name="loggingSettingsSource"
+              >
+                <LoggingSettingsSourceTag
+                  isCustom={isCustom}
+                  isConsulDefault={configurations?.consulDefault !== undefined}
+                />
+              </Form.Item>
+              <Form.Item label="Session level" name="sessionsLoggingLevel">
+                <Select<SessionsLoggingLevel>
+                  disabled={formDisabled || !isCustom}
+                  options={sessionLevelOptions}
+                ></Select>
+              </Form.Item>
+              <Form.Item label="Session log details" name="sessionLogDetails">
+                <Select<SessionLogDetails>
+                  disabled={formDisabled || !isCustom}
+                  options={sessionLogDetailsOptions}
+                ></Select>
+              </Form.Item>
+              <Form.Item label="Log level" name="logLoggingLevel">
+                <Select<LogLoggingLevel>
+                  disabled={formDisabled || !isCustom}
+                  options={logLoggingLevelOptions}
+                ></Select>
+              </Form.Item>
+              <Form.Item label="Log payload" name="logPayload">
+                <Select<LogPayload[]>
+                  disabled={formDisabled || !isCustom}
+                  mode="multiple"
+                  allowClear
+                  options={logPayloadOptions}
+                ></Select>
+              </Form.Item>
+              <Form.Item
+                label={null}
+                name="dptEventsEnabled"
+                valuePropName="checked"
+              >
+                <Checkbox disabled={formDisabled || !isCustom}>
+                  Produce DPT Events
+                </Checkbox>
+              </Form.Item>
+              <Form.Item
+                label={null}
+                name="maskingEnabled"
+                valuePropName="checked"
+              >
+                <Checkbox disabled={formDisabled || !isCustom}>
+                  Enable logging masking
+                </Checkbox>
+              </Form.Item>
+            </Flex>
           </Col>
-          <Col span={18}>
-            <Form.Item name={"maskedFields"}>
+          <Col span={18} style={{ display: "flex", flexDirection: "column" }}>
+            <Form.Item
+              name={"maskedFields"}
+              className={"flex-form-item flex-form-item-h100"}
+              style={{ height: "0" }}
+            >
               <MaskedFields
                 disabled={formDisabled || !isCustom}
                 loading={isLoading}
@@ -247,6 +287,6 @@ export const LoggingSettings: React.FC = () => {
           </Col>
         </Row>
       </Form>
-    </>
+    </div>
   );
 };
