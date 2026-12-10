@@ -49,6 +49,21 @@ describe("RestApi - filterServices and searchServices", () => {
     restApi = new RestApi();
   });
 
+  it.each(["Orders%3A public", "Orders%3F public"])(
+    "fetches the composed source using the literal API ID %s",
+    async (modelId) => {
+      mockGet.mockResolvedValue({ data: "type Query { status: String }" });
+
+      const source = await restApi.getSpecificationModelSource(modelId);
+
+      expect(mockGet).toHaveBeenCalledWith(
+        expect.stringContaining(`/systems-catalog/models/${modelId.replace("%", "%25").replace(" ", "%20")}/source`),
+        { params: { composed: true } },
+      );
+      expect(source).toBe("type Query { status: String }");
+    },
+  );
+
   it("merges service changes into the REST update body", async () => {
     const labels = [{ name: "reviewed", technical: false }];
     mockPut.mockResolvedValue({

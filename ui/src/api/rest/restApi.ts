@@ -1687,7 +1687,7 @@ export class RestApi implements Api {
 
   getSpecificationModelSource = async (id: string): Promise<string> => {
     const response = await this.instance.get<string>(
-      `${this.v1()}/systems-catalog/models/${id}/source`,
+      `${this.v1()}/systems-catalog/models/${encodeURIComponent(id)}/source`,
       { params: { composed: true } },
     );
     return response.data;
