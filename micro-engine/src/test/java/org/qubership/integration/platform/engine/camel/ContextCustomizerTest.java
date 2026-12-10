@@ -2,6 +2,7 @@ package org.qubership.integration.platform.engine.camel;
 
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
+import org.apache.camel.ExtendedCamelContext;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.component.file.GenericFile;
 import org.apache.camel.component.file.GenericFileOperationFailedException;
@@ -38,6 +39,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -55,6 +57,9 @@ class ContextCustomizerTest {
     @Mock(answer = Answers.RETURNS_DEEP_STUBS)
     private CamelContext camelContext;
 
+    @Mock
+    private ExtendedCamelContext camelContextExtension;
+
     private ContextCustomizer contextCustomizer;
 
     @BeforeEach
@@ -62,6 +67,7 @@ class ContextCustomizerTest {
         contextCustomizer = new ContextCustomizer();
         contextCustomizer.tracer = tracer;
         contextCustomizer.debugger = debugger;
+        lenient().when(camelContext.getCamelContextExtension()).thenReturn(camelContextExtension);
     }
 
     @Test
@@ -87,6 +93,16 @@ class ContextCustomizerTest {
             contextCustomizer.configure(context);
 
             context.start();
+
+            assertInstanceOf(CustomCircuitBreakerProcessorFactory.class,
+                    org.apache.camel.support.PluginHelper.getProcessorFactory(context));
+        }
+    }
+
+    @Test
+    void shouldInstallQipCircuitBreakerProcessorFactoryWhenContextIsCustomized() throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
 
             assertInstanceOf(CustomCircuitBreakerProcessorFactory.class,
                     org.apache.camel.support.PluginHelper.getProcessorFactory(context));
