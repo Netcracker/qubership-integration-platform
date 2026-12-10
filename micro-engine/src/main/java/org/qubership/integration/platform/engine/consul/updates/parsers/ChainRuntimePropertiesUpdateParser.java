@@ -40,7 +40,7 @@ public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValu
     private Pair<String, ChainRuntimeConfiguration> processKeyValue(KeyValue kv) {
         String chainId = parseChainId(kv.getKey());
         if (isNull(chainId)) {
-            log.warn("Skip unknown KV (key={}) during parse chains runtime config: ", kv.getKey());
+            log.error("Skip unknown KV (key={}) during parse chains runtime config: ", kv.getKey());
             return Pair.of(null, null);
         }
 
@@ -49,7 +49,7 @@ public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValu
                 kv.getValue(), ChainRuntimeConfiguration.class);
             return Pair.of(chainId, chainRuntimeConfiguration);
         } catch (Exception e) {
-            log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}",
+            log.error("Failed to deserialize runtime properties update for chain: {}, error: {}",
                 chainId, e.getMessage());
             return Pair.of(chainId, null);
         }

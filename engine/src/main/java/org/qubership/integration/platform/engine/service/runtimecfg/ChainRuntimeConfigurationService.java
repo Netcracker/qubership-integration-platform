@@ -96,7 +96,7 @@ public class ChainRuntimeConfigurationService {
     private Pair<String, VersionedValue<ChainRuntimeConfiguration>> processKeyResponse(KeyResponse keyResponse) {
         String chainId = parseChainId(keyResponse);
         if (isNull(chainId)) {
-            log.warn("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
+            log.error("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
             return Pair.of(null, null);
         }
         String value = keyResponse.getDecodedValue();
@@ -104,7 +104,7 @@ public class ChainRuntimeConfigurationService {
             ChainRuntimeConfiguration chainRuntimeConfiguration = objectMapper.readValue(value, ChainRuntimeConfiguration.class);
             return Pair.of(chainId, new VersionedValue<>(chainRuntimeConfiguration, keyResponse.getModifyIndex()));
         } catch (Exception e) {
-            log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
+            log.error("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
             return Pair.of(chainId, new VersionedValue<>(null, keyResponse.getModifyIndex()));
         }
     }
