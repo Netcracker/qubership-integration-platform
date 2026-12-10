@@ -446,7 +446,11 @@ class Round8PipelineRegressionTest {
                         new SpecificationSource("amount.yaml", amountSchema, false)),
                 "/orders", "GET", ignored -> { });
         JsonNode fullSchema = fullResource.getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
-        assertEquals(1, fullSchema.at("/$defs/Amount/minimum").asInt());
+        assertEquals(1, fullSchema.at("/$defs/Alias/minimum").asInt());
+        assertEquals("#/$defs/Alias", fullSchema.at("/$defs/Amount/$ref").asText());
+        assertEquals("#/$defs/Alias", fullSchema.at("/properties/amount/$ref").asText());
+        assertEquals(List.of("https://example.com/schemas/order.yaml", "https://example.com/schemas/amount.yaml"),
+                fullSchema.findValuesAsText("$id"));
 
         // F346: malformed optional example YAML is skipped; structural ref to same file still fails.
         String openApiWithExample = """

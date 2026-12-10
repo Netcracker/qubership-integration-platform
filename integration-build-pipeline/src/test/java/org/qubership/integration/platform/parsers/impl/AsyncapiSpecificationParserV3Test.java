@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.asyncapi.AsyncApiV3Normalizer;
@@ -408,6 +410,31 @@ class AsyncapiSpecificationParserV3Test {
         assertEquals(1, model.getEnvironments().size());
         assertEquals("amqpServer", model.getEnvironments().getFirst().getName());
         assertEquals("amqp.example.test:5672", model.getEnvironments().getFirst().getAddress());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ", servers: []"})
+    void includesStagingForAnUnrestrictedChannelBesideAProductionOnlyChannel(String serverField) {
+        var schemaResolver = new AsyncApiSchemaResolver();
+        var parser = parserWith(new AMQPSpecificationResolver(schemaResolver));
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                asyncapi: '3.0.0'
+                info: { title: Orders, version: '1.0' }
+                servers:
+                  prod: { host: 'prod.example.test:5672', protocol: amqp }
+                  stage: { host: 'stage.example.test:5672', protocol: amqp }
+                channels:
+                  orders: { address: orders, servers: [{ $ref: '#/servers/prod' }] }
+                  refunds: { address: refunds%s }
+                operations:
+                  sendOrder: { action: send, channel: { $ref: '#/channels/orders' } }
+                  sendRefund: { action: send, channel: { $ref: '#/channels/refunds' } }
+                """.formatted(serverField), true));
+
+        var model = parser.parseSpecification(sources, "amqp");
+
+        assertEquals(2, model.getOperations().size());
+        assertEquals(List.of("prod", "stage"), model.getEnvironments().stream().map(ParsedEnvironment::getName).toList());
     }
 
     @Test

@@ -337,9 +337,9 @@ public class IntegrationSystemReader {
     }
 
     /**
-     * Normalizes one inline system model to the shape {@link #buildModel} expects: fields under
-     * {@code content}, a parent id pointing at the owning group, and the operations and
-     * specification sources the oldest layout keeps beside {@code content} rather than inside it.
+     * Normalizes an inline version with its owning group as the parent and its fields under
+     * {@code content}, including operations and specification sources stored outside that field
+     * in the oldest layout.
      */
     private ObjectNode prepareSystemModelNode(JsonNode systemModelNode, String groupId) {
         ObjectNode result = systemModelNode.has(CONTENT)

@@ -36,6 +36,7 @@ import java.util.Map;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.SAXParserFactory;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -146,6 +147,16 @@ class WsdlSpecificationParserTest {
         var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
         var readme = new SpecificationSource("README.md", "Hello service");
         var model = parser.parseSpecification("hello", List.of(wsdl, readme), ignored -> { });
+        assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void importsWsdlWithAnEncodedSoapActionBesideAReadme() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL.replace("soapAction=\"sayHello\"", "soapAction=\"say%20Hello\""), true);
+        var sources = List.of(wsdl, new SpecificationSource("README.md", "Hello service"));
+
+        var model = assertDoesNotThrow(() -> parser.parseStoredSpecification(sources));
+
         assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
     }
 

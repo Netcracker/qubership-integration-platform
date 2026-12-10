@@ -19,6 +19,8 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
@@ -34,6 +36,120 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
+
+    @ParameterizedTest
+    @CsvSource({
+        "3.0.3, #/components/responses/Order%2EResponse",
+        "3.1.0, #/components/responses/Order%2EResponse",
+        "3.0.3, #/paths/~1sample/get/responses/200",
+        "3.1.0, #/paths/~1sample/get/responses/200"
+    })
+    void extractsLocalResponseByPointer(String version, String reference) {
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                openapi: %s
+                info: {title: Orders, version: '1'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: findOrders
+                      responses:
+                        '200': { $ref: '%s' }
+                  /sample:
+                    get:
+                      operationId: sample
+                      responses:
+                        '200':
+                          description: Sample order
+                          content:
+                            application/json:
+                              schema: { type: integer, minimum: 1 }
+                components:
+                  responses:
+                    Order.Response:
+                      description: Order
+                      content:
+                        application/json:
+                          schema: { type: integer, minimum: 1 }
+                """.formatted(version, reference), true));
+
+        var operation = parser.parseOperation(sources, "/orders", "get", ignored -> { }).getOperations().getFirst();
+
+        var schema = operation.getResponseSchemas().get("200").at("/application~1json");
+        assertEquals("integer", schema.path("type").asText());
+        assertEquals(1, schema.path("minimum").asInt());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3.0.3, false", "3.1.0, false", "3.0.3, true", "3.1.0, true"})
+    void readsSelectedOperationWithAMalformedUnusedPathItem(String version, boolean externalSchema) {
+        var source = new SpecificationSource("orders.yaml", """
+                openapi: %s
+                info: {title: Orders, version: '1'}
+                paths:
+                  /orders:
+                    get:
+                      operationId: findOrders
+                      responses:
+                        '200':
+                          description: Order
+                          content:
+                            application/json:
+                              schema: %s
+                  /draft:
+                    $ref: '#/components/pathItems/Draft%%'
+                """.formatted(version, externalSchema ? "{ $ref: 'order.yaml' }" : "{ type: integer, minimum: 1 }"), true);
+        var sources = externalSchema
+                ? List.of(source, new SpecificationSource("order.yaml", "type: integer\nminimum: 1"))
+                : List.of(source);
+
+        var operation = parser.parseOperation(sources, "/orders", "get", ignored -> { }).getOperations().getFirst();
+
+        assertEquals(1, operation.getResponseSchemas().get("200").at("/application~1json/minimum").asInt());
+    }
+
+    @Test
+    void preservesAnInlineAmountReusedAcrossSchemaResources() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders:
+                    get:
+                      operationId: findOrders
+                      responses:
+                        '200':
+                          description: Order
+                          content:
+                            application/json:
+                              schema: { $ref: 'order.yaml' }
+                """, true);
+        var order = new SpecificationSource("order.yaml", """
+                $id: 'https://schemas.example.test/order.json'
+                type: object
+                properties:
+                  total: { $ref: 'https://schemas.example.test/amount.json' }
+                  refund:
+                    $id: 'https://schemas.example.test/refund.json'
+                    type: object
+                    properties:
+                      amount: { $ref: 'https://schemas.example.test/amount.json' }
+                """);
+        var amount = new SpecificationSource("amount.yaml", """
+                $id: 'https://schemas.example.test/amount.json'
+                type: integer
+                minimum: 1
+                """);
+
+        var operation = parser.parseOperation(List.of(root, order, amount), "/orders", "get", ignored -> { })
+                .getOperations().getFirst();
+
+        var schema = operation.getResponseSchemas().get("200").at("/application~1json");
+        var refundAmount = schema.at("/properties/refund/properties/amount");
+        assertEquals("integer", refundAmount.path("type").asText());
+        assertEquals(1, refundAmount.path("minimum").asInt());
+        assertFalse(refundAmount.has("$id"));
+        assertEquals("https://schemas.example.test/amount.json", schema.at("/properties/total/$id").asText());
+    }
 
     @Test
     void resolvesABooleanSchemaInAnUploadedSource() {
@@ -931,8 +1047,7 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                     .getResponseSchemas().get("200").at("/application~1json");
             assertEquals("integer", schema.at("/properties/count/type").asText());
             assertEquals(1, schema.at("/properties/count/minimum").asInt());
-            assertEquals("integer", schema.at("/properties/anchoredCount/type").asText());
-            assertEquals(1, schema.at("/properties/anchoredCount/minimum").asInt());
+            assertEquals("#/properties/count", schema.at("/properties/anchoredCount/$ref").asText());
         }
     }
 

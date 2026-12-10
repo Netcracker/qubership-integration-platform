@@ -53,10 +53,13 @@ final class OpenApiSourceFiles {
             .map(method -> method.name().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     private static final Set<String> PATH_MAPS = Set.of("paths", "pathItems", "webhooks");
     private static final String COMPONENT_SCHEMA_PREFIX = "#/components/schemas/";
+    private static final String COMPONENT_RESPONSE_PREFIX = "#/components/responses/";
     private static final Pattern COMPONENT_SUFFIX = Pattern.compile("_[0-9]+$");
     private static final String WEBHOOKS = "webhooks";
     private static final String EXAMPLES = "examples";
     private static final Set<String> VALUE_FIELDS = Set.of("example", "value", "default", "const", "enum");
+    private static final Set<String> SCHEMA_URI_KEYWORDS = Set.of(
+            "$ref", "$dynamicRef", "$recursiveRef", "$anchor", "$dynamicAnchor", "$recursiveAnchor", "$schema");
     private static final Set<String> NAMED_OBJECTS = Set.of(
             "callbacks", "content", "definitions", "$defs", "dependentSchemas", "encoding", EXAMPLES,
             "headers", "parameters", "patternProperties", "properties",
@@ -107,7 +110,8 @@ final class OpenApiSourceFiles {
         if (specification == null) {
             return parser.readContents(parseableText, null, new ParseOptions()).getOpenAPI();
         }
-        boolean pathsMerged = resolveLocalPathItems(specification);
+        Set<String> selectedPaths = selectedOperations == null ? null : groupMethodsByPath(selectedOperations).keySet();
+        boolean pathsMerged = resolveLocalPathItems(specification, selectedPaths, main.getName());
         boolean swagger = specification.hasNonNull("swagger");
         String openApiVersion = specification.path("openapi").asText();
         boolean supportsReferenceSiblings = openApiVersion.startsWith("3.1") || openApiVersion.startsWith("3.2");
@@ -394,18 +398,19 @@ final class OpenApiSourceFiles {
     }
 
     static ApiResponse resolveResponse(ApiResponse response, Components components) {
-        return resolveComponent(response, components.getResponses(), "#/components/responses/", ApiResponse::get$ref);
+        return resolveComponent(response, components.getResponses(), COMPONENT_RESPONSE_PREFIX, ApiResponse::get$ref);
     }
 
-    private static boolean resolveLocalPathItems(JsonNode specification) {
+    private static boolean resolveLocalPathItems(JsonNode specification, Set<String> selectedPaths, String sourceName) {
         if (!(specification.get("paths") instanceof ObjectNode paths)) {
             return false;
         }
         Map<String, JsonNode> resolved = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> entry : paths.properties()) {
             JsonNode path = entry.getValue();
-            if (entry.getKey().startsWith("/") && path instanceof ObjectNode item && item.path("$ref").asText().startsWith("#/")) {
-                ObjectNode merged = mergeLocalPathItem(item, specification);
+            if (entry.getKey().startsWith("/") && (selectedPaths == null || selectedPaths.contains(entry.getKey()))
+                    && path instanceof ObjectNode item && item.path("$ref").asText().startsWith("#/")) {
+                ObjectNode merged = mergeLocalPathItem(item, specification, sourceName);
                 if (merged != item) {
                     resolved.put(entry.getKey(), merged);
                 }
@@ -416,7 +421,7 @@ final class OpenApiSourceFiles {
         return !resolved.isEmpty();
     }
 
-    private static ObjectNode mergeLocalPathItem(ObjectNode item, JsonNode specification) {
+    private static ObjectNode mergeLocalPathItem(ObjectNode item, JsonNode specification, String sourceName) {
         ObjectNode merged = item.objectNode();
         JsonNode current = item;
         Set<String> visited = new HashSet<>();
@@ -437,7 +442,7 @@ final class OpenApiSourceFiles {
             if (!ref.startsWith("#/") || !visited.add(ref)) {
                 return item;
             }
-            current = specification.at(URI.create(ref).getFragment());
+            current = specification.at(referenceUri(ref, sourceName).getFragment());
         }
         return item;
     }
@@ -595,6 +600,77 @@ final class OpenApiSourceFiles {
                 || EXAMPLES.equals(name) && (swagger || value.isArray()));
     }
 
+    static ObjectNode reuseSchemaResources(ObjectNode schema) {
+        Map<URI, ResourceOccurrence> resources = new HashMap<>();
+        Map<ObjectNode, String> replacements = new IdentityHashMap<>();
+        findRepeatedResources(schema, NodeKind.SCHEMA, VIRTUAL_ROOT_URI, JsonPointer.empty(), JsonPointer.empty(),
+                resources, replacements);
+        replacements.forEach((node, reference) -> {
+            if (reference == null) {
+                node.remove("$id");
+            } else {
+                node.removeAll().put("$ref", reference);
+            }
+        });
+        return schema;
+    }
+
+    private static boolean canInlineWithoutResourceId(ObjectNode schema) {
+        // The mapper reads root-relative pointers. Keep an inline copy across resource scopes when
+        // its validation does not depend on the resource URI or any nested resource identities.
+        return schema.findValues("$id").size() == 1
+                && SCHEMA_URI_KEYWORDS.stream().noneMatch(keyword -> schema.findValue(keyword) != null);
+    }
+
+    private record ResourceOccurrence(ObjectNode schema, JsonPointer pointer) { }
+
+    private static void findRepeatedResources(
+            JsonNode node, NodeKind kind, URI base, JsonPointer scope, JsonPointer path,
+            Map<URI, ResourceOccurrence> resources, Map<ObjectNode, String> replacements) {
+        if (node instanceof ObjectNode object) {
+            if (kind == NodeKind.SCHEMA && object.path("$id").isTextual()) {
+                URI id = tryResolveSchemaBase(base, object);
+                if (id != null) {
+                    ResourceOccurrence previous = resources.putIfAbsent(id, new ResourceOccurrence(object, path));
+                    if (previous != null && previous.schema().equals(object)) {
+                        String pointer = referenceWithinSchemaResource(scope, previous.pointer(), null);
+                        if ((!scope.matches() || pointer == null) && canInlineWithoutResourceId(object)) {
+                            replacements.put(object, null);
+                        } else {
+                            replacements.put(object, pointer != null ? pointer : object.path("$id").asText());
+                        }
+                        return;
+                    }
+                    base = id;
+                    scope = path;
+                }
+            }
+            if (kind == NodeKind.SCHEMA || kind == NodeKind.SCHEMA_MAP) {
+                for (String definitions : List.of("$defs", "definitions")) {
+                    if (kind == NodeKind.SCHEMA && object.has(definitions)) {
+                        findRepeatedResources(object.path(definitions), NodeKind.SCHEMA_MAP,
+                                base, scope, path.appendProperty(definitions), resources, replacements);
+                    }
+                }
+                for (Map.Entry<String, JsonNode> entry : object.properties()) {
+                    String name = entry.getKey();
+                    if (kind == NodeKind.SCHEMA && ("$defs".equals(name) || "definitions".equals(name))) {
+                        continue;
+                    }
+                    NodeKind child = kind.child(name);
+                    if (child == NodeKind.SCHEMA || child == NodeKind.SCHEMA_MAP) {
+                        findRepeatedResources(entry.getValue(), child, base, scope, path.appendProperty(name),
+                                resources, replacements);
+                    }
+                }
+            }
+        } else if (node.isArray() && kind == NodeKind.SCHEMA) {
+            for (int i = 0; i < node.size(); i++) {
+                findRepeatedResources(node.get(i), kind, base, scope, path.appendIndex(i), resources, replacements);
+            }
+        }
+    }
+
     private static Map<URI, JsonPointer> schemaResourceLocations(JsonNode document) {
         Map<URI, JsonPointer> locations = new HashMap<>();
         NodeKind rootKind = document.has("openapi") || document.has("swagger") ? NodeKind.OBJECT : NodeKind.SCHEMA;
@@ -662,10 +738,11 @@ final class OpenApiSourceFiles {
     }
 
     private enum NodeKind {
-        OBJECT, NAMED_MAP, SCHEMA, SCHEMA_MAP, EXAMPLE, EXAMPLE_MAP, PATH_ITEM, PATH_MAP, LINK, LINK_MAP;
+        OBJECT, NAMED_MAP, SCHEMA, SCHEMA_MAP, EXAMPLE, EXAMPLE_MAP, PATH_ITEM, PATH_MAP, LINK, LINK_MAP, RESPONSE, RESPONSE_MAP;
 
         boolean isMap() {
-            return this == NAMED_MAP || this == SCHEMA_MAP || this == EXAMPLE_MAP || this == PATH_MAP || this == LINK_MAP;
+            return this == NAMED_MAP || this == SCHEMA_MAP || this == EXAMPLE_MAP
+                    || this == PATH_MAP || this == LINK_MAP || this == RESPONSE_MAP;
         }
 
         NodeKind child(String name) {
@@ -675,6 +752,7 @@ final class OpenApiSourceFiles {
                 case EXAMPLE_MAP, EXAMPLE -> EXAMPLE;
                 case PATH_MAP -> PATH_ITEM;
                 case LINK_MAP -> LINK;
+                case RESPONSE_MAP -> RESPONSE;
                 default -> {
                     if ("schema".equals(name) || this == SCHEMA && SUBSCHEMAS.contains(name)) {
                         yield SCHEMA;
@@ -690,6 +768,9 @@ final class OpenApiSourceFiles {
                     }
                     if ("links".equals(name)) {
                         yield LINK_MAP;
+                    }
+                    if (this == OBJECT && "responses".equals(name)) {
+                        yield RESPONSE_MAP;
                     }
                     yield NAMED_OBJECTS.contains(name) ? NAMED_MAP : OBJECT;
                 }
@@ -767,6 +848,7 @@ final class OpenApiSourceFiles {
         Map<ObjectNode, PathItemTarget> pathItems = new IdentityHashMap<>();
         Map<ObjectNode, Set<String>> pathItemMethods = new IdentityHashMap<>();
         Map<ObjectNode, String> aliases = new IdentityHashMap<>();
+        Map<ObjectNode, ObjectNode> localResponses = new IdentityHashMap<>();
         Set<Path> rewrittenDocuments = new HashSet<>();
         Set<ObjectNode> reachable = Collections.newSetFromMap(new IdentityHashMap<>());
         Set<ObjectNode> unresolvedExamples = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -782,13 +864,7 @@ final class OpenApiSourceFiles {
             Path path = next.document();
             Reference current = next.reference();
             String reference = current.value();
-            URI originalUri;
-            try {
-                originalUri = URI.create(reference);
-            } catch (IllegalArgumentException error) {
-                throw new SpecificationParserException(
-                        "Invalid OpenAPI reference syntax in '" + path + "'. Correct the reference and retry.");
-            }
+            URI originalUri = referenceUri(reference, path.toString());
             URI lookupBase = null;
             URI resolvedUri = null;
             if (openApi31 && current.kind() == NodeKind.SCHEMA) {
@@ -980,6 +1056,13 @@ final class OpenApiSourceFiles {
                     rewrittenDocuments.add(path);
                 }
             }
+            if (!discoveringRoot && !swagger && local && current.kind() == NodeKind.RESPONSE
+                    && referencedNode instanceof ObjectNode response) {
+                localResponses.put(current.node(), response);
+                if (!isResponseComponentReference(reference)) {
+                    rewrittenDocuments.add(path);
+                }
+            }
             if (!discoveringRoot && current.kind() == NodeKind.PATH_ITEM && referencedNode instanceof ObjectNode item) {
                 pathItems.put(current.node(), new PathItemTarget(target, pointer, item));
                 if (current.methods() != null) {
@@ -1029,6 +1112,15 @@ final class OpenApiSourceFiles {
         }
         // The Swagger resolver can retain a local alias as an invalid reference after bundling.
         aliases.forEach((node, target) -> node.put("$ref", target));
+        materializeLocalResponses(localResponses, openApi31);
+        if (selectedOperations != null) {
+            documents.forEach((path, document) -> documentReferences(document, swagger).stream()
+                    .filter(ref -> ref.kind() == NodeKind.PATH_ITEM && !reachable.contains(ref.node()))
+                    .forEach(ref -> {
+                        ref.node().remove("$ref");
+                        rewrittenDocuments.add(path);
+                    }));
+        }
         return new ReferenceScan(external, documents, webhooks, schemaReferences,
                 reachable, unresolvedExamples, rewrittenDocuments, pathItems, pathItemMethods,
                 schemaResources, scopedSourcePaths);
@@ -1141,6 +1233,57 @@ final class OpenApiSourceFiles {
         indexed.put(base, new IndexedSchemaResource(file, JsonPointer.empty(), rootAnchors));
         indexSchemaResourceTree(file, document, rootKind, base, rootAnchors, JsonPointer.empty(), indexed);
         return indexed;
+    }
+
+    private static URI referenceUri(String reference, String sourceName) {
+        try {
+            return URI.create(reference);
+        } catch (IllegalArgumentException e) {
+            throw new SpecificationParserException(
+                    "Invalid OpenAPI reference syntax in '" + sourceName + "'. Correct the reference and retry.");
+        }
+    }
+
+    private static boolean isResponseComponentReference(String reference) {
+        return reference.startsWith(COMPONENT_RESPONSE_PREFIX) && reference.indexOf('%') < 0
+                && reference.indexOf('/', COMPONENT_RESPONSE_PREFIX.length()) < 0;
+    }
+
+    private static void materializeLocalResponses(Map<ObjectNode, ObjectNode> references, boolean allowSiblings) {
+        references.forEach((source, target) -> {
+            if (isResponseComponentReference(source.path("$ref").asText())) {
+                return;
+            }
+            Set<ObjectNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            visited.add(source);
+            JsonNode description = source.get("description");
+            JsonNode summary = source.get("summary");
+            while (visited.add(target)) {
+                if (!target.has("$ref")) {
+                    source.removeAll().setAll(target);
+                    if (allowSiblings) {
+                        if (description != null) {
+                            source.set("description", description);
+                        }
+                        if (summary != null) {
+                            source.set("summary", summary);
+                        }
+                    }
+                    break;
+                }
+                ObjectNode next = references.get(target);
+                if (next == null) {
+                    break;
+                }
+                if (description == null) {
+                    description = target.get("description");
+                }
+                if (summary == null) {
+                    summary = target.get("summary");
+                }
+                target = next;
+            }
+        });
     }
 
     private static Map<URI, IndexedSchemaResource> indexCompanionSchemaResources(

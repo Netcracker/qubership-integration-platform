@@ -19,7 +19,6 @@ package org.qubership.integration.platform.runtime.catalog.service.exportimport.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
-import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceDocuments;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceFormatException;
@@ -60,7 +59,6 @@ import static org.qubership.integration.platform.io.model.exportimport.system.Se
 import static org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration.RETRY_IN_LEGACY_FORMAT;
 
 @Component
-@Slf4j
 public class ServiceSerializer {
 
     private static final String RESTORE_SOURCE = "Restore the API sources and retry. To export selected versions, pass their IDs in usedSystemModelIds to "
@@ -318,7 +316,6 @@ public class ServiceSerializer {
                 byName.computeIfAbsent(candidate.getName(), ignored -> new ArrayList<>()).add(candidate);
             }
         } catch (SpecificationImportException | SpecificationParserException e) {
-            log.warn("Cannot read WSDL binding data for {}", sources.getFirst().getName(), e);
             throw wsdlBindingFailure(model, sources, e);
         }
         Map<String, JsonNode> bindings = new HashMap<>();

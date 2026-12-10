@@ -76,11 +76,14 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -184,13 +187,14 @@ public class WsdlSpecificationParser implements SpecificationParser {
 
     private WsdlParseResult parse(
             Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
-        boolean normalizeLocations = sources.stream().map(SpecificationSource::getSource)
-                .filter(Objects::nonNull).map(XmlSourceEncoding::parserText)
-                .anyMatch(content -> content.contains("xml:base") || content.contains("%"));
-        SpecificationSource root = parserSource(mainSource, normalizeLocations);
-        List<SpecificationSource> decoded = sources.stream()
-                .map(source -> source == mainSource ? root : parserSource(source, normalizeLocations))
-                .toList();
+        Map<SpecificationSource, SpecificationSource> decodedSources = new LinkedHashMap<>();
+        sources.forEach(source -> decodedSources.put(source, parserSource(source)));
+        if (decodedSources.values().stream().map(SpecificationSource::getSource).filter(Objects::nonNull)
+                .anyMatch(content -> content.contains("xml:base") || content.contains("%"))) {
+            normalizeDependencyGraph(mainSource, decodedSources);
+        }
+        SpecificationSource root = decodedSources.get(mainSource);
+        Collection<SpecificationSource> decoded = decodedSources.values();
         WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(root.getSource());
         if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
             return parseWsdlV2(decoded, root, historical, storedSourcesOnly);
@@ -198,18 +202,29 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return parseWsdlV1(decoded, root, historical, storedSourcesOnly);
     }
 
-    private static SpecificationSource parserSource(SpecificationSource source, boolean normalizeLocations) {
-        if (source.getSource() == null) {
-            return source;
-        }
-        String content = XmlSourceEncoding.parserText(source.getSource());
-        if (normalizeLocations) {
-            content = normalizeDependencyLocations(source.getName(), content);
-        }
-        return new SpecificationSource(source.getName(), content, source.isMainSource());
+    private static SpecificationSource parserSource(SpecificationSource source) {
+        return source.getSource() == null ? source : new SpecificationSource(
+                source.getName(), XmlSourceEncoding.parserText(source.getSource()), source.isMainSource());
     }
 
-    private static String normalizeDependencyLocations(String name, String content) {
+    private static void normalizeDependencyGraph(
+            SpecificationSource root, Map<SpecificationSource, SpecificationSource> decoded) {
+        List<SpecificationSource> available = orderedSources(decoded.keySet());
+        Deque<SpecificationSource> pending = new ArrayDeque<>();
+        Set<SpecificationSource> visited = new HashSet<>();
+        pending.add(root);
+        while (!pending.isEmpty()) {
+            SpecificationSource source = pending.remove();
+            if (visited.add(source)) {
+                SpecificationSource parserSource = decoded.get(source);
+                String content = normalizeDependencyLocations(parserSource.getName(), parserSource.getSource(),
+                        target -> resolveSource(target, available).ifPresent(pending::add));
+                decoded.put(source, new SpecificationSource(source.getName(), content, source.isMainSource()));
+            }
+        }
+    }
+
+    private static String normalizeDependencyLocations(String name, String content, Consumer<String> addDependency) {
         try {
             var builder = WsdlBodySchemas.newDocumentBuilder();
             var document = builder.parse(new InputSource(new StringReader(content)));
@@ -220,6 +235,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 String location = WsdlBodySchemas.dependencyLocation(element);
                 if (!location.isBlank() && element.getBaseURI() != null) {
                     URI target = URI.create(element.getBaseURI()).resolve(referenceUri(location)).normalize();
+                    addDependency.accept(target.toASCIIString());
                     if (ARCHIVE_ROOT.getHost().equals(target.getHost())) {
                         String attribute = XMLConstants.W3C_XML_SCHEMA_NS_URI.equals(element.getNamespaceURI())
                                 ? "schemaLocation" : "location";

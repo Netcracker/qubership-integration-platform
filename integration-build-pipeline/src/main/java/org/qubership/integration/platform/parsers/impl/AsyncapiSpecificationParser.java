@@ -62,10 +62,9 @@ import static org.qubership.integration.platform.parsers.resolvers.async.AsyncCo
  *
  * <p>The parser reads the source, normalizes AsyncAPI 3.0 documents onto the 2.x model, and turns
  * each channel operation into a {@link ParsedOperation} through the protocol-specific operation
- * resolver for the specification's protocol. It also maps each declared server to a {@link ParsedEnvironment} on the
- * system model, leaving the persistence side effect to the catalog: the catalog reconciles those
- * environments against the owning system. {@link #read} and {@link #toSystemModel} also stand on
- * their own for callers that already hold the protocol.
+ * resolver. The first-source overload returns all declared server environments. The source-set
+ * overload returns the environments available to the imported channels on the selected transport.
+ * The catalog reconciles those environments with the owning system.
  */
 @Slf4j
 @Parser("asyncapi")
@@ -116,7 +115,13 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the selected root from a complete AsyncAPI source set using strict root selection.
+     * Parses the root and returns the server environments available to the imported channels on
+     * the selected transport.
+     *
+     * @param sources the source set, with exactly one marked root when it contains multiple sources
+     * @param protocol the owning service protocol, or {@code null} to select it from the document
+     * @return the parsed operations and eligible environments
+     * @throws SpecificationParserException if the root cannot be selected or parsed
      */
     public ParsedSystemModel parseSpecification(Collection<SpecificationSource> sources, String protocol) {
         return parseSource(selectRoot(sources), protocol, false);
@@ -191,7 +196,8 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
         }
         Set<String> restrictedServerNames = new LinkedHashSet<>();
         List<String> restrictedProtocols = new ArrayList<>();
-        collectRestrictedOperationServers(document, serverProtocols, restrictedServerNames, restrictedProtocols);
+        boolean unrestricted = collectOperationServerRestrictions(
+                document, serverProtocols, restrictedServerNames, restrictedProtocols);
         if (!restrictedProtocols.isEmpty()) {
             Map<String, String> byTransport = new LinkedHashMap<>();
             for (String candidate : restrictedProtocols) {
@@ -207,7 +213,9 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                                 + "). Use one transport protocol per API or split the specification.");
             }
             String selectedProtocol = byTransport.isEmpty() ? null : byTransport.keySet().iterator().next();
-            return new ResolvedServers(selectedProtocol, restrictedServerNames);
+            Set<String> eligible = unrestricted
+                    ? filterServersByProtocol(serverProtocols, selectedProtocol) : restrictedServerNames;
+            return new ResolvedServers(selectedProtocol, eligible);
         }
         Set<String> matching = filterServersByProtocol(serverProtocols, expected);
         if (!matching.isEmpty()) {
@@ -279,11 +287,12 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
         return serverProtocols;
     }
 
-    private static void collectRestrictedOperationServers(
+    private static boolean collectOperationServerRestrictions(
             JsonNode document,
             Map<String, String> serverProtocols,
             Set<String> restrictedServerNames,
             List<String> restrictedProtocols) {
+        boolean unrestricted = false;
         String version = document.path("asyncapi").asText("");
         if (version.startsWith("3.")) {
             JsonNode operations = document.path("operations");
@@ -294,17 +303,17 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                         continue;
                     }
                     JsonNode channelNode = resolveLocalRef(document, resolvedOperation.path("channel"));
-                    collectChannelServerRestrictions(
+                    unrestricted |= collectChannelServerRestrictions(
                             document, channelNode, serverProtocols, restrictedServerNames, restrictedProtocols);
                     JsonNode replyNode = resolveLocalRef(document, resolvedOperation.path("reply"));
                     if (replyNode != null && replyNode.isObject() && replyNode.has("channel")) {
                         JsonNode replyChannelNode = resolveLocalRef(document, replyNode.path("channel"));
-                        collectChannelServerRestrictions(
+                        unrestricted |= collectChannelServerRestrictions(
                                 document, replyChannelNode, serverProtocols, restrictedServerNames, restrictedProtocols);
                     }
                 }
             }
-            return;
+            return unrestricted;
         }
         JsonNode channels = document.path("channels");
         if (channels.isObject()) {
@@ -314,25 +323,26 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                     continue;
                 }
                 if (resolvedChannel.has("publish") || resolvedChannel.has("subscribe")) {
-                    collectChannelServerRestrictions(
+                    unrestricted |= collectChannelServerRestrictions(
                             document, resolvedChannel, serverProtocols, restrictedServerNames, restrictedProtocols);
                 }
             }
         }
+        return unrestricted;
     }
 
-    private static void collectChannelServerRestrictions(
+    private static boolean collectChannelServerRestrictions(
             JsonNode document,
             JsonNode channelNode,
             Map<String, String> serverProtocols,
             Set<String> restrictedServerNames,
             List<String> restrictedProtocols) {
         if (channelNode == null || !channelNode.isObject()) {
-            return;
+            return false;
         }
         JsonNode channelServers = channelNode.path("servers");
         if (!channelServers.isArray() || channelServers.isEmpty()) {
-            return;
+            return true;
         }
         for (JsonNode serverRef : channelServers) {
             if (serverRef.isTextual()) {
@@ -361,6 +371,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                 }
             }
         }
+        return false;
     }
 
     private static JsonNode resolveLocalRef(JsonNode document, JsonNode node) {
