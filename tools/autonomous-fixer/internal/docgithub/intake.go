@@ -388,13 +388,13 @@ func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepare
 		return out, err
 	}
 	prs, ambiguous := relationships.PRs, relationships.Ambiguous
+	out.Excluded = relationships.Excluded
 	if len(prs) == 0 && relationships.Resolution == nil && len(relationships.Children) == 0 {
 		if len(ambiguous) > 0 {
 			return out, &ReviewHold{Reason: "ambiguous-implementations", PullRequests: ambiguous}
 		}
 		return out, errNoImplementation
 	}
-	out.Excluded = relationships.Excluded
 	out.Ambiguous = ambiguous
 	if len(ambiguous) > 0 {
 		out.Complete = false

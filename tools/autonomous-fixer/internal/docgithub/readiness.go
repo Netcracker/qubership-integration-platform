@@ -78,6 +78,9 @@ func prepareReview(ctx context.Context, c *Client, issue, project int, actions *
 		if len(numbers) > 0 {
 			return p, &ReviewHold{Reason: "existing-docs-pr", PullRequests: numbers}
 		}
+		if len(p.Excluded) > 0 {
+			return p, &ReviewHold{Reason: "missing-implementation", PullRequests: p.Excluded}
+		}
 	}
 	if err != nil {
 		return p, err

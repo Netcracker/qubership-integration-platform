@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -21,6 +22,7 @@ type referencedPR struct {
 }
 
 type scheduleAPI struct {
+	filesStatus int
 	publicationAPI
 	activeRuns         []fixer.WorkflowRun
 	attempts           map[string]fixer.WorkflowRun
@@ -134,6 +136,8 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		write(run)
+	case path == "/pulls/2/files" && a.filesStatus != 0:
+		w.WriteHeader(a.filesStatus)
 	case path == "/pulls/2/files" && a.implementationFile != "":
 		write([]map[string]string{{"filename": a.implementationFile}})
 	case path == "/pulls/3/files" && a.reference != nil:
@@ -202,6 +206,31 @@ func TestManualPrepareReportsTheBlockingPRBeforeWork(t *testing.T) {
 		hold := AsReviewHold(err)
 		if hold == nil || hold.Reason != test.reason || !slices.Equal(hold.PullRequests, []int{3}) || !strings.Contains(hold.Message(c.Repository), "https://github.com/org/repo/pull/3") {
 			t.Fatalf("manual preparation: got %v, want %s and a link to PR #3", err, test.reason)
+		}
+	}
+}
+
+func TestManualPrepareListsMergedDocumentationWhenNoProductChangeIsLinked(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.implementationFile = "help/docs/README.md"
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil || hold.Reason != "missing-implementation" || !slices.Equal(hold.PullRequests, []int{2}) {
+		t.Fatalf("got %v, want the merged PR for manual inspection", err)
+	}
+}
+
+func TestManualReviewPropagatesGitHubReadFailures(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	for _, status := range []int{http.StatusForbidden, http.StatusServiceUnavailable} {
+		api.filesStatus = status
+		_, prepareErr := PrepareReview(t.Context(), c, 1, 12)
+		_, commandErr := Discover(t.Context(), c, c.API, 12, 1)
+		for _, err := range []error{prepareErr, commandErr} {
+			var response *fixer.HTTPError
+			if !errors.As(err, &response) || response.Status != status || AsReviewHold(err) != nil {
+				t.Fatalf("read failure %d: got %v, want the GitHub error", status, err)
+			}
 		}
 	}
 }

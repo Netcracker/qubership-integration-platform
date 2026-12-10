@@ -1,6 +1,6 @@
 # Manual documentation workflow
 
-**QIP documentation agent** runs the documentation workflow on the default branch when `AGENT_DOCS_ENABLED` is `true`. The issue must be in **In doc review** on the configured project and have a linked, merged implementing PR.
+**QIP documentation agent** runs the documentation workflow on the default branch when `AGENT_DOCS_ENABLED` is `true`. The issue must be in **In doc review** on the configured project. The agent checks its merged implementation or, for a parent, duplicate, or issue closed as not planned, the relevant GitHub records described below.
 
 Select **Run workflow**, enter the issue number, and choose an operation.
 
@@ -153,7 +153,7 @@ maintainer's permission and publishes with the configured account.
 
 Human reviewers can append documentation-only corrections to the published branch. The gate and merge reconciliation check ancestry and the complete PR file list, including rename origins. The original candidate identity remains recorded, with the later merge head marked separately; added commits are an observation, not automatically a classifier error. A rewritten unrelated head or a product-code change needs separate validation.
 
-When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials.
+When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials. If the merge workflow stops before its jobs start, dispatch **QIP documentation agent** for the original issue with `operation=reconcile` and `apply=true`. Reconciliation verifies the merged PR before moving the card.
 
 The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
 

@@ -234,8 +234,8 @@ jobs:
     needs: [authorize_command, discover, process]
     if: >-
       ${{ !cancelled() && github.event_name == 'issue_comment' &&
-          needs.authorize_command.outputs.authorized == 'true' && needs.discover.result == 'success' &&
-          (needs.discover.outputs.skip_reason != '' || needs.process.outputs.skip_reason != '') }}
+          needs.authorize_command.outputs.authorized == 'true' &&
+          (needs.discover.result == 'failure' || needs.discover.outputs.skip_reason != '' || needs.process.outputs.skip_reason != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -260,7 +260,7 @@ jobs:
                 (vars.AGENT_USE_ORG_BOT != 'true' && github.token) || '' }}
           AGENT_ALLOWED_ACTORS: ${{ vars.AGENT_ALLOWED_ACTORS }}
           ACTOR: ${{ github.actor }}
-          REASON: ${{ needs.discover.outputs.skip_reason || needs.process.outputs.skip_reason }}
+          REASON: ${{ needs.discover.outputs.skip_reason || needs.process.outputs.skip_reason || 'intake-unavailable' }}
           DOCS_RELATED: ${{ needs.discover.outputs.related != 'null' && needs.discover.outputs.related || needs.process.outputs.related }}
         run: '"$RUNNER_TEMP/docs-agent" reply-command --repository "$GITHUB_REPOSITORY" --actor "$ACTOR" --reason "$REASON"'
 
