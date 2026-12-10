@@ -30,6 +30,7 @@ type hostedAuthorTurn struct {
 	ExtraEvent      string
 	SessionLost     bool
 	ChangeCandidate bool
+	EvidenceText    string
 	Submission      string
 }
 
@@ -110,6 +111,18 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		}
 	}
 	turn := turns[stage]
+	if turn.EvidenceText != "" {
+		step := filepath.Dir(os.Getenv("HOME"))
+		path := filepath.Join(filepath.Dir(step), "evidence", filepath.Base(step), "checks.txt")
+		if stage == 0 {
+			if err := os.Symlink("checks.txt", path+".link"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(path, []byte(turn.EvidenceText), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if turn.ChangeCandidate {
 		if err := os.WriteFile("engine/code.txt", []byte("unverified change"), 0600); err != nil {
 			t.Fatal(err)

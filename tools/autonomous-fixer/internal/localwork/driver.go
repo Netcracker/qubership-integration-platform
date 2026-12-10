@@ -147,19 +147,17 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 			return response, configErr
 		}
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+config)
+		defer func() {
+			stopRelay()
+			observed, _ := agentsignature.ReadIdentity(dir, runtimeConfig.Profile.Runtime)
+			err = errors.Join(err,
+				writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()),
+				writeJSON(filepath.Join(dir, agentsignature.IdentityFilename), observed),
+			)
+		}()
 	}
 	process, runErr := experimentruntime.RunWithProgress(ctx, command, dir, env, nil, nil, experimentruntime.ProgressOptions{Runtime: runtimeConfig.Profile.Runtime, Stage: string(inv.Stage), LatestPath: filepath.Join(d.Config.OutputDirectory, "runtime-progress.json")})
-	if stopRelay != nil {
-		stopRelay()
-		observed, _ := agentsignature.ReadIdentity(dir, runtimeConfig.Profile.Runtime)
-		err = errors.Join(
-			writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()),
-			writeJSON(filepath.Join(dir, agentsignature.IdentityFilename), observed),
-		)
-		if err != nil {
-			return response, errors.Join(runErr, err)
-		}
-	}
+
 	if err = writeJSON(filepath.Join(dir, "process.json"), process); err != nil {
 		return response, err
 	}
@@ -200,6 +198,9 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	}
 	if inv.Request.Kind == "documentation" {
 		response, err = decodeDocumentationResponse(final)
+		if err != nil && inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode" && !json.Valid([]byte(final)) {
+			response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath)
+		}
 	} else {
 		if err = os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(final), 0600); err != nil {
 			return response, err

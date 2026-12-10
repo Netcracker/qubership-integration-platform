@@ -220,3 +220,61 @@ func TestDocumentationNativeFlow(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentationAuthorRepairsTrailingOutput(t *testing.T) {
+	const declaration = `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`
+	for _, tc := range []struct {
+		name, second, wantError                     string
+		mutate, lost, changeEvidence, switchSession bool
+	}{
+		{name: "same session", second: declaration},
+		{name: "still malformed", second: declaration + " {}", wantError: "expected one JSON value"},
+		{name: "workspace changed", second: declaration, mutate: true, wantError: "candidate changed"},
+		{name: "evidence changed", second: declaration, changeEvidence: true, wantError: "evidence changed"},
+		{name: "different session", second: declaration, switchSession: true, wantError: "original documentation author session"},
+		{name: "session lost", second: declaration, lost: true, wantError: "session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first := hostedAuthorTurn{Session: hostedFixtureSession, Text: declaration + " {}", SessionLost: tc.lost, EvidenceText: "original check"}
+			second := hostedAuthorTurn{Session: hostedFixtureSession, Text: tc.second, ChangeCandidate: tc.mutate}
+			if tc.switchSession {
+				second.Session = "ses_0123456789abOTHERX12345678"
+			}
+			if tc.changeEvidence {
+				second.EvidenceText = "replaced check"
+			}
+			runtime := hostedContinuationFixture(t, first, second)
+			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+			cfg.Hosted, cfg.Workflow = true, ""
+			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+			d, err := Prepare(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+			_, archiveErr := os.Stat(filepath.Join(cfg.OutputDirectory, "step-0001-docs-author", "format-repair", "stdout.jsonl"))
+			if tc.lost && !os.IsNotExist(archiveErr) || !tc.lost && archiveErr != nil {
+				t.Fatalf("format repair archive error = %v, session lost = %t", archiveErr, tc.lost)
+			}
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("repair error = %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil || got.Documentation == nil || got.Documentation.IssueComment != "Covered." {
+				t.Fatalf("repaired documentation = %+v, error = %v", got.Documentation, err)
+			}
+		})
+	}
+}
+
+func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "external")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := declarationInventory(root, true); err == nil {
+		t.Fatal("accepted a link to untracked evidence outside the inventory")
+	}
+}
