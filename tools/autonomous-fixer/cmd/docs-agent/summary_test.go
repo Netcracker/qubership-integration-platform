@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +15,66 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
+
+func TestWorkSummaryPreservesSafeQuestion(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "configured-work-key")
+	run, out := t.TempDir(), t.TempDir()
+	writeFixtureFile(t, filepath.Join(run, "work", "report.json"), `{
+		"workflow": "docs-author", "status": "needs-human", "observations": [{"stage":"docs-author"}],
+		"question": {"kind": "needs-human", "text": "Which import layouts should help explain?\n[Untrusted markup](https://example.com)",
+			"needed": "Confirm the archive contract. Token configured-work-key. Bearer sk-external-example-key.",
+			"evidence":["/tmp/keep-private.txt"]}
+	}`, 0600)
+	if err := writeWorkSummary("", run, out, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "summary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		Question workcycle.Question `json:"question"`
+		Stop     struct {
+			Stage    string `json:"stage"`
+			Reason   string `json:"reason"`
+			NextStep string `json:"next_step"`
+		} `json:"stop"`
+	}
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(summary.Question.Text, "Which import layouts should help explain?") || !strings.Contains(summary.Question.Needed, "Confirm the archive contract.") ||
+		summary.Stop.Stage != "docs-author" || summary.Stop.Reason != "needs-human" || summary.Stop.NextStep == "" {
+		t.Fatalf("missing question or stop information: %s", data)
+	}
+	for _, private := range []string{"configured-work-key", "sk-external-example-key", "keep-private.txt"} {
+		if strings.Contains(string(data), private) {
+			t.Errorf("summary contains private information %q", private)
+		}
+	}
+}
+
+func TestWorkSummaryDistinguishesRejectedAuthorResults(t *testing.T) {
+	for _, tc := range []struct{ error, reason string }{
+		{"documentation author observation does not match the final candidate and evidence", "author-observation-mismatch"},
+		{"documentation author observation does not match the final snapshot", "author-snapshot-mismatch"},
+		{"documentation author completion contains findings", "author-unexpected-findings"},
+		{"documentation author response is missing evidence from the author session", "author-invalid-evidence"},
+		{`evidence file is missing: "/tmp/private-file.log"`, "evidence-file-missing"},
+		{`evidence file is empty: "/tmp/private-file.log"`, "evidence-file-empty"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			report := workcycle.Report{Status: "rejected", Error: tc.error, Observations: []workcycle.Observation{{Stage: doccycle.AuthorStage}}}
+			d := collectWorkDiagnostics(report, doctriage.Routing{}, classifierDiagnostics{}, authorDiagnostics{}, nil, "failure")
+			if d.Stop == nil || d.Stop.Stage != string(doccycle.AuthorStage) || d.Stop.Reason != tc.reason || d.Stop.NextStep == "" {
+				t.Errorf("collectWorkDiagnostics() stop = %+v, want docs-author with reason %s and a next step", d.Stop, tc.reason)
+			}
+			if got := formatWorkSummary(d, ""); strings.Contains(got, "private-file.log") {
+				t.Errorf("summary exposed a private path:\n%s", got)
+			}
+		})
+	}
+}
 
 func TestWorkSummaryOutputs(t *testing.T) {
 	noChange := "docs-no-change"
@@ -85,7 +147,7 @@ func TestWorkSummaryOutputs(t *testing.T) {
 			d.RoutingReason = explainRoute(d.Route, c.routing, c.classifier)
 			d.JevActivity = describeClassifier(c.classifier, d.JevCost, false)
 			d.AuthorActivity = describeAuthor(d, c.provider, experimentruntime.Progress{}, c.profile, agentsignature.Identity{})
-			got := formatWorkSummary(d, c.report, logURL)
+			got := formatWorkSummary(d, logURL)
 			for _, wanted := range c.want {
 				if !strings.Contains(got, wanted) {
 					t.Errorf("summary missing %q:\n%s", wanted, got)

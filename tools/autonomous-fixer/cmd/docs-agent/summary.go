@@ -40,6 +40,8 @@ type workDiagnostics struct {
 	RoutingReason    string            `json:"routing_reason,omitempty"`
 	JevActivity      modelActivity     `json:"jev"`
 	AuthorActivity   modelActivity     `json:"author"`
+	Stop             *workStop         `json:"stop,omitempty"`
+	Question         *workQuestion     `json:"question,omitempty"`
 	Notice           *workNotice       `json:"notice,omitempty"`
 }
 
@@ -97,7 +99,7 @@ func writeWorkSummary(prepared, run, output, outcome, checkIDs string) error {
 	if err := save(filepath.Join(output, "summary.json"), diagnostics); err != nil {
 		return err
 	}
-	fmt.Print(formatWorkSummary(diagnostics, report, workflowLogURL()))
+	fmt.Print(formatWorkSummary(diagnostics, workflowLogURL()))
 	return nil
 }
 
@@ -161,6 +163,7 @@ func collectWorkDiagnostics(report workcycle.Report, routing doctriage.Routing, 
 			result.AdditionalChecks++
 		}
 	}
+	result.Stop, result.Question = describeWorkStop(report, outcome, len(result.Stages) != 0)
 	return result
 }
 
@@ -333,7 +336,7 @@ func totalCost(jev, author modelActivity) string {
 	return "Unknown"
 }
 
-func formatWorkSummary(d workDiagnostics, report workcycle.Report, logURL string) string {
+func formatWorkSummary(d workDiagnostics, logURL string) string {
 	var body strings.Builder
 	status, route := "unknown", "unknown"
 	if d.Status != nil {
@@ -349,9 +352,6 @@ func formatWorkSummary(d workDiagnostics, report workcycle.Report, logURL string
 		outcome = "unknown"
 	}
 	fmt.Fprintf(&body, "## Documentation work\n\n- **Result** `%s` (Actions step `%s`).", status, outcome)
-	if workStopReason(report) == "rejected-result-format" {
-		body.WriteString(" The author returned an invalid result.")
-	}
 	fmt.Fprintf(&body, "\n- **Route** `%s`.", route)
 	if d.RoutingReason != "" {
 		fmt.Fprintf(&body, " %s", d.RoutingReason)
@@ -359,6 +359,17 @@ func formatWorkSummary(d workDiagnostics, report workcycle.Report, logURL string
 	jev, author := d.JevActivity, d.AuthorActivity
 	fmt.Fprintf(&body, "\n- **Jev** %s %s.\n- **Author** %s %s.\n- **Total model cost** %s.\n",
 		jev.Description, costText(jev.Cost), author.Description, costText(author.Cost), totalCost(jev, author))
+	if d.Stop != nil {
+		fmt.Fprintf(&body, "\n**Stopped at** `%s` (`%s`). %s\n\n**Next step** %s\n", d.Stop.Stage, d.Stop.Reason, d.Stop.Detail, d.Stop.NextStep)
+	}
+	if d.Question != nil {
+		if d.Question.Text != "" {
+			fmt.Fprintf(&body, "\n**Question**\n\n    %s\n", strings.ReplaceAll(d.Question.Text, "\n", "\n    "))
+		}
+		if d.Question.Needed != "" {
+			fmt.Fprintf(&body, "\n**Needed to continue**\n\n    %s\n", strings.ReplaceAll(d.Question.Needed, "\n", "\n    "))
+		}
+	}
 	if d.RejectedDiff {
 		body.WriteString("\nThe work diagnostics artifact contains the rejected diff.\n")
 	}

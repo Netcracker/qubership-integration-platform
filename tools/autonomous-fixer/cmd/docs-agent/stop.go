@@ -8,16 +8,112 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docgithub"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/localwork"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
 type workNotice struct {
 	Reason    string                   `json:"reason"`
 	Signature agentsignature.Signature `json:"signature"`
+}
+
+type workStop struct {
+	Stage    string `json:"stage"`
+	Reason   string `json:"reason"`
+	Detail   string `json:"detail"`
+	NextStep string `json:"next_step"`
+}
+
+type workQuestion struct {
+	Kind   string `json:"kind"`
+	Text   string `json:"text"`
+	Needed string `json:"needed"`
+}
+
+func describeWorkStop(report workcycle.Report, outcome string, authorRan bool) (*workStop, *workQuestion) {
+	stage := "work"
+	if authorRan {
+		stage = string(doccycle.AuthorStage)
+	}
+	reason := workStopReason(report)
+	stop := &workStop{Stage: stage, Reason: reason}
+	switch reason {
+	case "needs-human", "verification-blocked":
+		stop.Detail = "Documentation work needs input."
+		stop.NextStep = "Inspect the issue evidence and the workflow logs."
+		if q := report.Question; q != nil && q.Kind == reason {
+			question := &workQuestion{Kind: reason, Text: safeWorkText(q.Text), Needed: safeWorkText(q.Needed)}
+			if question.Needed != "" {
+				stop.NextStep = "Provide the information or access requested below."
+			}
+			return stop, question
+		}
+	case "rejected-result-format":
+		stop.Detail = "The author returned an invalid result."
+		stop.NextStep = "Check that the result is a single JSON object with publication drafts inside documentation."
+	case "rejected":
+		stop.Detail = "The controller rejected the documentation result."
+		stop.NextStep = "Inspect the workflow logs for the rejection."
+		for _, failure := range authorRejections {
+			if strings.HasPrefix(report.Error, failure.prefix) {
+				stop.Reason, stop.Detail, stop.NextStep = failure.reason, failure.detail, failure.nextStep
+				break
+			}
+		}
+	default:
+		if outcome != "failure" {
+			return nil, nil
+		}
+		stop.Reason = "work-step-failed"
+		stop.Detail = "The work step failed without a recorded stop status."
+		stop.NextStep = "Inspect the workflow logs for the work step."
+	}
+	return stop, nil
+}
+
+var authorRejections = []struct{ prefix, reason, detail, nextStep string }{
+	{"documentation author completion requires one author observation", "author-observation-count", "The completed report needs one author observation.", "Check which stages were recorded in the work run."},
+	{"documentation author observation has the wrong stage", "author-observation-stage", "The observation belongs to a different stage.", "Check which stage produced the observation."},
+	{"documentation author observation requires a clean initial snapshot", "author-initial-snapshot", "The initial snapshot was missing or contained edits.", "Start the documentation stage from a clean source checkout."},
+	{"documentation author observation does not match the final snapshot", "author-snapshot-mismatch", "The observation and report describe different final snapshots.", "Check for changes to the candidate after the author returned."},
+	{"documentation author response names a different candidate", "author-candidate-mismatch", "The author response refers to a different candidate.", "Check the response binding against the final snapshot."},
+	{"documentation author response does not match its invocation", "author-invocation-mismatch", "The response is bound to another invocation.", "Check the response binding against the initial snapshot."},
+	{"documentation author completion contains review decisions", "author-unexpected-review", "The completed author report contains review decisions.", "Check where the report acquired review decisions."},
+	{"documentation author completion contains a question", "author-unexpected-question", "The result marks the task complete and includes a question.", "Resolve the question or return it as a blocker."},
+	{"documentation author completion contains findings", "author-unexpected-findings", "The completed author result includes findings.", "Resolve the findings and return the final documentation decision."},
+	{"documentation author response is missing evidence from the author session", "author-invalid-evidence", "The response lacks valid evidence from its session.", "Attach evidence files produced by the current author session."},
+	{"documentation claim has no evidence from the author session", "author-invalid-claim-evidence", "A claim lacks source or help evidence from the author session.", "Attach the source and help evidence files to each claim."},
+	{"documentation author response and report contain different decisions", "author-decision-mismatch", "The response decision differs from the final report.", "Compare the recorded decision with the author's response."},
+	{"documentation author observation does not match the final candidate and evidence", "author-observation-mismatch", "The earlier controller recorded a combined observation error.", "Check the final snapshot, response, and session evidence in the workflow logs."},
+	{"evidence file is missing:", "evidence-file-missing", "A referenced evidence file is missing.", "Save the evidence under the current invocation's evidence directory and return its path."},
+	{"evidence file is empty:", "evidence-file-empty", "A referenced evidence file is empty.", "Record the command and exit code even if the check produced no output."},
+	{"evidence path must be absolute:", "evidence-path-relative", "An evidence path is relative.", "Return the absolute path to the evidence file."},
+	{"evidence path is not a regular file:", "evidence-file-type", "The check requires a regular evidence file.", "Return the path to a regular evidence file created by this invocation."},
+	{"result evidence must be produced by the current invocation", "evidence-scope", "The response refers to evidence outside the current invocation.", "Create the evidence in the current invocation's evidence directory."},
+	{"missing required documentation checks:", "checks-missing", "The result omits one or more required checks.", "Run the missing checks and return a result for each required ID."},
+}
+
+func safeWorkText(text string) string {
+	for _, secret := range controllerCredentials() {
+		text = strings.ReplaceAll(text, string(secret), "<REDACTED>")
+	}
+	text = localwork.RedactDiagnostic(text)
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, text)
+	if chars := []rune(text); len(chars) > 4000 {
+		text = string(chars[:4000]) + "..."
+	}
+	return strings.TrimSpace(text)
 }
 
 func documentationStopNotice(prepared, runDir string, report workcycle.Report) *workNotice {

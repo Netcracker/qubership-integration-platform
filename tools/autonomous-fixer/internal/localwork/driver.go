@@ -379,14 +379,23 @@ func (d *Driver) verifyArtifacts(response workcycle.Response, outputDir string) 
 		}
 		path, err := filepath.EvalSymlinks(ref)
 		if err != nil {
-			return err
+			if os.IsNotExist(err) {
+				return fmt.Errorf("evidence file is missing: %q: %w", ref, err)
+			}
+			return fmt.Errorf("resolve evidence path %q: %w", ref, err)
 		}
 		if !inside(outputDir, path) {
 			return fmt.Errorf("result evidence must be produced by the current invocation")
 		}
 		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return fmt.Errorf("evidence must be a nonempty regular file: %s", ref)
+		if err != nil {
+			return fmt.Errorf("inspect evidence file %q: %w", ref, err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("evidence path is not a regular file: %q", ref)
+		}
+		if info.Size() == 0 {
+			return fmt.Errorf("evidence file is empty: %q", ref)
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

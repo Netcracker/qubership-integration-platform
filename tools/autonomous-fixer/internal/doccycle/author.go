@@ -95,15 +95,30 @@ func ValidateAuthorCompletion(report workcycle.Report, freshEvidence func([]stri
 	if entry != nil && (entry.Decision != nil || entry.Route != string(AssessStage) && entry.Route != string(WriteStage)) {
 		return errors.New("documentation author requires an agent entry route")
 	}
-	if report.Workflow != string(AuthorStage) || len(report.Observations) != 1 || len(report.ReviewDecisions) != 0 || report.Question != nil {
+	if report.Workflow != string(AuthorStage) || len(report.Observations) != 1 {
 		return errors.New("documentation author completion requires one author observation")
 	}
 	observation := report.Observations[0]
 	response := observation.Declaration
-	if observation.Stage != AuthorStage || observation.Before.ID == "" || len(observation.Before.ChangedPaths) != 0 ||
-		report.Candidate.ID == "" || !reflect.DeepEqual(observation.After, report.Candidate) || response.CandidateID != report.Candidate.ID ||
-		response.Question != nil || len(response.Findings) != 0 || !freshEvidence(response.Evidence) || !reflect.DeepEqual(response.Documentation, report.Documentation) {
-		return errors.New("documentation author observation does not match the final candidate and evidence")
+	switch {
+	case observation.Stage != AuthorStage:
+		return errors.New("documentation author observation has the wrong stage")
+	case observation.Before.ID == "" || len(observation.Before.ChangedPaths) != 0:
+		return errors.New("documentation author observation requires a clean initial snapshot")
+	case report.Candidate.ID == "" || !reflect.DeepEqual(observation.After, report.Candidate):
+		return errors.New("documentation author observation does not match the final snapshot")
+	case response.CandidateID != report.Candidate.ID:
+		return errors.New("documentation author response names a different candidate")
+	case len(report.ReviewDecisions) != 0:
+		return errors.New("documentation author completion contains review decisions")
+	case report.Question != nil || response.Question != nil:
+		return errors.New("documentation author completion contains a question")
+	case len(response.Findings) != 0:
+		return errors.New("documentation author completion contains findings")
+	case !freshEvidence(response.Evidence):
+		return errors.New("documentation author response is missing evidence from the author session")
+	case !reflect.DeepEqual(response.Documentation, report.Documentation):
+		return errors.New("documentation author response and report contain different decisions")
 	}
 	doc := report.Documentation
 	if err := validateDecision(doc); err != nil {

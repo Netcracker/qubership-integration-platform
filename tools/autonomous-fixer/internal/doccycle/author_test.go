@@ -2,10 +2,43 @@ package doccycle
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
+
+func TestAuthorCompletionIdentifiesInvalidObservation(t *testing.T) {
+	cases := []struct {
+		name   string
+		damage func(*workcycle.Report)
+		want   string
+	}{
+		{"snapshot mismatch", func(r *workcycle.Report) { r.Observations[0].After.ID = "other" }, "observation does not match the final snapshot"},
+		{"candidate mismatch", func(r *workcycle.Report) { r.Observations[0].Declaration.CandidateID = "other" }, "response names a different candidate"},
+		{"unexpected findings", func(r *workcycle.Report) {
+			r.Observations[0].Declaration.Findings = []workcycle.Finding{{ID: "unresolved"}}
+		}, "completion contains findings"},
+		{"invalid evidence", func(r *workcycle.Report) { r.Observations[0].Declaration.Evidence = []string{" "} }, "response is missing evidence from the author session"},
+	}
+	s := write("b")
+	s.stage = AuthorStage
+	s.response.Checks = verify().response.Checks
+	d := &driver{t: t, snapshot: workcycle.Snapshot{ID: "a"}, steps: []step{s}}
+	valid, err := RunAuthor(t.Context(), request(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			report := clone(valid)
+			tc.damage(&report)
+			if err := ValidateAuthorCompletion(report, evidence); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("ValidateAuthorCompletion() = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestAuthorRejectsUnpublishableCandidate(t *testing.T) {
 	for _, tc := range []struct {

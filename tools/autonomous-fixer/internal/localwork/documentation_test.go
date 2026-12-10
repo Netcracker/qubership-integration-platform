@@ -5,8 +5,57 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
+
+func TestDocumentationAuthorNoChangeExample(t *testing.T) {
+	inv := workcycle.Invocation{Stage: doccycle.AuthorStage}
+	prompt := documentationPrompt(inv, t.TempDir(), "base")
+	_, example, ok := strings.Cut(prompt, "Example of a complete no-change response:\n")
+	if !ok {
+		t.Fatal("author prompt has no complete no-change example")
+	}
+	line, _, _ := strings.Cut(example, "\n")
+	var response workcycle.Response
+	if err := Decode(strings.NewReader(line), &response); err != nil {
+		t.Fatalf("no-change example does not decode: %v", err)
+	}
+	normalized := normalizeDocumentationResponse(response, "candidate")
+	if response.Documentation == nil || response.Documentation.Decision != "no_change" || response.Documentation.IssueComment == "" || len(response.Checks) != 0 || len(normalized.Evidence) == 0 {
+		t.Fatalf("no-change example did not supply a nested issue comment and evidence: %s", line)
+	}
+	for _, text := range []string{`{"issue_comment":"..."}`, line + ` {}`} {
+		if err := Decode(strings.NewReader(text), &response); err == nil {
+			t.Errorf("Decode(%q) accepted a malformed documentation response", text)
+		}
+	}
+}
+
+func TestDocumentationVerificationEvidence(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "check.log")
+	d := Driver{evidence: root}
+	response := workcycle.Response{Checks: []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{path}}}}
+	if err := d.verifyArtifacts(response, root); err == nil || !strings.Contains(err.Error(), "evidence file is missing") {
+		t.Errorf("missing evidence: verifyArtifacts() = %v, want missing-file diagnostic", err)
+	}
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.verifyArtifacts(response, root); err == nil || !strings.Contains(err.Error(), "evidence file is empty") {
+		t.Errorf("empty evidence: verifyArtifacts() = %v, want empty-file diagnostic", err)
+	}
+	if err := os.WriteFile(path, []byte("git diff --check\nExit status: 0\nNo output.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.verifyArtifacts(response, root); err != nil {
+		t.Fatalf("quiet check with execution evidence: verifyArtifacts() = %v", err)
+	}
+}
 
 func TestDocumentationNativeFlow(t *testing.T) {
 	for _, noChange := range []bool{false, true} {
