@@ -59,7 +59,7 @@ func documentationSkipMessage(reason string) string {
 	case "active-docs-run", "unidentified-active-docs-run":
 		return "A documentation run is already active."
 	case "publication-in-progress":
-		return "An existing documentation publication needs to finish."
+		return "A documentation publication is still open. If its run has stopped, use the reconcile operation in QIP documentation agent."
 	case "basis-already-published":
 		return "The documentation queue already published a result for these implementing changes."
 	case "basis-already-attempted":

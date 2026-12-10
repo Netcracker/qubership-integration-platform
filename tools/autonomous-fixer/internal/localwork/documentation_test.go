@@ -40,14 +40,14 @@ func TestDocumentationVerificationEvidence(t *testing.T) {
 	path := filepath.Join(root, "check.log")
 	d := Driver{evidence: root}
 	response := workcycle.Response{Checks: []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{path}}}}
-	if err := d.verifyArtifacts(response, root); err == nil || !strings.Contains(err.Error(), "evidence file is missing") {
-		t.Errorf("missing evidence: verifyArtifacts() = %v, want missing-file diagnostic", err)
+	if err := d.verifyArtifacts(response, root); doccycle.RejectionCodeOf(err) != "evidence-file-missing" {
+		t.Errorf("missing evidence: verifyArtifacts() = %v, want evidence-file-missing rejection", err)
 	}
 	if err := os.WriteFile(path, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.verifyArtifacts(response, root); err == nil || !strings.Contains(err.Error(), "evidence file is empty") {
-		t.Errorf("empty evidence: verifyArtifacts() = %v, want empty-file diagnostic", err)
+	if err := d.verifyArtifacts(response, root); doccycle.RejectionCodeOf(err) != "evidence-file-empty" {
+		t.Errorf("empty evidence: verifyArtifacts() = %v, want evidence-file-empty rejection", err)
 	}
 	if err := os.WriteFile(path, []byte("git diff --check\nExit status: 0\nNo output.\n"), 0600); err != nil {
 		t.Fatal(err)

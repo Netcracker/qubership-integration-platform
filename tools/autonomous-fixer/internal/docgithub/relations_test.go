@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
@@ -100,6 +101,29 @@ func TestCanonicalRequirementEditInvalidatesPreparedManualEvidence(t *testing.T)
 	_, err = Publish(t.Context(), c, bindRelationshipPlan(prepared.Plan), "", PublishOptions{Actor: "alice", Apply: true})
 	if !errors.Is(err, errStaleRelationships) || a.commentCreates != 0 || a.doneCalls != 0 {
 		t.Errorf("Publish() = %v, %d comments, %d project updates; want stale manual evidence before any write", err, a.commentCreates, a.doneCalls)
+	}
+}
+
+func TestDuplicateWaitsWhenCanonicalRequirementsChangedAfterMerge(t *testing.T) {
+	for _, field := range []string{"body", "title"} {
+		t.Run(field, func(t *testing.T) {
+			c, a := relatedReviewFixture(t)
+			a.reason = "DUPLICATE"
+			a.canonical = 10
+			a.completeManualDocumentation(t)
+			edited := a.pr.MergedAt.Add(time.Hour)
+			switch field {
+			case "body":
+				a.relatedBody = "Support the new and legacy configurations."
+				a.relatedBodyEditedAt = edited
+			case "title":
+				a.relatedTitle = "Support legacy configurations"
+				a.relatedTitleRenamedAt = edited
+			}
+
+			_, err := Prepare(t.Context(), c, 1, 12)
+			wantReviewHold(t, err, "related-documentation-unverified", []int{10}, []int{3})
+		})
 	}
 }
 
@@ -197,6 +221,24 @@ func TestParentKeepsItsOwnCommitFromTheSamePullRequest(t *testing.T) {
 	}
 }
 
+func TestParentKeepsItsExplicitCommitWhenChildUsedTheWholePR(t *testing.T) {
+	c, a := relatedReviewFixture(t)
+	a.children = []int{10}
+	a.rootImplementation = false
+	a.rootScopedImplementation = true
+	a.completeRelatedPublication(t, false)
+
+	result, err := Prepare(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{strings.Repeat("e", 40)}
+	prs := result.Plan.ImplementingPRs
+	if len(prs) != 1 || prs[0].Number != 2 || !slices.Equal(prs[0].Commits, want) {
+		t.Errorf("Prepare() parent implementation = %v, want commits %v from PR #2", prs, want)
+	}
+}
+
 func TestNotPlannedCompletesDocumentationWithoutClosingIssueAgain(t *testing.T) {
 	c, a := relatedReviewFixture(t)
 	a.reason = "NOT_PLANNED"
@@ -244,11 +286,15 @@ type relatedReviewAPI struct {
 	reason                     string
 	canonical                  int
 	relatedCanonical           int
+	relatedTitle               string
 	relatedBody                string
+	relatedBodyEditedAt        time.Time
+	relatedTitleRenamedAt      time.Time
 	children                   []int
 	relatedComments            []issueComment
 	rootImplementation         bool
 	independentImplementation  bool
+	rootScopedImplementation   bool
 	scopedSharedImplementation bool
 	manualDocumentation        bool
 }
@@ -260,7 +306,7 @@ func relatedReviewFixture(t *testing.T) (*Client, *relatedReviewAPI) {
 			plan: Plan{Repository: "org/repo", IssueTitle: "Parent request", BaseSHA: strings.Repeat("a", 40)}, state: "closed", project: "REVIEW",
 			head: strings.Repeat("a", 40), viewerLogin: "agent-bot",
 		},
-		reason: "COMPLETED", rootImplementation: true, relatedBody: "Implement the child feature.",
+		reason: "COMPLETED", rootImplementation: true, relatedTitle: "Child request", relatedBody: "Implement the child feature.",
 	}
 	server := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && strings.HasPrefix(r.URL.Path, "/repos/org/repo/issues/10") {
@@ -319,6 +365,7 @@ func (a *relatedReviewAPI) completeManualDocumentation(t *testing.T) {
 	a.completeRelatedPublication(t, true)
 	a.relatedComments = []issueComment{}
 	a.pr.Body = "Closes #10"
+	a.pr.MergedAt = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 	a.manualDocumentation = true
 }
 
@@ -330,7 +377,10 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(fixer.GitHubUser{ID: 99, Login: a.viewerLogin})
 		return
 	case "/repos/org/repo/issues/10":
-		write(map[string]any{"number": 10, "node_id": "ISSUE-10", "title": "Child request", "body": a.relatedBody, "state": "closed"})
+		write(map[string]any{
+			"number": 10, "node_id": "ISSUE-10", "title": a.relatedTitle, "body": a.relatedBody, "state": "closed",
+			"updated_at": "2026-11-04T10:00:00Z",
+		})
 		return
 	case "/repos/org/repo/compare/" + a.mergeSHA + "..." + a.head:
 		write(map[string]string{"status": "ahead"})
@@ -364,6 +414,23 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.Unmarshal(body, &request)
+		if strings.Contains(request.Query, "itemTypes:[RENAMED_TITLE_EVENT]") && request.Variables.Number == 10 {
+			var renamed []any
+			if !a.relatedTitleRenamedAt.IsZero() {
+				renamed = append(renamed, map[string]any{"createdAt": a.relatedTitleRenamedAt})
+			}
+			var edited any
+			if !a.relatedBodyEditedAt.IsZero() {
+				edited = a.relatedBodyEditedAt
+			}
+			issue := map[string]any{
+				"id": "ISSUE-10", "title": a.relatedTitle, "body": a.relatedBody,
+				"createdAt": "2026-11-01T10:00:00Z", "lastEditedAt": edited,
+				"timelineItems": map[string]any{"nodes": renamed},
+			}
+			graph(map[string]any{"repository": map[string]any{"issue": issue}})
+			return
+		}
 		if strings.Contains(request.Query, "subIssues(first:") {
 			ref := func(number int) map[string]any {
 				node := "ISSUE"
@@ -416,8 +483,12 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": issueNode, "timelineItems": map[string]any{"nodes": nodes}}}})
 			return
 		}
-		if a.scopedSharedImplementation && strings.Contains(request.Query, "itemTypes:[REFERENCED_EVENT]") {
-			commits := []string{strings.Repeat("f", 40)}
+		if (a.scopedSharedImplementation || a.rootScopedImplementation && request.Variables.Number == 1) &&
+			strings.Contains(request.Query, "itemTypes:[REFERENCED_EVENT]") {
+			var commits []string
+			if a.scopedSharedImplementation {
+				commits = append(commits, strings.Repeat("f", 40))
+			}
 			if request.Variables.Number == 1 {
 				commits = append(commits, strings.Repeat("e", 40))
 			}

@@ -298,7 +298,11 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	claim := func(run int64, applied bool, reason string, commentCount int) {
 		t.Helper()
 		claimed, got, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: run, Attempt: 1}, true)
-		if err != nil || claimed != applied || got != reason || a.commentCreates != commentCount {
+		var want *ReviewHold
+		if reason != "" {
+			want = &ReviewHold{Reason: reason}
+		}
+		if err != nil || claimed != applied || !reflect.DeepEqual(got, want) || a.commentCreates != commentCount {
 			t.Fatalf("claim %d = %v/%s/%v, comments %d", run, claimed, got, err, a.commentCreates)
 		}
 	}
@@ -381,9 +385,9 @@ func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
 func TestScheduledClaimRevalidatesIssueBeforeWriting(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	a.project = "DONE"
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
-	if err != nil || claimed || reason != "outside-doc-review" || a.commentCreates != 0 {
-		t.Fatal(claimed, reason, err, a.commentCreates)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || claimed || (hold == nil || hold.Reason != "outside-doc-review") || a.commentCreates != 0 {
+		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
 }
 
@@ -408,9 +412,9 @@ func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: basis}}) {
 		t.Fatalf("discovery with the organization login: %+v, %v", report, err)
 	}
-	claimed, reason, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
-	if err != nil || !claimed || reason != "" || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
-		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, reason, api.commentCreates, err)
+	claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+	if err != nil || !claimed || hold != nil || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
+		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, hold, api.commentCreates, err)
 	}
 }
 
@@ -432,9 +436,9 @@ func TestScheduleAllowsANewAssessmentAfterSupersedingStalePublication(t *testing
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: newPlan.IssueNumber, Basis: basis}}) || api.commentCreates != 1 {
 		t.Fatalf("new assessment eligibility: report=%+v, comments=%d, err=%v", report, api.commentCreates, err)
 	}
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
-	if err != nil || !claimed || reason != "" || api.commentCreates != 2 {
-		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, reason, api.commentCreates, err)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	if err != nil || !claimed || hold != nil || api.commentCreates != 2 {
+		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, hold, api.commentCreates, err)
 	}
 }
 
@@ -456,9 +460,9 @@ func TestCommandDiscoveryAndClaimUseTheSameChecksWithoutCronOptIn(t *testing.T) 
 	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt, false); err == nil || a.commentCreates != 0 {
 		t.Fatal("unauthorized command claimed the documentation basis")
 	}
-	claimed, reason, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
-	if err != nil || !claimed || reason != "" || a.commentCreates != 1 {
-		t.Fatal(claimed, reason, err, a.commentCreates)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
+	if err != nil || !claimed || hold != nil || a.commentCreates != 1 {
+		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
 }
 
@@ -475,5 +479,43 @@ func TestCompletedDocumentationPRDoesNotBlockNewImplementation(t *testing.T) {
 	report, err := Discover(t.Context(), c, c.API, 12, 1)
 	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(plan) {
 		t.Fatalf("new implementation after a completed documentation PR: %+v, %v", report, err)
+	}
+}
+
+func TestManualReviewWaitsForUnfinishedPublication(t *testing.T) {
+	c, _, plan := scheduleFixture(t)
+	p := &publisher{client: c, plan: plan}
+	if err := p.saveState(t.Context(), Publication{Decision: "no_change", Status: "publishing", InitialIssueState: "closed"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := PrepareReview(t.Context(), c, plan.IssueNumber, plan.Project.Number)
+	wantReviewHold(t, err, "publication-in-progress", nil, nil)
+}
+
+func TestClaimReportsDocumentationPROpenedAfterPrepare(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	api.reference = &referencedPR{state: "OPEN", closes: plan.IssueNodeID, file: "help/docs/readme.md"}
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	want := &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{3}}
+	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
+		t.Fatalf("claim = %t, %+v, %v; want a hold with PR #3 before writing a claim", claimed, hold, err)
+	}
+}
+
+func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
+	c, api := relatedReviewFixture(t)
+	prepared, err := Prepare(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := prepared.Plan
+	plan.PacketSHA256 = strings.Repeat("b", 64)
+	plan = bindRelationshipPlan(plan)
+	api.children = []int{10}
+	api.relatedComments = []issueComment{}
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	want := &ReviewHold{Reason: "parent-awaiting-children", Issues: []int{10}}
+	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
+		t.Fatalf("claim = %t, %+v, %v; want a hold with child #10 before writing a claim", claimed, hold, err)
 	}
 }

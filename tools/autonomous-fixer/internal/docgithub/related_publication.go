@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
 )
@@ -52,6 +53,13 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		}
 		if pr.Number != number || !pr.Merged || pr.State != "closed" || pr.Base.Ref != "main" ||
 			!strings.EqualFold(pr.Base.Repo.FullName, c.Repository) || len(files) != pr.ChangedFiles {
+			continue
+		}
+		currentAtMerge, err := c.issueContentCurrentAtMerge(ctx, issue, pr.MergedAt)
+		if err != nil {
+			return nil, err
+		}
+		if !currentAtMerge {
 			continue
 		}
 		merge, err := c.documentationMergeCommit(ctx, pr)
@@ -118,4 +126,37 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 	}
 	result.ImplementingPRs = scope.PRs
 	return result, nil
+}
+
+func (c *Client) issueContentCurrentAtMerge(ctx context.Context, issue issueInfo, mergedAt time.Time) (bool, error) {
+	const query = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){issue(number:$number){id title body createdAt lastEditedAt timelineItems(last:1,itemTypes:[RENAMED_TITLE_EVENT]){nodes{... on RenamedTitleEvent{createdAt}}}}}}`
+	var result struct {
+		Repository struct {
+			Issue struct {
+				ID, Title, Body         string
+				CreatedAt, LastEditedAt time.Time
+				TimelineItems           struct {
+					Nodes []struct{ CreatedAt time.Time }
+				}
+			}
+		}
+	}
+	owner, repo, _ := strings.Cut(c.Repository, "/")
+	if err := c.GraphQL(ctx, query, map[string]any{"owner": owner, "repo": repo, "number": issue.Number}, &result); err != nil {
+		return false, err
+	}
+	observed := result.Repository.Issue
+	if observed.ID != issue.NodeID || observed.Title != issue.Title || observed.Body != issue.Body ||
+		observed.CreatedAt.IsZero() || mergedAt.IsZero() || observed.CreatedAt.After(mergedAt) {
+		return false, nil
+	}
+	if !observed.LastEditedAt.IsZero() && !observed.LastEditedAt.Before(mergedAt) {
+		return false, nil
+	}
+	for _, rename := range observed.TimelineItems.Nodes {
+		if rename.CreatedAt.IsZero() || !rename.CreatedAt.Before(mergedAt) {
+			return false, nil
+		}
+	}
+	return true, nil
 }

@@ -88,9 +88,11 @@ jobs:
       base_sha: ${{ steps.prepare.outputs.base_sha }}
       check_ids: ${{ steps.prepare.outputs.check_ids }}
       resolution: ${{ steps.prepare.outputs.resolution }}
-      related: ${{ steps.prepare.outputs.related }}
+      related: ${{ steps.claim.outputs.related || steps.prepare.outputs.related }}
       claimed: ${{ steps.claim.outputs.claimed }}
-      skip_reason: ${{ steps.claim.outputs.skip_reason || steps.prepare.outputs.skip_reason }}
+      skip_reason: >-
+        ${{ steps.claim.outputs.skip_reason || steps.prepare.outputs.skip_reason ||
+            ((steps.prepare.outcome == 'failure' || steps.claim.outcome == 'failure') && 'intake-unavailable') || '' }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -220,7 +222,7 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: |
           report=$("$RUNNER_TEMP/docs-agent" claim --prepared "$RUNNER_TEMP/prepared" --basis "$BASIS" --actor "$ACTOR" --apply)
-          jq -r '"claimed=\(.claimed)", "skip_reason=\(.reason)"' <<< "$report" >> "$GITHUB_OUTPUT"
+          jq -r '"claimed=\(.claimed)", "skip_reason=\(.related.reason // "")", "related=\(.related | tojson)"' <<< "$report" >> "$GITHUB_OUTPUT"
           jq . <<< "$report"
       - name: Save the preparation log
         if: always()

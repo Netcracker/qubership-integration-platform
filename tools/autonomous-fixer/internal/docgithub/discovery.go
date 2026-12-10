@@ -308,13 +308,10 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 			if publication.PRNumber > 0 && (publication.Status != "completed" || scheduleBasis(*publication.Plan) == basis) {
 				return &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{publication.PRNumber}}, false, nil
 			}
-			if actions == nil {
-				continue
-			}
 			if publication.Status != "completed" {
 				return &ReviewHold{Reason: "publication-in-progress"}, false, nil
 			}
-			if scheduleBasis(*publication.Plan) == basis {
+			if actions != nil && scheduleBasis(*publication.Plan) == basis {
 				return &ReviewHold{Reason: "basis-already-published"}, false, nil
 			}
 		}
@@ -439,58 +436,64 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 	return report, nil
 }
 
-func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, basis, actor string, attempt ScheduledAttempt, background bool) (bool, string, error) {
+func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, basis, actor string, attempt ScheduledAttempt, background bool) (bool, *ReviewHold, error) {
 	if err := validatePublicationPlan(plan); err != nil {
-		return false, "", err
+		return false, nil, err
 	}
 	if basis != scheduleBasis(plan) || attempt.RunID <= 0 || attempt.Attempt <= 0 {
-		return false, "basis-changed", nil
+		return false, &ReviewHold{Reason: "basis-changed"}, nil
 	}
 	if err := Authorize(ctx, c, actor); err != nil {
-		return false, "", err
+		return false, nil, err
 	}
 	if background {
 		for _, name := range []string{"AGENT_DOCS_SCHEDULE_ENABLED", "AGENT_DOCS_SCHEDULE_APPLY"} {
 			value, err := c.API.RepositoryVariable(ctx, name)
 			if err != nil {
-				return false, "", err
+				return false, nil, err
 			}
 			if value != "true" {
-				return false, "schedule-apply-disabled", nil
+				return false, &ReviewHold{Reason: "schedule-apply-disabled"}, nil
 			}
 		}
 	}
 	current, err := Revalidate(ctx, c, plan)
 	if err != nil {
-		if reason := DiscoverySkipReason(err); reason != "" {
-			return false, reason, nil
+		if hold := AsReviewHold(err); hold != nil {
+			return false, hold, nil
 		}
-		return false, "", err
+		if errors.Is(err, errStaleRelationships) {
+			return false, &ReviewHold{Reason: "basis-changed"}, nil
+		}
+		return false, nil, err
 	}
 	if current.ProjectStatus != plan.Project.ReviewOptionID {
-		return false, "outside-doc-review", nil
+		return false, &ReviewHold{Reason: "outside-doc-review"}, nil
 	}
 	publisher, err := c.ActorIdentity(ctx)
 	if err != nil {
-		return false, "", err
+		return false, nil, err
 	}
 	hold, ownClaim, err := scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
 	if hold != nil {
-		return false, hold.Reason, nil
+		return false, hold, nil
 	}
 	if err != nil || ownClaim {
-		return ownClaim, "", err
+		return ownClaim, nil, err
 	}
 	path := fmt.Sprintf("/issues/%d/comments", plan.IssueNumber)
 	marker := scheduleReceipt(basis, attempt)
 	body := fmt.Sprintf("%s\n\nDocumentation review started. [View workflow run](%s)", marker, attempt.url(plan.Repository))
 	requestErr := c.Request(ctx, "POST", path, map[string]string{"body": body}, nil)
 	hold, ownClaim, err = scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
-	if err == nil && hold == nil && ownClaim {
-		return true, "", nil
+	if hold != nil {
+		return false, hold, nil
+	}
+	if err == nil && ownClaim {
+		return true, nil, nil
 	}
 	if requestErr != nil {
-		return false, "", fmt.Errorf("scheduled documentation claim was not confirmed: %w", requestErr)
+		return false, nil, fmt.Errorf("scheduled documentation claim was not confirmed: %w", requestErr)
 	}
-	return false, "", fmt.Errorf("scheduled documentation claim was not confirmed")
+	return false, nil, fmt.Errorf("scheduled documentation claim was not confirmed")
 }

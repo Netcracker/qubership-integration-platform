@@ -257,7 +257,7 @@ func nativeNoChangeFixture(t *testing.T, route string) (Plan, string, string) {
 func TestNativeNoChangeRequiresMatchingObservationAndFreshEvidence(t *testing.T) {
 	for _, route := range []string{"docs-write", "docs-assess"} {
 		t.Run(route, func(t *testing.T) {
-			for _, damage := range []string{"none", "missing_observation", "routing_only", "changed_snapshot", "different_decision", "wrong_stage", "question"} {
+			for _, damage := range []string{"none", "missing_observation", "routing_only", "changed_snapshot", "different_decision", "wrong_stage", "question", "signature_only"} {
 				t.Run(damage, func(t *testing.T) {
 					plan, run, source := nativeNoChangeFixture(t, route)
 					var report workcycle.Report
@@ -265,6 +265,9 @@ func TestNativeNoChangeRequiresMatchingObservationAndFreshEvidence(t *testing.T)
 						t.Fatal(err)
 					}
 					switch damage {
+					case "signature_only":
+						report.Documentation.IssueComment = "<sub>🤖 usage</sub>"
+						report.Observations[0].Declaration.Documentation = report.Documentation
 					case "missing_observation":
 						report.Observations = nil
 					case "routing_only":

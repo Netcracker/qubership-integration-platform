@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
@@ -37,7 +38,7 @@ func RunAuthor(ctx context.Context, req workcycle.Request, d workcycle.Driver) (
 		return report, err
 	}
 	if before.ID == "" || len(before.ChangedPaths) != 0 {
-		return report, errors.New("documentation author requires a clean source snapshot")
+		return report, Reject(RejectedInitialSnapshot, errors.New("documentation author requires a clean source snapshot"))
 	}
 	report.Candidate = clone(before)
 	if route == "docs-no-change" {
@@ -51,7 +52,7 @@ func RunAuthor(ctx context.Context, req workcycle.Request, d workcycle.Driver) (
 	after, snapshotErr := d.Snapshot(ctx)
 	report.Candidate = clone(after)
 	if runErr == nil && response.CandidateID != before.ID {
-		runErr = errors.New("documentation author response does not match its invocation")
+		runErr = Reject(RejectedInvocation, errors.New("documentation author response does not match its invocation"))
 	}
 	// The driver binds the response to its invocation. The final report binds it to the resulting snapshot.
 	if runErr == nil && snapshotErr == nil {
@@ -63,18 +64,18 @@ func RunAuthor(ctx context.Context, req workcycle.Request, d workcycle.Driver) (
 	}
 	for _, name := range after.ChangedPaths {
 		if !strings.HasPrefix(name, "help/docs/") || path.Clean(name) != name || strings.ContainsAny(name, "\\\x00") {
-			return report, fmt.Errorf("documentation author changed out-of-scope path %s", name)
+			return report, Reject(RejectedScope, fmt.Errorf("documentation author changed out-of-scope path %s", name))
 		}
 	}
 	if q := response.Question; q != nil {
 		if (q.Kind != "needs-human" && q.Kind != "verification-blocked") || q.Text == "" || q.Needed == "" || !evidence(q.Evidence) {
-			return report, errors.New("incomplete documentation question")
+			return report, Reject(RejectedQuestionInvalid, errors.New("incomplete documentation question"))
 		}
 		report.Question, report.Status = clone(q), q.Kind
 		return report, nil
 	}
 	if err := validateDecision(response.Documentation); err != nil {
-		return report, err
+		return report, Reject(RejectedDecisionInvalid, err)
 	}
 	report.Documentation = clone(response.Documentation)
 	switch report.Documentation.Decision {
@@ -93,61 +94,72 @@ func RunAuthor(ctx context.Context, req workcycle.Request, d workcycle.Driver) (
 func ValidateAuthorCompletion(report workcycle.Report, freshEvidence func([]string) bool) error {
 	entry := report.Request.DocumentationEntry
 	if entry != nil && (entry.Decision != nil || entry.Route != string(AssessStage) && entry.Route != string(WriteStage)) {
-		return errors.New("documentation author requires an agent entry route")
+		return Reject(RejectedEntry, errors.New("documentation author requires an agent entry route"))
 	}
 	if report.Workflow != string(AuthorStage) || len(report.Observations) != 1 {
-		return errors.New("documentation author completion requires one author observation")
+		return Reject(RejectedObservationCount, errors.New("documentation author completion requires one author observation"))
 	}
 	observation := report.Observations[0]
 	response := observation.Declaration
 	switch {
 	case observation.Stage != AuthorStage:
-		return errors.New("documentation author observation has the wrong stage")
+		return Reject(RejectedObservationStage, errors.New("documentation author observation has the wrong stage"))
 	case observation.Before.ID == "" || len(observation.Before.ChangedPaths) != 0:
-		return errors.New("documentation author observation requires a clean initial snapshot")
+		return Reject(RejectedInitialSnapshot, errors.New("documentation author observation requires a clean initial snapshot"))
 	case report.Candidate.ID == "" || !reflect.DeepEqual(observation.After, report.Candidate):
-		return errors.New("documentation author observation does not match the final snapshot")
+		return Reject(RejectedSnapshotMismatch, errors.New("documentation author observation does not match the final snapshot"))
 	case response.CandidateID != report.Candidate.ID:
-		return errors.New("documentation author response names a different candidate")
+		return Reject(RejectedCandidate, errors.New("documentation author response names a different candidate"))
 	case len(report.ReviewDecisions) != 0:
-		return errors.New("documentation author completion contains review decisions")
+		return Reject(RejectedReview, errors.New("documentation author completion contains review decisions"))
 	case report.Question != nil || response.Question != nil:
-		return errors.New("documentation author completion contains a question")
+		return Reject(RejectedQuestion, errors.New("documentation author completion contains a question"))
 	case len(response.Findings) != 0:
-		return errors.New("documentation author completion contains findings")
+		return Reject(RejectedFindings, errors.New("documentation author completion contains findings"))
 	case !freshEvidence(response.Evidence):
-		return errors.New("documentation author response is missing evidence from the author session")
+		return Reject(RejectedEvidence, errors.New("documentation author response is missing evidence from the author session"))
 	case !reflect.DeepEqual(response.Documentation, report.Documentation):
-		return errors.New("documentation author response and report contain different decisions")
+		return Reject(RejectedDecision, errors.New("documentation author response and report contain different decisions"))
 	}
 	doc := report.Documentation
 	if err := validateDecision(doc); err != nil {
-		return err
+		return Reject(RejectedDecisionInvalid, err)
 	}
 	for _, claim := range allClaims(doc) {
 		if !freshEvidence(claim.SourceEvidence) || !freshEvidence(claim.DocumentationEvidence) {
-			return errors.New("documentation claim has no evidence from the author session")
+			return Reject(RejectedClaimEvidence, errors.New("documentation claim has no evidence from the author session"))
 		}
 	}
 	if report.Status == "docs-no-change" {
-		if doc.Decision != "no_change" || strings.TrimSpace(doc.IssueComment) == "" || len(report.Candidate.ChangedPaths) != 0 || observation.Before.ID != report.Candidate.ID || len(response.Checks) != 0 {
-			return errors.New("no-change completion requires an unchanged candidate and an issue comment")
+		if doc.Decision != "no_change" {
+			return Reject(RejectedDecisionInvalid, errors.New("no-change completion requires a no-change decision"))
+		}
+		if err := ValidateIssueComment(doc.IssueComment); err != nil {
+			return err
+		}
+		if len(report.Candidate.ChangedPaths) != 0 || observation.Before.ID != report.Candidate.ID || len(response.Checks) != 0 {
+			return Reject(RejectedNoChangeEdits, errors.New("no-change completion requires an unchanged candidate and no patch checks"))
 		}
 		return nil
 	}
-	if report.Status != "docs-ready-for-pr" || doc.Decision != "needed" || strings.TrimSpace(doc.PRTitle) == "" || strings.TrimSpace(doc.PRBody) == "" ||
-		len(report.Candidate.ChangedPaths) == 0 || observation.Before.ID == report.Candidate.ID {
-		return errors.New("documentation author completion requires a help patch and PR description")
+	if report.Status != "docs-ready-for-pr" || doc.Decision != "needed" {
+		return Reject(RejectedDecisionInvalid, errors.New("a documentation PR requires a needed decision"))
+	}
+	if strings.TrimSpace(doc.PRTitle) == "" || strings.TrimSpace(agentsignature.Strip(doc.PRBody)) == "" {
+		return Reject(RejectedPRDescription, errors.New("a documentation PR requires documentation.pr_title and documentation.pr_body"))
+	}
+	if len(report.Candidate.ChangedPaths) == 0 || observation.Before.ID == report.Candidate.ID {
+		return Reject(RejectedHelpPatch, errors.New("a documentation PR requires a help patch"))
 	}
 	required := make(map[string]bool, len(report.Request.RequiredChecks))
 	for _, check := range report.Request.RequiredChecks {
 		if check.ID == "" || check.Scope == "" || required[check.ID] {
-			return errors.New("incomplete or duplicate required documentation check")
+			return Reject(RejectedCheckConfig, errors.New("incomplete or duplicate required documentation check"))
 		}
 		required[check.ID] = true
 	}
 	if len(required) == 0 {
-		return errors.New("documentation author completion requires configured checks")
+		return Reject(RejectedCheckConfig, errors.New("documentation author completion requires configured checks"))
 	}
 	seen := make(map[string]bool, len(response.Checks))
 	for _, check := range response.Checks {
@@ -156,19 +168,19 @@ func ValidateAuthorCompletion(report workcycle.Report, freshEvidence func([]stri
 			label = fmt.Sprintf("required documentation check %q", check.ID)
 		}
 		if strings.TrimSpace(check.ID) == "" {
-			return errors.New("documentation check is missing an ID")
+			return Reject(RejectedCheckResult, errors.New("documentation check is missing an ID"))
 		}
 		if seen[check.ID] {
-			return fmt.Errorf("%s has more than one result", label)
+			return Reject(RejectedCheckResult, fmt.Errorf("%s has more than one result", label))
 		}
 		if check.Outcome == "fail" {
-			return fmt.Errorf("%s failed", label)
+			return Reject(RejectedCheckFailed, fmt.Errorf("%s failed", label))
 		}
 		if check.Outcome != "pass" {
-			return fmt.Errorf("%s requires a pass or fail outcome", label)
+			return Reject(RejectedCheckResult, fmt.Errorf("%s requires a pass or fail outcome", label))
 		}
 		if !freshEvidence(check.Evidence) {
-			return fmt.Errorf("%s is missing evidence from the author session", label)
+			return Reject(RejectedCheckEvidence, fmt.Errorf("%s is missing evidence from the author session", label))
 		}
 		seen[check.ID] = true
 	}
@@ -179,7 +191,7 @@ func ValidateAuthorCompletion(report workcycle.Report, freshEvidence func([]stri
 		}
 	}
 	if len(missing) != 0 {
-		return fmt.Errorf("missing required documentation checks: %s", strings.Join(missing, ", "))
+		return Reject(RejectedChecksMissing, fmt.Errorf("missing required documentation checks: %s", strings.Join(missing, ", ")))
 	}
 	return nil
 }

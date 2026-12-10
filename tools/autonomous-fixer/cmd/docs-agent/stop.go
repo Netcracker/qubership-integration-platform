@@ -59,11 +59,13 @@ func describeWorkStop(report workcycle.Report, outcome string, authorRan bool) (
 	case "rejected":
 		stop.Detail = "The controller rejected the documentation result."
 		stop.NextStep = "Inspect the workflow logs for the rejection."
-		for _, failure := range authorRejections {
-			if strings.HasPrefix(report.Error, failure.prefix) {
-				stop.Reason, stop.Detail, stop.NextStep = failure.reason, failure.detail, failure.nextStep
-				break
-			}
+		code := doccycle.RejectionCode(report.RejectionCode)
+		if explanation, found := rejectionDetails[code]; found {
+			stop.Reason, stop.Detail, stop.NextStep = string(code), explanation.detail, explanation.nextStep
+		} else if code == "" && strings.HasPrefix(report.Error, "documentation author observation does not match the final candidate and evidence") {
+			stop.Reason = "author-observation-mismatch"
+			stop.Detail = "The author observation does not match the final candidate or evidence."
+			stop.NextStep = "Check the final snapshot, response, and session evidence in the workflow logs."
 		}
 	default:
 		if outcome != "failure" {
@@ -76,26 +78,37 @@ func describeWorkStop(report workcycle.Report, outcome string, authorRan bool) (
 	return stop, nil
 }
 
-var authorRejections = []struct{ prefix, reason, detail, nextStep string }{
-	{"documentation author completion requires one author observation", "author-observation-count", "The completed report needs one author observation.", "Check which stages were recorded in the work run."},
-	{"documentation author observation has the wrong stage", "author-observation-stage", "The observation belongs to a different stage.", "Check which stage produced the observation."},
-	{"documentation author observation requires a clean initial snapshot", "author-initial-snapshot", "The initial snapshot was missing or contained edits.", "Start the documentation stage from a clean source checkout."},
-	{"documentation author observation does not match the final snapshot", "author-snapshot-mismatch", "The observation and report describe different final snapshots.", "Check for changes to the candidate after the author returned."},
-	{"documentation author response names a different candidate", "author-candidate-mismatch", "The author response refers to a different candidate.", "Check the response binding against the final snapshot."},
-	{"documentation author response does not match its invocation", "author-invocation-mismatch", "The response is bound to another invocation.", "Check the response binding against the initial snapshot."},
-	{"documentation author completion contains review decisions", "author-unexpected-review", "The completed author report contains review decisions.", "Check where the report acquired review decisions."},
-	{"documentation author completion contains a question", "author-unexpected-question", "The result marks the task complete and includes a question.", "Resolve the question or return it as a blocker."},
-	{"documentation author completion contains findings", "author-unexpected-findings", "The completed author result includes findings.", "Resolve the findings and return the final documentation decision."},
-	{"documentation author response is missing evidence from the author session", "author-invalid-evidence", "The response lacks valid evidence from its session.", "Attach evidence files produced by the current author session."},
-	{"documentation claim has no evidence from the author session", "author-invalid-claim-evidence", "A claim lacks source or help evidence from the author session.", "Attach the source and help evidence files to each claim."},
-	{"documentation author response and report contain different decisions", "author-decision-mismatch", "The response decision differs from the final report.", "Compare the recorded decision with the author's response."},
-	{"documentation author observation does not match the final candidate and evidence", "author-observation-mismatch", "The earlier controller recorded a combined observation error.", "Check the final snapshot, response, and session evidence in the workflow logs."},
-	{"evidence file is missing:", "evidence-file-missing", "A referenced evidence file is missing.", "Save the evidence under the current invocation's evidence directory and return its path."},
-	{"evidence file is empty:", "evidence-file-empty", "A referenced evidence file is empty.", "Record the command and exit code even if the check produced no output."},
-	{"evidence path must be absolute:", "evidence-path-relative", "An evidence path is relative.", "Return the absolute path to the evidence file."},
-	{"evidence path is not a regular file:", "evidence-file-type", "The check requires a regular evidence file.", "Return the path to a regular evidence file created by this invocation."},
-	{"result evidence must be produced by the current invocation", "evidence-scope", "The response refers to evidence outside the current invocation.", "Create the evidence in the current invocation's evidence directory."},
-	{"missing required documentation checks:", "checks-missing", "The result omits one or more required checks.", "Run the missing checks and return a result for each required ID."},
+var rejectionDetails = map[doccycle.RejectionCode]struct{ detail, nextStep string }{
+	doccycle.RejectedObservationCount: {"The completed report needs one author observation.", "Check which stages were recorded in the work run."},
+	doccycle.RejectedObservationStage: {"The observation belongs to a different stage.", "Check which stage produced the observation."},
+	doccycle.RejectedInitialSnapshot:  {"The initial snapshot was missing or contained edits.", "Start the documentation stage from a clean source checkout."},
+	doccycle.RejectedSnapshotMismatch: {"The observation and report describe different final snapshots.", "Check for changes to the candidate after the author returned."},
+	doccycle.RejectedCandidate:        {"The author response refers to a different candidate.", "Check the response binding against the final snapshot."},
+	doccycle.RejectedInvocation:       {"The response is bound to another invocation.", "Check the response binding against the initial snapshot."},
+	doccycle.RejectedEntry:            {"The author report has an invalid starting route.", "Check the route and decision recorded at the start of the work run."},
+	doccycle.RejectedScope:            {"The author changed files outside `help/docs/`.", "Keep the documentation patch within `help/docs/` and run the checks again."},
+	doccycle.RejectedReview:           {"The completed author report contains review decisions.", "Check where the report acquired review decisions."},
+	doccycle.RejectedQuestion:         {"The result marks the task complete and includes a question.", "Resolve the question or return it as a blocker."},
+	doccycle.RejectedQuestionInvalid:  {"The result contains an incomplete question.", "Return a `needs-human` or `verification-blocked` question with its text, what is needed, and evidence."},
+	doccycle.RejectedFindings:         {"The completed author result includes findings.", "Resolve the findings and return the final documentation decision."},
+	doccycle.RejectedEvidence:         {"The response lacks valid evidence from its session.", "Attach evidence files produced by the current author session."},
+	doccycle.RejectedClaimEvidence:    {"A claim lacks source or help evidence from the author session.", "Attach the source and help evidence files to each claim."},
+	doccycle.RejectedDecision:         {"The response decision differs from the final report.", "Compare the recorded decision with the author's response."},
+	doccycle.RejectedDecisionInvalid:  {"The documentation decision or its claims did not pass validation.", "Check the decision and reason, then supply the summary, claims, and evidence required for that decision."},
+	doccycle.RejectedIssueComment:     {"The no-change result omits the explanation for the issue.", "Explain why the current help is sufficient in `documentation.issue_comment`."},
+	doccycle.RejectedNoChangeEdits:    {"The no-change result contains edits or patch checks.", "Return an unchanged checkout with no patch checks, or return a `needed` result with the help patch and check evidence."},
+	doccycle.RejectedPRDescription:    {"The documentation PR draft is missing its title or body.", "Provide `documentation.pr_title` and `documentation.pr_body`."},
+	doccycle.RejectedHelpPatch:        {"The author reported that help needs changes but produced no patch.", "Edit the affected help pages or return a `no_change` decision with evidence."},
+	doccycle.RejectedEvidenceMissing:  {"A referenced evidence file is missing.", "Save the evidence under the current invocation's evidence directory and return its path."},
+	doccycle.RejectedEvidenceEmpty:    {"A referenced evidence file is empty.", "Record the command and exit code even if the check produced no output."},
+	doccycle.RejectedEvidenceRelative: {"An evidence path is relative.", "Return the absolute path to the evidence file."},
+	doccycle.RejectedEvidenceFileType: {"The check requires a regular evidence file.", "Return the path to a regular evidence file created by this invocation."},
+	doccycle.RejectedEvidenceScope:    {"The response refers to evidence outside the current invocation.", "Create the evidence in the current invocation's evidence directory."},
+	doccycle.RejectedChecksMissing:    {"The result omits one or more required checks.", "Run the missing checks and return a result for each required ID."},
+	doccycle.RejectedCheckConfig:      {"The required documentation checks are missing or invalid.", "Inspect the check configuration and ensure each check has a unique ID and a scope."},
+	doccycle.RejectedCheckResult:      {"The result contains a missing or duplicate check ID or an invalid outcome.", "Return one result per check ID with a `pass` or `fail` outcome."},
+	doccycle.RejectedCheckFailed:      {"The author reported a failed documentation check.", "Fix the failure and rerun the check. If blocked, return a `verification-blocked` question with evidence."},
+	doccycle.RejectedCheckEvidence:    {"A check lacks evidence from the author session.", "Attach evidence files that record the command, exit code, and relevant output."},
 }
 
 func safeWorkText(text string) string {
@@ -147,7 +160,8 @@ func workStopReason(report workcycle.Report) string {
 	case "needs-human", "verification-blocked":
 		return report.Status
 	case "rejected":
-		if strings.HasPrefix(report.Error, "decode stage result: ") {
+		if report.RejectionCode == string(doccycle.RejectedResultFormat) ||
+			(report.RejectionCode == "" && strings.HasPrefix(report.Error, "decode stage result: ")) {
 			return "rejected-result-format"
 		}
 		return "rejected"

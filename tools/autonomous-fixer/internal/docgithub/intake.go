@@ -341,11 +341,10 @@ func residualImplementation(prs []docpacket.PR, ambiguous []int, related []docpa
 			residual = append(residual, pr)
 			continue
 		}
-		if fullyCovered[pr.Number] {
-			continue
-		}
 		if len(pr.Commits) == 0 {
-			residual = append(residual, pr)
+			if !fullyCovered[pr.Number] {
+				residual = append(residual, pr)
+			}
 			continue
 		}
 		commits := []string{}

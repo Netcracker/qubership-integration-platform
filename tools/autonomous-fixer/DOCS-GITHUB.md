@@ -70,7 +70,7 @@ The progress comment links to the run. The publisher edits that comment when it 
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
-If the claimed run stops before the documentation work step starts, a later queue run can try again. Once that step starts, the queue skips the same issue and implementing changes on later runs. Use the manual `run` operation to retry after inspecting the scheduled run. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+If the claimed run stops before the documentation work step starts, a later queue run can try again. Once that step starts, the queue skips the same issue and implementing changes on later runs. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
 
 ### Review parents, children, and duplicates
 
@@ -82,10 +82,10 @@ A parent waits for each child's documentation result. The run lists the children
 any known open documentation PRs. After the child reviews finish, the author checks whether the parent
 still needs guidance, such as a workflow spanning multiple children. The agent verifies the child's completed publication or a merged documentation PR that explicitly
 closes the child. It also checks that the issue is closed and its project card is **Done**.
-If a manual review left no record linking it to the documentation change, the parent stays in review.
+The parent stays in review if the manual review has no linked documentation change or the child’s title or description changed after the documentation PR merged.
 
 For a closed duplicate, the agent checks GitHub's canonical issue and its completed documentation
-result. If confirmed, it records the link on the duplicate and completes that card. A closed issue
+result. The same title and description checks apply to a manual PR for the canonical issue. If confirmed, it records the link on the duplicate and completes that card. A closed issue
 marked **Not planned** can also complete when there is no conflicting implementation evidence.
 These two decisions use GitHub records and require no model call. Missing or conflicting evidence
 appears in the run summary and in the reply to an authorized command.
@@ -94,7 +94,7 @@ appears in the run summary and in the reply to an authorized command.
 
 Post exactly `/agent docs` as a new comment on the issue. The command requires `AGENT_DOCS_ENABLED` and an allowlisted actor. Use it on an issue in **In doc review**, including an issue that is already closed. The command processes only that issue, even when the daily queue is disabled.
 
-The command uses the same eligibility, concurrency, and duplicate checks as the daily queue. An ineligible or duplicate request gets an English reply that links to its workflow run. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
+The command uses the same eligibility, concurrency, and duplicate checks as the daily queue. An ineligible or duplicate request gets an English reply that links to its workflow run and identifies any blocking issue or PR, including one linked after the initial check. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
 
 ## Model execution and evidence
 

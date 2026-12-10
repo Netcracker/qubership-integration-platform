@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
@@ -16,12 +17,13 @@ type pullRequest struct {
 	User               struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	Number  int    `json:"number"`
-	State   string `json:"state"`
-	Body    string `json:"body"`
-	HTMLURL string `json:"html_url"`
-	Merged  bool   `json:"merged"`
-	Head    struct {
+	Number   int       `json:"number"`
+	State    string    `json:"state"`
+	Body     string    `json:"body"`
+	HTMLURL  string    `json:"html_url"`
+	Merged   bool      `json:"merged"`
+	MergedAt time.Time `json:"merged_at"`
+	Head     struct {
 		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo struct {

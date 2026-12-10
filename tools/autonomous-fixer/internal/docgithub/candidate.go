@@ -332,7 +332,10 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 		}
 	}
 	if c.Report.Status == "docs-no-change" {
-		if doc.Decision != "no_change" || doc.IssueComment == "" || len(snapshot.ChangedPaths) > 0 {
+		if err := doccycle.ValidateIssueComment(doc.IssueComment); err != nil {
+			return c, err
+		}
+		if doc.Decision != "no_change" || len(snapshot.ChangedPaths) > 0 {
 			return c, fmt.Errorf("no-change completion contains changes")
 		}
 		if entry.Route == "docs-no-change" {
