@@ -20,6 +20,17 @@ class GraphqlSpecificationParserTest {
             new Parser(), ParserOptions.getDefaultParserOptions(), new ObjectMapper());
 
     @Test
+    void selectsTheFileDefiningTheQueryTypeDeclaredByASchemaExtension() {
+        var types = new SpecificationSource("types.graphql", "type Item { id: ID! }", true);
+        var root = new SpecificationSource("orders-v2.0.0.graphql", """
+                extend schema { query: ShopQueries }
+                type ShopQueries { item: Item }
+                """, true);
+
+        assertEquals("orders-v2.0.0.graphql", GraphqlSpecificationParser.selectUploadRoot(List.of(types, root)));
+    }
+
+    @Test
     void recordsSelectedRootSourceName() {
         var secondary = new SpecificationSource("types.graphql", "type Order { id: ID! }", false);
         var root = new SpecificationSource("schema.graphql", "type Query { order(id: ID!): String }", true);

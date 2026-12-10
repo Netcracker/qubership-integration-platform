@@ -7,6 +7,8 @@ import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.codegen.SystemModelCodeGenerator;
 import org.qubership.integration.platform.codegen.TargetProtocol;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
@@ -20,6 +22,8 @@ import org.qubership.integration.platform.io.readers.migrations.versions.strateg
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.MigrationFieldStrategy;
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.VersionFieldStrategy;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
+import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
@@ -44,10 +48,13 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.jar.Manifest;
+import javax.xml.parsers.SAXParserFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -84,6 +91,25 @@ class Round8CatalogRegressionTest {
         IntegrationSystem normal = buildSystem("orders", "orders-http", "orders-http-1.0",
                 OperationProtocol.HTTP, "orders-contract.yaml", "openapi: 3.0.3\ninfo:\n  title: Orders\n  version: '1.0'\npaths: {}\n");
         serializer.serialize(normal, null, true);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"source.input.wsdl, hello.wsdl", "hello.wsdl, request.xsd"})
+    void identifiesTheMissingWsdlDependencyOnce(String rootFile, String dependency) throws Exception {
+        var rootUri = getClass().getResource("/conformance/wsdl-multifile-bindings/" + rootFile).toURI();
+        var wsdl = new WsdlSpecificationParser(new WsdlVersionParser(SAXParserFactory.newDefaultInstance()));
+        var serializer = buildSerializer(new OperationSchemaExtractor(List.of(wsdl)));
+        var system = buildSoapSystemWithMissingBinding("orders", "orders-soap", "orders-soap-1.0");
+        var source = system.getSpecificationGroups().getFirst().getSystemModels().getFirst()
+                .getSpecificationSources().getFirst();
+        source.setName(rootFile);
+        source.setSource(Files.readString(Path.of(rootUri)));
+
+        var failure = assertThrows(ServiceFormatException.class, () -> serializer.serialize(system, null, false));
+
+        assertEquals("Cannot export service orders, API group orders-soap, version orders-soap-1.0. "
+                + "Missing WSDL source '" + dependency + "' referenced by '" + rootFile + "'. "
+                + "Restore the source or correct its reference.", failure.getMessage());
     }
 
     @Test

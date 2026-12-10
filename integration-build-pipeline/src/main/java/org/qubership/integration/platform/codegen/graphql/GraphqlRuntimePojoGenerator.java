@@ -21,6 +21,7 @@ import com.graphql_java_generator.plugin.conf.GenerateCodeCommonConfiguration;
 import com.graphql_java_generator.plugin.conf.PluginMode;
 import com.graphql_java_generator.plugin.generate_code.ExceptionThrower;
 import com.graphql_java_generator.plugin.generate_code.GenerateCodeGenerator;
+import com.graphql_java_generator.plugin.language.Field;
 import com.graphql_java_generator.plugin.language.Type;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
@@ -43,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
 /**
@@ -112,8 +114,14 @@ public class GraphqlRuntimePojoGenerator {
         Map<String, String> result = new HashMap<>();
 
         log.debug("Generating objects");
-        var dtoTypes = parser.getObjectTypes().stream().filter(Objects::nonNull)
-                .filter(type -> !"query".equals(type.getRequestType()) && !"mutation".equals(type.getRequestType()))
+        var objectTypes = parser.getObjectTypes().stream().filter(Objects::nonNull).toList();
+        var referencedTypes = Stream.concat(objectTypes.stream(), parser.getInterfaceTypes().stream())
+                .flatMap(type -> type.getFields().stream())
+                .map(Field::getGraphQLTypeSimpleName)
+                .collect(Collectors.toSet());
+        var dtoTypes = objectTypes.stream()
+                .filter(type -> (!"query".equals(type.getRequestType()) && !"mutation".equals(type.getRequestType()))
+                        || referencedTypes.contains(type.getName()) || !type.getImplementz().isEmpty())
                 .toList();
         result.putAll(generateCodeForObjects(dtoTypes, "object", resolveTemplate(CodeTemplate.OBJECT)));
 

@@ -27,6 +27,7 @@ import org.qubership.integration.platform.io.readers.migrations.system.V103Servi
 import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser.MissingWsdlDependencyException;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -403,6 +404,13 @@ public class ServiceSerializer {
                     "No WSDL source is marked as the root",
                     "Mark the root source or export in the legacy format.",
                     e);
+        }
+        Throwable parserFailure = e instanceof SpecificationImportException imported && imported.getOriginalException() != null
+                ? imported.getOriginalException() : e;
+        for (Throwable failure = parserFailure; failure != null; failure = failure.getCause()) {
+            if (failure instanceof MissingWsdlDependencyException dependency) {
+                return formatFailure(model, dependency.reason(), "Restore the source or correct its reference.", e);
+            }
         }
         String missingPrefix = "Missing WSDL source ";
         if (cause != null && cause.startsWith(missingPrefix)) {

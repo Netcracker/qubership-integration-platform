@@ -512,8 +512,14 @@ final class WsdlBodySchemas {
     }
 
     private static JsonNode dereference(ObjectNode schema, Context context) {
-        String pointer = schema.path("$ref").textValue();
-        return pointer == null ? schema : context.definitions().path(pointer.substring("#/definitions/".length()));
+        JsonNode node = schema;
+        Set<String> visited = new HashSet<>();
+        String pointer = node.path("$ref").textValue();
+        while (pointer != null && visited.add(pointer)) {
+            node = context.definitions().path(pointer.substring("#/definitions/".length()));
+            pointer = node.path("$ref").textValue();
+        }
+        return node;
     }
 
     private static JsonNode enumerationValue(String type, String value) {

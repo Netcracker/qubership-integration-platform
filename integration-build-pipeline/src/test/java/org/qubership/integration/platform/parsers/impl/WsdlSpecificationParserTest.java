@@ -195,6 +195,45 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void retainsRequiredFieldsThroughAnEmptyBaseExtension() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL.replace(
+                "<message name=\"sayHelloRequest\">",
+                """
+                 <types>
+                  <xsd:schema targetNamespace="http://example.com/hello">
+                    <xsd:include schemaLocation="request.xsd"/>
+                  </xsd:schema>
+                 </types>
+                 <message name="sayHelloRequest">
+                 """).replace("<part name=\"firstName\" type=\"xsd:string\"/>",
+                "<part name=\"request\" type=\"tns:DerivedRequest\"/>"), true);
+        var schema = new SpecificationSource("request.xsd", """
+                <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                            xmlns:tns="http://example.com/hello" targetNamespace="http://example.com/hello">
+                  <xsd:complexType name="BaseRequest">
+                    <xsd:sequence><xsd:element name="accountId" type="xsd:int"/></xsd:sequence>
+                  </xsd:complexType>
+                  <xsd:complexType name="IntermediateRequest">
+                    <xsd:complexContent><xsd:extension base="tns:BaseRequest"/></xsd:complexContent>
+                  </xsd:complexType>
+                  <xsd:complexType name="DerivedRequest">
+                    <xsd:complexContent><xsd:extension base="tns:IntermediateRequest">
+                      <xsd:sequence><xsd:element name="displayName" type="xsd:string"/></xsd:sequence>
+                    </xsd:extension></xsd:complexContent>
+                  </xsd:complexType>
+                </xsd:schema>
+                """);
+
+        var request = parser.parseStoredSpecification(List.of(wsdl, schema)).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+        var derived = request.at(request.at("/properties/request/$ref").asText().substring(1));
+
+        assertEquals("integer", derived.at("/properties/accountId/type").asText());
+        assertEquals("string", derived.at("/properties/displayName/type").asText());
+        assertTrue(derived.path("required").valueStream().anyMatch(name -> "accountId".equals(name.asText())));
+    }
+
+    @Test
     void readsRequiredAndOptionalFieldsFromNamedGroups() {
         String schema = """
                 <types>

@@ -95,6 +95,22 @@ class GraphQLCodeGeneratorTest {
                 () -> "Expected " + dto + " DTO in " + generated.keySet());
     }
 
+    @Test
+    void generatesTheQueryRootWhenReturnedByAMutationPayload() throws Exception {
+        var root = source("shop.graphql", """
+                schema { query: ShopQueries mutation: ShopMutations }
+                type ShopQueries { item: Item }
+                type ShopMutations { checkout: CheckoutPayload! }
+                type Item { id: ID! }
+                type CheckoutPayload { item: Item!, query: ShopQueries! }
+                """, true);
+
+        var generated = generator.generateCode(model(List.of(root)));
+
+        assertTrue(generated.keySet().stream().anyMatch(name -> name.endsWith(".ShopQueries")),
+                () -> "Expected ShopQueries DTO in " + generated.keySet());
+    }
+
     private static GraphQLCodeGenerator createGenerator() {
         GraphQLCodegenConfiguration config = new GraphQLCodegenConfiguration();
         var parserFactory = config.graphqlCodeDocumentParserFactory(

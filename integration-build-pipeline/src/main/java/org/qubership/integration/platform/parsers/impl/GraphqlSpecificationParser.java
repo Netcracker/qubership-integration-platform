@@ -155,56 +155,34 @@ public class GraphqlSpecificationParser implements SpecificationParser {
                     .orElseThrow(() -> new SpecificationParserException("Missing GraphQL source file"));
         }
         graphql.parser.Parser parser = new graphql.parser.Parser();
-        List<SpecificationSource> schemaRoots = new ArrayList<>();
-        List<SpecificationSource> queryRoots = new ArrayList<>();
-        List<SpecificationSource> mutationRoots = new ArrayList<>();
-        List<SpecificationSource> subscriptionRoots = new ArrayList<>();
+        Map<SpecificationSource, Document> documents = new LinkedHashMap<>();
         for (SpecificationSource candidate : candidates) {
-            Document document;
             try {
                 ParserEnvironment environment = ParserEnvironment.newParserEnvironment()
                         .document(candidate.getSource() == null ? "" : candidate.getSource())
                         .parserOptions(options)
                         .build();
-                document = parser.parseDocument(environment);
+                documents.put(candidate, parser.parseDocument(environment));
             } catch (InvalidSyntaxException e) {
                 throw invalidSyntaxException(candidate.getName(), e);
             }
-            boolean hasSchema = document.getDefinitions().stream()
-                    .anyMatch(def -> def instanceof SchemaDefinition && !(def instanceof SchemaExtensionDefinition));
-            if (hasSchema) {
-                schemaRoots.add(candidate);
-            }
-            boolean hasQuery = false;
-            boolean hasMutation = false;
-            boolean hasSubscription = false;
-            for (ObjectTypeDefinition typeDef : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
-                if (typeDef instanceof ObjectTypeExtensionDefinition) {
-                    continue;
-                }
-                String typeName = typeDef.getName();
-                if ("Query".equals(typeName)) {
-                    hasQuery = true;
-                } else if ("Mutation".equals(typeName)) {
-                    hasMutation = true;
-                } else if ("Subscription".equals(typeName)) {
-                    hasSubscription = true;
-                }
-            }
-            if (hasQuery) {
-                queryRoots.add(candidate);
-            }
-            if (hasMutation) {
-                mutationRoots.add(candidate);
-            }
-            if (hasSubscription) {
-                subscriptionRoots.add(candidate);
-            }
         }
-        List<SpecificationSource> roots = !schemaRoots.isEmpty() ? schemaRoots
-                : !queryRoots.isEmpty() ? queryRoots
-                : !mutationRoots.isEmpty() ? mutationRoots
-                : subscriptionRoots;
+        List<SpecificationSource> roots = candidates.stream()
+                .filter(candidate -> documents.get(candidate).getDefinitionsOfType(SchemaDefinition.class).stream()
+                        .anyMatch(definition -> !(definition instanceof SchemaExtensionDefinition)))
+                .toList();
+        if (roots.isEmpty()) {
+            var rootTypes = operationRootTypes(List.copyOf(documents.values()));
+            roots = List.of(QUERY_NAME, MUTATION_NAME, SUBSCRIPTION_NAME).stream()
+                    .map(role -> candidates.stream().filter(candidate ->
+                            documents.get(candidate).getDefinitionsOfType(ObjectTypeDefinition.class).stream()
+                                    .anyMatch(type -> !(type instanceof ObjectTypeExtensionDefinition)
+                                            && type.getName().equals(rootTypes.get(role))))
+                            .toList())
+                    .filter(matches -> !matches.isEmpty())
+                    .findFirst()
+                    .orElseGet(List::of);
+        }
         if (roots.size() > 1) {
             String filesList = roots.stream()
                     .map(SpecificationSource::getName)

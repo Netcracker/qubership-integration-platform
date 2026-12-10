@@ -27,6 +27,8 @@ import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
 import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -73,6 +75,148 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                 () -> assertEquals(3, schema.at(pointer + "/properties/name/minLength").asInt()),
                 () -> assertEquals(item, schema.at(pointer + "/properties/children/items")),
                 () -> assertEquals(schema, reopened.getOperations().getFirst().getResponseSchemas().get("200").get("application/json")));
+    }
+
+    @Test
+    void keepsBothTargetsOfAMutuallyRecursiveResponse() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /categories:
+                    get:
+                      responses:
+                        '200':
+                          description: Categories
+                          content:
+                            application/json:
+                              schema: { $ref: category.yaml }
+                """, true);
+        var category = new SpecificationSource("category.yaml", """
+                type: object
+                properties:
+                  name: { type: string, minLength: 3 }
+                  collection: { $ref: collection.yaml }
+                """);
+        var collection = new SpecificationSource("collection.yaml", """
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items: { $ref: category.yaml }
+                """);
+        var sources = List.of(root, category, collection);
+
+        var operation = parser.parseOperation(sources, "/categories", "get", ignored -> { }).getOperations().getFirst();
+
+        JsonNode schema = operation.getResponseSchemas().get("200").get("application/json");
+        JsonNode collectionSchema = localDefinition(schema, schema.at("/properties/collection"));
+        JsonNode categorySchema = localDefinition(schema, collectionSchema.at("/properties/members/items"));
+        assertAll(
+                () -> assertEquals(3, categorySchema.at("/properties/name/minLength").asInt()),
+                () -> assertEquals(schema.at("/properties/collection"), categorySchema.at("/properties/collection")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"'#', ''", "'#category', '$anchor: category'"})
+    void retainsConstraintsOnARecursiveReference(String reference, String identity) {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /categories:
+                    get:
+                      responses:
+                        '200':
+                          description: Categories
+                          content:
+                            application/json:
+                              schema: { $ref: category.yaml }
+                """, true);
+        var category = new SpecificationSource("category.yaml", """
+                %s
+                type: object
+                properties:
+                  name: { type: string, minLength: 3 }
+                  children:
+                    type: array
+                    items: { $ref: '%s', maxProperties: 2 }
+                """.formatted(identity, reference), false);
+
+        var operation = parser.parseUploadedSpecification(List.of(root, category), ignored -> { })
+                .getOperations().getFirst();
+        JsonNode schema = operation.getResponseSchemas().get("200").get("application/json");
+        JsonNode item = schema.at("/properties/children/items");
+
+        assertAll(
+                () -> assertEquals(2, item.path("maxProperties").asInt()),
+                () -> assertFalse(item.has("$ref")),
+                () -> assertEquals(3, localDefinition(schema, item.at("/allOf/0")).at("/properties/name/minLength").asInt()));
+    }
+
+    private static JsonNode localDefinition(JsonNode schema, JsonNode reference) {
+        String pointer = reference.path("$ref").asText();
+        assertTrue(pointer.startsWith("#/definitions/"), () -> "Expected a local definition reference in " + reference);
+        return schema.at(pointer.substring(1));
+    }
+
+    @Test
+    void appliesParameterOverridesAfterResolvingExternalParameters() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.0.3
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders:
+                    parameters: [{ $ref: inherited.yaml }]
+                    get:
+                      parameters: [{ name: limit, in: query, schema: { type: integer, minimum: 1 } }]
+                      responses: { '200': { description: OK } }
+                    post:
+                      responses: { '204': { description: Saved } }
+                """, true);
+        var inherited = new SpecificationSource("inherited.yaml", """
+                name: limit
+                in: query
+                schema: { type: integer, minimum: 3 }
+                """);
+        var sources = List.of(root, inherited);
+
+        var operations = parser.parseUploadedSpecification(sources, ignored -> { }).getOperations();
+
+        var byMethod = operations.stream().collect(Collectors.toMap(ParsedOperation::getMethod, Function.identity()));
+        assertAll(
+                () -> assertEquals(1, parameterMinimum(byMethod.get("GET"))),
+                () -> assertEquals(3, parameterMinimum(byMethod.get("POST"))));
+    }
+
+    @Test
+    void reopensAnOverrideWhenOnlyTheInheritedSchemaIsMissing() {
+        var root = new SpecificationSource("orders.yaml", """
+                openapi: 3.0.3
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders:
+                    parameters: [{ $ref: inherited.yaml }]
+                    get:
+                      parameters: [{ name: limit, in: query, schema: { type: integer, minimum: 1 } }]
+                      responses: { '200': { description: OK } }
+                    post:
+                      responses: { '204': { description: Saved } }
+                """, true);
+        var inherited = new SpecificationSource("inherited.yaml", """
+                name: limit
+                in: query
+                schema: { $ref: removed.yaml }
+                """);
+        var sources = List.of(root, inherited);
+
+        var operation = parser.parseOperation(sources, "/orders", "get", ignored -> { }).getOperations().getFirst();
+
+        assertEquals(1, parameterMinimum(operation));
+    }
+
+    private static int parameterMinimum(ParsedOperation operation) {
+        return operation.getRequestSchema().get("parameters").at("/0/schema/minimum").asInt();
     }
 
     @Test

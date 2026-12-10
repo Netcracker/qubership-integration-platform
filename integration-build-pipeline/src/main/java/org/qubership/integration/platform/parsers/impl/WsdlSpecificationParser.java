@@ -503,8 +503,26 @@ public class WsdlSpecificationParser implements SpecificationParser {
     }
 
     private static SpecificationParserException missingWsdlDependency(String location, String source) {
-        return new SpecificationParserException("Missing WSDL source '" + safeWsdlName(location)
-                + "' referenced by '" + safeWsdlName(source) + "'. Include the file or correct the reference, then retry.");
+        return new MissingWsdlDependencyException(safeWsdlName(location), safeWsdlName(source));
+    }
+
+    public static final class MissingWsdlDependencyException extends SpecificationParserException {
+        private final String dependencyName;
+        private final String sourceName;
+
+        private MissingWsdlDependencyException(String dependencyName, String sourceName) {
+            super(reason(dependencyName, sourceName) + ". Include the file or correct the reference, then retry.");
+            this.dependencyName = dependencyName;
+            this.sourceName = sourceName;
+        }
+
+        public String reason() {
+            return reason(dependencyName, sourceName);
+        }
+
+        private static String reason(String dependencyName, String sourceName) {
+            return "Missing WSDL source '" + dependencyName + "' referenced by '" + sourceName + "'";
+        }
     }
 
     private static String safeWsdlName(String location) {
