@@ -202,6 +202,7 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
   >(undefined);
   const [loading, setLoading] = React.useState(false);
   const [operationError, setOperationError] = React.useState<string>();
+  const operationRequest = React.useRef(0);
 
   const { operationId } = useParams<{
     operationId?: string;
@@ -210,19 +211,26 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
   const handleClick = useCallback(() => {
     if (isSystemOperation(record)) {
       const fetchOperationInfo = async () => {
+        const request = ++operationRequest.current;
         setLoading(true);
+        setOperationInfo(undefined);
         setOperationError(undefined);
         setModalOpen(true);
         try {
           const info = await api.getOperationInfo(record.id);
-          setOperationInfo(info);
+          if (request === operationRequest.current) {
+            setOperationInfo(info);
+          }
         } catch (error) {
-          setOperationInfo(undefined);
-          setOperationError(
-            getErrorMessage(error, "Unable to read the operation"),
-          );
+          if (request === operationRequest.current) {
+            setOperationError(
+              getErrorMessage(error, "Unable to read the operation"),
+            );
+          }
         } finally {
-          setLoading(false);
+          if (request === operationRequest.current) {
+            setLoading(false);
+          }
         }
       };
       void fetchOperationInfo();
@@ -254,7 +262,10 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
       {modalOpen && isSystemOperation(record) && (
         <OperationInfoModal
           visible={modalOpen}
-          onClose={() => setModalOpen(false)}
+          onClose={() => {
+            operationRequest.current++;
+            setModalOpen(false);
+          }}
           operationInfo={operationInfo}
           loading={loading}
           error={operationError}
