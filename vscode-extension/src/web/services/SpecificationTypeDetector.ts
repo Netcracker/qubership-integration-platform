@@ -4,7 +4,7 @@ import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { normalizePath } from "../api-services/pathUtils";
 import { decodeXmlSource } from "../api-services/parsers/soap/xmlSource";
 import { parseStructuredContent } from "../api-services/parsers/structuredContentParser";
-import { isObject, resolveAsyncReference, resolveAsyncV3Operations } from "../api-services/parsers/async/asyncJsonUtils";
+import { asyncPointerSegment, isObject, resolveAsyncReference, resolveAsyncV3Operations } from "../api-services/parsers/async/asyncJsonUtils";
 
 export interface SourceProtocol {
   format: ApiSpecificationType;
@@ -202,7 +202,7 @@ export class SpecificationTypeDetector {
     const servers: Array<{ name: string; protocol: string; url?: string }> = [];
     if (isObject(content?.servers)) {
       for (const [name, rawServer] of Object.entries(content.servers)) {
-        const server = resolveAsyncReference(content, rawServer);
+        const server = resolveAsyncReference(content, rawServer, sourceName, `/servers/${asyncPointerSegment(name)}`);
         if (!isObject(server)) {
           continue;
         }
@@ -214,7 +214,7 @@ export class SpecificationTypeDetector {
       }
     }
 
-    const channels = this.collectActiveAsyncChannels(content);
+    const channels = this.collectActiveAsyncChannels(content, sourceName);
     const restrictedKeys = new Set<string>(channels.flatMap((channel) =>
       Array.isArray(channel.servers) ? channel.servers.map((entry: unknown) => this.extractAsyncServerKey(entry)) : [],
     ).filter((key): key is string => key !== undefined));
@@ -256,14 +256,16 @@ export class SpecificationTypeDetector {
     return this.ASYNC_PROTOCOL_MAP[normalized]?.toLowerCase() ?? normalized;
   }
 
-  private static collectActiveAsyncChannels(content: any): Array<Record<string, any>> {
+  private static collectActiveAsyncChannels(content: any, sourceName?: string): Array<Record<string, any>> {
     if (String(content?.asyncapi ?? "").startsWith("3.") && isObject(content?.operations)) {
-      return resolveAsyncV3Operations(content).flatMap(([, operation]) =>
-        [resolveAsyncReference(content, operation.channel), resolveAsyncReference(content, operation.reply?.channel)]
-          .filter(isObject));
+      return resolveAsyncV3Operations(content, sourceName).flatMap(([name, operation]) => {
+        const path = `/operations/${asyncPointerSegment(name)}`;
+        return [resolveAsyncReference(content, operation.channel, sourceName, `${path}/channel`),
+          resolveAsyncReference(content, operation.reply?.channel, sourceName, `${path}/reply/channel`)].filter(isObject);
+      });
     }
-    const channels = Object.values(content?.channels ?? {}).flatMap((channel) => {
-      const resolved = resolveAsyncReference(content, channel);
+    const channels = Object.entries(content?.channels ?? {}).flatMap(([name, channel]) => {
+      const resolved = resolveAsyncReference(content, channel, sourceName, `/channels/${asyncPointerSegment(name)}`);
       return isObject(resolved) ? [resolved] : [];
     });
     const withOperations = channels.filter((channel) => channel.publish || channel.subscribe);

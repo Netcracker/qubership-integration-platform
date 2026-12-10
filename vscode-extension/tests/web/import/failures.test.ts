@@ -6,6 +6,7 @@
 // webview shows the failure reason and lets the user correct the input. Request validation and
 // service or group lookup can also reject before an import ID exists.
 import JSZip = require("jszip");
+import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import type { ExtensionContext, Uri } from "vscode";
 import * as yaml from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -19,6 +20,7 @@ import {
   serializedFile,
 } from "../../helpers/importHarness";
 import { seedServiceDocument, serviceFilePath } from "../../helpers/seedServiceDocument";
+import { postImportVersion } from "../../helpers/importHarness";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { ApiSpecificationType } from "../../../src/web/api-services/importApiTypes";
 import type { SerializedFile } from "../../../src/web/api-services/importApiTypes";
@@ -65,6 +67,21 @@ describe("a refused specification import", () => {
   afterEach(() => {
     frozen.restore();
     consoleError.mockRestore();
+  });
+
+  test("requires Add API Version to import into an existing group", async () => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const source = fixtureText("orders-openapi.yaml");
+    const first = await importGroup(service, [serializedFile("orders.yaml", source)]);
+    expect(first.errorMessage).toBeUndefined();
+    const before = workspaceTree();
+    const files = [serializedFile("orders-v2.yaml", source.replace(/\bversion:[^\n]+/, 'version: "2.0.0"'))];
+    const duplicate = await importGroup(service, files);
+    expect(duplicate.errorMessage).toBe('API group "orders" already exists. Open that group and choose Add API Version.');
+    expect(workspaceTree()).toEqual(before);
+    const next = await postImportVersion(service, { systemId: SERVICE_ID, specificationGroupId: GROUP_ID, files });
+    expect(next.errorMessage).toBeUndefined();
+    expect(workspaceTree()[`${SERVICE_DIR}/${GROUP_ID}-2.0.0.api.cip.yaml`]).toBeDefined();
   });
 
   describe("rejects before the import starts", () => {
@@ -249,30 +266,23 @@ describe("a refused specification import", () => {
     test("a password-protected ZIP reports the archive name and password recovery action", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
-      const loadSpy = jest.spyOn(JSZip, "loadAsync").mockRejectedValueOnce(
-        new Error("Encrypted zip are not supported"),
-      );
+      const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+      await writer.add("payments.yaml", new TextReader(fixtureText("orders-openapi.yaml")), { password: "fixture" });
+      const bytes = Uint8Array.from(await writer.close());
+      const result = await importGroup(serviceFileUri, [
+        { name: "payments.zip", type: "application/zip", lastModified: 0, size: bytes.length, content: bytes.buffer },
+      ]);
 
-      try {
-        const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
-        const result = await importGroup(serviceFileUri, [
-          { name: "payments.zip", type: "application/zip", lastModified: 0, size: 4, content: zipBytes },
-        ]);
-
-        const message =
-          'ZIP archive "payments.zip" is password-protected. Create a ZIP without a password and retry.';
-        expect(result).toEqual({
-          id: IMPORT_ID,
-          specificationGroupId: "",
-          done: true,
-          errorMessage: message,
-          warningMessage: message,
-        });
-        expect(workspaceTree()).toEqual(seeded);
-        expect(errorMessagesShown()).toEqual([]);
-      } finally {
-        loadSpy.mockRestore();
-      }
+      const message = 'ZIP archive "payments.zip" is password-protected. Create a ZIP without a password and retry.';
+      expect(result).toEqual({
+        id: IMPORT_ID,
+        specificationGroupId: "",
+        done: true,
+        errorMessage: message,
+        warningMessage: message,
+      });
+      expect(workspaceTree()).toEqual(seeded);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("an unexpected ZIP read failure uses the fallback message", async () => {

@@ -2,7 +2,7 @@ import { Uri } from "vscode";
 import { stringify } from "yaml";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
 import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
-import { isFileNotFound, readServiceFiles } from "../response/file/serviceFiles";
+import { findServiceGroupInDirectory, isFileNotFound, readServiceFiles, type ServiceFile } from "../response/file/serviceFiles";
 import { writeYamlChanges, type YamlUpdate } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
 import {
@@ -38,16 +38,19 @@ export class SpecificationGroupService {
     groupId: string,
     systemId: string,
   ): Promise<SpecificationGroup | null> {
-    const serviceFile = await this.serviceFileFor(systemId).catch(() => undefined);
-    if (!serviceFile) {
-      return null;
+    const folder = this.explicitDirectory();
+    let group: ServiceFile | undefined;
+    if (folder) {
+      group = await findServiceGroupInDirectory(folder, groupId, systemId);
+    } else {
+      const serviceFile = await this.serviceFileFor(systemId).catch(() => undefined);
+      if (!serviceFile) {
+        return null;
+      }
+      const { groups } = await readServiceFiles(serviceFile);
+      group = groups.find(({ document }) => document.id === groupId &&
+        (document.content.parentId ?? document.parentId) === systemId);
     }
-    const { groups } = await readServiceFiles(serviceFile);
-    const group = groups.find(
-      ({ document }) =>
-        document.id === groupId &&
-        (document.content.parentId ?? document.parentId) === systemId,
-    );
     return group
       ? {
           id: group.document.id,
@@ -83,18 +86,20 @@ export class SpecificationGroupService {
     const { groups } = await readServiceFiles(
       await this.serviceFileFor(systemId),
     );
-    const existing = groups.find(({ document }) => document.name === name);
+    if (groups.some(({ document }) => document.name === name)) {
+      throw new Error(`API group "${name}" already exists. Open that group and choose Add API Version.`);
+    }
     const ids = new Set(groups.map(({ document }) => document.id));
     const names = new Set(groups.map(({ uri }) => extractFilename(uri)));
     return {
-      id: existing?.document.id ?? availableId(
+      id: availableId(
         `${systemId}-${name}`,
         (id) => ids.has(id) || names.has(`${id}${FILE_EXTENSIONS.apiGroup}`),
       ),
       name,
       systemId,
       specifications: [],
-      synchronization: existing?.document.content.synchronization ?? false,
+      synchronization: false,
     };
   }
 
@@ -169,39 +174,24 @@ export class SpecificationGroupService {
     };
   }
 
-  async saveSpecificationGroupFile(systemId: string, group: SpecificationGroup): Promise<void> {
-    if (this.serviceFile && !hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)) {
-      let service: Uri | undefined;
-      if (fileApi.findServiceFileInDirectory) {
-        try {
-          service = await fileApi.findServiceFileInDirectory(
-            this.serviceFile,
-            systemId,
-          );
-        } catch (error) {
-          if (!isFileNotFound(error)) {
-            throw error;
-          }
-        }
-      }
-      if (!service) {
-        await this.writeNewGroup(newGroupUri(this.serviceFile, group.id), systemId, group);
-        return;
-      }
-      await this.saveGroupBesideService(service, systemId, group);
-      return;
-    }
-    const serviceFile = await this.serviceFileFor(systemId);
-    await this.saveGroupBesideService(serviceFile, systemId, group);
+  private explicitDirectory() {
+    return this.serviceFile && !hasFileExtension(this.serviceFile, FILE_EXTENSIONS.service)
+      ? this.serviceFile : undefined;
   }
 
-  private async saveGroupBesideService(
-    serviceFile: Uri,
-    systemId: string,
-    group: SpecificationGroup,
-  ): Promise<void> {
-    const { groups } = await readServiceFiles(serviceFile);
-    const existing = groups.find(({ document }) => document.id === group.id);
+  async saveSpecificationGroupFile(systemId: string, group: SpecificationGroup): Promise<void> {
+    const directory = this.explicitDirectory();
+    let existing: ServiceFile | undefined;
+    let folder: Uri;
+    if (directory) {
+      folder = directory;
+      existing = await findServiceGroupInDirectory(folder, group.id, systemId);
+    } else {
+      const serviceFile = await this.serviceFileFor(systemId);
+      folder = Uri.joinPath(serviceFile, "..");
+      const { groups } = await readServiceFiles(serviceFile);
+      existing = groups.find(({ document }) => document.id === group.id);
+    }
     if (existing) {
       await writeYamlChanges(existing.uri, (document) => {
         document.name = group.name;
@@ -210,7 +200,7 @@ export class SpecificationGroupService {
         document.content.labels = LabelUtils.fromEntityLabels(group.labels ?? []);
       });
     } else {
-      await this.writeNewGroup(newGroupUri(Uri.joinPath(serviceFile, ".."), group.id), systemId, group);
+      await this.writeNewGroup(newGroupUri(folder, group.id), systemId, group);
     }
   }
 

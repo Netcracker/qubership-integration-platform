@@ -46,6 +46,13 @@ export function postImportGroup(
   );
 }
 
+export function postImportVersion(
+  serviceFileUri: Uri | undefined,
+  payload: { systemId: string; specificationGroupId: string; files: SerializedFile[] },
+): Promise<any> {
+  return getApiResponse({ type: "importSpecification", requestId: "add-api-version", payload }, serviceFileUri, {} as ExtensionContext);
+}
+
 export function fixtureText(name: string): string {
   return fs.readFileSync(path.join(FIXTURE_DIR, name), "utf8");
 }

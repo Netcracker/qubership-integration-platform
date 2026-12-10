@@ -87,6 +87,7 @@ export class ProtoSpecificationParser {
       ]),
     );
     const loadedBuiltins = new Set<string>();
+    const standardTypes = new Set<protobuf.Type>();
     const loadBuiltin = (filename: string): boolean => {
       if (loadedBuiltins.has(filename) || documents.has(filename)) {
         return true;
@@ -101,9 +102,15 @@ export class ProtoSpecificationParser {
       loadedBuiltins.add(filename);
       protoBuiltinImports.get(filename)?.forEach(loadBuiltin);
       const namespace = root.define("google.protobuf");
-      namespace.addJSON(Object.fromEntries(
-        Object.entries(entries).filter(([name]) => !namespace.get(name)),
-      ));
+      const additions = Object.entries(entries).filter(([name]) => !namespace.get(name));
+      namespace.addJSON(Object.fromEntries(additions));
+      for (const [name] of additions) {
+        const type = namespace.get(name);
+        if (type instanceof protobuf.Type) {
+          standardTypes.add(type);
+          this.collectTypes(type, standardTypes);
+        }
+      }
       return true;
     };
     const serviceOwners = new Map<protobuf.Service, ProtoFilePackage>();
@@ -112,6 +119,9 @@ export class ProtoSpecificationParser {
     for (const [filename, text] of documents) {
       const fileRoot = new protobuf.Root();
       const { parsed, owner } = this.parseFile(text, fileRoot, filename);
+      if (this.isBuiltinImport(filename) && owner.packageName === "google.protobuf") {
+        this.collectTypes(fileRoot, standardTypes);
+      }
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
       const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
       for (const imported of imports) {
@@ -160,8 +170,19 @@ export class ProtoSpecificationParser {
       javaPackage,
       rootPath: primary.path,
       services,
-      typeDefinitions: ProtoTypeDefinitionBuilder.build(root),
+      typeDefinitions: ProtoTypeDefinitionBuilder.build(root, standardTypes),
     };
+  }
+
+  private static collectTypes(namespace: protobuf.NamespaceBase, types: Set<protobuf.Type>): void {
+    for (const child of namespace.nestedArray) {
+      if (child instanceof protobuf.Type) {
+        types.add(child);
+      }
+      if (child instanceof protobuf.Namespace) {
+        this.collectTypes(child, types);
+      }
+    }
   }
 
   static readRpcPaths(sources: string[]): Map<string, string> {

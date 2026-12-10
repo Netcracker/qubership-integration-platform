@@ -13,7 +13,7 @@ export function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value));
 }
 
-export function resolveAsyncReference<T>(root: unknown, value: T): T | undefined {
+export function resolveAsyncReference<T>(root: unknown, value: T, source?: string, path?: string): T | undefined {
   const visited = new Set<string>();
   let current: unknown = value;
   while (isObject(current) && typeof current.$ref === "string") {
@@ -24,7 +24,14 @@ export function resolveAsyncReference<T>(root: unknown, value: T): T | undefined
     visited.add(ref);
     let node: unknown = root;
     for (const raw of ref.slice(2).split("/")) {
-      const segment = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
+      let segment: string;
+      try {
+        segment = decodeURIComponent(raw).replace(/~1/g, "/").replace(/~0/g, "~");
+      } catch {
+        const field = path ? ` at "${path}/$ref"` : "";
+        const document = source ? ` in "${source}"` : "";
+        throw new Error(`Invalid AsyncAPI reference${field}${document}. Correct the percent escape in the reference and retry.`);
+      }
       if (!isObject(node) || !Object.prototype.hasOwnProperty.call(node, segment)) {
         return undefined;
       }
@@ -35,12 +42,17 @@ export function resolveAsyncReference<T>(root: unknown, value: T): T | undefined
   return isObject(current) ? current as T : undefined;
 }
 
-export function resolveAsyncV3Operations(root: AsyncApiV3Data): Array<[string, AsyncApiV3Operation]> {
+export function asyncPointerSegment(name: string): string {
+  return name.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+
+export function resolveAsyncV3Operations(root: AsyncApiV3Data, source?: string): Array<[string, AsyncApiV3Operation]> {
   return Object.entries(root.operations ?? {}).flatMap(([name, value]) => {
-    const operation = resolveAsyncReference(root, value);
+    const path = `/operations/${asyncPointerSegment(name)}`;
+    const operation = resolveAsyncReference(root, value, source, path);
     return operation ? [[name, {
       ...operation,
-      reply: resolveAsyncReference(root, operation.reply),
+      reply: resolveAsyncReference(root, operation.reply, source, `${path}/reply`),
     }]] : [];
   });
 }

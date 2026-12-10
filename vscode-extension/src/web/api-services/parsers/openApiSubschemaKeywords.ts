@@ -1,5 +1,5 @@
 export const SUBSCHEMA_KEYWORDS = [
-  "additionalItems", "additionalProperties", "allOf", "anyOf", "contains",
+  "additionalItems", "additionalProperties", "allOf", "anyOf", "contains", "contentSchema",
   "else", "if", "items", "not", "oneOf", "prefixItems", "propertyNames",
   "then", "unevaluatedItems", "unevaluatedProperties",
 ] as const;

@@ -1,7 +1,7 @@
 import { workspace } from "vscode";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { updateApiSpecificationGroup } from "../../../src/web/response/serviceApiModify";
-import { resetImportWorkspace, postImportGroup, serializedFile } from "../../helpers/importHarness";
+import { resetImportWorkspace, postImportGroup, postImportVersion, serializedFile } from "../../helpers/importHarness";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 
 it("keeps a saved group rename when import cannot save the new protocol", async () => {
@@ -39,7 +39,12 @@ it("keeps a saved group rename when import cannot save the new protocol", async 
     await original(file, bytes);
   });
   try {
-    expect((await post("kafka", "2.0.0")).errorMessage).toBe("Cannot write service protocol");
+    const result = await postImportVersion(uri, {
+      systemId: "example",
+      specificationGroupId: "example-Group",
+      files: [serializedFile("example.json", JSON.stringify(doc("kafka", "2.0.0")))],
+    });
+    expect(result.errorMessage).toBe("Cannot write service protocol");
     await rename;
     expect(workspaceTree()[groupPath]).toContain("name: Renamed");
   } finally {
@@ -195,9 +200,9 @@ content:
 
   // 1. Successful import allocates an unoccupied directory and leaves existing bytes intact.
   seedExport();
-  const successResult = await postImportGroup(uri, {
+  const successResult = await postImportVersion(uri, {
     systemId: "orders",
-    name: "Orders",
+    specificationGroupId: "orders-Orders",
     files: [serializedFile("openapi.yaml", v2Spec)],
   });
   expect(successResult.errorMessage).toBeUndefined();
@@ -219,9 +224,9 @@ content:
     await originalRename(from, to, options);
   });
   try {
-    const failedResult = await postImportGroup(uri, {
+    const failedResult = await postImportVersion(uri, {
       systemId: "orders",
-      name: "Orders",
+      specificationGroupId: "orders-Orders",
       files: [serializedFile("openapi.yaml", v2Spec)],
     });
     expect(failedResult.errorMessage).toContain("Simulated API write failure");
@@ -242,10 +247,7 @@ it.each(["new API", "new group", "existing group"])("cleans up a short write to 
   seedWorkspace({
     [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL, protocol: HTTP }",
   });
-  const post = (version: string) => postImportGroup(service, {
-    systemId: "example",
-    name: "Group",
-    files: [serializedFile("orders.yaml", `
+  const filesFor = (version: string) => [serializedFile("orders.yaml", `
 openapi: 3.0.3
 info: { title: Orders, version: '${version}' }
 paths:
@@ -253,7 +255,9 @@ paths:
     get:
       operationId: find
       responses: { '200': { description: OK } }
-`)],
+`)];
+  const post = (version: string) => postImportGroup(service, {
+    systemId: "example", name: "Group", files: filesFor(version),
   });
   const existing = destination === "existing group";
   if (existing) {
@@ -261,6 +265,9 @@ paths:
   }
   const before = workspaceTree();
   const version = existing ? "2.0.0" : "1.0.0";
+  const upload = () => existing
+    ? postImportVersion(service, { systemId: "example", specificationGroupId: "example-Group", files: filesFor(version) })
+    : post(version);
   const target = destination === "new API"
     ? `example-Group-${version}.api.cip.yaml` : "example-Group.api-group.cip.yaml";
   const write = workspace.fs.writeFile.bind(workspace.fs);
@@ -276,12 +283,12 @@ paths:
     await write(uri, data);
   });
   try {
-    expect((await post(version)).errorMessage).toContain("No space left on device");
+    expect((await upload()).errorMessage).toContain("No space left on device");
     const files = (tree: Record<string, string>) =>
       Object.fromEntries(Object.entries(tree).filter(([, content]) => content !== "<Directory>"));
     expect(files(workspaceTree())).toEqual(files(before));
     fault.mockRestore();
-    expect((await post(version)).errorMessage).toBeUndefined();
+    expect((await upload()).errorMessage).toBeUndefined();
     expect(workspaceTree()[`${prefix}-Group-${version}.api.cip.yaml`]).toBeDefined();
   } finally {
     fault.mockRestore();
@@ -320,7 +327,7 @@ paths:
     });
 
     expect(result.errorMessage).toBeUndefined();
-    expect(result.warningMessage).toContain('Could not save an environment for "https://orders.example.test"');
+    expect(result.warningMessage).toContain('Could not save an environment for "orders.example.test"');
     fault.mockRestore();
     await getApiResponse({
       type: "createEnvironment",

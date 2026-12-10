@@ -179,6 +179,60 @@ function addOwner(index: Map<string, ServiceFile[]>, id: string, group: ServiceF
   }
 }
 
+export async function findServiceGroupInDirectory(folder: Uri, groupId: string, systemId: string) {
+  const serviceFile = Uri.joinPath(folder, `service${FILE_EXTENSIONS.service}`);
+  const extensions = [FILE_EXTENSIONS.apiGroup, legacyQipExtension(FILE_EXTENSIONS.apiGroup),
+    FILE_EXTENSIONS.specificationGroup];
+  const scoped = fileApi.getServiceSpecificationFiles;
+  const listed = scoped ? (await scoped(serviceFile).catch((error: unknown) => {
+    if (!isFileNotFound(error)) {
+      throw error;
+    }
+    return { groups: [] };
+  })).groups : [];
+  const names = new Set([...listed, ...extensions.map((extension) => `${groupId}${extension}`)]);
+  for (const name of names) {
+    const uri = Uri.joinPath(folder, name);
+    if (Uri.joinPath(uri, "..").toString() !== folder.toString()) {
+      continue;
+    }
+    let document;
+    try {
+      document = await fileApi.parseFile(uri);
+    } catch (error) {
+      if (listed.includes(name) && !isFileNotFound(error)) {
+        throw error;
+      }
+      continue;
+    }
+    if (document?.id === groupId && (document.content?.parentId ?? document.parentId) === systemId) {
+      return { uri, document: { ...document, content: document.content ?? {} } } as ServiceFile;
+    }
+  }
+}
+
+export async function findApiInService(service: Uri, id: string): Promise<ServiceFile | undefined> {
+  const scoped = fileApi.getServiceSpecificationFiles;
+  const local = scoped ? (await scoped(service)).apis : await fileApi.getSpecificationFiles(service);
+  const candidates = new Set(local);
+  for (const name of candidates) {
+    const api = await readServiceDocument(Uri.joinPath(service, "..", name), "api");
+    if (api?.document.id === id) {
+      return api;
+    }
+  }
+  if (!scoped) {
+    for (const name of await legacyAdapterNames(service, "api")) {
+      if (!candidates.has(name)) {
+        const api = await readServiceDocument(Uri.joinPath(service, "..", name), "api");
+        if (api?.document.id === id) {
+          return api;
+        }
+      }
+    }
+  }
+}
+
 async function listSpecificationFiles(serviceFile: Uri) {
   const [groups, apis] = await Promise.all([
     legacyAdapterNames(serviceFile, "group"),

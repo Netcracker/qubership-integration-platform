@@ -69,6 +69,40 @@ test.each(["group", "version"])("keeps a referenced API %s on deletion", async (
   expect(workspaceTree()).toEqual(before);
 });
 
+test.each(["bundled", "legacy"])("restores the API and its group after a short write with the %s adapter", async (provider) => {
+  await workspace.fs.delete(workspaceUri(chainPath));
+  const adapter = bindFileApi();
+  if (provider === "legacy") {
+    Object.defineProperty(adapter, "writeFileAtomically", { value: undefined });
+  }
+  const before = workspaceTree();
+  const write = workspace.fs.writeFile.bind(workspace.fs);
+  const fault = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (uri, bytes) => {
+    if (uri.path.endsWith("/orders.api-group.cip.yaml") || uri.path.endsWith(".tmp")) {
+      fault.mockRestore();
+      await write(uri, bytes.subarray(0, 4));
+      throw new Error("No space left on device");
+    }
+    await write(uri, bytes);
+  });
+  try {
+    await expect(deleteSpecificationModel(workspaceUri(servicePath), "orders-v1")).rejects.toThrow("No space left on device");
+    expect(workspaceTree()).toEqual(before);
+    await deleteSpecificationModel(workspaceUri(servicePath), "orders-v1");
+    expect(workspaceTree()[apiPath]).toBeUndefined();
+    expect(parse(workspaceTree()[groupPath]).content.apis).toEqual([]);
+  } finally {
+    fault.mockRestore();
+  }
+});
+
+test("lists a chain once when workspace folders overlap", async () => {
+  const primary = workspace.workspaceFolders![0];
+  workspace.workspaceFolders = [primary, { ...primary, name: "chains", uri: workspaceUri("chains") }];
+  const [group] = await getApiSpecifications(workspaceUri(servicePath), "payments");
+  expect(group.specifications[0].chains?.map(({ id }) => id)).toEqual(["checkout"]);
+});
+
 test("refuses deletion when a nested operation is referenced from another workspace root", async () => {
   const root = workspaceUri("other");
   await workspace.fs.createDirectory(root);
@@ -143,9 +177,10 @@ test.each(["UTF-8", "ISO-8859-1", "UTF-16"])("reads WSDL operations from an arch
         version: "v1",
         specificationType: "wsdl",
         operations: [{ id: "pay", type: "wsdl", name: "createOrder", protocol: "SOAP", binding: "OrdersBinding" }],
-        specifications: [{ filePath: "orders.wsdl", isRoot: true }],
+        specifications: [{ filePath: "orders.wsdl", isRoot: true }, { filePath: "orders-types.xsd" }],
       },
     }),
+    "services/payments/resources/orders-types.xsd": readFileSync("tests/fixtures/specifications/orders-types.xsd", "utf8"),
   });
   await workspace.fs.writeFile(workspaceUri(relative), bytes);
   const info = await getOperationInfo(workspaceUri(servicePath), "pay");

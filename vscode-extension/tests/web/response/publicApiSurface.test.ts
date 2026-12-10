@@ -23,7 +23,7 @@ import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { parse } from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import { bindFileApi } from "../../fake-vscode/fileApi";
-import { postImportGroup, resetImportWorkspace, serializedFile } from "../../helpers/importHarness";
+import { postImportVersion, resetImportWorkspace, serializedFile } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 
 // The consumer implements each of these through `setFileApi`. The list is plain strings rather than
@@ -164,7 +164,7 @@ describe("the FileApi contract the consumer implements", () => {
       await writer.saveSpecificationGroupFile("orders", group);
 
       const savedPath = `${targetDir}/orders-Orders.api-group.cip.yaml`;
-      expect(workspaceTree()[savedPath]).toBeDefined();
+      await expect(writer.getSpecificationGroupById(group.id, "orders")).resolves.toMatchObject({ id: group.id });
       expect(parse(workspaceTree()[savedPath])).toMatchObject({
         id: "orders-Orders",
         name: "Orders",
@@ -230,9 +230,9 @@ describe("the FileApi contract the consumer implements", () => {
         'openapi: 3.0.3\ninfo:\n  title: Orders\n  version: "1.0.0"\npaths:\n  /orders:\n    get:\n      operationId: listOrders\n      responses:\n        "200":\n          description: OK\n',
         "application/yaml",
       );
-      const result = await postImportGroup(workspaceUri(targetDir), {
+      const result = await postImportVersion(workspaceUri(`${targetDir}/orders.service.cip.yaml`), {
         systemId: id,
-        name: "Orders",
+        specificationGroupId: "orders-Orders",
         files: [spec],
       });
 

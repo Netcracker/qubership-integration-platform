@@ -41,16 +41,22 @@ const displayPath = (url: string) => sanitizeDisplayReference(url);
 
 export interface OpenApiSourceCache {
   readonly files: Map<string, string>;
-  getParsed(url: string): { ok: true; value: any } | { ok: false; error: unknown } | undefined;
+  getParsed(url: string): { ok: true; value: any } | { ok: false; error: unknown; unreadable?: true } | undefined;
   getCompanionResources(swagger: boolean): {
     resources: Map<string, SchemaResource>;
     errors: Map<string, Error>;
   };
 }
 
-export function createOpenApiSourceCache(documents: SourceDocument[]): OpenApiSourceCache {
+export function createOpenApiSourceCache(
+  documents: SourceDocument[],
+  readErrors: ReadonlyMap<string, unknown> = new Map(),
+): OpenApiSourceCache {
   const files = new Map(documents.map(({ path, text }) => [sourceUrl(path), text]));
-  const parsed = new Map<string, { ok: true; value: any } | { ok: false; error: unknown }>();
+  const parsed = new Map<string, NonNullable<ReturnType<OpenApiSourceCache["getParsed"]>>>();
+  for (const [path, error] of readErrors) {
+    parsed.set(sourceUrl(path), { ok: false, error, unreadable: true });
+  }
   const companionResourcesByMode = new Map<
     boolean,
     { resources: Map<string, SchemaResource>; errors: Map<string, Error> }
@@ -147,6 +153,9 @@ export async function bundleOpenApiSources(
 ): Promise<OpenApiData> {
   const supportsReferenceSiblings = supportsReferenceSiblingsVersion(spec.openapi);
   const rootUrl = sourceUrl(rootPath);
+  if (supportsReferenceSiblings) {
+    spec = copyOpenApiSource(spec, rootUrl);
+  }
   const swagger = Boolean(spec.swagger);
   const { sources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs } = readReferencedSources(
     spec, rootUrl, cache, swagger, { supportsReferenceSiblings, operation },
@@ -193,6 +202,14 @@ export async function bundleOpenApiSources(
   restoreLiteralValues(bundled, literalValues, hiddenRefs);
   restorePathReferences(bundled);
   return bundled as OpenApiData;
+}
+
+function copyOpenApiSource<T>(document: T, url: string): T {
+  try {
+    return JSON.parse(JSON.stringify(document)) as T;
+  } catch {
+    throw new Error(`Cannot read OpenAPI source "${displayPath(url)}". Replace recursive YAML aliases with schema references and retry.`);
+  }
 }
 
 function separatePathReferences(document: Document): (bundle: Document) => void {
@@ -367,14 +384,17 @@ function readReferencedSources(
     context: ScanContext;
     resource?: string;
     resourceResolved?: boolean;
+    path: string[];
   }> = [
-    { node: initialNode, url: rootUrl, context: initialContext },
+    { node: initialNode, url: rootUrl, context: initialContext,
+      path: discoverRoot ? [] : operation ? ["paths", operation.path] : ["paths"] },
   ];
   let hasExternal = false;
-  for (const { node, url, context, resource, resourceResolved } of pending) {
+  for (const { node, url, context, resource, resourceResolved, path } of pending) {
     function scan(
       value: unknown,
       context: ScanContext,
+      path: string[],
       resource?: string,
       entryResourceResolved = false,
     ): void {
@@ -394,12 +414,30 @@ function readReferencedSources(
         }
       }
       for (const { key, child, literal, context: next } of referenceChildren(value, context, swagger)) {
+        const childPath = [...path, key];
         if (context === "pathItem" && operation && OPENAPI_HTTP_METHODS.has(key) && key !== operation.method) {
+          continue;
+        }
+        if (context === "pathItem" && key === "parameters" && operation && Array.isArray(child)) {
+          const own = (value as Document)[operation.method]?.parameters;
+          const overrides = new Set((Array.isArray(own) ? own : [])
+            .map((parameter) => parameterIdentity(parameter, url, cache)).filter(Boolean));
+          child.forEach((parameter, index) => {
+            if (!overrides.has(parameterIdentity(parameter, url, cache))) {
+              scan(parameter, "object", [...childPath, String(index)]);
+            }
+          });
           continue;
         }
         if (!isNamedMap(context) && key === "$ref" && typeof child === "string") {
           const base = context === "schema" ? resource ?? url : url;
-          const destination = new URL(child, base);
+          let destination: URL;
+          try {
+            destination = new URL(child, base);
+          } catch {
+            const pointer = childPath.map((part) => part.replace(/~/g, "~0").replace(/\//g, "~1")).join("/");
+            throw new Error(`Invalid OpenAPI reference at "/${pointer}" in "${displayPath(url)}". Correct the reference and retry.`);
+          }
           const fragment = destination.hash.slice(1);
           destination.hash = "";
           const location = destination.href;
@@ -426,6 +464,9 @@ function readReferencedSources(
                 }
                 continue;
               }
+              if (entry.unreadable) {
+                throw entry.error;
+              }
               throw new Error(`OpenAPI source "${displayPath(sourceUrl)}", referenced by "${displayPath(url)}", is invalid JSON or YAML. Fix its syntax or correct the reference.`);
             }
             if (entry.value === null || entry.value === undefined) {
@@ -447,14 +488,15 @@ function readReferencedSources(
               }
               throw indexingError;
             }
-            const source: Document = discoverRoot ? entry.value : structuredClone(entry.value);
+            const source: Document = discoverRoot ? entry.value : supportsReferenceSiblings
+              ? copyOpenApiSource(entry.value, sourceUrl) : structuredClone(entry.value);
             sources.set(sourceUrl, source);
             if (supportsReferenceSiblings) {
               indexSchemaResources(source, source.openapi || source.swagger ? "object" : context,
                 sourceUrl, swagger, resources);
             }
             if (discoverRoot) {
-              pending.push({ node: source, url: sourceUrl, context: "object" });
+              pending.push({ node: source, url: sourceUrl, context: "object", path: [] });
             }
           }
           const sourceDoc = sources.get(sourceUrl);
@@ -527,16 +569,40 @@ function readReferencedSources(
               context,
               resource: targetResource,
               resourceResolved: entryResourceResolved,
+              path: [...(embedded?.path ?? []), ...(pointer ?? [])],
             });
           }
         } else if (!literal) {
-          scan(child, next, next === "schema" || next === "schemaMap" ? resource : undefined);
+          scan(child, next, childPath, next === "schema" || next === "schemaMap" ? resource : undefined);
         }
       }
     }
-    scan(node, context, resource, Boolean(resourceResolved));
+    scan(node, context, path, resource, Boolean(resourceResolved));
   }
   return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs };
+}
+
+function parameterIdentity(parameter: Document | undefined, url: string, cache: OpenApiSourceCache): string | undefined {
+  const visited = new Set<string>();
+  while (typeof parameter?.$ref === "string") {
+    try {
+      const target = new URL(parameter.$ref, url);
+      if (visited.has(target.href)) {
+        return undefined;
+      }
+      visited.add(target.href);
+      const pointer = decodePointer(target.hash);
+      target.hash = "";
+      url = target.href;
+      const entry = cache.getParsed(url);
+      parameter = entry?.ok && pointer ? readNode(entry.value, pointer) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof parameter?.in === "string" && typeof parameter.name === "string") {
+    return JSON.stringify([parameter.in, parameter.name]);
+  }
 }
 
 function childContext(parent: ScanContext, key: string): ScanContext {

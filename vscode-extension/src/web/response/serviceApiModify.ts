@@ -22,10 +22,10 @@ import * as vscode from "vscode";
 import { type ExtensionContext, Uri } from "vscode";
 import { ContentParser } from "../api-services/parsers/ContentParser";
 import { extractFilename, FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { fileApi, getFileByteReader } from "./file/fileApiProvider";
+import { fileApi, getAtomicFileWriter, getFileByteReader } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { apiSources, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
+import { apiSources, findApiInService, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
 import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
@@ -420,8 +420,7 @@ async function findSpecificationFileById(
   serviceFileUri: Uri,
   modelId: string,
 ): Promise<{ specificationFile: string; specificationInfo: any; version?: string }> {
-  const files = await readServiceFiles(serviceFileUri);
-  const api = files.apis.find(({ document }) => document.id === modelId);
+  const api = await findApiInService(serviceFileUri, modelId);
   if (!api) {
     throw new Error(`API version with id ${modelId} not found`);
   }
@@ -817,19 +816,33 @@ async function deleteApiVersion(
     for (const uri of sources) {
       await removeSource(api, uri, remove);
     }
+    const writer = getAtomicFileWriter();
     for (const { uri } of owners) {
       let position = -1;
+      let restore: DeletedFile | undefined;
+      const writeFile = writer ?? (async (path, bytes) => {
+        const original = await fileApi.readFileBytes(path);
+        restore = { uri: path, restore: () => fileApi.writeFile(path, original) };
+        undo.push(restore);
+        await fileApi.writeFile(path, bytes);
+      });
+      const files = { readFileContent: fileApi.readFileContent, readFileBytes: fileApi.readFileBytes, writeFile };
       if (await writeYamlChanges(uri, (group) => {
         position = group.content.apis.indexOf(document.id);
         group.content.apis = group.content.apis.filter((id: string) => id !== document.id);
-      })) {
-        undo.push({ uri, restore: async () => {
+      }, files)) {
+        const undoMembership = { uri, restore: async () => {
           await writeYamlChanges(uri, (group) => {
             if (!group.content.apis.includes(document.id)) {
               group.content.apis.splice(position, 0, document.id);
             }
-          });
-        } });
+          }, writer ? files : fileApi);
+        } };
+        if (restore) {
+          undo[undo.indexOf(restore)] = undoMembership;
+        } else {
+          undo.push(undoMembership);
+        }
       }
     }
   });

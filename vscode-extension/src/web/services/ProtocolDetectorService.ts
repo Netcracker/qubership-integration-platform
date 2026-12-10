@@ -1,5 +1,6 @@
-import JSZip = require("jszip");
+import { BlobReader, ZipReader, type FileEntry } from "@zip.js/zip.js";
 import * as path from "path";
+import { normalizePath } from "../api-services/pathUtils";
 import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { FileParserService } from "./FileParserService";
 import { SpecificationTypeDetector } from "./SpecificationTypeDetector";
@@ -9,6 +10,11 @@ export interface ExtractedInputGroup {
   archiveName?: string;
   files: File[];
 }
+
+const ZIP_ENTRY_LIMIT = 1024;
+const ZIP_EXPANDED_LIMIT = 100 * 1024 * 1024;
+
+class ZipImportError extends Error {}
 
 export class ProtocolDetectorService {
   private static readonly ARCHIVE_EXTENSIONS = [
@@ -229,14 +235,7 @@ export class ProtocolDetectorService {
         continue;
       }
       try {
-        const archive = await JSZip.loadAsync(await file.arrayBuffer(), { checkCRC32: true });
-        const entries: File[] = [];
-        for (const entry of Object.values(archive.files)) {
-          if (!entry.dir) {
-            entries.push(new File([await entry.async("arraybuffer")], entry.name));
-          }
-        }
-        groups.push({ kind: "archive", archiveName: file.name, files: entries });
+        groups.push({ kind: "archive", archiveName: file.name, files: await this.readZip(file) });
       } catch (error) {
         throw this.zipReadError(file.name, error);
       }
@@ -247,14 +246,85 @@ export class ProtocolDetectorService {
     return groups;
   }
 
+  private static async readZip(file: File): Promise<File[]> {
+    const reader = new ZipReader(new BlobReader(file), { useWebWorkers: false, checkCrc32: true });
+    const tooLarge = () => new ZipImportError(
+      `ZIP archive "${file.name}" exceeds ${ZIP_ENTRY_LIMIT} entries or 100 MiB of expanded data. ` +
+      "Split its API definitions and dependencies into smaller archives and retry.",
+    );
+    try {
+      const entries: Array<{ name: string; entry: FileEntry }> = [];
+      let count = 0;
+      let declaredBytes = 0;
+      for await (const entry of reader.getEntriesGenerator()) {
+        if (++count > ZIP_ENTRY_LIMIT) {
+          throw tooLarge();
+        }
+        if (entry.directory) {
+          continue;
+        }
+        if (entry.encrypted) {
+          throw new ZipImportError(`ZIP archive "${file.name}" is password-protected. Create a ZIP without a password and retry.`);
+        }
+        if (entry.compressionMethod !== 0 && entry.compressionMethod !== 8) {
+          throw new ZipImportError(`ZIP archive "${file.name}" uses an unsupported compression method. Create a ZIP with Deflate compression or no compression and retry.`);
+        }
+        declaredBytes += entry.uncompressedSize;
+        if (!Number.isSafeInteger(declaredBytes) || declaredBytes > ZIP_EXPANDED_LIMIT) {
+          throw tooLarge();
+        }
+        const name = normalizePath(entry.filename);
+        if (!name) {
+          throw new ZipImportError(`ZIP archive "${file.name}" contains an entry without a source path. Recreate the archive and retry.`);
+        }
+        entries.push({ name, entry });
+      }
+
+      const files = new Map<string, File>();
+      let expandedBytes = 0;
+      for (const { name, entry } of entries) {
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        await entry.getData(new WritableStream<Uint8Array>({
+          write(chunk) {
+            expandedBytes += chunk.byteLength;
+            if (expandedBytes > ZIP_EXPANDED_LIMIT) {
+              throw tooLarge();
+            }
+            chunks.push(Uint8Array.from(chunk));
+          },
+        }));
+        const source = new File(chunks, name);
+        const previous = files.get(name);
+        if (!previous) {
+          files.set(name, source);
+        } else {
+          const left = new Uint8Array(await previous.arrayBuffer());
+          const right = new Uint8Array(await source.arrayBuffer());
+          if (left.length !== right.length || left.some((byte, index) => byte !== right[index])) {
+            throw new ZipImportError(`ZIP archive "${file.name}" contains conflicting copies of "${name}". Keep one copy and upload the ZIP again.`);
+          }
+        }
+      }
+      return [...files.values()];
+    } finally {
+      await reader.close();
+    }
+  }
+
   private static zipReadError(archiveName: string, error: unknown): Error {
+    if (error instanceof ZipImportError) {
+      return error;
+    }
     const message = error instanceof Error ? error.message : String(error);
     if (/encrypted/i.test(message)) {
       return new Error(
         `ZIP archive "${archiveName}" is password-protected. Create a ZIP without a password and retry.`,
       );
     }
-    if (/corrupted zip|end of central directory|crc32/i.test(message)) {
+    if (/unsupported compression/i.test(message)) {
+      return new Error(`ZIP archive "${archiveName}" uses an unsupported compression method. Create a ZIP with Deflate compression or no compression and retry.`);
+    }
+    if (/zip format|central directory|local file header|signature|crc32|uncompressed size/i.test(message)) {
       return new Error(
         `ZIP archive "${archiveName}" is incomplete or damaged. Download it again or create a new ZIP and retry.`,
       );

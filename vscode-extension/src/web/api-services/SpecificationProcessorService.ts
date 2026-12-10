@@ -18,7 +18,7 @@ import {
 } from "./parsers/bundleOpenApiSources";
 import type { OpenApiOperationLocation } from "./parsers/parserTypes";
 import { normalizePath } from "./pathUtils";
-import { SpecificationTypeDetector } from "../services/SpecificationTypeDetector";
+import { SpecificationTypeDetector, type SourceProtocol } from "../services/SpecificationTypeDetector";
 
 export interface EnvironmentCandidate {
   name?: string;
@@ -49,8 +49,13 @@ export class SpecificationProcessorService {
     systemId?: string,
     contentCache?: Map<string, Promise<string>>,
     resolveApiId = (_version: string, candidate: string) => candidate,
-    options?: { archiveUpload?: boolean; nextAutomaticVersion?: () => string; asyncProtocol?: string },
-  ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]> }> {
+    options?: {
+      archiveUpload?: boolean;
+      nextAutomaticVersion?: () => string;
+      asyncProtocol?: string;
+      classifications?: ReadonlyMap<File, SourceProtocol | null>;
+    },
+  ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]>; firstSelectedApi?: Specification }> {
     const cache = contentCache ?? new Map<string, Promise<string>>();
     const warnings: string[] = [];
     const sourcesByApi = new Map<string, File[]>();
@@ -72,7 +77,9 @@ export class SpecificationProcessorService {
       : undefined;
     const classified = await Promise.all(files.map(async (file) => ({
       file,
-      type: (await SpecificationTypeDetector.detectSource(file, cache).catch(() => null))?.format,
+      type: (options?.classifications?.has(file)
+        ? options.classifications.get(file)
+        : await SpecificationTypeDetector.detectSource(file, cache, options?.asyncProtocol).catch(() => null))?.format,
     })));
     const wsdlFiles = classified.filter(({ type }) => type === ApiSpecificationType.SOAP).map(({ file }) => file);
     const wsdlDependencies = !archiveUpload && wsdlFiles.length > 1
@@ -180,6 +187,7 @@ export class SpecificationProcessorService {
       allocatedVersions.add(version);
       return version;
     };
+    let firstSelectedApi: Specification | undefined;
     for (const { file, specificationType, sources } of orderedRoots) {
       const specification = await this.processSpecificationFile(
         file,
@@ -197,12 +205,15 @@ export class SpecificationProcessorService {
       );
       if (specification) {
         sourcesByApi.set(specification.id, sources);
+        if (file === selectedRoots[0]?.file) {
+          firstSelectedApi = specification;
+        }
       }
     }
     if (!specificationGroup.specifications.length) {
       throw new Error("No API specification was found in the selected files");
     }
-    return { warnings, sourcesByApi };
+    return { warnings, sourcesByApi, firstSelectedApi };
   }
 
   /**

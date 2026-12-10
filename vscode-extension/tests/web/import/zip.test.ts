@@ -71,6 +71,16 @@ describe("ZIP specification import", () => {
       .map(([, text]) => parse(text).content.version).sort()).toEqual(["1.0.0", "2.0.0"]);
   });
 
+  it("reports conflicting copies of a canonical source path before saving an API", async () => {
+    const earlier = fixtureText("orders-openapi.yaml");
+    const { result, before } = await importZip({
+      "parts/orders.yaml": earlier,
+      "parts/./orders.yaml": earlier.replace("Orders", "Alternate"),
+    });
+    expect(result.errorMessage).toContain('conflicting copies of "parts/orders.yaml"');
+    expect(workspaceTree()).toEqual(before);
+  });
+
   it("reports an XSD missing from a WSDL archive before saving the group", async () => {
     const { result, before } = await importZip({ "orders.wsdl": fixtureText("orders.wsdl") });
     expect(result.errorMessage).toContain("orders-types.xsd");

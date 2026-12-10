@@ -108,20 +108,20 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
       }
     }
     for (const unreadable of files.unreadableGroups) {
+      const access = readFailure(files.readErrors.get(unreadable.toString()));
       problems.push([
         unreadable,
-        `Cannot check API ownership in "${extractFilename(unreadable)}". Fix its YAML and make sure content.apis, when present, is a list of API version IDs.`,
+        `Cannot check API ownership in "${extractFilename(unreadable)}". ${access ?? "Fix its YAML and make sure content.apis, when present, is a list of API version IDs."}`,
       ]);
     }
     const versions = new Set(files.apis.map(({ document }) => document.id));
-    const unreadableNames = new Set(files.unreadableApis.map(extractFilename));
     for (const unreadable of files.unreadableApis) {
-      problems.push([unreadable, `Cannot read API version document "${extractFilename(unreadable)}". Fix the file to check its group ownership.`]);
+      const access = readFailure(files.readErrors.get(unreadable.toString()));
+      problems.push([unreadable, `Cannot read API version document "${extractFilename(unreadable)}". ${access ?? "Fix the file to check its group ownership."}`]);
     }
     for (const group of files.groups) {
       for (const id of new Set<string>(group.document.content.apis ?? [])) {
-        if (!versions.has(id) && !unreadableNames.has(`${id}${FILE_EXTENSIONS.api}`) &&
-            !unreadableNames.has(`${id}.api.qip.yaml`)) {
+        if (!versions.has(id) && files.unreadableApis.length === 0) {
           problems.push([
             group.uri,
             `API group "${group.document.id}" references missing version "${id}". Restore its API document or remove the reference.`,
@@ -163,5 +163,17 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     this.pending.clear();
     this.published.clear();
     this.collection.dispose();
+  }
+}
+
+function readFailure(error: unknown): string | undefined {
+  if (!(error instanceof Error) || !("code" in error)) {
+    return undefined;
+  }
+  switch (error.code) {
+    case "NoPermissions": return "The workspace denied read access. Restore read access and retry.";
+    case "Unavailable": return "The workspace provider could not read the file. Reconnect it and retry.";
+    case "FileNotFound": return "The file disappeared during the scan. Refresh API ownership after restoring it.";
+    default: return undefined;
   }
 }

@@ -2,6 +2,7 @@ import type { OperationInfo } from "@netcracker/qip-ui";
 import type { APIOperation } from "@netcracker/qip-schemas";
 import { SpecificationProcessorService } from "../SpecificationProcessorService";
 import { SpecificationTypeDetector } from "../../services/SpecificationTypeDetector";
+import { createOpenApiSourceCache } from "./bundleOpenApiSources";
 import { ApiSpecificationType } from "../importApiTypes";
 import { extractFilename } from "../../response/file/fileExtensions";
 import {
@@ -71,7 +72,8 @@ export async function extractOperationSchemas(
   const separator = root.path.indexOf("/");
   const directory = separator >= 0 ? root.path.slice(0, separator + 1) : "";
   const prefix = sources.every(({ path }) => path.startsWith(directory)) ? directory : "";
-  async function readSource(source: typeof root, allowMissing = false) {
+  const openApiReadErrors = new Map<string, Error>();
+  async function readSource(source: typeof root, allowMissing = false, deferOpenApiError = false) {
     try {
       const uri = resourceUri(api.uri, source.path);
       const xml = content.specificationType === "wsdl" || /\.(wsdl|xsd|xml)$/i.test(source.path);
@@ -85,10 +87,18 @@ export async function extractOperationSchemas(
       if (allowMissing && isFileNotFound(error)) {
         return undefined;
       }
-      throw new Error(
-        `Cannot read source "${source.path}" for operation ${operation.id}` +
-          `: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      const failure = new Error(`Cannot read source "${source.path}" for operation ${operation.id}: ` +
+        `${error instanceof Error ? error.message : String(error)}`);
+      if (deferOpenApiError) {
+        const advice = error instanceof Error && "code" in error && error.code === "NoPermissions"
+          ? "The workspace denied read access. Restore access and reopen the operation."
+          : "Check that the file is available and reopen the operation.";
+        openApiReadErrors.set(source.path.slice(prefix.length), new Error(
+          `Cannot read OpenAPI source "${source.path}" for operation "${operation.id}". ${advice}`,
+        ));
+        return undefined;
+      }
+      throw failure;
     }
   }
 
@@ -108,7 +118,8 @@ export async function extractOperationSchemas(
     }
     const files = (await Promise.all(sources.map((source) => source === root
       ? Promise.resolve(main)
-      : readSource(source, protocol === ApiSpecificationType.HTTP || protocol === ApiSpecificationType.GRAPHQL)))).filter((file) => file !== undefined);
+      : readSource(source, protocol === ApiSpecificationType.HTTP || protocol === ApiSpecificationType.GRAPHQL,
+        protocol === ApiSpecificationType.HTTP)))).filter((file) => file !== undefined);
     const typed = isTypedOperation(operation) ? operation : undefined;
     const { method, path } = typed ? deriveMethodPath(typed) : {
       method: typeof operation.method === "string" ? operation.method : undefined,
@@ -117,7 +128,10 @@ export async function extractOperationSchemas(
     const location = protocol === ApiSpecificationType.HTTP && typeof path === "string" && method
       ? { path, method: method.toLowerCase() } : undefined;
     const strictWsdl = isApiFile(api) && protocol === ApiSpecificationType.SOAP;
-    const requireWsdlImports = strictWsdl && files.length > 1;
+    const requireWsdlImports = strictWsdl;
+    const openApiCache = openApiReadErrors.size ? createOpenApiSourceCache(await Promise.all(files.map(async (file) => ({
+      path: file.name, text: await SpecificationTypeDetector.readSource(file),
+    }))), openApiReadErrors) : undefined;
     const parsed = await processor.createOperationsFromFile(
       main,
       protocol,
@@ -127,7 +141,7 @@ export async function extractOperationSchemas(
       undefined,
       location,
       requireWsdlImports,
-      undefined,
+      openApiCache,
       strictWsdl,
       { allowFlatWsdlSources: strictWsdl, asyncProtocol: serviceProtocol },
     );

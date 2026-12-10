@@ -2,28 +2,29 @@ import * as protobuf from "protobufjs";
 import type { JsonSchema } from "./ProtoTypes";
 
 export class ProtoTypeDefinitionBuilder {
-  static build(root: protobuf.Root): Record<string, JsonSchema> {
+  static build(root: protobuf.Root, standardTypes: ReadonlySet<protobuf.Type> = new Set()): Record<string, JsonSchema> {
     const definitions: Record<string, JsonSchema> = {};
     Object.assign(definitions, this.createBuiltinTypes());
-    this.collectDefinitions(root, definitions);
+    this.collectDefinitions(root, definitions, standardTypes);
     return definitions;
   }
 
   private static collectDefinitions(
     namespace: protobuf.NamespaceBase,
     definitions: Record<string, JsonSchema>,
+    standardTypes: ReadonlySet<protobuf.Type>,
   ): void {
     const nestedArray = namespace.nestedArray ?? [];
     for (const nested of nestedArray) {
       if (nested instanceof protobuf.Type) {
         const fullName = this.normalizeFullName(nested.fullName);
-        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildMessageDefinition(nested);
-        this.collectDefinitions(nested, definitions);
+        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildMessageDefinition(nested, standardTypes.has(nested));
+        this.collectDefinitions(nested, definitions, standardTypes);
       } else if (nested instanceof protobuf.Enum) {
         const fullName = this.normalizeFullName(nested.fullName);
         definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildEnumDefinition(nested);
       } else if (nested instanceof protobuf.Namespace) {
-        this.collectDefinitions(nested, definitions);
+        this.collectDefinitions(nested, definitions, standardTypes);
       }
     }
   }
@@ -63,7 +64,7 @@ export class ProtoTypeDefinitionBuilder {
     }
   }
 
-  private static buildMessageDefinition(message: protobuf.Type): JsonSchema {
+  private static buildMessageDefinition(message: protobuf.Type, standard: boolean): JsonSchema {
     const definition: JsonSchema = {
       type: "object",
       properties: {},
@@ -85,7 +86,7 @@ export class ProtoTypeDefinitionBuilder {
     const required: string[] = [];
 
     for (const field of fieldsByName.values()) {
-      const jsonName = this.getJsonName(field);
+      const jsonName = this.getJsonName(field, standard);
       properties[jsonName] = this.buildFieldSchema(field);
       if (field.required) {
         required.push(jsonName);
@@ -224,12 +225,12 @@ export class ProtoTypeDefinitionBuilder {
     return typeName.startsWith(".") ? typeName.substring(1) : typeName;
   }
 
-  private static getJsonName(field: protobuf.Field): string {
+  private static getJsonName(field: protobuf.Field, standard: boolean): string {
     const options = field.options as Record<string, unknown> | undefined;
     const optionName =
       options && typeof options["json_name"] === "string"
         ? (options["json_name"] as string)
         : undefined;
-    return optionName ?? field.name;
+    return optionName ?? (standard ? field.name.replace(/_([a-z0-9])?/gi, (_, next?: string) => next?.toUpperCase() ?? "") : field.name);
   }
 }

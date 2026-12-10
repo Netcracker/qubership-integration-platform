@@ -713,13 +713,23 @@ function formatChainLocation(uri?: Uri, root?: Uri): string | undefined {
 async function scanWorkspaceChains(strict: boolean): Promise<ScannedChain[]> {
   const roots = vscode.workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
   const chains: ScannedChain[] = [];
+  const seen = new Set<string>();
   const onError = strict ? undefined : (uri: Uri, error: unknown) => {
     console.warn(`Skipping unreadable chain ${uri.path}:`, error);
   };
   for (const root of roots) {
     await fileApi.findAndBuildChainsRecursively(
       root,
-      (document: any, uri?: Uri) => ({ document, uri, root }),
+      (document: any, uri?: Uri) => {
+        if (uri) {
+          const key = uri.toString();
+          if (seen.has(key)) {
+            return undefined;
+          }
+          seen.add(key);
+        }
+        return { document, uri, root };
+      },
       chains,
       onError,
     );

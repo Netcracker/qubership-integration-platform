@@ -80,8 +80,8 @@ export class SpecificationImportService {
             request.systemId,
             request.name,
           ),
-        afterImport: (specificationGroup, sources) => this.createEnvironmentForSpecificationGroup(
-          system, specificationGroup, request.systemId, sources,
+        afterImport: (specificationGroup, api, sources) => this.createEnvironmentForSpecificationGroup(
+          system, specificationGroup, api, request.systemId, sources,
         ),
       }),
     );
@@ -138,6 +138,7 @@ export class SpecificationImportService {
     specificationGroupResolver: () => Promise<SpecificationGroup>;
     afterImport?: (
       specificationGroup: SpecificationGroup,
+      api: SpecificationGroup["specifications"][number],
       files: File[],
     ) => Promise<void>;
     specificationGroupIdHint?: string;
@@ -171,8 +172,8 @@ export class SpecificationImportService {
       );
       const contentCache = new Map<string, Promise<string>>();
       const systemProtocol = this.convertToApiSpecificationType(params.system.protocol);
-      let importingProtocol =
-        await this.detectImportingProtocol(extractedFiles, contentCache, systemProtocol ?? undefined);
+      const preflight = await this.detectImportingProtocol(extractedFiles, contentCache, systemProtocol ?? undefined);
+      let importingProtocol = preflight.protocol;
       if (!importingProtocol) {
         throw new Error("Unsupported specification format: unable to detect protocol");
       }
@@ -196,7 +197,7 @@ export class SpecificationImportService {
 
       const { resolveApiId, resolveOperationId, nextAutomaticVersion } = await this.specificationGroupService.prepareVersionImport(params.systemId, specificationGroup);
 
-      const { warnings: importWarnings, sourcesByApi } =
+      const { warnings: importWarnings, sourcesByApi, firstSelectedApi } =
         await this.specificationProcessorService.processSpecificationFilesWithSources(
           specificationGroup,
           extractedFiles,
@@ -206,6 +207,7 @@ export class SpecificationImportService {
           {
             archiveUpload,
             nextAutomaticVersion,
+            classifications: preflight.classifications,
             asyncProtocol: protocol === ApiSpecificationType.AMQP || protocol === ApiSpecificationType.KAFKA ? protocol : undefined,
           },
         );
@@ -264,9 +266,9 @@ export class SpecificationImportService {
       }
 
       if (params.afterImport) {
-        const firstApi = specificationGroup.specifications[0];
+        const firstApi = firstSelectedApi ?? specificationGroup.specifications[0];
         try {
-          await params.afterImport(specificationGroup, sourcesByApi.get(firstApi.id) ?? []);
+          await params.afterImport(specificationGroup, firstApi, sourcesByApi.get(firstApi.id) ?? []);
         } catch (error) {
           const reason = error instanceof Error ? error.message : String(error);
           importWarnings.push(`API version "${firstApi.version}" was imported. ${reason}`);
@@ -393,10 +395,12 @@ export class SpecificationImportService {
     files: File[],
     contentCache: Map<string, Promise<string>>,
     systemProtocol?: string,
-  ): Promise<ApiSpecificationType | null> {
+  ): Promise<{ protocol: ApiSpecificationType | null; classifications: Map<File, SourceProtocol | null> }> {
     let selected: (SourceProtocol & { filename: string }) | undefined;
+    const classifications = new Map<File, SourceProtocol | null>();
     for (const file of files) {
       const detected = await SpecificationTypeDetector.detectSource(file, contentCache, systemProtocol);
+      classifications.set(file, detected);
       if (!detected) {
         continue;
       }
@@ -416,7 +420,7 @@ export class SpecificationImportService {
         selected = { ...detected, filename: file.name };
       }
     }
-    return selected?.protocol ?? null;
+    return { protocol: selected?.protocol ?? null, classifications };
   }
 
   private async saveSpecificationFiles(
@@ -624,10 +628,11 @@ export class SpecificationImportService {
   private async createEnvironmentForSpecificationGroup(
     system: IntegrationSystem,
     specificationGroup: SpecificationGroup,
+    api: SpecificationGroup["specifications"][number],
     systemId: string,
     files: File[],
   ): Promise<void> {
-    const main = this.resolveSpecificationSourceFile(specificationGroup.specifications[0], files);
+    const main = this.resolveSpecificationSourceFile(api, files);
     const specData = main ? await this.extractSpecificationData(main, files) : null;
     const rawCandidates = specData
       ? this.specificationProcessorService.extractEnvironmentCandidates(
@@ -1008,6 +1013,13 @@ async function saveImportedEnvironment(address: string, save: () => Promise<unkn
   try {
     await save();
   } catch {
-    throw new Error(`Could not save an environment for "${address}". Add or update the environment in the service.`);
+    let endpoint: string;
+    try {
+      endpoint = new URL(address.includes("://") ? address : `https://${address}`).host;
+    } catch {
+      endpoint = "";
+    }
+    const target = endpoint ? ` for "${endpoint}"` : "";
+    throw new Error(`Could not save an environment${target}. Add or update the environment in the service.`);
   }
 }
