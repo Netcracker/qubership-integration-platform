@@ -20,8 +20,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.google.protobuf.Descriptors;
-import com.google.protobuf.SourceContext;
 import com.squareup.wire.schema.Field;
 import com.squareup.wire.schema.Location;
 import com.squareup.wire.schema.internal.parser.*;
@@ -240,10 +238,6 @@ public class ProtobufSpecificationParser implements SpecificationParser {
             case "google.protobuf.Int32Value", "google.protobuf.UInt32Value" -> wrapper(schema, "integer", "string");
             case "google.protobuf.Int64Value", "google.protobuf.UInt64Value" -> wrapper(schema, "string", "integer");
             case "google.protobuf.DoubleValue", "google.protobuf.FloatValue" -> wrapper(schema, "number", "string");
-            case "google.protobuf.SourceContext" -> {
-                useJsonFieldNames(descriptorSchema, SourceContext.getDescriptor());
-                yield descriptorSchema;
-            }
             default -> descriptorSchema;
         };
     }
@@ -255,19 +249,18 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return schema;
     }
 
-    private static void useJsonFieldNames(ObjectNode definition, Descriptors.Descriptor descriptor) {
-        ObjectNode properties = (ObjectNode) definition.get("properties");
-        descriptor.getFields().forEach(field -> properties.set(field.getJsonName(), properties.remove(field.getName())));
-    }
-
     private static Stream<String> typeNames(TypeElement type, String scope) {
         String name = buildFullyQualifiedName(scope, type.getName());
         return Stream.concat(Stream.of(name), type.getNestedTypes().stream().flatMap(nested -> typeNames(nested, name)));
     }
 
     private Stream<Map.Entry<String, JsonNode>> buildFileDefinitions(ProtoFileElement file, Set<String> typeNames) {
-        return file.getTypes().stream()
-                .flatMap(type -> buildTypeDefinitionsRecursively(type, file.getPackageName(), typeNames::contains));
+        String fileName = Path.of(file.getLocation().getPath()).getFileName().toString();
+        boolean standardType = "google.protobuf".equals(file.getPackageName())
+                && WELL_KNOWN_TYPE_FILES.stream().anyMatch(path -> path.endsWith("/" + fileName));
+        Function<FieldElement, String> fieldNames = field -> jsonFieldName(field, standardType);
+        return file.getTypes().stream().flatMap(type ->
+                buildTypeDefinitionsRecursively(type, file.getPackageName(), typeNames::contains, fieldNames));
     }
 
     private static String resolveTypeName(String name, String scope, Predicate<String> typeExists) {
@@ -290,13 +283,14 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     private Stream<Map.Entry<String, JsonNode>> buildTypeDefinitionsRecursively(
             TypeElement type,
             String scope,
-            Predicate<String> typeExists
+            Predicate<String> typeExists,
+            Function<FieldElement, String> fieldNames
     ) {
         String name = buildFullyQualifiedName(scope, type.getName());
         Function<String, String> resolveType = reference -> resolveTypeName(reference, name, typeExists);
         return Stream.concat(
-                Stream.of(Map.entry(name, buildTypeDefinition(type, resolveType))),
-                type.getNestedTypes().stream().flatMap(nested -> buildTypeDefinitionsRecursively(nested, name, typeExists))
+                Stream.of(Map.entry(name, buildTypeDefinition(type, resolveType, fieldNames))),
+                type.getNestedTypes().stream().flatMap(nested -> buildTypeDefinitionsRecursively(nested, name, typeExists, fieldNames))
         );
     }
 
@@ -318,9 +312,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return m;
     }
 
-    private JsonNode buildTypeDefinition(TypeElement typeElement, Function<String, String> typeResolver) {
+    private JsonNode buildTypeDefinition(TypeElement typeElement, Function<String, String> typeResolver,
+                                         Function<FieldElement, String> fieldNames) {
         if (typeElement instanceof MessageElement messageElement) {
-            return buildMessageDefinition(messageElement, typeResolver);
+            return buildMessageDefinition(messageElement, typeResolver, fieldNames);
         } else if (typeElement instanceof EnumElement enumElement) {
             return buildEnumDefinition(enumElement);
         } else {
@@ -338,7 +333,8 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return definition;
     }
 
-    private JsonNode buildMessageDefinition(MessageElement messageElement, Function<String, String> typeResolver) {
+    private JsonNode buildMessageDefinition(MessageElement messageElement, Function<String, String> typeResolver,
+                                            Function<FieldElement, String> fieldNames) {
         ObjectNode definition = objectMapper.createObjectNode();
         addGeneralProperties(definition, messageElement);
 
@@ -348,12 +344,12 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         Stream.concat(
                 messageElement.getFields().stream(),
                 messageElement.getOneOfs().stream().map(OneOfElement::getFields).flatMap(Collection::stream)
-        ).forEach(field -> properties.set(jsonFieldName(field), buildFieldType(field, typeResolver)));
+        ).forEach(field -> properties.set(fieldNames.apply(field), buildFieldType(field, typeResolver)));
         definition.set("properties", properties);
 
         List<String> requiredFieldNames = messageElement.getFields().stream()
                 .filter(field -> Field.Label.REQUIRED.equals(field.getLabel()))
-                .map(ProtobufSpecificationParser::jsonFieldName)
+                .map(fieldNames)
                 .toList();
         if (!requiredFieldNames.isEmpty()) {
             ArrayNode required = objectMapper.createArrayNode();
@@ -365,8 +361,28 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return definition;
     }
 
-    private static String jsonFieldName(FieldElement field) {
-        return Optional.ofNullable(field.getJsonName()).orElse(field.getName());
+    private static String jsonFieldName(FieldElement field, boolean standardType) {
+        String explicitName = field.getJsonName();
+        if (explicitName != null) {
+            return explicitName;
+        }
+        String name = field.getName();
+        if (!standardType) {
+            return name;
+        }
+
+        StringBuilder jsonName = new StringBuilder(name.length());
+        boolean capitalize = false;
+        for (int i = 0; i < name.length(); i++) {
+            char character = name.charAt(i);
+            if (character == '_') {
+                capitalize = true;
+            } else {
+                jsonName.append(capitalize ? Character.toUpperCase(character) : character);
+                capitalize = false;
+            }
+        }
+        return jsonName.toString();
     }
 
     private JsonNode buildFieldType(FieldElement fieldElement, Function<String, String> typeResolver) {

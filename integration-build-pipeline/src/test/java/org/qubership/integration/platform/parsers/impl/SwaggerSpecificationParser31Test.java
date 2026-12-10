@@ -80,6 +80,50 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
     }
 
     @ParameterizedTest
+    @CsvSource({
+        "3.0.3, #/components/responses/Order%2EResponse",
+        "3.1.0, #/components/responses/Order%2EResponse",
+        "3.0.3, #/paths/~1sample/get/responses/200",
+        "3.1.0, #/paths/~1sample/get/responses/200"
+    })
+    void followsLocalResponseAliasesIntoUploadedFiles(String version, String reference) {
+        var sources = List.of(
+                new SpecificationSource("orders.yaml", """
+                        openapi: %s
+                        info: { title: Orders, version: '1' }
+                        paths:
+                          /orders:
+                            get:
+                              operationId: find
+                              responses:
+                                '200': { '$ref': '%s' }
+                          /sample:
+                            get:
+                              operationId: sample
+                              responses:
+                                '200': { '$ref': 'parts/responses.yaml#/Order' }
+                        components:
+                          responses:
+                            Order.Response: { '$ref': 'parts/responses.yaml#/Order' }
+                        """.formatted(version, reference), true),
+                new SpecificationSource("parts/responses.yaml", """
+                        Order:
+                          description: Order
+                          content:
+                            application/json:
+                              schema: { '$ref': 'amount.yaml' }
+                        """),
+                new SpecificationSource("parts/amount.yaml", "type: integer\nminimum: 1"));
+
+        var upload = parser.parseUploadedSpecification(sources, ignored -> { }).getOperations().getFirst();
+        var stored = parser.parseOperation(sources, "/orders", "get", ignored -> { }).getOperations().getFirst();
+
+        assertAll(
+                () -> assertEquals(1, upload.getResponseSchemas().get("200").at("/application~1json/minimum").asInt()),
+                () -> assertEquals(1, stored.getResponseSchemas().get("200").at("/application~1json/minimum").asInt()));
+    }
+
+    @ParameterizedTest
     @CsvSource({"3.0.3, false", "3.1.0, false", "3.0.3, true", "3.1.0, true"})
     void readsSelectedOperationWithAMalformedUnusedPathItem(String version, boolean externalSchema) {
         var source = new SpecificationSource("orders.yaml", """

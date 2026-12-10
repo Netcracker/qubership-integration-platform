@@ -12,6 +12,7 @@ import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProtobufSpecificationParserWellKnownTypesTest {
 
@@ -57,6 +58,26 @@ class ProtobufSpecificationParserWellKnownTypesTest {
                 () -> assertEquals("string", uploadedResponse.at("/definitions/google.protobuf.Timestamp/type").asText()),
                 () -> assertEquals("date-time", uploadedResponse.at("/definitions/google.protobuf.Timestamp/format").asText()),
                 () -> assertEquals("string", uploadedRequest.at("/definitions/google.protobuf.FieldMask/type").asText()));
+    }
+
+    @Test
+    void acceptsStandardTypeResponseFieldNamesWithBundledOrUploadedDescriptors() throws Exception {
+        var source = new SpecificationSource("types.proto", """
+                syntax = "proto3";
+                import "google/protobuf/type.proto";
+                service Types { rpc GetType (google.protobuf.Type) returns (google.protobuf.Type); }
+                """, true);
+        var descriptor = new SpecificationSource("google/protobuf/type.proto",
+                readClasspathResource("/google/protobuf/type.proto"), false);
+
+        for (var sources : List.of(List.of(source), List.of(source, descriptor))) {
+            var operation = parser.parseSpecification("types", sources, ignored -> { }).getOperations().getFirst();
+            JsonNode response = operation.getResponseSchemas().get("200").get("application/json");
+            assertAll(
+                    () -> assertTrue(response.at("/definitions/google.protobuf.Type/properties").has("sourceContext"), response::toString),
+                    () -> assertEquals("string", response.at("/definitions/google.protobuf.SourceContext/properties/fileName/type").asText()),
+                    () -> assertEquals("string", response.at("/definitions/google.protobuf.Field/properties/jsonName/type").asText()));
+        }
     }
 
     private static String readClasspathResource(String resource) throws Exception {

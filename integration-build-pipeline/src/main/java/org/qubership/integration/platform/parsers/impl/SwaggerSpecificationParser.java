@@ -123,8 +123,8 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses a single stored operation identified by {@code path} and {@code method} without
-     * emitting upload-time warnings.
+     * Parses a stored operation identified by {@code path} and {@code method}. Reports a missing
+     * operation identifier to {@code messageHandler} and suppresses upload-only version warnings.
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
      * first source if none is marked. Companion files referenced by the requested operation for
@@ -138,8 +138,8 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     /**
-     * Parses the requested stored operations in one pass against a shared root document and source
-     * index without emitting upload-time warnings.
+     * Parses stored operations in one pass against a shared source index. Reports missing operation
+     * identifiers to {@code messageHandler} and suppresses upload-only version warnings.
      *
      * <p>Selects the first source marked as {@link SpecificationSource#isMainSource()}, or the
      * first source if none is marked. Companion files referenced by {@code operations} for schemas

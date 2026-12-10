@@ -53,6 +53,24 @@ class AsyncapiSpecificationParserV3Test {
         assertNotNull(spec.getChannels().get("user/signedup").getPublish());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"kafka", "amqp"})
+    void readsAddressFromAnAliasedServer(String protocol) throws Exception {
+        var spec = parser.read("""
+                asyncapi: 3.0.0
+                info: { title: Orders, version: '1' }
+                servers:
+                  production: { $ref: '#/components/servers/broker' }
+                components:
+                  servers:
+                    broker: { host: broker.example.org:9092, pathname: /orders, protocol: %s }
+                """.formatted(protocol));
+        var server = spec.getServers().get("production");
+
+        assertEquals(protocol, server.getProtocol());
+        assertEquals("broker.example.org:9092/orders", server.getUrl());
+    }
+
     @Test
     void readV3JsonSpec() throws Exception {
         String data = readResource("asyncapi/v3/kafka-v3-no-servers.json");

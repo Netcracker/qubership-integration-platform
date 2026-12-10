@@ -44,6 +44,35 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WsdlSpecificationParserTest {
 
+    private static final String ORDER_CODE_XSD = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:codes" xmlns:tns="urn:codes">
+              <xs:simpleType name="OrderCode">
+                <xs:restriction base="xs:string">
+                  <xs:pattern value="A[0-9]+"/>
+                  <xs:pattern value="B[0-9]+"/>
+                </xs:restriction>
+              </xs:simpleType>
+              <xs:element name="code" type="tns:OrderCode"/>
+            </xs:schema>
+            """;
+    private static final String ORDER_CODE_WSDL = """
+            <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+              xmlns:tns="urn:codes" targetNamespace="urn:codes">
+              <types>%s</types>
+              <message name="LookupRequest"><part name="request" element="tns:code"/></message>
+              <portType name="CodesPortType">
+                <operation name="Lookup"><input message="tns:LookupRequest"/></operation>
+              </portType>
+              <binding name="CodesBinding" type="tns:CodesPortType">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <operation name="Lookup"><soap:operation soapAction="Lookup"/><input><soap:body use="literal"/></input></operation>
+              </binding>
+              <service name="CodesService"><port name="CodesPort" binding="tns:CodesBinding">
+                <soap:address location="http://example.org/codes"/>
+              </port></service>
+            </definitions>
+            """.formatted(ORDER_CODE_XSD);
+
     private static final String HELLO_WSDL = """
             <?xml version="1.0" encoding="UTF-8"?>
             <definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
@@ -90,6 +119,63 @@ class WsdlSpecificationParserTest {
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
         parser = new WsdlSpecificationParser(new WsdlVersionParser(factory));
+    }
+
+    @Test
+    void readsTransitiveSchemaWithXmlBaseOnUploadAndReopen() {
+        var parser = new WsdlSpecificationParser(new WsdlVersionParser(SAXParserFactory.newDefaultInstance()));
+        var sources = List.of(
+                new SpecificationSource("codes.wsdl", """
+                        <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                          xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:codes" targetNamespace="urn:codes">
+                          <types>
+                            <xs:schema targetNamespace="urn:codes">
+                              <xs:include schemaLocation="types/outer.xsd"/>
+                            </xs:schema>
+                          </types>
+                          <message name="LookupRequest"><part name="request" element="tns:lookup"/></message>
+                          <portType name="CodesPortType">
+                            <operation name="Lookup"><input message="tns:LookupRequest"/></operation>
+                          </portType>
+                          <binding name="CodesBinding" type="tns:CodesPortType">
+                            <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                            <operation name="Lookup"><soap:operation soapAction="Lookup"/><input><soap:body use="literal"/></input></operation>
+                          </binding>
+                          <service name="CodesService"><port name="CodesPort" binding="tns:CodesBinding">
+                            <soap:address location="http://example.org/codes"/>
+                          </port></service>
+                        </definitions>
+                        """, true),
+                new SpecificationSource("types/outer.xsd", """
+                        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:codes" targetNamespace="urn:codes">
+                          <xs:include xml:base="nested/" schemaLocation="field%20types.xsd"/>
+                          <xs:element name="lookup" type="tns:Lookup"/>
+                        </xs:schema>
+                        """, false),
+                new SpecificationSource("types/nested/field types.xsd", """
+                        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:codes">
+                          <xs:complexType name="Lookup">
+                            <xs:sequence><xs:element name="code" type="xs:string"/></xs:sequence>
+                          </xs:complexType>
+                        </xs:schema>
+                        """, false),
+                new SpecificationSource("README.md", "Example WSDL", false));
+        var uploaded = parser.parseSpecification("codes", sources, ignored -> { }).getOperations().getFirst();
+        var reopened = parser.parseStoredSpecification(sources).getOperations().getFirst();
+        String codeType = "/definitions/Type_urn_codes_Lookup/properties/code/type";
+
+        assertEquals("string", uploaded.getRequestSchema().get("application/xml").at(codeType).asText());
+        assertEquals("string", reopened.getRequestSchema().get("application/xml").at(codeType).asText());
+    }
+
+    @Test
+    void exposesBothAlternativePatternsFromOneXsdRestriction() {
+        var sources = List.of(new SpecificationSource("codes.wsdl", ORDER_CODE_WSDL, true));
+        var schema = parser.parseStoredSpecification(sources).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+
+        assertEquals(List.of("A[0-9]+", "B[0-9]+"),
+                schema.at("/definitions/Type_urn_codes_OrderCode/anyOf").findValuesAsText("pattern"));
     }
 
     @Test

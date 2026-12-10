@@ -16,7 +16,6 @@
 
 package org.qubership.integration.platform.runtime.catalog.util;
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
@@ -65,10 +64,6 @@ public class ExportImportUtils {
 
     private static final List<String> SYSTEM_FILE_KINDS = List.of(
             SERVICE_YAML_NAME_POSTFIX, CONTEXT_SERVICE_YAML_NAME_POSTFIX, MCP_SERVICE_YAML_NAME_POSTFIX);
-    private static final List<String> SERVICE_DOCUMENT_KINDS = Stream.concat(SYSTEM_FILE_KINDS.stream(),
-            Stream.of(API_GROUP_FILE_POSTFIX, API_FILE_POSTFIX, SPECIFICATION_GROUP_FILE_POSTFIX, SPECIFICATION_FILE_POSTFIX))
-            .toList();
-    private static final YAMLMapper SERVICE_FILE_MAPPER = new YAMLMapper();
 
     public static String generateArchiveExportName() {
         DateFormat dateFormat = new SimpleDateFormat(DATE_TIME_FORMAT_PATTERN);
@@ -351,29 +346,13 @@ public class ExportImportUtils {
     }
 
     private static boolean isSystemFile(File file, String kind) {
-        return isLegacySystemFile(file) ? SERVICE_YAML_NAME_POSTFIX.equals(kind)
+        return ServiceFileUtil.isLegacyIntegrationSystemFile(file) ? SERVICE_YAML_NAME_POSTFIX.equals(kind)
                 : ServiceDocument.fileKindStart(file.getName(), kind) >= 0;
-    }
-
-    private static boolean isLegacySystemFile(File file) {
-        String name = file.getName();
-        if (!isYamlFile(name) || !name.startsWith(SERVICE_YAML_NAME_PREFIX)) {
-            return false;
-        }
-        String legacyId = extractLegacySystemId(name);
-        if (legacyId.equals(file.getParentFile() == null ? null : file.getParentFile().getName())) {
-            return true;
-        }
-        if (SERVICE_DOCUMENT_KINDS.stream().noneMatch(kind -> ServiceDocument.fileKindStart(name, kind) >= 0)) {
-            return true;
-        }
-        String declaredId = readDeclaredServiceId(file);
-        return legacyId.equals(declaredId) || declaredId != null && archiveNameForId(declaredId).equals(legacyId);
     }
 
     public static String extractSystemIdFromFileName(File systemFile) {
         String name = systemFile.getName();
-        if (isLegacySystemFile(systemFile)) {
+        if (ServiceFileUtil.isLegacyIntegrationSystemFile(systemFile)) {
             return restoreArchiveId(systemFile, extractLegacySystemId(name));
         }
         for (String kind : SYSTEM_FILE_KINDS) {
@@ -391,22 +370,12 @@ public class ExportImportUtils {
 
     private static String restoreArchiveId(File file, String fileId) {
         if (fileId.indexOf('%') >= 0) {
-            String id = readDeclaredServiceId(file);
+            String id = ServiceFileUtil.readDeclaredServiceId(file);
             if (id != null && archiveNameForId(id).equals(fileId)) {
                 return id;
             }
         }
         return fileId;
-    }
-
-    private static String readDeclaredServiceId(File file) {
-        try {
-            var document = SERVICE_FILE_MAPPER.readTree(file);
-            String id = document == null ? null : document.path("id").textValue();
-            return StringUtils.isEmpty(id) ? null : id;
-        } catch (IOException e) {
-            return null;
-        }
     }
 
     private static void extractZip(String importFolderName, ZipInputStream inputStream) throws IOException {

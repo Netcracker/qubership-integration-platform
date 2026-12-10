@@ -1,5 +1,10 @@
 package org.qubership.integration.platform.io.readers.system;
 
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import org.apache.commons.io.FilenameUtils;
+
+import java.io.File;
+import java.io.IOException;
 import java.util.List;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.*;
@@ -22,7 +27,13 @@ public final class ServiceFileUtil {
             CHAIN_YAML_NAME_POSTFIX
     );
 
+    private static final YAMLMapper SERVICE_FILE_MAPPER = new YAMLMapper();
+
     private ServiceFileUtil() {}
+
+    public static boolean isIntegrationSystemFile(File file) {
+        return isIntegrationSystemFile(file.getName()) || isLegacyIntegrationSystemFile(file);
+    }
 
     public static boolean isIntegrationSystemFile(String fileName) {
         String normalized = fileName.replace('\\', '/');
@@ -51,6 +62,33 @@ public final class ServiceFileUtil {
             }
         }
         return normalized.startsWith(SERVICE_YAML_NAME_PREFIX);
+    }
+
+    public static boolean isLegacyIntegrationSystemFile(File file) {
+        String name = file.getName();
+        if (!(name.endsWith(".yaml") || name.endsWith(".yml")) || !name.startsWith(SERVICE_YAML_NAME_PREFIX)) {
+            return false;
+        }
+        String id = FilenameUtils.removeExtension(name).substring(SERVICE_YAML_NAME_PREFIX.length());
+        if (!hasDocumentKind(name, SERVICE_YAML_NAME_POSTFIX)
+                && NON_SERVICE_DOCUMENT_KINDS.stream().noneMatch(kind -> hasDocumentKind(name, kind))) {
+            return true;
+        }
+        String declaredId = readDeclaredServiceId(file);
+        if (declaredId != null) {
+            return id.equals(declaredId) || id.equals(archiveNameForId(declaredId));
+        }
+        return file.getParentFile() != null && id.equals(file.getParentFile().getName());
+    }
+
+    public static String readDeclaredServiceId(File file) {
+        try {
+            var document = SERVICE_FILE_MAPPER.readTree(file);
+            String id = document == null ? null : document.path("id").textValue();
+            return id == null || id.isEmpty() ? null : id;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private static boolean hasDocumentKind(String fileName, String kind) {

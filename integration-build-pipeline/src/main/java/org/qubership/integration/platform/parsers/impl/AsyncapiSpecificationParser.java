@@ -19,6 +19,7 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
 import org.qubership.integration.platform.parsers.Parser;
@@ -409,7 +410,12 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
         }
         String version = rootNode.path("asyncapi").asText();
         if (AsyncApiVersion.detect(version) == AsyncApiVersion.V3) {
-            AsyncapiV3Specification v3 = mapper.treeToValue(rootNode, AsyncapiV3Specification.class);
+            ObjectNode normalized = rootNode.deepCopy();
+            if (normalized.get("servers") instanceof ObjectNode servers) {
+                rootNode.path("servers").properties().forEach(entry ->
+                        servers.set(entry.getKey(), resolveLocalRef(rootNode, entry.getValue())));
+            }
+            AsyncapiV3Specification v3 = mapper.treeToValue(normalized, AsyncapiV3Specification.class);
             return v3Normalizer.normalize(v3);
         }
         return mapper.treeToValue(rootNode, AsyncapiSpecification.class);

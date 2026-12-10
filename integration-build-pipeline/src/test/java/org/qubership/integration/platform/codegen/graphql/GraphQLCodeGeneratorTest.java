@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GraphQLCodeGeneratorTest {
@@ -57,6 +58,24 @@ class GraphQLCodeGeneratorTest {
 
         assertTrue(generated.keySet().stream().anyMatch(name -> name.endsWith(".Payment")),
                 () -> "Expected Payment DTO in " + generated.keySet());
+    }
+
+    @Test
+    void compilesTheFirstSourceFromAReleasedArchiveWithTwoMainSources() throws Exception {
+        var payments = source("payments.graphql", """
+                type Query { payment: Payment }
+                type Payment { amount: Int }
+                """, true);
+        var refunds = source("refunds.graphql", """
+                schema { query: RefundQuery }
+                type RefundQuery { refund: Refund }
+                type Refund { amount: Int }
+                """, true);
+
+        assertEquals(generator.generateCode(model(List.of(payments))),
+                generator.generateCode(model(List.of(payments, refunds))));
+        assertEquals(generator.generateCode(model(List.of(refunds))),
+                generator.generateCode(model(List.of(refunds, payments))));
     }
 
     private static GraphQLCodeGenerator createGenerator() {

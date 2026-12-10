@@ -32,6 +32,7 @@ import org.qubership.integration.platform.runtime.catalog.service.parsers.Operat
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -100,15 +101,15 @@ class SpecificationImportServiceTest {
                 new MockMultipartFile("files", "api.json", "application/json", "{}".getBytes())};
     }
 
-    private void givenAnHttpGroup() {
+    private void givenGroup(OperationProtocol protocol) {
         IntegrationSystem system = new IntegrationSystem();
         system.setId("system-1");
-        system.setProtocol(OperationProtocol.HTTP);
+        system.setProtocol(protocol);
         SpecificationGroup group = new SpecificationGroup();
         group.setId(GROUP_ID);
         group.setSystem(system);
         when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(group);
-        when(protocolExtractionService.getOperationProtocol(any())).thenReturn(OperationProtocol.HTTP);
+        when(protocolExtractionService.getOperationProtocol(any())).thenReturn(protocol);
     }
 
     private void givenUploadFails(Throwable failure) {
@@ -129,6 +130,18 @@ class SpecificationImportServiceTest {
         when(configParameterService.findByName(
                 SpecificationImportService.SPECIFICATION_IMPORT_STATUS_CONFIG_NAMESPACE, IMPORT_ID))
                 .thenReturn(parameter);
+    }
+
+    @Test
+    void reportsTheByteOrderAndDeclarationWhenTheyDisagree() {
+        givenGroup(OperationProtocol.SOAP);
+        byte[] wsdl = "\uFEFF<?xml version='1.0' encoding='UTF-16BE'?><definitions/>"
+                .getBytes(StandardCharsets.UTF_16LE);
+        MultipartFile[] files = {new MockMultipartFile("files", "orders.wsdl", "text/xml", wsdl)};
+
+        assertThatThrownBy(() -> importService.importSpecification(GROUP_ID, files))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessageContainingAll("orders.wsdl", "UTF-16LE byte order mark", "UTF-16BE");
     }
 
     @Test
@@ -159,7 +172,7 @@ class SpecificationImportServiceTest {
     @Test
     @DisplayName("a failed import removes the specification group it created itself")
     void aFailedImportRemovesTheSpecificationGroupItCreatedItself() {
-        givenAnHttpGroup();
+        givenGroup(OperationProtocol.HTTP);
         givenUploadFails(new IllegalStateException("parser blew up"));
 
         importService.importSpecification(GROUP_ID, specificationFiles(), true);
@@ -171,7 +184,7 @@ class SpecificationImportServiceTest {
     @Test
     @DisplayName("an import into an existing group leaves that group alone")
     void anImportIntoAnExistingGroupLeavesThatGroupAlone() {
-        givenAnHttpGroup();
+        givenGroup(OperationProtocol.HTTP);
         givenUploadFails(new IllegalStateException("parser blew up"));
 
         importService.importSpecification(GROUP_ID, specificationFiles());
@@ -183,7 +196,7 @@ class SpecificationImportServiceTest {
     @Test
     @DisplayName("a group that cannot be removed does not replace the reported cause")
     void aGroupThatCannotBeRemovedDoesNotReplaceTheReportedCause() {
-        givenAnHttpGroup();
+        givenGroup(OperationProtocol.HTTP);
         givenUploadFails(new IllegalStateException("parser blew up"));
         doThrow(new IllegalStateException("group is still referenced"))
                 .when(specificationGroupService).deleteEmptyImportGroup(GROUP_ID);
@@ -198,7 +211,7 @@ class SpecificationImportServiceTest {
     @Test
     @DisplayName("a re-imported version is recorded as a rejection, not a failure")
     void aReImportedVersionIsRecordedAsARejection() {
-        givenAnHttpGroup();
+        givenGroup(OperationProtocol.HTTP);
         givenUploadFails(new SpecificationSimilarVersionException("1.0.0"));
 
         importService.importSpecification(GROUP_ID, specificationFiles(), true);
@@ -211,7 +224,7 @@ class SpecificationImportServiceTest {
 
     @Test
     void aNativeCompilationFailureReportsTheCompilerCause() {
-        givenAnHttpGroup();
+        givenGroup(OperationProtocol.HTTP);
         givenUploadFails(new SystemModelLibraryGenerationException(
                 "Failed to compile code.", new IllegalStateException("javac")));
 

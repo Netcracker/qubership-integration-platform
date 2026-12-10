@@ -57,6 +57,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -346,18 +347,32 @@ public class SpecificationImportService {
 
     private static String xmlEncodingErrorMessage(String fileName, byte[] bytes) {
         String name = fileName == null || fileName.isBlank() ? "XML source" : fileName;
-        String declared = extractDeclaredXmlEncoding(bytes);
-        String encoding = declared != null ? declared : StandardCharsets.UTF_8.name();
-        return "Cannot read '" + name + "' as " + encoding
-                + ". Save the file in its declared encoding and upload the archive again.";
+        Charset byteOrder = xmlByteOrderMark(bytes);
+        String declared = extractDeclaredXmlEncoding(bytes, byteOrder);
+        String recovery = " Save the file in its declared encoding and upload the file again.";
+        if (byteOrder != null && declared != null && !byteOrder.name().equalsIgnoreCase(declared)
+                && !"UTF-16".equalsIgnoreCase(declared)) {
+            return "Cannot read '" + name + "'. The file has a " + byteOrder.name()
+                    + " byte order mark, but its XML declaration specifies " + declared + "." + recovery;
+        }
+        String encoding = declared != null ? declared
+                : byteOrder != null ? byteOrder.name() : StandardCharsets.UTF_8.name();
+        return "Cannot read '" + name + "' as " + encoding + "." + recovery;
     }
 
-    private static String extractDeclaredXmlEncoding(byte[] bytes) {
-        if (bytes == null || bytes.length == 0) {
-            return null;
+    private static Charset xmlByteOrderMark(byte[] bytes) {
+        if (bytes.length >= 2 && bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xfe) {
+            return StandardCharsets.UTF_16LE;
         }
+        if (bytes.length >= 2 && bytes[0] == (byte) 0xfe && bytes[1] == (byte) 0xff) {
+            return StandardCharsets.UTF_16BE;
+        }
+        return null;
+    }
+
+    private static String extractDeclaredXmlEncoding(byte[] bytes, Charset byteOrder) {
         int prefixLength = Math.min(bytes.length, 256);
-        String prefix = new String(bytes, 0, prefixLength, StandardCharsets.ISO_8859_1);
+        String prefix = new String(bytes, 0, prefixLength, byteOrder == null ? StandardCharsets.ISO_8859_1 : byteOrder);
         var matcher = org.apache.commons.io.input.XmlStreamReader.ENCODING_PATTERN.matcher(prefix);
         if (matcher.find()) {
             String value = matcher.group(1);

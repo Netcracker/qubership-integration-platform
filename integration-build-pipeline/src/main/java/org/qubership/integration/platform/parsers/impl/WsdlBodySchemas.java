@@ -451,6 +451,7 @@ final class WsdlBodySchemas {
         if (restriction != null) {
             ObjectNode schema = restrictionBase(resolveName(restriction, "base", context.namespace()), context);
             String enumerationType = schema.path("type").asText();
+            List<String> patterns = new ArrayList<>();
             children(restriction).filter(facet -> facet.hasAttribute("value")).forEach(facet -> {
                 String value = facet.getAttribute("value");
                 switch (facet.getLocalName()) {
@@ -461,7 +462,7 @@ final class WsdlBodySchemas {
                             schema.remove("type");
                         }
                     }
-                    case "pattern" -> schema.put("pattern", value);
+                    case "pattern" -> patterns.add(value);
                     case "minLength", "maxLength" -> numericFacet(schema, facet.getLocalName(), value);
                     case "minInclusive" -> numericBoundFacet(schema, enumerationType, "minimum", value);
                     case "maxInclusive" -> numericBoundFacet(schema, enumerationType, "maximum", value);
@@ -470,6 +471,12 @@ final class WsdlBodySchemas {
                     default -> { }
                 }
             });
+            if (patterns.size() == 1) {
+                schema.put("pattern", patterns.getFirst());
+            } else if (!patterns.isEmpty()) {
+                var alternatives = schema.putArray("anyOf");
+                patterns.forEach(pattern -> alternatives.addObject().put("pattern", pattern));
+            }
             return schema;
         }
         Element list = child(type, "list");

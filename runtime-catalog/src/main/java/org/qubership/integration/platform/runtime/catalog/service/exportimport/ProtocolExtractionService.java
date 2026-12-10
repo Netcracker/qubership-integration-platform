@@ -54,7 +54,7 @@ public class ProtocolExtractionService {
     private static final String GRAPHQLS_EXTENSION = "graphqls";
     private static final String GQL_EXTENSION = "gql";
     private static final Set<String> SUPPORTED_API_EXTENSIONS = Set.of(
-            YAML_EXTENSION, YML_EXTENSION, JSON_EXTENSION, WSDL_EXTENSION, XSD_EXTENSION,
+            YAML_EXTENSION, YML_EXTENSION, JSON_EXTENSION, WSDL_EXTENSION,
             PROTOBUF_EXTENSION, GRAPHQL_EXTENSION, GRAPHQLS_EXTENSION, GQL_EXTENSION);
     private static final String SWAGGER = "swagger";
     private static final String OPENAPI = "openapi";
@@ -139,7 +139,8 @@ public class ProtocolExtractionService {
         return switch (protocol) {
             case HTTP -> "an OpenAPI";
             case SOAP -> "a WSDL";
-            case AMQP, KAFKA -> "an AsyncAPI";
+            case AMQP -> "an AMQP AsyncAPI";
+            case KAFKA -> "a Kafka AsyncAPI";
             case GRAPHQL -> "a GraphQL";
             case GRPC -> "a Protobuf";
             case METAMODEL -> "a Metamodel";
@@ -153,7 +154,10 @@ public class ProtocolExtractionService {
 
     OperationProtocol detectFileProtocol(MultipartFile file) throws IOException {
         String fileExtension = FilenameUtils.getExtension(file.getOriginalFilename());
-        if (WSDL_EXTENSION.equalsIgnoreCase(fileExtension) || XSD_EXTENSION.equalsIgnoreCase(fileExtension)) {
+        if (XSD_EXTENSION.equalsIgnoreCase(fileExtension)) {
+            return null;
+        }
+        if (WSDL_EXTENSION.equalsIgnoreCase(fileExtension)) {
             return OperationProtocol.SOAP;
         }
         if (GRAPHQL_EXTENSION.equalsIgnoreCase(fileExtension)

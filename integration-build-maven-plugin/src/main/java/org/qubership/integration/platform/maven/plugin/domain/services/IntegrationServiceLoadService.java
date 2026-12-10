@@ -69,7 +69,7 @@ public class IntegrationServiceLoadService {
             List<Path> candidates = paths
                 .filter(path -> !isInDirectory(path, outputDirectory))
                 .filter(Files::isRegularFile)
-                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(file.getFileName().toString()))
+                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(file.toFile()))
                 .sorted(Comparator.comparingInt(Path::getNameCount))
                 .toList();
             List<Path> resourceDirectories = new ArrayList<>();

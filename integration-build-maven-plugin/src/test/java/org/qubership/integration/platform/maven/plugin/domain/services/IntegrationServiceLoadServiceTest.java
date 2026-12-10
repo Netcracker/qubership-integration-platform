@@ -57,6 +57,16 @@ class IntegrationServiceLoadServiceTest {
         assertTrue(catalog.findById("system-1").isPresent());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"payments.api.cip", "payments.specification.qip"})
+    void loadsLegacyServiceWithAnApiDocumentSuffixInItsId(String id) throws IOException {
+        serviceFile(sourceRoot.resolve("services").resolve(id), "service-" + id + ".yaml", id);
+
+        loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
+
+        assertEquals(id, catalog.findById(id).orElseThrow().getId());
+    }
+
     @Test
     void loadsFromEverySourceRoot() throws IOException {
         serviceFile(sourceRoot, "service-payments.yaml", "system-1");

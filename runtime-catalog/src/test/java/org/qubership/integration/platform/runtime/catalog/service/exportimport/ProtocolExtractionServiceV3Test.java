@@ -216,6 +216,17 @@ class ProtocolExtractionServiceV3Test {
     }
 
     @Test
+    void acceptsAnXsdBesideAnOpenApiDefinition() {
+        MockMultipartFile openapi = new MockMultipartFile("spec", "orders.yaml", null,
+                "openapi: 3.1.0\ninfo: { title: Orders, version: '1' }\npaths: {}\n".getBytes(StandardCharsets.UTF_8));
+        MockMultipartFile xsd = new MockMultipartFile("spec", "order.xsd", null,
+                "<schema xmlns=\"http://www.w3.org/2001/XMLSchema\"/>".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(OperationProtocol.HTTP, service.getOperationProtocol(List.of(openapi, xsd)));
+        assertEquals(OperationProtocol.HTTP, service.getOperationProtocol(List.of(xsd, openapi)));
+    }
+
+    @Test
     void rejectsMixedOpenApiAndAsyncApiAndGraphqlAndProtobufWithProperArticles() throws IOException {
         MockMultipartFile openapi = new MockMultipartFile(
                 "spec", "orders.yaml", null,
@@ -226,7 +237,7 @@ class ProtocolExtractionServiceV3Test {
         SpecificationImportException openApiAndKafka = assertThrows(
                 SpecificationImportException.class,
                 () -> service.getOperationProtocol(List.of(openapi, kafka)));
-        assertEquals("The upload contains an OpenAPI definition in orders.yaml and an AsyncAPI definition in events.yaml. "
+        assertEquals("The upload contains an OpenAPI definition in orders.yaml and a Kafka AsyncAPI definition in events.yaml. "
                 + "Upload each definition and its dependencies separately.", openApiAndKafka.getMessage());
 
         MockMultipartFile graphql = new MockMultipartFile(

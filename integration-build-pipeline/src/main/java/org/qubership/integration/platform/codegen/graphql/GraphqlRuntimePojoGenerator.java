@@ -90,10 +90,12 @@ public class GraphqlRuntimePojoGenerator {
             throw new Exception(message);
         }
 
-        CodegenSpecificationSource root = sources.stream()
-                .filter(CodegenSpecificationSource::isMainSource)
-                .findFirst()
-                .orElse(sources.getFirst());
+        List<CodegenSpecificationSource> roots = sources.stream().filter(CodegenSpecificationSource::isMainSource).toList();
+        if (roots.size() > 1) {
+            String source = model.getSpecificationSources().getFirst().getSource();
+            return generateCode(List.of(source == null ? "" : source));
+        }
+        CodegenSpecificationSource root = roots.isEmpty() ? sources.getFirst() : roots.getFirst();
         List<String> orderedSources = new ArrayList<>(sources.size());
         orderedSources.add(root.getSource() == null ? "" : root.getSource());
         for (CodegenSpecificationSource source : sources) {

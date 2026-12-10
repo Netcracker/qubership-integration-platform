@@ -44,8 +44,6 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE;
-
 final class OpenApiSourceFiles {
 
     private static final URI VIRTUAL_ROOT_URI = URI.create("https://cip.local/");
@@ -94,7 +92,10 @@ final class OpenApiSourceFiles {
                     && other.getValue().contains(path) && !reachable.get(path).contains(other.getKey()));
         }).toList();
         if (roots.size() != 1) {
-            throw new SpecificationParserException(MULTIPLE_MAIN_SOURCES_ERROR_MESSAGE);
+            List<SpecificationSource> competing = roots.isEmpty() ? candidates : roots;
+            String names = competing.stream().map(SpecificationSource::getName).collect(Collectors.joining(", "));
+            throw new SpecificationParserException("The upload contains multiple OpenAPI definitions (" + names
+                    + "). Upload one definition and its dependencies at a time.");
         }
         return roots.getFirst();
     }
@@ -1259,29 +1260,35 @@ final class OpenApiSourceFiles {
             JsonNode description = source.get("description");
             JsonNode summary = source.get("summary");
             while (visited.add(target)) {
-                if (!target.has("$ref")) {
-                    source.removeAll().setAll(target);
-                    if (allowSiblings) {
-                        if (description != null) {
-                            source.set("description", description);
-                        }
-                        if (summary != null) {
-                            source.set("summary", summary);
-                        }
-                    }
-                    break;
-                }
-                ObjectNode next = references.get(target);
-                if (next == null) {
-                    break;
-                }
                 if (description == null) {
                     description = target.get("description");
                 }
                 if (summary == null) {
                     summary = target.get("summary");
                 }
-                target = next;
+                JsonNode reference = target.get("$ref");
+                ObjectNode next = references.get(target);
+                if (next != null) {
+                    target = next;
+                    continue;
+                }
+                if (reference != null && reference.asText().startsWith("#")) {
+                    break;
+                }
+                if (reference == null) {
+                    source.removeAll().setAll(target);
+                } else {
+                    source.removeAll().set("$ref", reference);
+                }
+                if (allowSiblings) {
+                    if (description != null) {
+                        source.set("description", description);
+                    }
+                    if (summary != null) {
+                        source.set("summary", summary);
+                    }
+                }
+                break;
             }
         });
     }
