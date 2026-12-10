@@ -393,6 +393,7 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 	if err != nil {
 		return report, err
 	}
+	var sha string
 	for _, issue := range issues {
 		var reason string
 		var related *ReviewHold
@@ -402,7 +403,13 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 		case active[issue]:
 			reason = "active-docs-run"
 		default:
-			prepared, err := prepareReview(ctx, c, issue, projectNumber, actions, publisherID)
+			if sha == "" {
+				sha, err = c.defaultBranchHead(ctx)
+				if err != nil {
+					return report, err
+				}
+			}
+			prepared, err := prepareReview(ctx, c, issue, projectNumber, actions, publisherID, sha)
 			hold := AsReviewHold(err)
 			switch {
 			case hold != nil:

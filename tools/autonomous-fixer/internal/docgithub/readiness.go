@@ -50,7 +50,7 @@ func AsReviewHold(err error) *ReviewHold {
 
 // PrepareReview applies the same eligibility checks to manual and queued documentation runs.
 func PrepareReview(ctx context.Context, c *Client, issue, project int) (Prepared, error) {
-	return prepareReview(ctx, c, issue, project, nil, 0)
+	return prepareReview(ctx, c, issue, project, nil, 0, "")
 }
 
 func (c *Client) documentationPublisherID(ctx context.Context) (int64, error) {
@@ -68,8 +68,8 @@ func (c *Client) documentationPublisherID(ctx context.Context) (int64, error) {
 	return user.ID, nil
 }
 
-func prepareReview(ctx context.Context, c *Client, issue, project int, actions *fixer.GitHubClient, publisherID int64) (Prepared, error) {
-	p, err := Prepare(ctx, c, issue, project)
+func prepareReview(ctx context.Context, c *Client, issue, project int, actions *fixer.GitHubClient, publisherID int64, sha string) (Prepared, error) {
+	p, err := prepare(ctx, c, issue, project, sha)
 	if errors.Is(err, errNoImplementation) {
 		numbers, lookupErr := linkedDocumentationPRs(ctx, c, issue)
 		if lookupErr != nil {

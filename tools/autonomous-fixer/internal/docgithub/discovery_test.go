@@ -30,6 +30,10 @@ type scheduleAPI struct {
 	enabled, apply     bool
 	reference          *referencedPR
 	implementationFile string
+	secondEligible     bool
+	nextHead           string
+	repoReads          int
+	headReads          int
 }
 
 func scheduleFixture(t *testing.T) (*Client, *scheduleAPI, Plan) {
@@ -77,6 +81,9 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			page := map[string]any{"hasNextPage": true, "endCursor": "NEXT"}
 			if query.Variables["cursor"] == "NEXT" {
 				items = []any{item(1, "org/repo", "REVIEW", false), item(3, "org/repo", "REVIEW", true)}
+				if a.secondEligible {
+					items = append(items, item(4, "org/repo", "REVIEW", false))
+				}
 				page = map[string]any{"hasNextPage": false}
 			}
 			project := map[string]any{
@@ -88,7 +95,11 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.Contains(query.Query, "subIssues(first:") {
-			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": "ISSUE", "number": query.Variables["number"], "state": strings.ToUpper(a.state), "subIssues": map[string]any{"totalCount": 0, "nodes": []any{}}}}})
+			id := "ISSUE"
+			if query.Variables["number"] == float64(4) {
+				id = "ISSUE-4"
+			}
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": id, "number": query.Variables["number"], "state": strings.ToUpper(a.state), "subIssues": map[string]any{"totalCount": 0, "nodes": []any{}}}}})
 			return
 		}
 		if strings.Contains(query.Query, "itemTypes:[REFERENCED_EVENT]") {
@@ -108,7 +119,18 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path := strings.TrimPrefix(r.URL.Path, "/repos/org/repo"); {
 	case path == "":
+		a.repoReads++
 		write(map[string]string{"default_branch": "main"})
+	case path == "/git/ref/heads/main":
+		a.headReads++
+		a.publicationAPI.serve(w, r)
+		if a.nextHead != "" {
+			a.head, a.nextHead = a.nextHead, ""
+		}
+	case path == "/issues/4" && a.secondEligible:
+		write(map[string]any{"number": 4, "node_id": "ISSUE-4", "title": "Another documentation review", "body": "Issue body", "state": a.state})
+	case path == "/issues/4/comments" && a.secondEligible:
+		write([]issueComment{})
 	case path == "/users/agent-bot":
 		write(fixer.GitHubUser{Login: "agent-bot", ID: 99})
 	case path == "/users/org-bot":
@@ -147,6 +169,29 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func TestScheduleDiscoverySharesOneBaseAcrossTheQueue(t *testing.T) {
+	c, a, _ := scheduleFixture(t)
+	a.secondEligible = true
+	a.repoReads, a.headReads = 0, 0
+	a.nextHead = strings.Repeat("c", 40)
+
+	report, err := Discover(t.Context(), c, c.API, 12, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Eligible) != 2 || report.Eligible[0].Issue != 1 || report.Eligible[1].Issue != 4 {
+		t.Errorf("Discover() eligible = %v, want issues #1 and #4", report.Eligible)
+	}
+	if a.repoReads != 1 || a.headReads != 1 {
+		t.Errorf("Discover() read the default branch %d times and its head %d times, want one read each", a.repoReads, a.headReads)
+	}
+	prepared, err := Prepare(t.Context(), c, 4, 12)
+	if err != nil || prepared.Plan.BaseSHA != strings.Repeat("c", 40) || a.repoReads != 2 || a.headReads != 2 {
+		t.Errorf("Prepare() base = %q, err = %v, branch reads = %d, head reads = %d, want the new branch head and one more read each",
+			prepared.Plan.BaseSHA, err, a.repoReads, a.headReads)
+	}
+}
+
 func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	for _, tc := range []struct {
@@ -164,6 +209,8 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 		{name: "open documentation PR closes a foreign issue with the same number", reference: &referencedPR{"OPEN", "OTHER_ISSUE", "help/docs/topic.md"}},
 		{name: "merged product PR closes a foreign issue with the same number", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, reason: "ambiguous-implementations"},
 		{name: "fixer evaluation mentions the issue", reference: &referencedPR{"MERGED", "OTHER_ISSUE", "tools/autonomous-fixer/internal/docpacket/build.go"}},
+		{name: "documentation workflow cites a validation issue", reference: &referencedPR{"MERGED", "OTHER_ISSUE", ".github/workflows/agent-docs.yaml"}},
+		{name: "implementing PR changes the documentation workflow", implementationFile: ".github/workflows/agent-docs.yaml"},
 		{name: "implementing PR changes the fixer", implementationFile: "tools/autonomous-fixer/internal/docpacket/build.go"},
 		{name: "implementing PR changes only e2e tests", implementationFile: "e2e/specs/ui/navigation.spec.ts"},
 		{name: "implementing PR changes only module tests", implementationFile: "engine/src/test/java/EngineTest.java"},

@@ -49,6 +49,20 @@ func (c *Client) head(ctx context.Context, branch string) (string, error) {
 	}
 	return data.Object.SHA, err
 }
+
+func (c *Client) defaultBranchHead(ctx context.Context) (string, error) {
+	var repo struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := c.Request(ctx, "GET", "", nil, &repo); err != nil {
+		return "", err
+	}
+	if repo.DefaultBranch != "main" {
+		return "", fmt.Errorf("documentation packet builder currently supports main only")
+	}
+	return c.head(ctx, repo.DefaultBranch)
+}
+
 func (c *Client) project(ctx context.Context, node, projectID string, number int) (Project, string, error) {
 	membership, err := c.projectMembership(ctx, node, projectID, number)
 	p := Project{ID: membership.id, ItemID: membership.item, StatusFieldID: membership.field, ReviewStatus: "In doc review", DoneStatus: "Done"}
@@ -283,7 +297,8 @@ func (c *Client) linked(ctx context.Context, number int, related []docpacket.Rel
 				isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
 				includesTests = includesTests || isTest
 				nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
-				fixerMention := !implementation && strings.HasPrefix(name, "tools/autonomous-fixer/")
+				fixerMention := !implementation && (strings.HasPrefix(name, "tools/autonomous-fixer/") ||
+					strings.HasPrefix(name, ".github/workflows/agent-"))
 				if !nonProduct && !fixerMention {
 					production = true
 				}
@@ -354,6 +369,10 @@ func residualImplementation(prs []docpacket.PR, ambiguous []int, related []docpa
 }
 
 func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepared, error) {
+	return prepare(ctx, c, number, projectNumber, "")
+}
+
+func prepare(ctx context.Context, c *Client, number, projectNumber int, sha string) (Prepared, error) {
 	out := Prepared{Complete: true, Limitations: []string{}}
 	var issue issueInfo
 	if err := c.Request(ctx, "GET", fmt.Sprintf("/issues/%d", number), nil, &issue); err != nil {
@@ -362,18 +381,12 @@ func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepare
 	if issue.Number != number || issue.NodeID == "" || issue.PullRequest != nil {
 		return out, fmt.Errorf("documentation intake requires an issue")
 	}
-	var repo struct {
-		DefaultBranch string `json:"default_branch"`
-	}
-	if err := c.Request(ctx, "GET", "", nil, &repo); err != nil {
-		return out, err
-	}
-	if repo.DefaultBranch != "main" {
-		return out, fmt.Errorf("documentation packet builder currently supports main only")
-	}
-	sha, err := c.head(ctx, repo.DefaultBranch)
-	if err != nil {
-		return out, err
+	if sha == "" {
+		head, err := c.defaultBranchHead(ctx)
+		if err != nil {
+			return out, err
+		}
+		sha = head
 	}
 	project, status, err := c.project(ctx, issue.NodeID, "", projectNumber)
 	if err != nil {
@@ -401,7 +414,7 @@ func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepare
 		out.Limitations = append(out.Limitations, fmt.Sprintf("Referenced production PRs require relationship review: %v.", ambiguous))
 	}
 	out.Issue = docpacket.Issue{Number: number, Title: issue.Title, Body: issue.Body, URL: issue.HTMLURL, PRs: prs, RelatedDocumentation: relationships.Children}
-	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: repo.DefaultBranch, BaseSHA: sha, Project: project, ImplementingPRs: prs, Resolution: relationships.Resolution, RelatedDocumentation: relationships.Children}
+	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: "main", BaseSHA: sha, Project: project, ImplementingPRs: prs, Resolution: relationships.Resolution, RelatedDocumentation: relationships.Children}
 	out.Plan.ID = Digest(out.Plan)
 	return out, out.Plan.Validate()
 }

@@ -92,7 +92,7 @@ jobs:
              (github.event_name == 'schedule' && vars.AGENT_DOCS_SCHEDULE_ENABLED == 'true'))) ||
            (github.event_name == 'issue_comment' && needs.authorize_command.outputs.authorized == 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: read
