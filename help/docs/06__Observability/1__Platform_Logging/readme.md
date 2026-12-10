@@ -38,6 +38,7 @@ Following table contains list of CIP-specific parameters, that will be added **o
 | session\_id           | All types of calls          | Session id.                                                                                                     |
 | chain\_id             | All types of calls          | Chain id, object id of the chain, available in chain list.                                                      |
 | correlation\_id       | All types of calls          | When correlation id is available it will be logged. Its purpose is to logically connect multiple session on UI. |
+| `x_channel_request_id` | When available              | Cross-channel request ID from the request context.                                                            |
 | chain                 | All types of calls          | Chain name.                                                                                                     |
 | chain\_element\_id    | All types of calls          | Object id of the element within the chain, that produced the message.                                           |
 | chain\_element        | All types of calls          | Chain element name.                                                                                             |
@@ -77,6 +78,7 @@ The following example contains every field emitted by the JSON session-step logg
   "level": "INFO",
   "message": "Session step finished with status COMPLETED_NORMALLY",
   "request_id": "f78bcac12c746f329dd2ed69f21795ed",
+  "x_channel_request_id": "channel-123",
   "tenant_id": "e393a7a6-1920-4082-87d2-69179fd8e6f0",
   "thread": "0.0-8080-exec-9",
   "class": "org.qubership.integration.platform.engine.service.debugger.sessions.JsonSessionStepLogger",
