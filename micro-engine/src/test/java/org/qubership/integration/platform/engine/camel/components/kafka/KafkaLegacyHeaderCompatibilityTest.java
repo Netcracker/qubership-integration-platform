@@ -23,10 +23,12 @@ class KafkaLegacyHeaderCompatibilityTest {
         exchange.getMessage().setHeader(KafkaConstants.OVERRIDE_TOPIC, "override-topic");
         exchange.getMessage().setHeader(KafkaConstants.OFFSET, 5L);
         exchange.getMessage().setHeader(KafkaConstants.TIMESTAMP, 6L);
+        exchange.getMessage().setHeader(KafkaConstants.KAFKA_RECORD_META, List.of("record-metadata"));
 
         compatibility(
                 "kafka.KEY", "kafka.TOPIC", "kafka.HEADERS", "kafka.PARTITION_KEY", "kafka.PARTITION",
-                "kafka.OVERRIDE_TOPIC", "kafka.OFFSET", "kafka.TIMESTAMP").apply(exchange.getMessage());
+                "kafka.OVERRIDE_TOPIC", "kafka.OFFSET", "kafka.TIMESTAMP", "kafka.RECORD_META")
+                .apply(exchange.getMessage());
 
         assertEquals("key", exchange.getMessage().getHeader("kafka.KEY"));
         assertEquals("topic", exchange.getMessage().getHeader("kafka.TOPIC"));
@@ -36,6 +38,7 @@ class KafkaLegacyHeaderCompatibilityTest {
         assertEquals("override-topic", exchange.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
         assertEquals(5L, exchange.getMessage().getHeader("kafka.OFFSET"));
         assertEquals(6L, exchange.getMessage().getHeader("kafka.TIMESTAMP"));
+        assertEquals(List.of("record-metadata"), exchange.getMessage().getHeader("kafka.RECORD_META"));
     }
 
     @Test
