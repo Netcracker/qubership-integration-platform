@@ -910,12 +910,12 @@ content: *defaults
 
   test("removes new API files when saving the group fails", async () => {
     const before = workspaceTree();
-    const write = fileApi.writeFile.bind(fileApi);
-    const fail = jest.spyOn(fileApi, "writeFile").mockImplementation(async (uri, data) => {
-      if (uri.path.endsWith(GROUP_FILE)) {
+    const rename = workspace.fs.rename.bind(workspace.fs);
+    const fail = jest.spyOn(workspace.fs, "rename").mockImplementation(async (from, to, options) => {
+      if (to.path.endsWith(GROUP_FILE)) {
         throw new Error("Group file is read-only");
       }
-      return write(uri, data);
+      return rename(from, to, options);
     });
     try {
       const result = await importVersion("1.1");

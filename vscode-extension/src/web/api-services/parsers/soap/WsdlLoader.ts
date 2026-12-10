@@ -41,7 +41,12 @@ export class WsdlLoader {
         : null;
       if (!resolved) {
         if (this.requireImports) {
-          const missing = baseUri === null ? importUri : resolveWorkspaceRelativePath(baseUri, importUri) ?? importUri;
+          const missing = baseUri === null ? null : resolveWorkspaceRelativePath(baseUri, importUri);
+          if (missing === null) {
+            throw new Error(
+              `"${uri}" refers to WSDL source "${importUri}" outside the source set. Include the file and use a relative reference and XML base within the source set.`,
+            );
+          }
           throw new Error(`Missing WSDL source "${missing}" referenced by "${uri}". Add the file at that path or correct the reference.`);
         }
         console.warn(

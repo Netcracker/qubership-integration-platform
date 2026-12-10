@@ -49,7 +49,7 @@ export class SpecificationProcessorService {
     systemId?: string,
     contentCache?: Map<string, Promise<string>>,
     resolveApiId = (_version: string, candidate: string) => candidate,
-    options?: { archiveUpload?: boolean; nextAutomaticVersion?: () => string },
+    options?: { archiveUpload?: boolean; nextAutomaticVersion?: () => string; asyncProtocol?: string },
   ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]> }> {
     const cache = contentCache ?? new Map<string, Promise<string>>();
     const warnings: string[] = [];
@@ -193,6 +193,7 @@ export class SpecificationProcessorService {
         allocateAutomaticVersion,
         openApiCache,
         archiveUpload,
+        options?.asyncProtocol,
       );
       if (specification) {
         sourcesByApi.set(specification.id, sources);
@@ -219,6 +220,7 @@ export class SpecificationProcessorService {
     versionFallback?: () => string,
     openApiCache?: OpenApiSourceCache,
     strictWsdlPaths = false,
+    asyncProtocol?: string,
   ): Promise<Specification | undefined> {
     const version = await this.extractVersionFromFile(file, contentCache, versionFallback);
     const candidateId = this.buildSpecificationId(systemId, specificationGroup.name, version);
@@ -234,6 +236,7 @@ export class SpecificationProcessorService {
       true,
       openApiCache,
       strictWsdlPaths,
+      { asyncProtocol },
     );
     if (
       specificationType === ApiSpecificationType.GRPC &&
@@ -323,7 +326,7 @@ export class SpecificationProcessorService {
   /**
    * Extract address from specification data
    */
-  extractEnvironmentCandidates(specData: any): EnvironmentCandidate[] {
+  extractEnvironmentCandidates(specData: any, serviceProtocol?: string, sourceName?: string): EnvironmentCandidate[] {
     if (!specData) {
       return [];
     }
@@ -351,7 +354,7 @@ export class SpecificationProcessorService {
     }
 
     if (specData.asyncapi) {
-      const selection = SpecificationTypeDetector.extractAsyncEnvironmentServers(specData);
+      const selection = SpecificationTypeDetector.extractAsyncEnvironmentServers(specData, serviceProtocol, sourceName);
       const protocol = this.resolveProtocolName(selection.protocol);
       const initialCandidateCount = candidates.length;
       for (const { name, url } of selection.servers) {

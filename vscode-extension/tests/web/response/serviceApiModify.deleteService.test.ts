@@ -129,12 +129,12 @@ describe("deleteService", () => {
       expect(mockGetSpecGroupFiles).not.toHaveBeenCalled();
     });
 
-    it("should not call getSpecificationGroupFiles when fileType is UNKNOWN", async () => {
+    it("checks a regular service before deletion when the file type lookup fails", async () => {
       mockGetFileType.mockResolvedValue(CipFileType.UNKNOWN);
+      mockGetSpecGroupFiles.mockRejectedValue(new Error("Cannot read the API groups"));
 
-      await deleteService(serviceFileUri);
-
-      expect(mockGetSpecGroupFiles).not.toHaveBeenCalled();
+      await expect(deleteService(serviceFileUri)).rejects.toThrow("Cannot read the API groups");
+      expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
     it("preserves the service when its file type cannot be read", async () => {

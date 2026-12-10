@@ -8,7 +8,7 @@ import {
   AsyncApiV3Operation,
   AsyncApiV3Server,
 } from "../parserTypes";
-import { isObject } from "./asyncJsonUtils";
+import { isObject, resolveAsyncReference, resolveAsyncV3Operations } from "./asyncJsonUtils";
 
 const CHANNELS_REF_PREFIX = "#/channels/";
 const COMPONENTS_MESSAGES_PREFIX = "#/components/messages/";
@@ -54,11 +54,14 @@ export class AsyncApiV3Normalizer {
     this.unwrapMultiFormatSchemas(v3);
 
     const channels: Record<string, AsyncApiChannel> = {};
-    const v3Channels = v3.channels ?? {};
+    const v3Channels = Object.fromEntries(Object.entries(v3.channels ?? {}).flatMap(([key, value]) => {
+      const channel = resolveAsyncReference(v3, value);
+      return channel ? [[key, channel]] : [];
+    }));
     const declaredOperations = new Set<AsyncApiOperationObject>();
 
     if (v3.operations) {
-      for (const [operationKey, v3Op] of Object.entries(v3.operations)) {
+      for (const [operationKey, v3Op] of resolveAsyncV3Operations(v3)) {
         const channelKey = this.resolveChannelKey(v3Op);
         if (channelKey === null) {
           continue;
@@ -298,7 +301,7 @@ export class AsyncApiV3Normalizer {
     }
     const servers: AsyncApiData["servers"] = {};
     for (const [key, rawServer] of Object.entries(v3Servers)) {
-      const v3Server = this.resolveServer(rawServer, root);
+      const v3Server = resolveAsyncReference(root, rawServer);
       if (!v3Server) {
         continue;
       }
@@ -311,41 +314,6 @@ export class AsyncApiV3Normalizer {
       };
     }
     return servers;
-  }
-
-  private static resolveServer(
-    server: AsyncApiV3Server | undefined,
-    root: AsyncApiV3Data,
-  ): AsyncApiV3Server | undefined {
-    const visited = new Set<string>();
-    let current: any = server;
-    while (isObject(current) && typeof current.$ref === "string") {
-      const ref: string = current.$ref;
-      if (!ref.startsWith("#/") || visited.has(ref)) {
-        return undefined;
-      }
-      visited.add(ref);
-      const segments = ref
-        .slice(2)
-        .split("/")
-        .map((segment) => {
-          try {
-            return decodeURIComponent(segment).replace(/~1/g, "/").replace(/~0/g, "~");
-          } catch {
-            return segment.replace(/~1/g, "/").replace(/~0/g, "~");
-          }
-        });
-      let node: any = root;
-      for (const segment of segments) {
-        if (isObject(node) && Object.prototype.hasOwnProperty.call(node, segment)) {
-          node = node[segment];
-        } else {
-          return undefined;
-        }
-      }
-      current = node;
-    }
-    return isObject(current) ? (current as AsyncApiV3Server) : undefined;
   }
 
   private static validateAction(operationKey: string, action?: string): void {
@@ -368,9 +336,7 @@ export class AsyncApiV3Normalizer {
     if (!ref) {
       return null;
     }
-    return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? ref.substring(CHANNELS_REF_PREFIX.length)
-      : ref;
+    return this.resolveRefToKey(ref);
   }
 
   private static convertOperation(
@@ -611,7 +577,7 @@ export class AsyncApiV3Normalizer {
 
   private static resolveRefToKey(ref: string): string {
     return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? ref.substring(CHANNELS_REF_PREFIX.length)
+      ? decodeURIComponent(ref.substring(CHANNELS_REF_PREFIX.length)).replace(/~1/g, "/").replace(/~0/g, "~")
       : ref;
   }
 }

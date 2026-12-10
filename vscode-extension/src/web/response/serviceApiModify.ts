@@ -653,6 +653,9 @@ async function deleteSpecificationGroupInService(
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
     await requireUnusedApi(groupInfo.content?.parentId ?? groupInfo.parentId, groupId, members.map(({ document }) => document));
     const sources = unusedSourceUris(members, retainedSourcePaths(files, specificationFiles));
+    const typed = hasFileExtension(groupFile, FILE_EXTENSIONS.apiGroup) ||
+      getCipDocumentSchemaType(groupInfo.$schema ?? "") === "API_GROUP" ||
+      members.some(isApiFile);
     await deleteWithRollback(`delete API group "${groupInfo.name}"`, sources, async (remove) => {
       for (const { uri } of members) {
         await remove(uri);
@@ -661,7 +664,7 @@ async function deleteSpecificationGroupInService(
       for (const uri of sources) {
         await removeSource(serviceFileUri, uri, remove);
       }
-    });
+    }, !typed);
     await pruneSourceDirectories(serviceFileUri, sources);
 
     if (!silent) {
@@ -839,9 +842,14 @@ async function deleteWithRollback(
   action: string,
   sources: Uri[],
   apply: (remove: (uri: Uri) => Promise<void>, undo: DeletedFile[]) => Promise<void>,
+  historical = false,
 ): Promise<void> {
   const readBytes = getFileByteReader();
   if (sources.length > 0 && !readBytes) {
+    if (historical) {
+      await apply(fileApi.deleteFile, []);
+      return;
+    }
     throw new Error(
       `Cannot ${action} because this file provider cannot back up "${extractFilename(sources[0])}". Use a provider that supports reading the original file bytes.`,
     );
@@ -878,8 +886,13 @@ export async function deleteService(serviceFileUri: Uri): Promise<void> {
 
 async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
   const fileType = await fileApi.getFileType(serviceFileUri);
+  const regularService = fileType === CipFileType.SERVICE ||
+    (fileType === CipFileType.UNKNOWN && hasFileExtension(serviceFileUri, FILE_EXTENSIONS.service));
+  if (!regularService && fileType !== CipFileType.CONTEXT_SERVICE && fileType !== CipFileType.MCP_SERVICE) {
+    throw new Error(`Cannot identify the service file "${serviceFileUri.path}". Check that the file is available and retry.`);
+  }
   const directoriesToRemove = await fileApi.getDirectoriesToRemove(serviceFileUri);
-  if (fileType === CipFileType.SERVICE) {
+  if (regularService) {
     const service = await getMainService(serviceFileUri);
     const files = await readServiceFiles(serviceFileUri);
     requireReadableOwnership(files, `delete service "${service.name}"`);
@@ -906,7 +919,8 @@ async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
         await removeSource(serviceFileUri, uri, remove);
       }
       await remove(serviceFileUri);
-    });
+    }, !versions.some(isApiFile) && groups.every(({ uri, document }) =>
+      !hasFileExtension(uri, FILE_EXTENSIONS.apiGroup) && getCipDocumentSchemaType(document.$schema ?? "") !== "API_GROUP"));
     await pruneSourceDirectories(serviceFileUri, sources);
   } else {
     await fileApi.deleteFile(serviceFileUri);

@@ -21,8 +21,7 @@ import {
 } from "./SpecificationProcessorService";
 import { EnvironmentService } from "./EnvironmentService";
 import { SystemService } from "./SystemService";
-import { fileApi } from "../response/file/fileApiProvider";
-import { AsyncApiSpecificationParser } from "./parsers/AsyncApiSpecificationParser";
+import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
 import { SoapSpecificationParser } from "./parsers/SoapSpecificationParser";
 import { LabelUtils } from "./LabelUtils";
 import type { API, SpecificationResource } from "@netcracker/qip-schemas";
@@ -81,21 +80,9 @@ export class SpecificationImportService {
             request.systemId,
             request.name,
           ),
-        afterImport: async (specificationGroup, sources) => {
-          try {
-            await this.createEnvironmentForSpecificationGroup(
-              system,
-              specificationGroup,
-              request.systemId,
-              sources,
-            );
-          } catch (error) {
-            console.error(
-              `[SpecificationImportService] Error creating environment:`,
-              error,
-            );
-          }
-        },
+        afterImport: (specificationGroup, sources) => this.createEnvironmentForSpecificationGroup(
+          system, specificationGroup, request.systemId, sources,
+        ),
       }),
     );
   }
@@ -183,15 +170,13 @@ export class SpecificationImportService {
         inputGroups.flatMap((group) => group.files),
       );
       const contentCache = new Map<string, Promise<string>>();
+      const systemProtocol = this.convertToApiSpecificationType(params.system.protocol);
       let importingProtocol =
-        await this.detectImportingProtocol(extractedFiles, contentCache);
+        await this.detectImportingProtocol(extractedFiles, contentCache, systemProtocol ?? undefined);
       if (!importingProtocol) {
         throw new Error("Unsupported specification format: unable to detect protocol");
       }
       validateAllowedSystemProtocol(params.system.type, importingProtocol);
-      const systemProtocol = this.convertToApiSpecificationType(
-        params.system.protocol,
-      );
       SpecificationValidator.validateSpecificationProtocol(
         systemProtocol,
         importingProtocol,
@@ -221,6 +206,7 @@ export class SpecificationImportService {
           {
             archiveUpload,
             nextAutomaticVersion,
+            asyncProtocol: protocol === ApiSpecificationType.AMQP || protocol === ApiSpecificationType.KAFKA ? protocol : undefined,
           },
         );
 
@@ -254,8 +240,10 @@ export class SpecificationImportService {
           try {
             await fileApi.deleteFile(uri);
           } catch (cleanupError) {
-            remaining.push(uri.path);
-            console.error(`Cannot remove incomplete import file "${uri.path}"`, cleanupError);
+            if (!isFileNotFound(cleanupError)) {
+              remaining.push(uri.path);
+              console.error(`Cannot remove incomplete import file "${uri.path}"`, cleanupError);
+            }
           }
         }
         for (const directory of [...createdDirectories.values()].reverse()) {
@@ -277,7 +265,12 @@ export class SpecificationImportService {
 
       if (params.afterImport) {
         const firstApi = specificationGroup.specifications[0];
-        await params.afterImport(specificationGroup, sourcesByApi.get(firstApi.id) ?? []);
+        try {
+          await params.afterImport(specificationGroup, sourcesByApi.get(firstApi.id) ?? []);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          importWarnings.push(`API version "${firstApi.version}" was imported. ${reason}`);
+        }
       }
 
       // A successful import may still carry warnings (e.g. the OpenAPI 3.2 -> 3.1
@@ -399,10 +392,11 @@ export class SpecificationImportService {
   private async detectImportingProtocol(
     files: File[],
     contentCache: Map<string, Promise<string>>,
+    systemProtocol?: string,
   ): Promise<ApiSpecificationType | null> {
     let selected: (SourceProtocol & { filename: string }) | undefined;
     for (const file of files) {
-      const detected = await SpecificationTypeDetector.detectSource(file, contentCache);
+      const detected = await SpecificationTypeDetector.detectSource(file, contentCache, systemProtocol);
       if (!detected) {
         continue;
       }
@@ -470,6 +464,7 @@ export class SpecificationImportService {
       };
     });
     const reservedSourceDirs = new Set<string>();
+    const writer = getAtomicFileWriter();
     for (const { api, files, sourceFile, specificationType, specificationVersion, operations } of versions) {
       const fileUri = Uri.joinPath(baseFolder, `${api.id}${FILE_EXTENSIONS.api}`);
       const sourceDir = await this.allocateSourceDirectory(
@@ -499,8 +494,8 @@ export class SpecificationImportService {
           createdDirectories.set(directory.toString(), directory);
         }
         const uri = resourceUri(fileUri, entry.filePath);
-        await fileApi.writeFile(uri, bytes);
         created.push(uri);
+        await fileApi.writeFile(uri, bytes);
       }
       const document: API = {
         id: api.id,
@@ -517,10 +512,14 @@ export class SpecificationImportService {
           labels: LabelUtils.fromEntityLabels(api.labels ?? []),
         },
       };
-      await fileApi.writeFile(fileUri, new TextEncoder().encode(yaml.stringify(document, {
-        aliasDuplicateObjects: false,
-      })));
-      created.push(fileUri);
+      const bytes = new TextEncoder().encode(yaml.stringify(document, { aliasDuplicateObjects: false }));
+      if (writer) {
+        await writer(fileUri, bytes, false);
+        created.push(fileUri);
+      } else {
+        created.push(fileUri);
+        await fileApi.writeFile(fileUri, bytes);
+      }
     }
   }
 
@@ -622,58 +621,47 @@ export class SpecificationImportService {
     return files[0];
   }
 
-  /**
-   * Create environment for specification group
-   * Based on the old implementation but without protocol filtering
-   */
   private async createEnvironmentForSpecificationGroup(
     system: IntegrationSystem,
     specificationGroup: SpecificationGroup,
     systemId: string,
     files: File[],
   ): Promise<void> {
-    try {
-      const main = this.resolveSpecificationSourceFile(specificationGroup.specifications[0], files);
-      const specData = main ? await this.extractSpecificationData(main, files) : null;
-      const rawCandidates = specData
-        ? this.specificationProcessorService.extractEnvironmentCandidates(
-            specData,
-          )
-        : [];
-      const candidates =
-        rawCandidates.length > 0
-          ? rawCandidates
-          : this.buildGrpcFallbackCandidates(system, specificationGroup);
-      if (candidates.length === 0) {
-        return;
-      }
+    const main = this.resolveSpecificationSourceFile(specificationGroup.specifications[0], files);
+    const specData = main ? await this.extractSpecificationData(main, files) : null;
+    const rawCandidates = specData
+      ? this.specificationProcessorService.extractEnvironmentCandidates(
+          specData, system.protocol, main?.name,
+        )
+      : [];
+    const candidates =
+      rawCandidates.length > 0
+        ? rawCandidates
+        : this.buildGrpcFallbackCandidates(system, specificationGroup);
+    if (candidates.length === 0) {
+      return;
+    }
 
-      const systemType = system.type;
-      const existingEnvironments =
-        await this.environmentService.getEnvironmentsForSystem(systemId);
-      const existingAddresses =
-        this.buildExistingAddressSet(existingEnvironments);
+    const systemType = system.type;
+    const existingEnvironments =
+      await this.environmentService.getEnvironmentsForSystem(systemId);
+    const existingAddresses =
+      this.buildExistingAddressSet(existingEnvironments);
 
-      if (systemType === IntegrationSystemType.EXTERNAL) {
-        await this.createEnvironmentsForExternalSystem(
-          candidates,
-          specificationGroup,
-          systemId,
-          existingAddresses,
-        );
-      } else {
-        await this.ensureInternalEnvironment(
-          candidates,
-          specificationGroup,
-          systemId,
-          existingEnvironments,
-          existingAddresses,
-        );
-      }
-    } catch (error) {
-      console.error(
-        `[SpecificationImportService] Error creating environment:`,
-        error,
+    if (systemType === IntegrationSystemType.EXTERNAL) {
+      await this.createEnvironmentsForExternalSystem(
+        candidates,
+        specificationGroup,
+        systemId,
+        existingAddresses,
+      );
+    } else {
+      await this.ensureInternalEnvironment(
+        candidates,
+        specificationGroup,
+        systemId,
+        existingEnvironments,
+        existingAddresses,
       );
     }
   }
@@ -689,12 +677,7 @@ export class SpecificationImportService {
       });
     }
 
-    const parsed = SpecificationTypeDetector.parse(content);
-    if (parsed?.asyncapi) {
-      // Normalize AsyncAPI 3 servers so environment extraction can read their URLs.
-      return await AsyncApiSpecificationParser.parseAsyncApiContent(content);
-    }
-    return parsed;
+    return SpecificationTypeDetector.parse(content);
   }
 
   /**
@@ -724,11 +707,11 @@ export class SpecificationImportService {
         normalizedAddress,
         index,
       );
-      await this.environmentService.createEnvironment({
+      await saveImportedEnvironment(normalizedAddress, () => this.environmentService.createEnvironment({
         ...environmentRequest,
         systemId,
         isActive: existingAddresses.size === 0 && index === 0,
-      });
+      }));
       existingAddresses.add(normalizedAddress.toLowerCase());
     }
   }
@@ -760,11 +743,11 @@ export class SpecificationImportService {
     );
 
     if (existingEnvironments.length === 0) {
-      await this.environmentService.createEnvironment({
+      await saveImportedEnvironment(normalizedAddress, () => this.environmentService.createEnvironment({
         ...environmentRequest,
         systemId,
         isActive: true,
-      });
+      }));
       return;
     }
 
@@ -773,7 +756,7 @@ export class SpecificationImportService {
       targetEnvironment.address,
     );
     if (!currentAddress) {
-      await this.environmentService.updateEnvironment(
+      await saveImportedEnvironment(normalizedAddress, () => this.environmentService.updateEnvironment(
         systemId,
         targetEnvironment.id,
         {
@@ -782,7 +765,7 @@ export class SpecificationImportService {
           sourceType: environmentRequest.sourceType,
           properties: environmentRequest.properties,
         },
-      );
+      ));
     }
   }
 
@@ -1019,4 +1002,12 @@ async function uniqueSources(files: File[]): Promise<File[]> {
     }
   }
   return [...sources.values()];
+}
+
+async function saveImportedEnvironment(address: string, save: () => Promise<unknown>): Promise<void> {
+  try {
+    await save();
+  } catch {
+    throw new Error(`Could not save an environment for "${address}". Add or update the environment in the service.`);
+  }
 }

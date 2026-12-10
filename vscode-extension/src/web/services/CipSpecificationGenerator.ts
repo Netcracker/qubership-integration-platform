@@ -1,6 +1,6 @@
 import { CIP_SCHEMA_URLS } from "./cipSchemas";
 import { OPENAPI_HTTP_METHODS, type OpenApiOperationLocation } from "../api-services/parsers/parserTypes";
-import { SUBSCHEMA_KEYWORDS } from "../api-services/parsers/openApiSubschemaKeywords";
+import { SUBSCHEMA_KEYWORDS, SUBSCHEMA_MAP_KEYWORDS } from "../api-services/parsers/openApiSubschemaKeywords";
 
 function compareMediaTypes(left: string, right: string): number {
   if (left === right) {
@@ -95,7 +95,7 @@ export class CipSpecificationGenerator {
     // Convert Swagger 2.0 to OpenAPI 3.0 for unified processing
     let processedSpec = openApiSpec;
     if (isSwagger2) {
-      processedSpec = this.convertSwagger2ToOpenApi3(openApiSpec);
+      processedSpec = this.convertSwagger2ToOpenApi3(openApiSpec, selected);
     }
 
     const operations: any[] = [];
@@ -470,7 +470,7 @@ export class CipSpecificationGenerator {
       );
     }
 
-    for (const key of ["properties", "patternProperties"] as const) {
+    for (const key of SUBSCHEMA_MAP_KEYWORDS) {
       if (schema[key]) {
         expanded[key] = Object.fromEntries(Object.entries(schema[key]).map(([name, property]) => [
           name,
@@ -488,6 +488,15 @@ export class CipSpecificationGenerator {
           definitions,
         );
       }
+    }
+
+    if (expanded.dependentSchemas) {
+      const dependencies = Object.entries(expanded.dependentSchemas).map(([name, dependency]) => ({
+        if: { type: "object", required: [name] },
+        then: dependency,
+      }));
+      expanded.allOf = [...(expanded.allOf ?? []), ...dependencies];
+      delete expanded.dependentSchemas;
     }
 
     return expanded;
@@ -646,7 +655,7 @@ export class CipSpecificationGenerator {
   /**
    * Converts Swagger 2.0 to OpenAPI 3.0
    */
-  private static convertSwagger2ToOpenApi3(swagger2Spec: any): any {
+  private static convertSwagger2ToOpenApi3(swagger2Spec: any, selected?: OpenApiOperationLocation): any {
     const openApi3Spec: any = {
       openapi: "3.0.0",
       info: swagger2Spec.info || {},
@@ -672,6 +681,9 @@ export class CipSpecificationGenerator {
     // Convert paths and operations
     if (swagger2Spec.paths) {
       for (const [path, pathItem] of Object.entries(swagger2Spec.paths)) {
+        if (selected && selected.path !== path) {
+          continue;
+        }
         const pathItemObj = pathItem as any;
         const openApiPathItem: any = {};
 
@@ -692,7 +704,8 @@ export class CipSpecificationGenerator {
         }
 
         for (const [method, operation] of Object.entries(pathItemObj)) {
-          if (OPENAPI_HTTP_METHODS.has(method.toLowerCase())) {
+          const verb = method.toLowerCase();
+          if (OPENAPI_HTTP_METHODS.has(verb) && (!selected || selected.method === verb)) {
             openApiPathItem[method] = this.convertSwagger2Operation(
               operation as any,
               swagger2Spec,
@@ -752,19 +765,14 @@ export class CipSpecificationGenerator {
       for (const [statusCode, response] of Object.entries(
         operation.responses,
       )) {
+        const resolved = this.resolveReferencedObject(response, swagger2Spec);
         const openApiResponse: any = {
-          description: (response as any).description || "",
+          description: resolved.description || "",
         };
 
-        if ((response as any).schema) {
-          const schema = (response as any).schema;
-          // Convert #/definitions to #/components/schemas for OpenAPI 3.0
-          if (schema.$ref && schema.$ref.startsWith("#/definitions/")) {
-            schema.$ref = schema.$ref.replace(
-              "#/definitions/",
-              "#/components/schemas/",
-            );
-          }
+        if (resolved.schema) {
+          const schema = structuredClone(resolved.schema);
+          this.convertRefsInSchema(schema);
           openApiResponse.content = {
             "application/json": {
               schema: schema,

@@ -21,7 +21,7 @@ import {
   MCP_SERVICE_ROUTES,
   SERVICE_ROUTES,
 } from "../apiRouter";
-import { serviceDirectory, serviceSchema } from "./serviceFiles";
+import { isFileNotFound, serviceDirectory, serviceSchema } from "./serviceFiles";
 import { type YamlUpdate, writeMainServiceChanges } from "./writeYamlChanges";
 import { extractEntityId } from "../navigationUtils";
 const RESOURCES_FOLDER = "resources";
@@ -647,6 +647,25 @@ export class VSCodeFileApi implements FileApi {
     const parentDir = await this.getParentDirectoryUri(fileUri);
     await createDirectory(parentDir);
     await vscode.workspace.fs.writeFile(fileUri, data);
+  }
+
+  async writeFileAtomically(fileUri: Uri, data: Uint8Array, overwrite = true): Promise<void> {
+    const suffix = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const staged = Uri.joinPath(fileUri, "..", `.qip-import-${suffix}.tmp`);
+    try {
+      await this.writeFile(staged, data);
+      await vscode.workspace.fs.rename(staged, fileUri, { overwrite });
+    } catch (error) {
+      try {
+        await vscode.workspace.fs.delete(staged);
+      } catch (cleanupError) {
+        if (!isFileNotFound(cleanupError)) {
+          const reason = error instanceof Error ? error.message : String(error);
+          throw new Error(`${reason}. Remove the temporary import file "${staged.path}" before retrying.`);
+        }
+      }
+      throw error;
+    }
   }
 
   async readFileBytes(fileUri: Uri): Promise<Uint8Array> {

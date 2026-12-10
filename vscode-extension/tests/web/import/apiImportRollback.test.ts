@@ -1,4 +1,5 @@
 import { workspace } from "vscode";
+import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { updateApiSpecificationGroup } from "../../../src/web/response/serviceApiModify";
 import { resetImportWorkspace, postImportGroup, serializedFile } from "../../helpers/importHarness";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -210,12 +211,12 @@ content:
   // 2. Failed API document write rolls back only newly created files and preserves the existing source.
   resetImportWorkspace("review-resource-collision-rollback");
   seedExport();
-  const originalWrite = workspace.fs.writeFile.bind(workspace.fs);
-  const writeSpy = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (file, bytes) => {
-    if (file.path.endsWith("orders-Orders-2.0.0.api.cip.yaml")) {
+  const originalRename = workspace.fs.rename.bind(workspace.fs);
+  const writeSpy = jest.spyOn(workspace.fs, "rename").mockImplementation(async (from, to, options) => {
+    if (to.path.endsWith("orders-Orders-2.0.0.api.cip.yaml")) {
       throw new Error("Simulated API write failure");
     }
-    await originalWrite(file, bytes);
+    await originalRename(from, to, options);
   });
   try {
     const failedResult = await postImportGroup(uri, {
@@ -230,5 +231,107 @@ content:
     expect(treeAfterRollback[v1ApiPath]).toBeDefined();
   } finally {
     writeSpy.mockRestore();
+  }
+});
+
+it.each(["new API", "new group", "existing group"])("cleans up a short write to %s and permits retry", async (destination) => {
+  const ids = resetImportWorkspace("c4110000");
+  const prefix = "services/example/example";
+  const servicePath = prefix + ".service.cip.yaml";
+  const service = workspaceUri(servicePath);
+  seedWorkspace({
+    [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL, protocol: HTTP }",
+  });
+  const post = (version: string) => postImportGroup(service, {
+    systemId: "example",
+    name: "Group",
+    files: [serializedFile("orders.yaml", `
+openapi: 3.0.3
+info: { title: Orders, version: '${version}' }
+paths:
+  /orders:
+    get:
+      operationId: find
+      responses: { '200': { description: OK } }
+`)],
+  });
+  const existing = destination === "existing group";
+  if (existing) {
+    expect((await post("1.0.0")).errorMessage).toBeUndefined();
+  }
+  const before = workspaceTree();
+  const version = existing ? "2.0.0" : "1.0.0";
+  const target = destination === "new API"
+    ? `example-Group-${version}.api.cip.yaml` : "example-Group.api-group.cip.yaml";
+  const write = workspace.fs.writeFile.bind(workspace.fs);
+  let failed = false;
+  const fault = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (uri, data) => {
+    const schema = destination === "new API" ? "api" : "api-group";
+    const staged = uri.path.endsWith(".tmp") && new TextDecoder().decode(data).includes(`/conf-model/${schema}\n`);
+    if (!failed && (uri.path.endsWith(target) || staged)) {
+      failed = true;
+      await write(uri, data.subarray(0, 5));
+      throw new Error("No space left on device");
+    }
+    await write(uri, data);
+  });
+  try {
+    expect((await post(version)).errorMessage).toContain("No space left on device");
+    const files = (tree: Record<string, string>) =>
+      Object.fromEntries(Object.entries(tree).filter(([, content]) => content !== "<Directory>"));
+    expect(files(workspaceTree())).toEqual(files(before));
+    fault.mockRestore();
+    expect((await post(version)).errorMessage).toBeUndefined();
+    expect(workspaceTree()[`${prefix}-Group-${version}.api.cip.yaml`]).toBeDefined();
+  } finally {
+    fault.mockRestore();
+    ids.restore();
+  }
+});
+
+it("warns when the API is saved and its environment still needs to be added", async () => {
+  const ids = resetImportWorkspace("c4310000");
+  const servicePath = "services/example/example.service.cip.yaml";
+  const service = workspaceUri(servicePath);
+  seedWorkspace({
+    [servicePath]: "id: example\nname: Example\ncontent: { integrationSystemType: EXTERNAL, protocol: HTTP }",
+  });
+  const write = workspace.fs.writeFile.bind(workspace.fs);
+  const fault = jest.spyOn(workspace.fs, "writeFile").mockImplementation(async (uri, bytes) => {
+    if (uri.path === service.path) {
+      throw new Error("Cannot write the service");
+    }
+    await write(uri, bytes);
+  });
+  try {
+    const result = await postImportGroup(service, {
+      systemId: "example",
+      name: "Group",
+      files: [serializedFile("orders.yaml", `
+openapi: 3.0.3
+info: { title: Orders, version: '1.0.0' }
+servers: [{ url: 'https://orders.example.test' }]
+paths:
+  /orders:
+    get:
+      operationId: find
+      responses: { '200': { description: OK } }
+`)],
+    });
+
+    expect(result.errorMessage).toBeUndefined();
+    expect(result.warningMessage).toContain('Could not save an environment for "https://orders.example.test"');
+    fault.mockRestore();
+    await getApiResponse({
+      type: "createEnvironment",
+      requestId: "recover",
+      payload: { serviceId: "example", environment: { name: "Orders", address: "https://orders.example.test" } },
+    }, service);
+    const tree = workspaceTree();
+    expect(tree[servicePath]).toContain("https://orders.example.test");
+    expect(Object.keys(tree).filter((path) => path.endsWith(".api.cip.yaml"))).toHaveLength(1);
+  } finally {
+    fault.mockRestore();
+    ids.restore();
   }
 });

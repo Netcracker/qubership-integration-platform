@@ -1,7 +1,7 @@
 import SwaggerParser = require("@apidevtools/swagger-parser");
 import { parseStructuredContent } from "./structuredContentParser";
 import { OPENAPI_HTTP_METHODS, type OpenApiData, type OpenApiOperationLocation } from "./parserTypes";
-import { SUBSCHEMA_KEYWORDS } from "./openApiSubschemaKeywords";
+import { SUBSCHEMA_KEYWORDS, SUBSCHEMA_MAP_KEYWORDS } from "./openApiSubschemaKeywords";
 
 type Document = Record<string, any>;
 type ScanContext = "object" | "namedMap" | "schema" | "schemaMap" | "example" | "exampleMap" | "pathItem" | "pathMap" | "link" | "linkMap";
@@ -14,7 +14,7 @@ const NAMED_OBJECTS = new Set([
   "requestBodies", "responses", "schemas", "securityDefinitions", "securitySchemes", "variables",
 ]);
 const PATH_MAPS = new Set(["paths", "pathItems", "webhooks"]);
-const SCHEMA_MAPS = new Set(["schemas", "definitions", "$defs", "dependentSchemas", "patternProperties", "properties"]);
+const SCHEMA_MAPS = new Set<string>(["schemas", ...SUBSCHEMA_MAP_KEYWORDS]);
 const SUBSCHEMAS = new Set<string>(SUBSCHEMA_KEYWORDS);
 
 const supportsReferenceSiblingsVersion = (version: unknown) =>
@@ -463,12 +463,21 @@ function readReferencedSources(
           const namedAnchor = supportsReferenceSiblings && context === "schema" &&
             Boolean(fragment) && !fragment.startsWith("/");
           let pointer: string[] | undefined;
-          if (namedAnchor) {
-            pointer = findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger, targetResource);
-          } else if (fragment.startsWith("/")) {
-            pointer = decodePointer("#" + fragment);
-          } else {
-            pointer = [];
+          try {
+            if (namedAnchor) {
+              pointer = findSchemaAnchor(target, decodeURIComponent(fragment), sourceUrl, swagger, targetResource);
+            } else if (fragment.startsWith("/")) {
+              pointer = decodePointer("#" + fragment);
+            } else {
+              pointer = [];
+            }
+          } catch (error) {
+            if (!(error instanceof URIError)) {
+              throw error;
+            }
+            throw new Error(
+              `Invalid OpenAPI reference "${sanitizeDisplayReference(child)}" in "${displayPath(url)}". Correct the percent escape in the reference and retry.`,
+            );
           }
           if (!pointer) {
             target = undefined;

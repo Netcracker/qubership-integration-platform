@@ -1,8 +1,9 @@
 import { Uri } from "vscode";
+import { stringify } from "yaml";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
-import { fileApi } from "../response/file/fileApiProvider";
+import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
 import { isFileNotFound, readServiceFiles } from "../response/file/serviceFiles";
-import { writeYamlChanges } from "../response/file/writeYamlChanges";
+import { writeYamlChanges, type YamlUpdate } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
 import {
   extractFilename,
@@ -184,7 +185,7 @@ export class SpecificationGroupService {
         }
       }
       if (!service) {
-        await this.writeNewGroup(this.serviceFile, systemId, group);
+        await this.writeNewGroup(newGroupUri(this.serviceFile, group.id), systemId, group);
         return;
       }
       await this.saveGroupBesideService(service, systemId, group);
@@ -209,7 +210,7 @@ export class SpecificationGroupService {
         document.content.labels = LabelUtils.fromEntityLabels(group.labels ?? []);
       });
     } else {
-      await this.writeNewGroup(Uri.joinPath(serviceFile, ".."), systemId, group);
+      await this.writeNewGroup(newGroupUri(Uri.joinPath(serviceFile, ".."), group.id), systemId, group);
     }
   }
 
@@ -222,22 +223,31 @@ export class SpecificationGroupService {
     const { groups } = await readServiceFiles(serviceFile);
     const existing = groups.find(({ document }) => document.id === group.id);
     if (!existing) {
-      const uri = await this.writeNewGroup(Uri.joinPath(serviceFile, ".."), systemId, group);
-      await saveProtocolWithRollback(saveProtocol, uri, () => fileApi.deleteFile(uri), true);
+      const uri = newGroupUri(Uri.joinPath(serviceFile, ".."), group.id);
+      const writer = getAtomicFileWriter();
+      if (writer) {
+        const bytes = new TextEncoder().encode(stringify(this.groupDocument(systemId, group)));
+        await writer(uri, bytes, false);
+      } else {
+        await rollbackGroupOnFailure(
+          () => this.writeNewGroup(uri, systemId, group), uri, () => removeIncompleteGroup(uri), true,
+        );
+      }
+      await rollbackGroupOnFailure(saveProtocol, uri, () => removeIncompleteGroup(uri), true);
       return;
     }
 
     let added: string[] = [];
     let hadMemberships = false;
-    await writeYamlChanges(existing.uri, (document) => {
+    await writeImportedGroupChanges(existing.uri, (document) => {
       document.content ??= {};
       const current: string[] = document.content.apis ?? [];
       hadMemberships = Object.prototype.hasOwnProperty.call(document.content, "apis");
       added = group.specifications.map(({ id }) => id).filter((id) => !current.includes(id));
       document.content.apis = [...current, ...added];
     });
-    await saveProtocolWithRollback(saveProtocol, existing.uri, async () => {
-      await writeYamlChanges(existing.uri, (document) => {
+    await rollbackGroupOnFailure(saveProtocol, existing.uri, async () => {
+      await writeImportedGroupChanges(existing.uri, (document) => {
         const keep = (document.content.apis ?? []).filter((id: string) => !added.includes(id));
         if (keep.length || hadMemberships) {
           document.content.apis = keep;
@@ -248,12 +258,12 @@ export class SpecificationGroupService {
     }, false);
   }
 
-  private async writeNewGroup(folder: Uri, systemId: string, group: SpecificationGroup): Promise<Uri> {
-    const uri = Uri.joinPath(
-      folder,
-      `${group.id}${FILE_EXTENSIONS.apiGroup}`,
-    );
-    await fileApi.writeServiceFile(uri, {
+  private async writeNewGroup(uri: Uri, systemId: string, group: SpecificationGroup): Promise<void> {
+    await fileApi.writeServiceFile(uri, this.groupDocument(systemId, group));
+  }
+
+  private groupDocument(systemId: string, group: SpecificationGroup) {
+    return {
       id: group.id,
       $schema: CIP_DOCUMENT_SCHEMA_URLS.API_GROUP,
       name: group.name,
@@ -263,11 +273,37 @@ export class SpecificationGroupService {
         labels: LabelUtils.fromEntityLabels(group.labels ?? []),
         apis: group.specifications.map(({ id }) => id),
       },
-    });
-    return uri;
+    };
   }
 }
 
+function newGroupUri(folder: Uri, groupId: string): Uri {
+  return Uri.joinPath(folder, `${groupId}${FILE_EXTENSIONS.apiGroup}`);
+}
+
+async function removeIncompleteGroup(uri: Uri): Promise<void> {
+  try {
+    await fileApi.deleteFile(uri);
+  } catch (error) {
+    if (!isFileNotFound(error)) {
+      throw error;
+    }
+  }
+}
+
+async function writeImportedGroupChanges(uri: Uri, update: YamlUpdate): Promise<void> {
+  const writeFile = getAtomicFileWriter() ?? (async (path, bytes) => {
+    const original = await fileApi.readFileBytes(path);
+    await rollbackGroupOnFailure(
+      () => fileApi.writeFile(path, bytes), path, () => fileApi.writeFile(path, original), false,
+    );
+  });
+  await writeYamlChanges(uri, update, {
+    readFileContent: fileApi.readFileContent,
+    readFileBytes: fileApi.readFileBytes,
+    writeFile,
+  });
+}
 
 export class ImportGroupRollbackError extends Error {
   constructor(
@@ -280,7 +316,7 @@ export class ImportGroupRollbackError extends Error {
   }
 }
 
-async function saveProtocolWithRollback(
+async function rollbackGroupOnFailure(
   save: () => Promise<void>,
   path: Uri,
   rollback: () => Promise<void>,

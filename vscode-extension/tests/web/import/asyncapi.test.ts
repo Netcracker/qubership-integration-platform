@@ -10,10 +10,14 @@ import {
   fixtureText,
   goldenTree,
   resetImportWorkspace,
+  postImportGroup,
+  serializedFile,
 } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
 import { getOperationInfo } from "../../../src/web/response/serviceApiRead";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
+import { ApiSpecificationType } from "../../../src/web/api-services/importApiTypes";
+import { IntegrationSystemType } from "../../../src/web/api-services/servicesTypes";
 
 // The seeded service and the frozen prefix are this protocol's own: the goldens are imported into
 // one catalog in parallel at level 3, so a shared source or environment id would collide.
@@ -38,6 +42,103 @@ describe("the AsyncAPI import", () => {
 
   afterEach(() => {
     frozen.restore();
+  });
+
+  test.each([
+    [false, ["kafka-prod.example.test:9092", "kafka-stage.example.test:9092"]],
+    [true, ["kafka-prod.example.test:9092"]],
+  ])("creates the Kafka environments for the selected channel restrictions (all restricted: %s)", async (restricted, addresses) => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID, integrationSystemType: IntegrationSystemType.EXTERNAL });
+    const data = `
+asyncapi: 3.0.0
+info: { title: Orders, version: '1.0.0' }
+servers:
+  production: { host: 'kafka-prod.example.test:9092', protocol: kafka }
+  staging: { host: 'kafka-stage.example.test:9092', protocol: kafka }
+  alternate: { host: 'amqp.example.test:5672', protocol: amqp }
+channels:
+  orders:
+    address: orders
+    servers: [{ $ref: '#/servers/production' }]
+    messages: { Order: { payload: { type: string } } }
+  returns:
+    address: returns
+    ${restricted ? "servers: [{ $ref: '#/servers/production' }]" : ""}
+    messages: { Return: { payload: { type: string } } }
+operations:
+  writeOrders: { action: send, channel: { $ref: '#/channels/orders' } }
+  readReturns: { action: receive, channel: { $ref: '#/channels/returns' } }
+`;
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID, name: GROUP_NAME, files: [serializedFile("mixed-events.yaml", data)],
+    });
+
+    expect(result.errorMessage).toBeUndefined();
+    const service = yaml.parse(workspaceTree()[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
+    expect(service.content.environments.map(({ address }: { address: string }) => address)).toEqual(addresses);
+  });
+
+  test("uses the service transport for an unrestricted AsyncAPI 2 upload", async () => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID, protocol: ApiSpecificationType.KAFKA });
+    const data = `
+asyncapi: 2.6.0
+info: { title: Orders, version: '1.0.0' }
+servers:
+  alternate: { url: 'amqp.example.test:5672', protocol: amqp }
+  main: { url: 'kafka.example.test:9092', protocol: kafka }
+channels:
+  orders:
+    publish: { operationId: writeOrders, message: { payload: { type: string } } }
+`;
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID, name: GROUP_NAME, files: [serializedFile("orders.yaml", data)],
+    });
+
+    expect(result.errorMessage).toBeUndefined();
+    const tree = workspaceTree();
+    const service = yaml.parse(tree[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
+    expect(service.content.environments.map(({ address }: { address: string }) => address))
+      .toEqual(["kafka.example.test:9092"]);
+    const version = yaml.parse(tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`]);
+    expect(version.content.operations[0].name).toBe("writeOrders");
+  });
+
+  test.each(["operation", "reply"])("rejects a referenced %s on a conflicting transport before writing files", async (shape) => {
+    const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+    const doc = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        ordersAmqp: { host: "amqp.example.test:5672", protocol: "amqp" },
+        repliesKafka: { host: "kafka.example.test:9092", protocol: "kafka" },
+      },
+      channels: {
+        orders: { address: "orders", servers: [{ $ref: "#/servers/ordersAmqp" }] },
+        replies: { address: "replies", servers: [{ $ref: "#/servers/repliesKafka" }] },
+      },
+      operations: shape === "operation" ? {
+        sendOrder: { action: "send", channel: { $ref: "#/channels/orders" } },
+        receiveReply: { $ref: "#/components/operations/receiveReply" },
+      } : {
+        sendOrder: { action: "send", channel: { $ref: "#/channels/orders" }, reply: { $ref: "#/components/replies/reply" } },
+      },
+      components: {
+        operations: { receiveReply: { action: "receive", channel: { $ref: "#/channels/replies" } } },
+        replies: { reply: { channel: { $ref: "#/channels/replies" } } },
+      },
+    };
+    const before = workspaceTree();
+
+    const result = await postImportGroup(serviceFile, {
+      systemId: SERVICE_ID, name: GROUP_NAME, files: [serializedFile("events.json", JSON.stringify(doc))],
+    });
+
+    expect(result.errorMessage).toContain('AsyncAPI file "events.json" uses conflicting server protocols');
+    expect(result.errorMessage).toContain('"ordersAmqp" (AMQP)');
+    expect(result.errorMessage).toContain('"repliesKafka" (KAFKA)');
+    expect(workspaceTree()).toEqual(before);
   });
 
   test("writes the golden tree for an AsyncAPI document", async () => {

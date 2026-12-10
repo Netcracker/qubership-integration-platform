@@ -104,6 +104,13 @@ export function getFileByteReader(): FileApi["readFileBytes"] {
   return current.readFileBytes?.bind(current);
 }
 
+type AtomicFileWriter = (uri: Uri, bytes: Uint8Array, overwrite?: boolean) => Promise<void>;
+
+export function getAtomicFileWriter(): AtomicFileWriter | undefined {
+  const adapter = current as FileApi & { writeFileAtomically?: AtomicFileWriter };
+  return adapter.writeFileAtomically?.bind(adapter);
+}
+
 export const fileApi = {
   getRootDirectory: (uri?: Uri) => current.getRootDirectory(uri),
   getMainChain: async (parameters: any): Promise<ChainSchema> =>
