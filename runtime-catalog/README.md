@@ -61,6 +61,10 @@ the CIP namespace, `http://qubership.org/schemas/product/qip/<type>`.
 Configuration can be overridden with values stored in Consul.
 The ```config/${NAMESPACE}``` prefix is used.
 
+On standalone startup, Flyway migrates existing chain masked fields from PostgreSQL to Consul. Set
+`cip.migrations.masked-fields-to-consul.enabled` to `false` in `application.yml` to defer this migration.
+It defaults to `true`. If deferred, the migration runs on a later startup with the property enabled.
+
 Application has 'development' Spring profile to run service locally with minimum dependencies.
 
 ## Dependencies

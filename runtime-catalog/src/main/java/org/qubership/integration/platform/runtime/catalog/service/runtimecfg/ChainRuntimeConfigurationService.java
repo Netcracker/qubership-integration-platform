@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
@@ -50,7 +51,7 @@ public class ChainRuntimeConfigurationService {
             .maskedFields(Collections.emptySet())
             .build();
 
-    private record VersionedValue<T>(T value, long version) {}
+    public record VersionedValue<T>(T value, long version) {}
 
     private VersionedValue<Map<String, VersionedValue<ChainRuntimeConfiguration>>> cache
         = new VersionedValue<>(Collections.emptyMap(), 0L);
@@ -171,25 +172,32 @@ public class ChainRuntimeConfigurationService {
     }
 
     public void updateRuntimeConfigurationCache() {
-        Pair<Long, List<KeyResponse>> response = Pair.of(0L, Collections.emptyList());
+        long currentVersion = cache.version();
+        var result = readRuntimeConfigurations(currentVersion, WAIT_TIMEOUT_STRING);
+        if (result.version() != currentVersion) {
+            cache = new VersionedValue<>(result.value().get(), result.version());
+        }
+    }
+
+    public VersionedValue<Map<String, VersionedValue<ChainRuntimeConfiguration>>> readRuntimeConfigurations() {
+        var result = readRuntimeConfigurations(0, "0");
+        return new VersionedValue<>(result.value().get(), result.version());
+    }
+
+    private VersionedValue<Supplier<Map<String, VersionedValue<ChainRuntimeConfiguration>>>> readRuntimeConfigurations(
+            long index, String waitTimeout) {
+        Pair<Long, List<KeyResponse>> response;
         try {
-            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
-                false, cache.version(), WAIT_TIMEOUT_STRING);
+            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(), false, index, waitTimeout);
         } catch (KVNotFoundException e) {
-            cache = new VersionedValue<>(Collections.emptyMap(), 0L);
-            return;
+            return new VersionedValue<>(Collections::emptyMap, 0L);
         }
-        long version = response.getLeft();
-        boolean hasChanges = version != cache.version();
-        if (!hasChanges) {
-            return;
-        }
-        cache = new VersionedValue<>(
-            response.getRight().stream()
+        return new VersionedValue<>(
+            () -> response.getRight().stream()
                 .map(this::processKeyResponse)
                 .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
                 .collect(Collectors.toMap(Pair::getKey, Pair::getValue)),
-            version
+            response.getLeft()
         );
     }
 
@@ -251,7 +259,7 @@ public class ChainRuntimeConfigurationService {
             + consulKeysProperties.getChains();
     }
 
-    private String buildChainRuntimeConfigKey(String chainId) {
+    public String buildChainRuntimeConfigKey(String chainId) {
         return buildRuntimeConfigKeyPrefix() + "/" + chainId;
     }
 

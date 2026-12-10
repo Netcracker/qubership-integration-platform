@@ -17,6 +17,10 @@
 package org.qubership.integration.platform.runtime.catalog.consul;
 
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectWriter;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -48,6 +52,7 @@ import java.util.Map;
 @Component
 public class ConsulClient {
     public static final int MAX_TXN_SIZE = 64;
+    private static final int DEFAULT_TXN_BODY_LIMIT = 512 * 1024;
     public static final String CONSUL_TOKEN_HEADER = "X-Consul-Token";
     public static final String CONSUL_INDEX_HEADER = "X-Consul-Index";
     public static final String CONSUL_KV_PATH = "/v1/kv";
@@ -62,12 +67,15 @@ public class ConsulClient {
     private String consulToken;
 
     private final RestTemplate restTemplate;
+    private final ObjectWriter transactionWriter;
 
     @Autowired
     public ConsulClient(@Qualifier("restTemplateMS") RestTemplate restTemplate,
-                        @Value("${consul.url}") String consulUrl) {
+                        @Value("${consul.url}") String consulUrl,
+                        @Qualifier("primaryObjectMapper") ObjectMapper objectMapper) {
         this.restTemplate = restTemplate;
         this.consulUrl = StringUtils.strip(consulUrl, "/");
+        this.transactionWriter = objectMapper.writer().without(SerializationFeature.INDENT_OUTPUT);
     }
 
     public List<KeyResponse> getKV(String key, boolean recurse) throws KVNotFoundException {
@@ -176,6 +184,41 @@ public class ConsulClient {
         );
     }
 
+    public record CasUpdate(String key, String jsonValue, long modifyIndex) {}
+
+    public void checkAndSetKVsInTransaction(List<CasUpdate> updates) {
+        List<TxnRequest> requests = updates.stream()
+                .map(update -> new TxnRequest(TxnKVRequest.builder()
+                        .verb(TxnVerb.CAS)
+                        .key(update.key())
+                        .value(update.jsonValue())
+                        .index(update.modifyIndex())
+                        .build()))
+                .toList();
+        for (List<TxnRequest> batch : Lists.partition(requests, MAX_TXN_SIZE)) {
+            writeCasBatch(batch);
+        }
+    }
+
+    private void writeCasBatch(List<TxnRequest> batch) {
+        byte[] body;
+        try {
+            body = transactionWriter.writeValueAsBytes(batch);
+        } catch (JsonProcessingException e) {
+            throw new ConsulException("Failed to serialize Consul transaction", e);
+        }
+        if (body.length <= DEFAULT_TXN_BODY_LIMIT) {
+            doTxnRequest(body);
+        } else if (batch.size() == 1) {
+            throw new ConsulException("Consul transaction exceeds the request size limit for key "
+                    + batch.getFirst().getKv().getKey());
+        } else {
+            int midpoint = batch.size() / 2;
+            writeCasBatch(batch.subList(0, midpoint));
+            writeCasBatch(batch.subList(midpoint, batch.size()));
+        }
+    }
+
     private TxnResponse doTxnBatchedRequest(List<TxnRequest> request) throws ConsulException {
         if (request.size() <= MAX_TXN_SIZE) {
             return doTxnRequest(request);
@@ -193,9 +236,16 @@ public class ConsulClient {
      * Consul constraint - maximum {@link ConsulClient#MAX_TXN_SIZE} operations per txn request
      */
     private TxnResponse doTxnRequest(List<TxnRequest> request) throws ConsulException {
+        return executeTxnRequest(new HttpEntity<>(request, buildCommonHeaders()));
+    }
+
+    private TxnResponse doTxnRequest(byte[] body) throws ConsulException {
+        return executeTxnRequest(new HttpEntity<>(body, buildCommonHeaders()));
+    }
+
+    private TxnResponse executeTxnRequest(HttpEntity<?> entity) throws ConsulException {
         ResponseEntity<TxnResponse> response = null;
         try {
-            HttpEntity<List<TxnRequest>> entity = new HttpEntity<>(request, buildCommonHeaders());
             response = restTemplate.exchange(
                     consulUrl + CONSUL_TXN_PATH, HttpMethod.PUT, entity, new ParameterizedTypeReference<>() {});
             if (response.getStatusCode() != HttpStatus.OK) {

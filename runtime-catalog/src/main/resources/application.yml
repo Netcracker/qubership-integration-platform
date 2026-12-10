@@ -173,6 +173,9 @@ kubernetes:
 
 cip:
   standalone: true
+  migrations:
+    masked-fields-to-consul:
+      enabled: true
   variables:
     default-secret:
       enabled: ${DEFAULT_SECRET_ENABLED:false}

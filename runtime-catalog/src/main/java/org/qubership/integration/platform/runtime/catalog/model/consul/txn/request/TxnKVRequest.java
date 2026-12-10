@@ -16,19 +16,20 @@
 
 package org.qubership.integration.platform.runtime.catalog.model.consul.txn.request;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import javax.annotation.Nullable;
 
 @Getter
 @Setter
 @NoArgsConstructor
-@Builder
 public class TxnKVRequest {
     @JsonProperty("Verb")
     private TxnVerb verb;
@@ -40,13 +41,23 @@ public class TxnKVRequest {
     @JsonProperty("Value")
     private String value;
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("Index")
+    private Long index;
+
     public TxnKVRequest(TxnVerb verb, String key, @Nullable String value) {
+        this(verb, key, value, null);
+    }
+
+    @Builder
+    private TxnKVRequest(TxnVerb verb, String key, @Nullable String value, Long index) {
         this.verb = verb;
         this.key = key;
+        this.index = index;
         setValue(value);
     }
 
     public void setValue(@Nullable String value) {
-        this.value = value != null ? Base64.getEncoder().encodeToString(value.getBytes()) : null;
+        this.value = value != null ? Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8)) : null;
     }
 }

@@ -21,6 +21,8 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 public enum TxnVerb {
     @JsonProperty("set")
     SET,
+    @JsonProperty("cas")
+    CAS,
     @JsonProperty("get")
     GET,
     @JsonProperty("delete")
