@@ -2,6 +2,8 @@ package org.qubership.integration.platform.codegen.graphql;
 
 import com.graphql_java_generator.plugin.conf.GenerateCodeCommonConfiguration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
@@ -76,6 +78,21 @@ class GraphQLCodeGeneratorTest {
                 generator.generateCode(model(List.of(payments, refunds))));
         assertEquals(generator.generateCode(model(List.of(refunds))),
                 generator.generateCode(model(List.of(refunds, payments))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Query", "Mutation", "Subscription"})
+    void generatesDtoWithAConventionalNameWhenTheSchemaDeclaresCustomRoots(String dto) throws Exception {
+        var root = source("api.graphql", """
+                schema { query: ApiQueries mutation: ApiMutations subscription: ApiSubscriptions }
+                type ApiQueries { item: %s }
+                type ApiMutations { commit: Int }
+                type ApiSubscriptions { events: Int }
+                """.formatted(dto), true);
+        var companion = source("orders.graphql", "type " + dto + " { count: Int }", false);
+        var generated = generator.generateCode(model(List.of(root, companion)));
+        assertTrue(generated.keySet().stream().anyMatch(name -> name.endsWith("." + dto)),
+                () -> "Expected " + dto + " DTO in " + generated.keySet());
     }
 
     private static GraphQLCodeGenerator createGenerator() {

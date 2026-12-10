@@ -112,7 +112,10 @@ public class GraphqlRuntimePojoGenerator {
         Map<String, String> result = new HashMap<>();
 
         log.debug("Generating objects");
-        result.putAll(generateCodeForObjects(parser.getObjectTypes(), "object", resolveTemplate(CodeTemplate.OBJECT)));
+        var dtoTypes = parser.getObjectTypes().stream().filter(Objects::nonNull)
+                .filter(type -> !"query".equals(type.getRequestType()) && !"mutation".equals(type.getRequestType()))
+                .toList();
+        result.putAll(generateCodeForObjects(dtoTypes, "object", resolveTemplate(CodeTemplate.OBJECT)));
 
         log.debug("Generating interfaces");
         result.putAll(generateCodeForObjects(parser.getInterfaceTypes(), "interface", resolveTemplate(CodeTemplate.INTERFACE)));
@@ -122,9 +125,6 @@ public class GraphqlRuntimePojoGenerator {
 
         log.debug("Generating enums");
         result.putAll(generateCodeForObjects(parser.getEnumTypes(), "enum", resolveTemplate(CodeTemplate.ENUM)));
-
-        result.remove(getFullyQualifiedClassName(GraphqlCodegenConstants.CODEGEN_QUERY_CLASS));
-        result.remove(getFullyQualifiedClassName(GraphqlCodegenConstants.CODEGEN_MUTATION_CLASS));
 
         return result;
     }
