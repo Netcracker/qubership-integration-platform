@@ -24,7 +24,10 @@ read operation details for those APIs.
 
 To roll back to 1.8.0 or 1.9.0, stop the upgraded instances and restore the pre-upgrade backup before
 restarting the old instances. The restore discards catalog changes made after the backup.
-For service archive portability, see [Exporting service archives](#exporting-service-archives).
+Runtime Catalog and Maven plugin releases 1.8.0 and 1.9.0 require legacy service archives. To supply those
+releases, set `CIP_EXPORT_LEGACY_FORMAT=true`, restart the catalog, and export again. To open V103 service
+archives in VS Code, use a V103-capable extension. See [Exporting service archives](#exporting-service-archives)
+for the requirements of each format.
 
 ### Exporting service archives
 
@@ -34,7 +37,7 @@ Implemented services, including the services selected for a chain or project exp
 | Value | Service archive |
 |-------|-----------------|
 | `false` (default) | Writes typed service, API group, and API documents. Each exported API ID appears in exactly one group's `content.apis`. |
-| `true` | Writes the service, groups, versions, and resources in the layout Runtime Catalog 1.8.0 reads. Version documents carry `parentId` and the operation schemas available at export. |
+| `true` | Writes the service, groups, versions, and resources in the layout Runtime Catalog 1.8.0 and 1.9.0 read. Version documents carry `parentId` and the operation schemas available at export. |
 
 `CIP_EXPORT_LEGACY_RESOURCE_NAMES=true` selects legacy chain script and mapper filenames independently of the
 service archive format. The default uses current chain resource names in both service archive modes.
@@ -52,7 +55,7 @@ The request returns the error body in place of the archive.
 
 1. To export only the usable versions through the API, pass their IDs in `usedSystemModelIds` with
    `CIP_EXPORT_REMOVE_UNUSED_SPECS=true`.
-2. To export the complete service for Runtime Catalog 1.8.0, use UTF-8 XML sources and service IDs that fit the
+2. To export the complete service for Runtime Catalog 1.8.0 or 1.9.0, use UTF-8 XML sources and service IDs that fit the
    legacy filenames, then set `CIP_EXPORT_LEGACY_FORMAT=true`, restart the catalog, and retry the export.
 3. To use the current format for a chain that needs the affected operation, import a new version with the
    complete source files and update the chain to select that version before exporting the chain again.

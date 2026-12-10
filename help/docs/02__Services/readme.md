@@ -96,13 +96,17 @@ The catalog exports External, Internal, and Implemented services as typed servic
 default. Each exported API version appears in one group's `content.apis` list. The same rule applies to services
 included in a chain or project export.
 
+Use a V103-capable VS Code extension to open these archives. When the recipient uses Runtime Catalog or
+the Maven plugin at version 1.8.0 or 1.9.0, set `CIP_EXPORT_LEGACY_FORMAT=true` on the exporting catalog,
+restart it, and export again.
+
 If a selected version cannot be represented in the current format, the catalog returns HTTP `409 Conflict` with the
 blocking service, group, and version IDs and the recommended recovery action:
 - For an API with missing source files, the source files must be restored before exporting that version, or only
   unaffected versions can be exported.
 - For a historical version with saved operation schemas, legacy export is available when `CIP_EXPORT_LEGACY_FORMAT=true`
-  is enabled on the catalog. Legacy export requires UTF-8 XML source files and service IDs that fit in legacy
-  filenames; otherwise the catalog returns HTTP `409 Conflict` so the archive can be exported in the default format,
+  is enabled on the catalog and the catalog has been restarted. Legacy export requires UTF-8 XML source files
+  and service IDs that fit in legacy filenames; otherwise the catalog returns HTTP `409 Conflict` so the archive can be exported in the default format,
   which retains the original source bytes and IDs.
 
 The catalog exports one transport per service. Appending an AsyncAPI version in VS Code requires a service with the
@@ -120,7 +124,7 @@ exactly one group's `content.apis` array.
 
 OpenAPI and AsyncAPI use `info.version` when it is present, taking precedence over any version in the filename. For
 example, `orders-v2.0.0.yaml` declaring `info.version: 1.0.0` imports as version `1.0.0`. If you used filenames to
-select versions in VS Code 1.8.0, update `info.version` to the intended version before uploading in the upgraded
+select versions in VS Code 1.8.0 or 1.9.0, update `info.version` to the intended version before uploading in the upgraded
 extension.
 
 WSDL, GraphQL, and Protobuf can carry a three-part version in the source filename, such as `payments-v2.3.4.proto`.

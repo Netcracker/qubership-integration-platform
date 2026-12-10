@@ -25,7 +25,11 @@ Put your chain and service files under `src/main/integration`, add the plugin, a
 The generated YAML files land in `target/`. The DTO libraries are built only on request; see
 [The `build-libs` goal](#the-build-libs-goal).
 
-> **Version note:** Plugin `1.8.0` can read the specification group and specification documents from Runtime Catalog 1.8.0. To export from a catalog that supports V103 for this plugin version, set `CIP_EXPORT_LEGACY_FORMAT=true` before exporting. To build V103 archives with `*.api-group.cip.yaml` and `*.api.cip.yaml` documents, install the plugin from this repository (`mvn -pl integration-build-maven-plugin -am install -Dgpg.skip=true -DskipTests`) and use its project version (`1.9.0-SNAPSHOT` in this checkout).
+> Maven plugin releases 1.8.0 and 1.9.0 read legacy service archives. When exporting for either release,
+> set `CIP_EXPORT_LEGACY_FORMAT=true` on Runtime Catalog, restart it, and export again.
+> To build a V103 project with `*.api-group.cip.yaml` and `*.api.cip.yaml` documents, install the plugin from
+> this checkout with `mvn -pl integration-build-maven-plugin -am install -Dgpg.skip=true -DskipTests`.
+> Use the version the build installs, `1.9.0-SNAPSHOT` in this checkout.
 
 ## Goals
 
