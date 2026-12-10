@@ -165,6 +165,7 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	}
 	state := p.state
 	state.Status = "completed"
+	state.IssueComment = state.completedComment()
 	return p.saveState(ctx, state)
 }
 func Reconcile(ctx context.Context, c *Client, plan Plan, options PublishOptions) (Publication, error) {

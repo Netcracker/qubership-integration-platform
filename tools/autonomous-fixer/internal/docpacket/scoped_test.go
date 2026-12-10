@@ -127,3 +127,9 @@ func TestBuildUsesOnlyCommitsExplicitlyScopedToIssue(t *testing.T) {
 		}
 	})
 }
+
+func TestFixTrailerIdentifiesTheScopedIssue(t *testing.T) {
+	if !ExplicitIssueReference("Correct deployment metadata\n\nFix #688", "owner/repo", 688) {
+		t.Fatal("Fix trailer did not identify issue #688")
+	}
+}

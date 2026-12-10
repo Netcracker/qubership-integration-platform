@@ -357,7 +357,7 @@ func (c *Client) readRelatedDocumentation(ctx context.Context, ref relatedIssue,
 	}
 	return &docpacket.RelatedDocumentation{
 		Issue: ref.Number, PlanID: p.ID, CommentID: commentID, PullRequest: latest.PRNumber, MergeSHA: documentationMerge,
-		ImplementingPRs: covered, Decision: latest.Decision, Title: p.IssueTitle, Result: latest.IssueComment,
+		ImplementingPRs: covered, Decision: latest.Decision, Title: p.IssueTitle, Result: latest.completedComment(),
 	}, 0, nil
 }
 

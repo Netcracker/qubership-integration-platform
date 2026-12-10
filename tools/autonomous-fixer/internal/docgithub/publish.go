@@ -640,10 +640,19 @@ func (p *publisher) requestDocsReview(ctx context.Context, pr pullRequest) error
 	return p.client.Request(ctx, "POST", path+"/requested_reviewers", map[string][]string{"reviewers": {login}}, nil)
 }
 
+const awaitingMergeComment = "A documentation update is ready for review. The documentation task will complete after the pull request is merged."
+
+func (state Publication) completedComment() string {
+	if state.Decision == "needed" && state.PRNumber > 0 && (state.IssueComment == awaitingMergeComment || state.IssueComment == "") {
+		return fmt.Sprintf("Documentation PR #%d was merged.", state.PRNumber)
+	}
+	return state.IssueComment
+}
+
 func awaitingMerge(state Publication, pr pullRequest) Publication {
 	state.PRNumber, state.PRURL, state.Status = pr.Number, pr.HTMLURL, "awaiting-merge"
 	if state.IssueComment == "" {
-		state.IssueComment = "A documentation update is ready for review. The documentation task will complete after the pull request is merged."
+		state.IssueComment = awaitingMergeComment
 	}
 	return state
 }

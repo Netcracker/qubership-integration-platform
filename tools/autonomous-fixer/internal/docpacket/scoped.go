@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-var issueReferenceLine = regexp.MustCompile(`(?i)^(?:refs?|references?|closes?|closed|fixes?|fixed|resolves?|resolved)(?:[ \t]*:[ \t]*|[ \t]+)(.+)$`)
+var issueReferenceLine = regexp.MustCompile(`(?i)^(?:refs?|references?|closes?|closed|fix(?:es|ed)?|resolves?|resolved)(?:[ \t]*:[ \t]*|[ \t]+)(.+)$`)
 var issueReferenceToken = regexp.MustCompile(`(?i)^(?:(?:[\w.-]+/[\w.-]+)?#[1-9][0-9]*|https://github\.com/[\w.-]+/[\w.-]+/issues/[1-9][0-9]*)$`)
 var fullCommitSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)
 

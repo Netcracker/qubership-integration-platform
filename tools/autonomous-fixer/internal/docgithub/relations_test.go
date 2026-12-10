@@ -176,7 +176,7 @@ func TestParentWithOnlyChildImplementationReachesResidualAssessment(t *testing.T
 	}
 	if len(result.Plan.ImplementingPRs) != 0 || len(result.Issue.PRs) != 0 ||
 		len(result.Issue.RelatedDocumentation) != 1 || result.Issue.RelatedDocumentation[0].Issue != 10 ||
-		result.Issue.RelatedDocumentation[0].PullRequest != 3 {
+		result.Issue.RelatedDocumentation[0].PullRequest != 3 || result.Issue.RelatedDocumentation[0].Result == awaitingMergeComment {
 		t.Errorf("Prepare() issue = %+v, want verified documentation PR #3 from child #10 and no residual implementation PRs", result.Issue)
 	}
 }
@@ -450,5 +450,12 @@ func (a *relatedReviewAPI) implementationPR(number int) map[string]any {
 	return map[string]any{
 		"number": number, "merged": true, "state": "MERGED", "baseRefName": "main",
 		"repository": map[string]string{"nameWithOwner": "org/repo"}, "mergeCommit": map[string]string{"oid": merge},
+	}
+}
+
+func TestCompletedCommentReplacesPendingMergeMessage(t *testing.T) {
+	state := Publication{Decision: "needed", PRNumber: 57, IssueComment: awaitingMergeComment}
+	if got := state.completedComment(); got != "Documentation PR #57 was merged." {
+		t.Errorf("completed message = %q", got)
 	}
 }
