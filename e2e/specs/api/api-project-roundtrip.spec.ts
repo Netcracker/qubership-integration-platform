@@ -668,7 +668,7 @@ test.describe("API project archives", { tag: ["@catalog"] }, () => {
         const archive = await zipOf([["payments.yaml", first.buffer.toString()], ["orders.yaml", second.buffer.toString()]]);
         await expect(catalog.importSpecificationGroup(service.id, groupName, {
           name: "two-roots.zip", mimeType: "application/zip", buffer: archive,
-        })).rejects.toThrow("Multiple Main specification sources found");
+        })).rejects.toThrow(/POST .* answered 400:.*multiple OpenAPI definitions \(payments\.yaml, orders\.yaml\)/s);
         expect(await catalog.listSpecificationGroups(service.id)).toEqual([]);
         expect(await catalog.getSystem(service.id)).not.toHaveProperty("protocol");
       });
@@ -1958,7 +1958,7 @@ paths:
         const unrelated = await zipOf([["orders-v1.yaml", shared], ["orders-v2.yaml", shared.replace("1.0.0", "2.0.0")]]);
         await expect(catalog.importSpecificationGroup(id, tokenized(run, "unrelated-documents"), {
           name: "unrelated.zip", mimeType: "application/zip", buffer: unrelated,
-        })).rejects.toThrow(/POST .* answered 400:.*Multiple Main specification sources found/s);
+        })).rejects.toThrow(/POST .* answered 400:.*multiple OpenAPI definitions \(orders-v1\.yaml, orders-v2\.yaml\)/s);
       } finally {
         if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
       }
