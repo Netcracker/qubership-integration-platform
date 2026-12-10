@@ -130,8 +130,13 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if e = p.saveState(ctx, state); e != nil {
 			return e
 		}
-		if mergeSHA == "" && !state.CloseAttempted && priorStatus == "publishing" {
-			if e = p.revalidateBeforePublicationWrite(ctx); e != nil {
+		if mergeSHA == "" {
+			if !state.CloseAttempted && priorStatus == "publishing" {
+				e = p.revalidateBeforePublicationWrite(ctx)
+			} else {
+				e = p.checkCompetingDocumentationPR(ctx)
+			}
+			if e != nil {
 				state.Status = priorStatus
 				state.ProjectDoneAttempted = false
 				return errors.Join(e, p.saveState(ctx, state))
@@ -209,7 +214,7 @@ func reconcile(ctx context.Context, c *Client, plan Plan, apply bool, merge *doc
 			return p.state, nil
 		}
 		current, err := p.revalidate(ctx, "")
-		if errors.Is(err, errStaleBase) {
+		if staleDocumentationPlan(err) {
 			return p.retireStalePublication(ctx, current, apply)
 		}
 		if err != nil || !apply {
@@ -308,7 +313,7 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 	}
 	if number == 0 {
 		current, err := Revalidate(ctx, p.client, p.plan)
-		if errors.Is(err, errStaleBase) {
+		if staleDocumentationPlan(err) {
 			return p.retireStale(ctx, current, apply)
 		}
 		if err != nil {

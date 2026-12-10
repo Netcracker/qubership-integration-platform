@@ -129,7 +129,7 @@ const (
 	branchAttempted = "attempted"
 	branchObserved  = "observed"
 	legacyObserved  = "legacy-observed"
-	staleAssessment = "The default branch changed after documentation review. Start a fresh assessment with **QIP documentation agent** for this issue, with `operation` set to `run` and `apply` enabled."
+	staleAssessment = "The source revision or issue relationships changed after documentation review. Start a fresh assessment with **QIP documentation agent** for this issue, with `operation` set to `run` and `apply` enabled."
 )
 
 func (p *publisher) documentationBranch() string {
@@ -367,13 +367,25 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if c.Repository != plan.Repository {
 		return p.state, fmt.Errorf("publication repository mismatch")
 	}
-	candidate, e := ValidateCandidate(ctx, plan, runDir, options.SourcePath)
-	if e != nil {
-		return p.state, publicationFailed(PublicationFailedCandidate, e)
+	var candidate Candidate
+	var e error
+	if plan.Resolution != nil {
+		if e = validatePublicationPlan(plan); e != nil {
+			return p.state, publicationFailed(PublicationFailedCandidate, e)
+		}
+		p.state.CandidateDigest = plan.PacketSHA256
+		p.state.Decision = "no_change"
+		p.state.IssueComment = plan.Resolution.comment(plan.Repository)
+	} else {
+		candidate, e = ValidateCandidate(ctx, plan, runDir, options.SourcePath)
+		if e != nil {
+			return p.state, publicationFailed(PublicationFailedCandidate, e)
+		}
+		p.state.CandidateDigest = candidate.Digest
+		p.state.Decision = candidate.Report.Documentation.Decision
+		p.state.IssueComment = agentsignature.Strip(candidate.Report.Documentation.IssueComment)
 	}
-	p.state.CandidateDigest = candidate.Digest
-	p.state.Decision = candidate.Report.Documentation.Decision
-	p.state.IssueComment = agentsignature.Strip(candidate.Report.Documentation.IssueComment)
+	candidateDigest, decision := p.state.CandidateDigest, p.state.Decision
 	if !options.Apply {
 		_, e = Revalidate(ctx, c, plan)
 		return p.state, e
@@ -385,15 +397,15 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if e != nil {
 		return p.state, publicationFailed(PublicationFailedReadState, e)
 	}
-	if found && (p.state.CandidateDigest != candidate.Digest || p.state.Decision != candidate.Report.Documentation.Decision) {
+	if found && (p.state.CandidateDigest != candidateDigest || p.state.Decision != decision) {
 		return p.state, fmt.Errorf("publication state refers to a different candidate")
 	}
 	if p.state.Status == "superseded" {
 		return p.state, errStaleBase
 	}
 	current, e := p.revalidate(ctx, "")
-	if found && errors.Is(e, errStaleBase) {
-		return p.recoverStalePublication(ctx)
+	if found && staleDocumentationPlan(e) {
+		return p.recoverStalePublication(ctx, e)
 	}
 	if e != nil {
 		return p.state, e
@@ -408,6 +420,9 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	}
 	if found && p.state.Status == "completed" {
 		return p.state, fmt.Errorf("completed documentation task was reopened or moved back; prepare a new plan")
+	}
+	if e = p.checkCompetingDocumentationPR(ctx); e != nil {
+		return p.state, e
 	}
 	if !found {
 		existing, err := RecoverPlan(ctx, c, plan.IssueNumber)
@@ -429,24 +444,26 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 				}
 			}
 		}
-		signature, err := documentationSignature(runDir, candidate)
-		if err != nil {
-			return p.state, fmt.Errorf("read documentation run usage: %w", err)
+		if plan.Resolution == nil {
+			signature, err := documentationSignature(runDir, candidate)
+			if err != nil {
+				return p.state, fmt.Errorf("read documentation run usage: %w", err)
+			}
+			p.state.RunSignature = signature.Line()
 		}
 		p.state.InitialIssueState = current.IssueState
 		p.state.Status = "publishing"
-		p.state.RunSignature = signature.Line()
 		if e = p.saveState(ctx, p.state); e != nil {
 			return p.state, publicationFailed(PublicationFailedSaveState, e)
 		}
 	}
-	if candidate.Report.Status == "docs-no-change" {
+	if decision == "no_change" {
 		e = p.complete(ctx, "")
 	} else {
 		e = publicationFailed(PublicationFailedDraftPR, p.publishPR(ctx, candidate))
 	}
-	if errors.Is(e, errStaleBase) {
-		return p.recoverStalePublication(ctx)
+	if staleDocumentationPlan(e) {
+		return p.recoverStalePublication(ctx, e)
 	}
 	return p.state, e
 }
@@ -714,7 +731,7 @@ func (p *publisher) revalidateBeforePublicationWrite(ctx context.Context) error 
 	if current.ProjectStatus != p.plan.Project.ReviewOptionID || current.IssueState != p.state.InitialIssueState {
 		return fmt.Errorf("issue or project status changed during documentation publication")
 	}
-	return nil
+	return p.checkCompetingDocumentationPR(ctx)
 }
 
 var closingKeyword = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)(?:#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^\s]+/issues/[0-9]+)`)

@@ -26,8 +26,9 @@ type ScheduleCandidate struct {
 }
 
 type ScheduleSkip struct {
-	Issue  int    `json:"issue,omitempty"`
-	Reason string `json:"reason"`
+	Issue   int         `json:"issue,omitempty"`
+	Reason  string      `json:"reason"`
+	Related *ReviewHold `json:"related,omitempty"`
 }
 
 type ScheduleReport struct {
@@ -55,7 +56,9 @@ func scheduleBasis(plan Plan) string {
 	return Digest(struct {
 		Repository, Item, Issue, Title, BodyHash string
 		ImplementingPRs                          []docpacket.PR
-	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs})
+		Resolution                               *IntakeResolution                `json:",omitempty"`
+		RelatedDocumentation                     []docpacket.RelatedDocumentation `json:",omitempty"`
+	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs, plan.Resolution, plan.RelatedDocumentation})
 }
 
 func projectReviewIssues(ctx context.Context, c *Client, number int) ([]int, []ScheduleSkip, error) {
@@ -175,18 +178,19 @@ func manualDocsRuns(ctx context.Context, actions *fixer.GitHubClient) (map[int]b
 	return active, unknown, nil
 }
 
-func linkedDocumentationPR(ctx context.Context, c *Client, issue int) (bool, error) {
+func linkedDocumentationPRs(ctx context.Context, c *Client, issue int) ([]int, error) {
 	refs, strong, err := c.linkedReferences(ctx, issue)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
+	var numbers []int
 	for number, pr := range refs {
 		if pr.BaseRefName != "main" || pr.State != "OPEN" || !strong[number] {
 			continue
 		}
 		files, err := c.API.List(ctx, fmt.Sprintf("/pulls/%d/files", number), "")
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		helpOnly := len(files) > 0
 		for _, raw := range files {
@@ -195,16 +199,17 @@ func linkedDocumentationPR(ctx context.Context, c *Client, issue int) (bool, err
 				PreviousFilename string `json:"previous_filename"`
 			}
 			if err := json.Unmarshal(raw, &file); err != nil {
-				return false, err
+				return nil, err
 			}
 			helpOnly = helpOnly && strings.HasPrefix(file.Filename, "help/docs/") &&
 				(file.PreviousFilename == "" || strings.HasPrefix(file.PreviousFilename, "help/docs/"))
 		}
 		if helpOnly {
-			return true, nil
+			numbers = append(numbers, number)
 		}
 	}
-	return false, nil
+	sort.Ints(numbers)
+	return numbers, nil
 }
 
 func IsScheduleWorkflow(event, path string) bool {
@@ -266,10 +271,10 @@ func scheduleReceipt(basis string, attempt ScheduledAttempt) string {
 	return fmt.Sprintf("%s%s %d %d -->", schedulePrefix, basis, attempt.RunID, attempt.Attempt)
 }
 
-func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, publisherID int64, current ScheduledAttempt) (string, bool, error) {
+func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, publisherID int64, current ScheduledAttempt) (*ReviewHold, bool, error) {
 	rows, err := c.API.List(ctx, fmt.Sprintf("/issues/%d/comments", plan.IssueNumber), "")
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
 	basis := scheduleBasis(plan)
 	var prior []ScheduledAttempt
@@ -277,47 +282,57 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 	for _, raw := range rows {
 		var comment issueComment
 		if err := json.Unmarshal(raw, &comment); err != nil {
-			return "", false, err
+			return nil, false, err
 		}
-		if comment.User.ID != publisherID {
+		if publisherID == 0 && strings.HasPrefix(comment.Body, "<!-- qip-docs:") {
+			id, err := c.documentationPublisherID(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			publisherID = id
+		}
+		if publisherID == 0 || comment.User.ID != publisherID {
 			continue
 		}
 		if strings.HasPrefix(comment.Body, "<!-- qip-docs:") {
 			publication, err := readPublicationRecord(comment.Body, c.Repository, plan.IssueNumber)
 			if err != nil {
-				return "", false, fmt.Errorf("invalid owned documentation publication state")
+				return nil, false, fmt.Errorf("invalid owned documentation publication state")
 			}
 			if publication.Status == "superseded" {
-				if publication.Plan.BaseSHA == plan.BaseSHA && scheduleBasis(*publication.Plan) == basis {
-					return "basis-already-attempted", false, nil
+				if actions != nil && publication.Plan.BaseSHA == plan.BaseSHA && scheduleBasis(*publication.Plan) == basis {
+					return &ReviewHold{Reason: "basis-already-attempted"}, false, nil
 				}
 				continue
 			}
 			if publication.PRNumber > 0 && (publication.Status != "completed" || scheduleBasis(*publication.Plan) == basis) {
-				return "existing-docs-pr", false, nil
+				return &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{publication.PRNumber}}, false, nil
+			}
+			if actions == nil {
+				continue
 			}
 			if publication.Status != "completed" {
-				return "publication-in-progress", false, nil
+				return &ReviewHold{Reason: "publication-in-progress"}, false, nil
 			}
 			if scheduleBasis(*publication.Plan) == basis {
-				return "basis-already-published", false, nil
+				return &ReviewHold{Reason: "basis-already-published"}, false, nil
 			}
 		}
-		if strings.HasPrefix(comment.Body, schedulePrefix) {
+		if actions != nil && strings.HasPrefix(comment.Body, schedulePrefix) {
 			match := scheduleReceiptPattern.FindStringSubmatch(comment.Body)
 			if match == nil {
-				return "", false, fmt.Errorf("invalid scheduled documentation claim")
+				return nil, false, fmt.Errorf("invalid scheduled documentation claim")
 			}
 			run, runErr := strconv.ParseInt(match[2], 10, 64)
 			attempt, attemptErr := strconv.Atoi(match[3])
 			if runErr != nil || attemptErr != nil || run <= 0 || attempt <= 0 {
-				return "", false, fmt.Errorf("invalid scheduled documentation run identity")
+				return nil, false, fmt.Errorf("invalid scheduled documentation run identity")
 			}
 			if match[1] == basis {
 				identity := ScheduledAttempt{RunID: run, Attempt: attempt}
 				if identity == current {
 					if alreadyClaimed {
-						return "", false, fmt.Errorf("duplicate scheduled documentation claim")
+						return nil, false, fmt.Errorf("duplicate scheduled documentation claim")
 					}
 					alreadyClaimed = true
 				} else {
@@ -326,20 +341,23 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 			}
 		}
 	}
-	hasPR, err := linkedDocumentationPR(ctx, c, plan.IssueNumber)
+	docsPRs, err := linkedDocumentationPRs(ctx, c, plan.IssueNumber)
 	if err != nil {
-		return "", false, err
+		return nil, false, err
 	}
-	if hasPR {
-		return "existing-docs-pr", false, nil
+	if len(docsPRs) > 0 {
+		return &ReviewHold{Reason: "existing-docs-pr", PullRequests: docsPRs}, false, nil
 	}
 	for _, attempt := range prior {
 		reason, err := previousScheduleWork(ctx, actions, c.Repository, plan.IssueNumber, attempt)
-		if err != nil || reason != "" {
-			return reason, false, err
+		if err != nil {
+			return nil, false, err
+		}
+		if reason != "" {
+			return &ReviewHold{Reason: reason}, false, nil
 		}
 	}
-	return "", alreadyClaimed, nil
+	return nil, alreadyClaimed, nil
 }
 
 func DiscoverySkipReason(err error) string {
@@ -367,13 +385,9 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 			return report, err
 		}
 	}
-	login, _, err := c.configuredPublisherLogin(ctx)
+	publisherID, err := c.documentationPublisherID(ctx)
 	if err != nil {
 		return report, err
-	}
-	publisher, err := c.API.User(ctx, login)
-	if err != nil || publisher.ID <= 0 || !strings.EqualFold(login, publisher.Login) {
-		return report, fmt.Errorf("configured documentation publisher identity is unavailable")
 	}
 	active, unknown, err := manualDocsRuns(ctx, actions)
 	if err != nil {
@@ -381,32 +395,32 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 	}
 	for _, issue := range issues {
 		var reason string
+		var related *ReviewHold
 		switch {
 		case unknown:
 			reason = "unidentified-active-docs-run"
 		case active[issue]:
 			reason = "active-docs-run"
 		default:
-			prepared, err := Prepare(ctx, c, issue, projectNumber)
-			reason = DiscoverySkipReason(err)
+			prepared, err := prepareReview(ctx, c, issue, projectNumber, actions, publisherID)
+			hold := AsReviewHold(err)
 			switch {
-			case reason != "":
+			case hold != nil:
+				reason = hold.Reason
+				if len(hold.Issues)+len(hold.PullRequests) > 0 {
+					related = hold
+				}
 			case err != nil:
+				if issueNumber != 0 {
+					return report, err
+				}
 				reason = "intake-unavailable"
-			case len(prepared.Ambiguous) > 0:
-				reason = "ambiguous-implementations"
 			default:
-				reason, _, err = scheduleIssueBlock(ctx, c, actions, prepared.Plan, publisher.ID, ScheduledAttempt{})
-				if err != nil {
-					reason = "prior-work-unavailable"
-				}
-				if reason == "" {
-					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
-					continue
-				}
+				report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
+				continue
 			}
 		}
-		report.Skipped = append(report.Skipped, ScheduleSkip{Issue: issue, Reason: reason})
+		report.Skipped = append(report.Skipped, ScheduleSkip{Issue: issue, Reason: reason, Related: related})
 	}
 	sort.SliceStable(report.Skipped, func(i, j int) bool {
 		a, b := report.Skipped[i], report.Skipped[j]
@@ -453,16 +467,19 @@ func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, 
 	if err != nil {
 		return false, "", err
 	}
-	reason, ownClaim, err := scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
-	if err != nil || reason != "" || ownClaim {
-		return ownClaim, reason, err
+	hold, ownClaim, err := scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
+	if hold != nil {
+		return false, hold.Reason, nil
+	}
+	if err != nil || ownClaim {
+		return ownClaim, "", err
 	}
 	path := fmt.Sprintf("/issues/%d/comments", plan.IssueNumber)
 	marker := scheduleReceipt(basis, attempt)
 	body := fmt.Sprintf("%s\n\nDocumentation review started. [View workflow run](%s)", marker, attempt.url(plan.Repository))
 	requestErr := c.Request(ctx, "POST", path, map[string]string{"body": body}, nil)
-	reason, ownClaim, err = scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
-	if err == nil && reason == "" && ownClaim {
+	hold, ownClaim, err = scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
+	if err == nil && hold == nil && ownClaim {
 		return true, "", nil
 	}
 	if requestErr != nil {

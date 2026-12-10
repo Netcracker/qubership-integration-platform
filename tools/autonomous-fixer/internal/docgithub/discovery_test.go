@@ -85,6 +85,14 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			graph(map[string]any{"repository": map[string]any{"owner": map[string]any{"projectV2": project}}})
 			return
 		}
+		if strings.Contains(query.Query, "subIssues(first:") {
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": "ISSUE", "number": query.Variables["number"], "state": strings.ToUpper(a.state), "subIssues": map[string]any{"totalCount": 0, "nodes": []any{}}}}})
+			return
+		}
+		if strings.Contains(query.Query, "itemTypes:[REFERENCED_EVENT]") {
+			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"number": query.Variables["number"], "timelineItems": map[string]any{"nodes": []any{}}}}})
+			return
+		}
 		if a.reference != nil && strings.Contains(query.Query, "timelineItems") {
 			implementation := map[string]any{"number": 2, "merged": true, "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}, "mergeCommit": map[string]string{"oid": a.plan.BaseSHA}}
 			existing := map[string]any{"number": 3, "state": a.reference.state, "merged": a.reference.state == "MERGED", "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}}
@@ -167,12 +175,34 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 			if tc.reason == "" {
 				wantEligible = append(wantEligible, ScheduleCandidate{Issue: 1, Basis: scheduleBasis(plan)})
 			} else {
-				wantSkipped = slices.Insert(wantSkipped, 1, ScheduleSkip{Issue: 1, Reason: tc.reason})
+				skip := ScheduleSkip{Issue: 1, Reason: tc.reason}
+				if tc.reason == "ambiguous-implementations" || tc.reason == "existing-docs-pr" {
+					skip.Related = &ReviewHold{Reason: tc.reason, PullRequests: []int{3}}
+				}
+				wantSkipped = slices.Insert(wantSkipped, 1, skip)
 			}
 			if !reflect.DeepEqual(report, ScheduleReport{Eligible: wantEligible, Skipped: wantSkipped}) {
 				t.Fatalf("unexpected discovery result: %+v", report)
 			}
 		})
+	}
+}
+
+func TestManualPrepareReportsTheBlockingPRBeforeWork(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	for _, test := range []struct {
+		pr     referencedPR
+		reason string
+	}{
+		{referencedPR{"OPEN", "ISSUE", "help/docs/topic.md"}, "existing-docs-pr"},
+		{referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}, "ambiguous-implementations"},
+	} {
+		api.reference = &test.pr
+		_, err := PrepareReview(t.Context(), c, 1, 12)
+		hold := AsReviewHold(err)
+		if hold == nil || hold.Reason != test.reason || !slices.Equal(hold.PullRequests, []int{3}) || !strings.Contains(hold.Message(c.Repository), "https://github.com/org/repo/pull/3") {
+			t.Fatalf("manual preparation: got %v, want %s and a link to PR #3", err, test.reason)
+		}
 	}
 }
 

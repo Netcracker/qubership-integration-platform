@@ -38,6 +38,9 @@ on:
         type: string
         required: true
     outputs:
+      related:
+        description: Related issues and pull requests for a skipped command
+        value: ${{ jobs.prepare.outputs.related }}
       skip_reason:
         description: Reason the requested issue was skipped
         value: ${{ jobs.prepare.outputs.skip_reason }}
@@ -84,6 +87,8 @@ jobs:
       artifact_id: ${{ steps.prepared.outputs.artifact-id }}
       base_sha: ${{ steps.prepare.outputs.base_sha }}
       check_ids: ${{ steps.prepare.outputs.check_ids }}
+      resolution: ${{ steps.prepare.outputs.resolution }}
+      related: ${{ steps.prepare.outputs.related }}
       claimed: ${{ steps.claim.outputs.claimed }}
       skip_reason: ${{ steps.claim.outputs.skip_reason || steps.prepare.outputs.skip_reason }}
     steps:
@@ -162,8 +167,11 @@ jobs:
             --request-id "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" 2>&1 | tee "$RUNNER_TEMP/prepare.log"
           if [[ ! -f "$RUNNER_TEMP/prepared/plan.json" ]]; then
             jq -er '"skip_reason=\(.skip_reason | strings | select(length > 0))"' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
+            jq -r '"related=" + (.related | tojson)' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
+            jq -r '.message' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          jq -r '"resolution=\(.resolution == true)"' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
           base_sha=$(jq -er '.base_sha | select(test("^[0-9a-f]{40}$"))' "$RUNNER_TEMP/prepared/plan.json")
           check_ids=$(jq -ce '.publication_checks | map(.id)' "$RUNNER_TEMP/prepare.log")
           printf 'base_sha=%s\ncheck_ids=%s\n' "$base_sha" "$check_ids" >> "$GITHUB_OUTPUT"
@@ -226,7 +234,7 @@ jobs:
     # Claim recovery uses this job name and the Run documentation work step.
     name: "Work on documentation issue #${{ inputs.issue }}"
     needs: prepare
-    if: inputs.operation == 'run' && (inputs.scheduled_basis == '' || needs.prepare.outputs.claimed == 'true')
+    if: inputs.operation == 'run' && needs.prepare.outputs.base_sha != '' && needs.prepare.outputs.resolution != 'true' && (inputs.scheduled_basis == '' || needs.prepare.outputs.claimed == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -290,15 +298,6 @@ jobs:
               jq '{status, route, plan_id}' "$RUNNER_TEMP/docs-status.json"
               ;;
             needs-human|verification-blocked)
-              jq -r '
-                def quote:
-                  strings | select(length > 0 and (contains(env.OPENROUTER_API_KEY) | not))
-                  | gsub("\r\n?"; "\n") | split("\n") | map("    " + .) | join("\n");
-                "## Documentation needs input\n",
-                (.question.text | quote // "    The documentation stage stopped before it could finish."),
-                "\n**Needed to continue**\n",
-                (.question.needed | quote // "    Inspect the work diagnostics and check the issue evidence.")
-              ' "$RUNNER_TEMP/docs-result/work/report.json" >> "$GITHUB_STEP_SUMMARY"
               [[ "$status" == needs-human ]]
               ;;
             *)
@@ -356,7 +355,11 @@ jobs:
 
   publish:
     needs: [prepare, work]
-    if: inputs.operation == 'run' && needs.work.outputs.publishable == 'true'
+    if: >-
+      ${{ !cancelled() && inputs.operation == 'run' && needs.prepare.result == 'success' &&
+          (inputs.scheduled_basis == '' || needs.prepare.outputs.claimed == 'true') &&
+          ((needs.work.result == 'skipped' && needs.prepare.outputs.resolution == 'true') ||
+           (needs.work.result == 'success' && needs.work.outputs.publishable == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -385,17 +388,20 @@ jobs:
           run-id: ${{ github.run_id }}
           path: ${{ runner.temp }}/prepared
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: needs.prepare.outputs.resolution != 'true'
         with:
           artifact-ids: ${{ needs.work.outputs.artifact_id || 'missing' }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
           path: ${{ runner.temp }}/docs-handoff
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        if: needs.prepare.outputs.resolution != 'true'
         with:
           ref: ${{ needs.prepare.outputs.base_sha }}
           path: source
           persist-credentials: false
       - name: Restore and verify the documentation candidate
+        if: needs.prepare.outputs.resolution != 'true'
         run: |
           "$RUNNER_TEMP/docs-agent" restore --prepared "$RUNNER_TEMP/prepared" --run "$RUNNER_TEMP/docs-handoff/work" \
             --source "$GITHUB_WORKSPACE/source" --workspace "$RUNNER_TEMP/docs-candidate"
@@ -428,10 +434,12 @@ jobs:
           AGENT_PROJECT_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.AGENT_DOCS_GITHUB_TOKEN || '' }}
           ACTOR: ${{ github.actor }}
           APPLY: ${{ inputs.apply }}
+          RESOLUTION: ${{ needs.prepare.outputs.resolution }}
         run: |
           set -o pipefail
           printf 'attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           test -n "$GITHUB_TOKEN" || { echo 'A GitHub publication token is required'; exit 1; }
+          if [[ "$RESOLUTION" == true ]]; then mkdir -p "$RUNNER_TEMP/docs-handoff/work"; fi
           args=()
           if [[ "$APPLY" == true ]]; then args+=(--apply); fi
           "$RUNNER_TEMP/docs-agent" publish --prepared "$RUNNER_TEMP/prepared" --run "$RUNNER_TEMP/docs-handoff/work" \
@@ -571,6 +579,7 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           BASIS: ${{ inputs.scheduled_basis }}
           WORK_RESULT: ${{ needs.work.result }}
+          RESOLUTION: ${{ needs.prepare.outputs.resolution }}
           PUBLISHABLE: ${{ needs.work.outputs.publishable }}
           WORK_STOP: ${{ needs.work.outputs.stop_reason }}
           PUBLISH_FAILURE: ${{ needs.publish.outputs.failure }}
@@ -579,7 +588,7 @@ jobs:
         run: |
           args=()
           reason=$WORK_STOP
-          if [[ "$WORK_RESULT" == success && "$PUBLISHABLE" == true ]]; then
+          if [[ "$RESOLUTION" == true || ( "$WORK_RESULT" == success && "$PUBLISHABLE" == true ) ]]; then
             reason=publish-stopped
             if [[ -n "$PUBLISH_FAILURE" ]]; then args+=(--publication-failure "$PUBLISH_FAILURE"); fi
             if [[ -n "$PUBLISH_ATTEMPT" ]]; then args+=(--publication-attempt "$PUBLISH_ATTEMPT"); fi

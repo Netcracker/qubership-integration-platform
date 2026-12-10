@@ -212,10 +212,28 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 	return refs, strong, nil
 }
 
-func (c *Client) linked(ctx context.Context, number int) ([]docpacket.PR, []int, []int, error) {
+func (c *Client) linked(ctx context.Context, number int, related []docpacket.RelatedDocumentation) ([]docpacket.PR, []int, []int, error) {
 	refs, strong, err := c.linkedReferences(ctx, number)
 	if err != nil {
 		return nil, nil, nil, err
+	}
+	scoped, err := c.scopedReferences(ctx, number)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	shared := map[int]bool{}
+	for _, review := range related {
+		for _, pr := range review.ImplementingPRs {
+			shared[pr.Number] = true
+		}
+	}
+	for n, match := range scoped {
+		if previous, ok := refs[n]; ok && previous.MergeCommit.OID != match.PR.MergeCommit.OID {
+			return nil, nil, nil, fmt.Errorf("GitHub returned inconsistent merge commits for PR #%d", n)
+		}
+		if _, ok := refs[n]; !ok {
+			refs[n] = match.PR
+		}
 	}
 	numbers := []int{}
 	for n := range refs {
@@ -230,40 +248,111 @@ func (c *Client) linked(ctx context.Context, number int) ([]docpacket.PR, []int,
 		if !pr.Merged || pr.BaseRefName != "main" {
 			continue
 		}
-		files, err := c.API.List(ctx, fmt.Sprintf("/pulls/%d/files", n), "")
-		if err != nil {
-			return nil, nil, nil, err
+		match, hasScoped := scoped[n]
+		knownShared := shared[n] || len(pr.ClosingIssuesReferences.Nodes) > 1 || pr.ClosingIssuesReferences.PageInfo.HasNextPage
+		useScope := hasScoped && (!strong[n] || knownShared)
+		selectedPR := docpacket.PR{Number: n, MergeSHA: pr.MergeCommit.OID, Target: pr.BaseRefName}
+		if useScope {
+			selectedPR.Commits = match.Commits
+		}
+		paths := []string{fmt.Sprintf("/pulls/%d/files", n)}
+		collection := ""
+		if useScope {
+			paths = nil
+			collection = "files"
+			for _, sha := range match.Commits {
+				paths = append(paths, "/commits/"+sha)
+			}
 		}
 		production := false
 		includesTests := false
-		for _, raw := range files {
-			var file struct {
-				Filename string `json:"filename"`
-			}
-			if err := decodeRaw(raw, &file); err != nil {
+		implementation := strong[n] || useScope
+		for _, path := range paths {
+			files, err := c.API.List(ctx, path, collection)
+			if err != nil {
 				return nil, nil, nil, err
 			}
-			name := file.Filename
-			isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
-			includesTests = includesTests || isTest
-			nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
-			fixerMention := !strong[n] && strings.HasPrefix(name, "tools/autonomous-fixer/")
-			if !nonProduct && !fixerMention {
-				production = true
+			for _, raw := range files {
+				var file struct {
+					Filename string `json:"filename"`
+				}
+				if err := decodeRaw(raw, &file); err != nil {
+					return nil, nil, nil, err
+				}
+				name := file.Filename
+				isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
+				includesTests = includesTests || isTest
+				nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
+				fixerMention := !implementation && strings.HasPrefix(name, "tools/autonomous-fixer/")
+				if !nonProduct && !fixerMention {
+					production = true
+				}
 			}
 		}
-		if !production && !(includesTests && strong[n]) {
+		if !production && !(includesTests && implementation) {
 			excluded = append(excluded, n)
 			continue
 		}
-		if !strong[n] {
+		if !implementation || (shared[n] && !useScope) {
 			ambiguous = append(ambiguous, n)
 			continue
 		}
-		selected = append(selected, docpacket.PR{Number: n, MergeSHA: pr.MergeCommit.OID, Target: pr.BaseRefName})
+		selected = append(selected, selectedPR)
 	}
 	return selected, excluded, ambiguous, nil
 }
+
+func residualImplementation(prs []docpacket.PR, ambiguous []int, related []docpacket.RelatedDocumentation) ([]docpacket.PR, []int) {
+	if len(related) == 0 {
+		return prs, ambiguous
+	}
+	covered := map[int]bool{}
+	fullyCovered := map[int]bool{}
+	coveredCommits := map[string]bool{}
+	for _, child := range related {
+		for _, pr := range child.ImplementingPRs {
+			covered[pr.Number] = true
+			if len(pr.Commits) == 0 {
+				fullyCovered[pr.Number] = true
+			}
+			for _, sha := range pr.Commits {
+				coveredCommits[sha] = true
+			}
+		}
+	}
+	residual := []docpacket.PR{}
+	for _, pr := range prs {
+		if !covered[pr.Number] {
+			residual = append(residual, pr)
+			continue
+		}
+		if fullyCovered[pr.Number] {
+			continue
+		}
+		if len(pr.Commits) == 0 {
+			residual = append(residual, pr)
+			continue
+		}
+		commits := []string{}
+		for _, sha := range pr.Commits {
+			if !coveredCommits[sha] {
+				commits = append(commits, sha)
+			}
+		}
+		if len(commits) > 0 {
+			pr.Commits = commits
+			residual = append(residual, pr)
+		}
+	}
+	unresolved := []int{}
+	for _, number := range ambiguous {
+		if !fullyCovered[number] {
+			unresolved = append(unresolved, number)
+		}
+	}
+	return residual, unresolved
+}
+
 func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepared, error) {
 	out := Prepared{Complete: true, Limitations: []string{}}
 	var issue issueInfo
@@ -293,22 +382,26 @@ func Prepare(ctx context.Context, c *Client, number, projectNumber int) (Prepare
 	if status != project.ReviewOptionID {
 		return out, errNotInDocReview
 	}
-	prs, excluded, ambiguous, err := c.linked(ctx, number)
+	project.Number = projectNumber
+	relationships, err := c.reviewRelationships(ctx, issue, project, sha)
 	if err != nil {
 		return out, err
 	}
-	if len(prs) == 0 {
+	prs, ambiguous := relationships.PRs, relationships.Ambiguous
+	if len(prs) == 0 && relationships.Resolution == nil && len(relationships.Children) == 0 {
+		if len(ambiguous) > 0 {
+			return out, &ReviewHold{Reason: "ambiguous-implementations", PullRequests: ambiguous}
+		}
 		return out, errNoImplementation
 	}
-	out.Excluded = excluded
+	out.Excluded = relationships.Excluded
 	out.Ambiguous = ambiguous
 	if len(ambiguous) > 0 {
 		out.Complete = false
 		out.Limitations = append(out.Limitations, fmt.Sprintf("Referenced production PRs require relationship review: %v.", ambiguous))
 	}
-	out.Issue = docpacket.Issue{Number: number, Title: issue.Title, Body: issue.Body, URL: issue.HTMLURL, PRs: prs}
-	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: repo.DefaultBranch, BaseSHA: sha, Project: project, ImplementingPRs: prs}
-	out.Plan.Project.Number = projectNumber
+	out.Issue = docpacket.Issue{Number: number, Title: issue.Title, Body: issue.Body, URL: issue.HTMLURL, PRs: prs, RelatedDocumentation: relationships.Children}
+	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: repo.DefaultBranch, BaseSHA: sha, Project: project, ImplementingPRs: prs, Resolution: relationships.Resolution, RelatedDocumentation: relationships.Children}
 	out.Plan.ID = Digest(out.Plan)
 	return out, out.Plan.Validate()
 }
@@ -361,21 +454,26 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 			return current, errStaleBase
 		}
 	} else {
-		var compare struct {
-			Status string `json:"status"`
-		}
-		if err := c.Request(ctx, "GET", "/compare/"+url.PathEscape(ancestorSHA)+"..."+url.PathEscape(sha), nil, &compare); err != nil {
+		if err := c.verifyAncestor(ctx, ancestorSHA, sha); err != nil {
 			return current, err
 		}
-		if compare.Status != "ahead" && compare.Status != "identical" {
-			return current, fmt.Errorf("commit %s is not on the default branch", ancestorSHA)
-		}
 	}
-	prs, _, ambiguous, err := c.linked(ctx, p.IssueNumber)
+	project.Number = p.Project.Number
+	relationships, err := c.reviewRelationships(ctx, issue, project, sha)
 	if err != nil {
+		var hold *ReviewHold
+		if errors.As(err, &hold) {
+			return current, fmt.Errorf("%w: %w", errStaleRelationships, hold)
+		}
 		return current, err
 	}
-	if len(ambiguous) > 0 || Digest(prs) != Digest(p.ImplementingPRs) {
+	if Digest(relationships.Resolution) != Digest(p.Resolution) || Digest(relationships.Children) != Digest(p.RelatedDocumentation) {
+		return current, errStaleRelationships
+	}
+	if p.Resolution != nil {
+		return current, nil
+	}
+	if len(relationships.Ambiguous) > 0 || Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
 		return current, fmt.Errorf("implementing pull requests changed or require review")
 	}
 	return current, nil

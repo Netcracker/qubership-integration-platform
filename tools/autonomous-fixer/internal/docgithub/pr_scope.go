@@ -36,25 +36,12 @@ func verifyDocumentationHead(ctx context.Context, c *Client, pr pullRequest, ori
 	if len(files) == 0 || len(files) != pr.ChangedFiles {
 		return fmt.Errorf("PR file listing is empty or incomplete")
 	}
-	for _, raw := range files {
-		var file struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		}
-		if err = json.Unmarshal(raw, &file); err != nil {
-			return err
-		}
-		if file.Filename == "" {
-			return fmt.Errorf("PR file has no name")
-		}
-		for _, name := range []string{file.Filename, file.PreviousFilename} {
-			if name == "" {
-				continue
-			}
-			if !strings.HasPrefix(name, "help/docs/") || path.Clean(name) != name || strings.ContainsAny(name, "\\\x00") {
-				return fmt.Errorf("documentation PR changes files outside help")
-			}
-		}
+	_, helpOnly, err := documentationFiles(files)
+	if err != nil {
+		return err
+	}
+	if !helpOnly {
+		return fmt.Errorf("documentation PR changes files outside help")
 	}
 	var observed pullRequest
 	if err = c.Request(ctx, "GET", fmt.Sprintf("/pulls/%d", pr.Number), nil, &observed); err != nil {
@@ -64,4 +51,32 @@ func verifyDocumentationHead(ctx context.Context, c *Client, pr pullRequest, ori
 		return fmt.Errorf("documentation PR changed while its commits and files were checked")
 	}
 	return nil
+}
+
+func documentationFiles(files []json.RawMessage) ([]string, bool, error) {
+	var helpFiles []string
+	helpOnly := len(files) > 0
+	for _, raw := range files {
+		var file struct {
+			Filename         string `json:"filename"`
+			PreviousFilename string `json:"previous_filename"`
+		}
+		if err := json.Unmarshal(raw, &file); err != nil {
+			return nil, false, err
+		}
+		if file.Filename == "" {
+			return nil, false, fmt.Errorf("PR file has no name")
+		}
+		for _, name := range []string{file.Filename, file.PreviousFilename} {
+			if name == "" {
+				continue
+			}
+			if strings.HasPrefix(name, "help/docs/") && path.Clean(name) == name && !strings.ContainsAny(name, "\\\x00") {
+				helpFiles = append(helpFiles, name)
+			} else {
+				helpOnly = false
+			}
+		}
+	}
+	return helpFiles, helpOnly, nil
 }

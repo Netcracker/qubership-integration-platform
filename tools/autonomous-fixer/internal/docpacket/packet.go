@@ -16,20 +16,36 @@ import (
 )
 
 type PR struct {
-	Number   int    `json:"number"`
-	MergeSHA string `json:"merge_sha"`
-	Target   string `json:"target"`
+	Number   int      `json:"number"`
+	MergeSHA string   `json:"merge_sha"`
+	Target   string   `json:"target"`
+	Commits  []string `json:"commits,omitempty"`
 }
 type PRHead struct {
 	SHA         string
 	CommitCount int
 }
 type Issue struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
-	URL    string `json:"url"`
-	PRs    []PR   `json:"prs"`
+	Number               int                    `json:"number"`
+	Title                string                 `json:"title"`
+	Body                 string                 `json:"body"`
+	URL                  string                 `json:"url"`
+	PRs                  []PR                   `json:"prs"`
+	RelatedDocumentation []RelatedDocumentation `json:"related_documentation,omitempty"`
+}
+
+type RelatedDocumentation struct {
+	Issue           int      `json:"issue"`
+	PlanID          string   `json:"plan_id,omitempty"`
+	CommentID       int64    `json:"comment_id,omitempty"`
+	PullRequest     int      `json:"pull_request,omitempty"`
+	MergeSHA        string   `json:"merge_sha,omitempty"`
+	HelpPaths       []string `json:"help_paths,omitempty"`
+	Decision        string   `json:"decision"`
+	ImplementingPRs []PR     `json:"implementing_prs"`
+	Title           string   `json:"title"`
+	IssueBodyHash   string   `json:"issue_body_hash,omitempty"`
+	Result          string   `json:"result"`
 }
 type Config struct {
 	RepositoryPath, Repository, DocsRef string
@@ -181,7 +197,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		}
 		seenPRs[pr.Number] = true
 	}
-	if len(c.Issue.PRs) == 0 {
+	if len(c.Issue.PRs) == 0 && len(c.Issue.RelatedDocumentation) == 0 {
 		return fail(fmt.Errorf("issue %d has no linked pull requests", c.Issue.Number))
 	}
 	if c.MaxDiffBytes <= 0 {
@@ -205,9 +221,23 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 	p.ID = fmt.Sprintf("issue-%d-%s", c.Issue.Number, p.DocsSHA)
 	p.Scope = fmt.Sprintf("Documentation impact of the complete landed issue #%d across all supplied linked main pull requests, compared with current documentation at %s.", c.Issue.Number, p.DocsSHA)
-	paths := map[string]bool{}
-	autoDocs := map[string]bool{}
-	var patch strings.Builder
+	for _, pr := range c.Issue.PRs {
+		if len(pr.Commits) > 0 {
+			p.Scope = fmt.Sprintf("Documentation impact of issue #%d from linked main pull requests and explicitly referenced commits in shared pull requests, compared with current documentation at %s.", c.Issue.Number, p.DocsSHA)
+			break
+		}
+	}
+	if len(c.Issue.RelatedDocumentation) > 0 {
+		p.Scope = fmt.Sprintf("Remaining documentation scope of parent issue #%d at %s. Assess requirements that remain after the listed child reviews. Use their verified results and current help to identify coverage before proposing any changes.", c.Issue.Number, p.DocsSHA)
+		p.Complete = false
+		p.Limitations = append(p.Limitations, "Review the parent requirements against the verified child results and current help. The packet supplies only separately attributed parent implementation.")
+	}
+	type verifiedChange struct {
+		commitRange
+		prNumber        int
+		merge, evidence string
+	}
+	var verified []verifiedChange
 	for _, pr := range c.Issue.PRs {
 		if pr.Target != "main" {
 			return fail(fmt.Errorf("PR #%d targets %q; supply only linked main pull requests", pr.Number, pr.Target))
@@ -219,21 +249,57 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if _, e = git("merge-base", "--is-ancestor", merge, p.DocsSHA); e != nil {
 			return fail(fmt.Errorf("documentation revision %s does not contain PR #%d merge %s: %w", p.DocsSHA, pr.Number, merge, e))
 		}
-		change, evidence, e := landedRange(ctx, git, c.ResolvePRHead, pr, merge)
+		if c.ResolvePRHead == nil {
+			return fail(fmt.Errorf("resolve landed changes for PR #%d: provide the original PR head SHA and commit count to verify the landed changes", pr.Number))
+		}
+		head, e := c.ResolvePRHead(ctx, pr)
 		if e != nil {
 			return fail(fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e))
 		}
-		base, tip := change.base, change.tip
-		if tip != merge {
-			retained, err := projectionMatches(git, change, commitRange{base: merge, tip: merge})
-			if err != nil {
-				return fail(fmt.Errorf("verify nested PR #%d: %w", pr.Number, err))
+		change, evidence, e := landedRange(git, head, merge)
+		if e != nil {
+			return fail(fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e))
+		}
+		changes := []commitRange{change}
+		scoped := len(pr.Commits) > 0
+		if scoped {
+			changes, e = scopedRanges(git, pr.Commits, c.Repository, c.Issue.Number, change.base, head.SHA)
+			if e != nil {
+				return fail(fmt.Errorf("verify implementation commits for PR #%d: %w", pr.Number, e))
 			}
-			if !retained {
-				p.Complete = false
-				p.Limitations = append(p.Limitations, fmt.Sprintf("The diff for PR #%d describes its original branch. Merge %s changed or reverted part of it. Assess the merged behavior.", pr.Number, merge))
+			evidence = fmt.Sprintf("Commit references issue #%d and belongs to the original branch verified for merge %s.", c.Issue.Number, merge)
+		}
+		for _, change := range changes {
+			tip := change.tip
+			if tip != merge {
+				retained, err := projectionMatches(git, change, commitRange{base: merge, tip: merge})
+				if err != nil {
+					return fail(fmt.Errorf("verify patch %s against merge for PR #%d: %w", tip, pr.Number, err))
+				}
+				if !retained && scoped {
+					p.Complete = false
+					p.Limitations = append(p.Limitations, fmt.Sprintf("Commit %s in PR #%d references issue #%d. Its patch differs from merge %s. Verify the affected behavior in current source.", tip, pr.Number, c.Issue.Number, merge))
+				} else if !retained {
+					p.Complete = false
+					p.Limitations = append(p.Limitations, fmt.Sprintf("The diff for PR #%d describes its original branch. Merge %s changed or reverted part of it. Assess the merged behavior.", pr.Number, merge))
+				}
+			}
+			verified = append(verified, verifiedChange{change, pr.Number, merge, evidence})
+		}
+	}
+	paths := map[string]bool{}
+	autoDocs := map[string]bool{}
+	for _, related := range c.Issue.RelatedDocumentation {
+		for _, path := range related.HelpPaths {
+			switch strings.ToLower(pathpkg.Ext(path)) {
+			case ".md", ".mdx":
+				autoDocs[path] = true
 			}
 		}
+	}
+	var patch strings.Builder
+	for _, change := range verified {
+		base, tip := change.base, change.tip
 		if p.BaseSHA == "" {
 			p.BaseSHA = base
 		}
@@ -242,8 +308,8 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if e != nil {
 			return fail(e)
 		}
-		r.PRs = append(r.PRs, PRReport{Number: pr.Number, MergeSHA: merge, BaseSHA: base, DiffTipSHA: tip, DiffBytes: len(full), DiffSHA256: digest(full)})
-		p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d landed on main. Base %s, tip %s, and raw diff SHA256 %s (%d bytes). %s", pr.Number, base, tip, digest(full), len(full), evidence))
+		r.PRs = append(r.PRs, PRReport{Number: change.prNumber, MergeSHA: change.merge, BaseSHA: base, DiffTipSHA: tip, DiffBytes: len(full), DiffSHA256: digest(full)})
+		p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d landed on main. Base %s, tip %s, and raw diff SHA256 %s (%d bytes). %s", change.prNumber, base, tip, digest(full), len(full), change.evidence))
 		names, e := git("diff", "--name-only", "--no-renames", "-z", base, tip, "--")
 		if e != nil {
 			return fail(e)
@@ -286,39 +352,39 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			if !helpAsset && (strings.Contains(string(body), "GIT binary patch") || !utf8.Valid(body)) {
 				reason = "binary change requires separate inspection"
 				p.Complete = false
-				p.Limitations = append(p.Limitations, fmt.Sprintf("Inspect binary change %s in PR #%d.", path, pr.Number))
+				p.Limitations = append(p.Limitations, fmt.Sprintf("Inspect binary change %s in PR #%d.", path, change.prNumber))
 			}
 			if reason != "" {
 				if reason == "test or developer reference body compressed; changed path retained" {
 					compressedCount++
 					compressedBytes += len(body)
 				}
-				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{pr.Number, path, reason, len(body), digest(body)})
+				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{change.prNumber, path, reason, len(body), digest(body)})
 				continue
 			}
 			header := ""
 			if !headerIncluded {
-				header = fmt.Sprintf("\nPR #%d: %s..%s\n", pr.Number, base, tip)
+				header = fmt.Sprintf("\nPR #%d: %s..%s\n", change.prNumber, base, tip)
 				headerIncluded = true
 			}
 			available := c.MaxDiffBytes - patch.Len()
 			combined := []byte(header + string(body))
 			if len(combined) > available {
 				p.Complete = false
-				p.Limitations = append(p.Limitations, fmt.Sprintf("Diff budget omitted part or all of %s in PR #%d; increase MaxDiffBytes and rebuild.", path, pr.Number))
-				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{pr.Number, path, "diff budget", len(body), digest(body)})
+				p.Limitations = append(p.Limitations, fmt.Sprintf("Diff budget omitted part or all of %s in PR #%d; increase MaxDiffBytes and rebuild.", path, change.prNumber))
+				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{change.prNumber, path, "diff budget", len(body), digest(body)})
 			}
 			patch.WriteString(bounded(combined, available))
 		}
 
 		if historicalCount > 0 || assetCount > 0 {
-			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d: omitted %d historical documentation patches in favor of current pages and %d documentation asset bodies; exact identities are archived in BuildReport.", pr.Number, historicalCount, assetCount))
+			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d: omitted %d historical documentation patches in favor of current pages and %d documentation asset bodies; exact identities are archived in BuildReport.", change.prNumber, historicalCount, assetCount))
 			if assetCount > 0 {
-				p.Limitations = append(p.Limitations, fmt.Sprintf("PR #%d documentation asset visual content was not inspected (%d assets); assess text-based behavior using current pages.", pr.Number, assetCount))
+				p.Limitations = append(p.Limitations, fmt.Sprintf("PR #%d documentation asset visual content was not inspected (%d assets); assess text-based behavior using current pages.", change.prNumber, assetCount))
 			}
 		}
 		if compressedCount > 0 {
-			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d: compressed %d test or developer reference patch bodies (%d bytes); all paths remain in changed_paths. Exact body hashes and byte counts are archived in BuildReport. This compression does not omit production implementation evidence.", pr.Number, compressedCount, compressedBytes))
+			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d: compressed %d test or developer reference patch bodies (%d bytes); all paths remain in changed_paths. Exact body hashes and byte counts are archived in BuildReport. This compression does not omit production implementation evidence.", change.prNumber, compressedCount, compressedBytes))
 		}
 	}
 	for path := range paths {

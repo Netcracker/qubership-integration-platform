@@ -101,6 +101,7 @@ jobs:
       apply: ${{ steps.discover.outputs.apply }}
       issues: ${{ steps.discover.outputs.issues }}
       has_issues: ${{ steps.discover.outputs.has_issues }}
+      related: ${{ steps.discover.outputs.related }}
       skip_reason: ${{ steps.discover.outputs.skip_reason }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -179,7 +180,7 @@ jobs:
             printf 'apply=%s\n' "$apply"
             jq -cr --argjson limit "$BATCH_SIZE" '"issues=\(.eligible[:$limit])", "has_issues=\(.eligible | length > 0)"' "$report"
             if [[ "$IS_COMMAND" == true ]]; then
-              jq -r '"skip_reason=\(.skipped[0].reason // "")"' "$report"
+              jq -r '"skip_reason=\(.skipped[0].reason // "")", "related=\(.skipped[0].related|tojson)"' "$report"
             fi
           } >> "$GITHUB_OUTPUT"
           {
@@ -260,6 +261,7 @@ jobs:
           AGENT_ALLOWED_ACTORS: ${{ vars.AGENT_ALLOWED_ACTORS }}
           ACTOR: ${{ github.actor }}
           REASON: ${{ needs.discover.outputs.skip_reason || needs.process.outputs.skip_reason }}
+          DOCS_RELATED: ${{ needs.discover.outputs.related != 'null' && needs.discover.outputs.related || needs.process.outputs.related }}
         run: '"$RUNNER_TEMP/docs-agent" reply-command --repository "$GITHUB_REPOSITORY" --actor "$ACTOR" --reason "$REASON"'
 
   route:

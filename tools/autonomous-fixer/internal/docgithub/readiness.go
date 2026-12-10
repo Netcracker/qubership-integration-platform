@@ -1,0 +1,93 @@
+package docgithub
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
+)
+
+// ReviewHold explains what an operator must resolve before documentation work can start.
+type ReviewHold struct {
+	Reason       string `json:"reason"`
+	Issues       []int  `json:"issues,omitempty"`
+	PullRequests []int  `json:"pull_requests,omitempty"`
+}
+
+func (h ReviewHold) Error() string {
+	return h.Message("")
+}
+
+func (h ReviewHold) Message(repository string) string {
+	parts := []string{documentationSkipMessage(h.Reason)}
+	link := func(kind string, n int) string {
+		if repository == "" {
+			return fmt.Sprintf("#%d", n)
+		}
+		return fmt.Sprintf("[#%d](https://github.com/%s/%s/%d)", n, repository, kind, n)
+	}
+	for _, n := range h.Issues {
+		parts = append(parts, "Issue "+link("issues", n)+".")
+	}
+	for _, n := range h.PullRequests {
+		parts = append(parts, "PR "+link("pull", n)+".")
+	}
+	return strings.Join(parts, " ")
+}
+
+func AsReviewHold(err error) *ReviewHold {
+	var h *ReviewHold
+	if errors.As(err, &h) {
+		return h
+	}
+	if reason := DiscoverySkipReason(err); reason != "" {
+		return &ReviewHold{Reason: reason}
+	}
+	return nil
+}
+
+// PrepareReview applies the same eligibility checks to manual and queued documentation runs.
+func PrepareReview(ctx context.Context, c *Client, issue, project int) (Prepared, error) {
+	return prepareReview(ctx, c, issue, project, nil, 0)
+}
+
+func (c *Client) documentationPublisherID(ctx context.Context) (int64, error) {
+	login, _, err := c.configuredPublisherLogin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	user, err := c.API.User(ctx, login)
+	if err != nil {
+		return 0, err
+	}
+	if user.ID <= 0 || !strings.EqualFold(user.Login, login) {
+		return 0, fmt.Errorf("configured documentation publisher identity is unavailable")
+	}
+	return user.ID, nil
+}
+
+func prepareReview(ctx context.Context, c *Client, issue, project int, actions *fixer.GitHubClient, publisherID int64) (Prepared, error) {
+	p, err := Prepare(ctx, c, issue, project)
+	if errors.Is(err, errNoImplementation) {
+		numbers, lookupErr := linkedDocumentationPRs(ctx, c, issue)
+		if lookupErr != nil {
+			return p, lookupErr
+		}
+		if len(numbers) > 0 {
+			return p, &ReviewHold{Reason: "existing-docs-pr", PullRequests: numbers}
+		}
+	}
+	if err != nil {
+		return p, err
+	}
+	if len(p.Ambiguous) > 0 {
+		return p, &ReviewHold{Reason: "ambiguous-implementations", PullRequests: p.Ambiguous}
+	}
+	hold, _, err := scheduleIssueBlock(ctx, c, actions, p.Plan, publisherID, ScheduledAttempt{})
+	if hold != nil {
+		return p, hold
+	}
+	return p, err
+}

@@ -96,6 +96,9 @@ func validatePublicationPlan(plan Plan) error {
 	if err != nil || len(digest) != sha256.Size {
 		return fmt.Errorf("publication plan has no bound preparation packet")
 	}
+	if plan.Resolution != nil && plan.PacketSHA256 != Digest(plan.Resolution) {
+		return fmt.Errorf("publication plan has an unbound intake resolution")
+	}
 	return nil
 }
 
@@ -296,6 +299,9 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 	}
 	if issue.Number != plan.IssueNumber || issue.Title != plan.IssueTitle || Digest(issue.Body) != plan.IssueBodyHash || !reflect.DeepEqual(sortPR(issue.PRs), sortPR(plan.ImplementingPRs)) {
 		return c, fmt.Errorf("implementing changes differ from publication plan")
+	}
+	if Digest(issue.RelatedDocumentation) != Digest(plan.RelatedDocumentation) {
+		return c, fmt.Errorf("verified child reviews differ from publication plan")
 	}
 	head, e := gitRead(ctx, sourcePath, "rev-parse", "HEAD")
 	if e != nil || strings.TrimSpace(string(head)) != plan.BaseSHA {
