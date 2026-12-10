@@ -10,14 +10,14 @@ import java.util.Map;
 public final class KafkaLegacyHeaderCompatibility {
 
     private static final Map<String, String> REPLACED_HEADERS = Map.of(
-            "kafka.KEY", KafkaConstants.KEY,
-            "kafka.TOPIC", KafkaConstants.TOPIC,
-            "kafka.HEADERS", KafkaConstants.HEADERS,
-            "kafka.PARTITION_KEY", KafkaConstants.PARTITION_KEY,
-            "kafka.PARTITION", KafkaConstants.PARTITION,
-            "kafka.OVERRIDE_TOPIC", KafkaConstants.OVERRIDE_TOPIC,
-            "kafka.OFFSET", KafkaConstants.OFFSET,
-            "kafka.TIMESTAMP", KafkaConstants.TIMESTAMP
+        "kafka.KEY", KafkaConstants.KEY,
+        "kafka.TOPIC", KafkaConstants.TOPIC,
+        "kafka.HEADERS", KafkaConstants.HEADERS,
+        "kafka.PARTITION_KEY", KafkaConstants.PARTITION_KEY,
+        "kafka.PARTITION", KafkaConstants.PARTITION,
+        "kafka.OVERRIDE_TOPIC", KafkaConstants.OVERRIDE_TOPIC,
+        "kafka.OFFSET", KafkaConstants.OFFSET,
+        "kafka.TIMESTAMP", KafkaConstants.TIMESTAMP
     );
 
     private final List<String> legacyHeaderNames;
@@ -30,7 +30,8 @@ public final class KafkaLegacyHeaderCompatibility {
         for (String legacyHeaderName : legacyHeaderNames) {
             String currentHeaderName = REPLACED_HEADERS.get(legacyHeaderName);
             if (currentHeaderName != null) {
-                message.setHeader(legacyHeaderName, message.getHeader(currentHeaderName));
+                Object value = message.getHeader(currentHeaderName);
+                message.setHeader(legacyHeaderName, value);
             }
         }
     }
@@ -38,7 +39,7 @@ public final class KafkaLegacyHeaderCompatibility {
     public void applyLegacyOverrides(Message message) {
         for (String legacyHeaderName : legacyHeaderNames) {
             String currentHeaderName = REPLACED_HEADERS.get(legacyHeaderName);
-            if (currentHeaderName != null && message.getHeader(currentHeaderName) == null) {
+            if (currentHeaderName != null) {
                 Object value = message.getHeader(legacyHeaderName);
                 if (value != null) {
                     message.setHeader(currentHeaderName, value);
@@ -53,8 +54,13 @@ public final class KafkaLegacyHeaderCompatibility {
             return value;
         }
 
-        String legacyHeaderName = getLegacyHeaderName(currentHeaderName);
-        return legacyHeaderName == null ? null : message.getHeader(legacyHeaderName);
+        for (String legacyHeaderName : legacyHeaderNames) {
+            if (currentHeaderName.equals(REPLACED_HEADERS.get(legacyHeaderName))) {
+                return message.getHeader(legacyHeaderName);
+            }
+        }
+
+        return null;
     }
 
     public <T> T getHeaderValue(Message message, String currentHeaderName, Class<T> type) {
@@ -63,24 +69,23 @@ public final class KafkaLegacyHeaderCompatibility {
             return message.getHeader(currentHeaderName, type);
         }
 
-        String legacyHeaderName = getLegacyHeaderName(currentHeaderName);
-        return legacyHeaderName == null ? null : message.getHeader(legacyHeaderName, type);
+        for (String legacyHeaderName : legacyHeaderNames) {
+            if (currentHeaderName.equals(REPLACED_HEADERS.get(legacyHeaderName))) {
+                return message.getHeader(legacyHeaderName, type);
+            }
+        }
+
+        return null;
     }
 
     public Object removeHeaderValue(Message message, String currentHeaderName) {
         Object value = getHeaderValue(message, currentHeaderName);
         message.removeHeader(currentHeaderName);
-        String legacyHeaderName = getLegacyHeaderName(currentHeaderName);
-        if (legacyHeaderName != null) {
-            message.removeHeader(legacyHeaderName);
+        for (String legacyHeaderName : legacyHeaderNames) {
+            if (currentHeaderName.equals(REPLACED_HEADERS.get(legacyHeaderName))) {
+                message.removeHeader(legacyHeaderName);
+            }
         }
         return value;
-    }
-
-    private String getLegacyHeaderName(String currentHeaderName) {
-        return legacyHeaderNames.stream()
-                .filter(name -> currentHeaderName.equals(REPLACED_HEADERS.get(name)))
-                .findFirst()
-                .orElse(null);
     }
 }

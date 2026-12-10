@@ -79,7 +79,7 @@ class KafkaCustomProducerTest {
     }
 
     @Test
-    void shouldKeepCurrentKeyWhenBothKafkaHeaderNamesAreSet() {
+    void shouldUseLegacyKeyWhenBothKafkaHeaderNamesAreSet() {
         configureLegacyHeaders(List.of("kafka.KEY"));
         Exchange exchange = exchange("body");
         exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
@@ -87,7 +87,7 @@ class KafkaCustomProducerTest {
 
         ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
 
-        assertEquals("current-key", record.key());
+        assertEquals("legacy-key", record.key());
     }
 
     @Test
@@ -105,10 +105,11 @@ class KafkaCustomProducerTest {
         assertEquals("batch-topic", record.topic());
         assertEquals("batch-key", record.key());
         assertEquals("batch-body", record.value());
+        assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
     }
 
     @Test
-    void shouldKeepCurrentHeaderWhenBothKafkaHeaderNamesAreSetInBatch() {
+    void shouldUseLegacyHeaderWhenBothKafkaHeaderNamesAreSetInBatch() {
         configureLegacyHeaders(List.of("kafka.KEY"));
         Exchange item = exchange("batch-body");
         item.getMessage().setHeader("kafka.KEY", "legacy-key");
@@ -118,7 +119,7 @@ class KafkaCustomProducerTest {
         Iterator<org.apache.camel.util.KeyValueHolder<Object, ProducerRecord<Object, Object>>> records =
                 producer.createRecordIterable(batch, batch.getMessage());
 
-        assertEquals("current-key", records.next().getValue().key());
+        assertEquals("legacy-key", records.next().getValue().key());
     }
 
     @BeforeEach

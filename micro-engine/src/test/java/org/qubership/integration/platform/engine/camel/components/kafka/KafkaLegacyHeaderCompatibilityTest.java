@@ -51,14 +51,14 @@ class KafkaLegacyHeaderCompatibilityTest {
     }
 
     @Test
-    void shouldKeepCurrentKafkaValuesWhenBothNamesAreSet() {
+    void shouldUseLegacyKafkaValuesWhenBothNamesAreSet() {
         Exchange exchange = MockExchanges.defaultExchange();
         exchange.getMessage().setHeader(KafkaConstants.KEY, "current-key");
         exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
 
         compatibility("kafka.KEY").applyLegacyOverrides(exchange.getMessage());
 
-        assertEquals("current-key", exchange.getMessage().getHeader(KafkaConstants.KEY));
+        assertEquals("legacy-key", exchange.getMessage().getHeader(KafkaConstants.KEY));
     }
 
     @Test
