@@ -17,7 +17,8 @@ public final class KafkaLegacyHeaderCompatibility {
         "kafka.PARTITION", KafkaConstants.PARTITION,
         "kafka.OVERRIDE_TOPIC", KafkaConstants.OVERRIDE_TOPIC,
         "kafka.OFFSET", KafkaConstants.OFFSET,
-        "kafka.TIMESTAMP", KafkaConstants.TIMESTAMP
+        "kafka.TIMESTAMP", KafkaConstants.TIMESTAMP,
+        "kafka.RECORD_META", KafkaConstants.KAFKA_RECORD_META
     );
 
     private final List<String> legacyHeaderNames;
