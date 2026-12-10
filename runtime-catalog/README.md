@@ -11,18 +11,18 @@ Runtime Catalog Service is a Spring Boot Application and requires Java 21 and Ma
 [Dockerfile](Dockerfile) is provided to build a containerized application.
 It can be run locally using a [Docker compose configuration](../infrastructure).
 
-### Upgrading from Runtime Catalog 1.8.0
+### Upgrading from Runtime Catalog 1.8.0 or 1.9.0
 
-Runtime Catalog 1.8.0 expects operation schemas in PostgreSQL. Catalog versions with API project files
-derive operation schemas from source files for new APIs. A 1.8.0 instance can fail to read operation
-details for those APIs.
+Runtime Catalog 1.8.0 and 1.9.0 expect operation schemas in PostgreSQL. Catalog versions with API project
+files derive operation schemas from source files for new APIs. Instances on either older version can fail to
+read operation details for those APIs.
 
-1. Pause catalog writes, including API uploads and service imports, and stop all 1.8.0 catalog
+1. Pause catalog writes, including API uploads and service imports, and stop all 1.8.0 and 1.9.0 catalog
    instances that share the database.
 2. Take a backup of the catalog database before starting the upgraded instances.
 3. Resume writes after the upgraded instances are ready.
 
-To roll back to 1.8.0, stop the upgraded instances and restore the pre-upgrade backup before
+To roll back to 1.8.0 or 1.9.0, stop the upgraded instances and restore the pre-upgrade backup before
 restarting the old instances. The restore discards catalog changes made after the backup.
 For service archive portability, see [Exporting service archives](#exporting-service-archives).
 
