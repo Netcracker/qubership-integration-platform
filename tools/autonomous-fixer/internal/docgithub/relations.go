@@ -342,22 +342,23 @@ func (c *Client) readRelatedDocumentation(ctx context.Context, ref relatedIssue,
 	if err != nil {
 		return nil, 0, err
 	}
-	if Digest(relationships.Resolution) != Digest(p.Resolution) || Digest(relationships.Children) != Digest(p.RelatedDocumentation) {
+	if !p.matchesRelationships(relationships) {
 		return nil, 0, nil
 	}
 	if p.Resolution == nil && (len(relationships.Ambiguous) != 0 || Digest(relationships.PRs) != Digest(p.ImplementingPRs)) {
 		return nil, 0, nil
 	}
 	covered := append([]docpacket.PR(nil), p.ImplementingPRs...)
-	for _, child := range p.RelatedDocumentation {
+	for _, child := range relationships.Children {
 		covered = append(covered, child.ImplementingPRs...)
 	}
-	if p.Resolution != nil && p.Resolution.Canonical != nil {
-		covered = append(covered, p.Resolution.Canonical.ImplementingPRs...)
+	if relationships.Resolution != nil && relationships.Resolution.Canonical != nil {
+		covered = append(covered, relationships.Resolution.Canonical.ImplementingPRs...)
 	}
 	return &docpacket.RelatedDocumentation{
 		Issue: ref.Number, PlanID: p.ID, CommentID: commentID, PullRequest: latest.PRNumber, MergeSHA: documentationMerge,
 		ImplementingPRs: covered, Decision: latest.Decision, Title: p.IssueTitle, Result: latest.completedComment(),
+		AssessmentBaseSHA: p.BaseSHA,
 	}, 0, nil
 }
 

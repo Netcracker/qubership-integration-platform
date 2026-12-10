@@ -84,6 +84,14 @@ func (p *publisher) revalidate(ctx context.Context, mergeSHA string) (Current, e
 	}
 	return Revalidate(ctx, p.client, p.plan)
 }
+
+func (p *publisher) checkCompletionWrite(ctx context.Context, verifyInitialState bool) error {
+	if verifyInitialState {
+		return p.revalidateBeforePublicationWrite(ctx)
+	}
+	return p.checkCompetingDocumentationPR(ctx)
+}
+
 func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	current, e := p.revalidate(ctx, mergeSHA)
 	if e != nil {
@@ -96,17 +104,15 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if p.state.InitialIssueState == "closed" {
 			return fmt.Errorf("issue was reopened or a prior close is unresolved")
 		}
-		state := p.state
+		previous := p.state
+		state := previous
 		state.CloseAttempted = true
 		state.Status = "completing"
 		if e = p.saveState(ctx, state); e != nil {
 			return e
 		}
-		if mergeSHA == "" {
-			if e = p.revalidateBeforePublicationWrite(ctx); e != nil {
-				state.CloseAttempted = false
-				return errors.Join(e, p.saveState(ctx, state))
-			}
+		if e = p.checkCompletionWrite(ctx, mergeSHA == ""); e != nil {
+			return errors.Join(e, p.saveState(ctx, previous))
 		}
 		requestErr := p.client.Request(ctx, "PATCH", fmt.Sprintf("/issues/%d", p.plan.IssueNumber), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
 		current, e = p.revalidate(ctx, mergeSHA)
@@ -132,17 +138,11 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if e = p.saveState(ctx, state); e != nil {
 			return e
 		}
-		if mergeSHA == "" {
-			if !state.CloseAttempted && priorStatus == "publishing" {
-				e = p.revalidateBeforePublicationWrite(ctx)
-			} else {
-				e = p.checkCompetingDocumentationPR(ctx)
-			}
-			if e != nil {
-				state.Status = priorStatus
-				state.ProjectDoneAttempted = false
-				return errors.Join(e, p.saveState(ctx, state))
-			}
+		verifyInitialState := mergeSHA == "" && !state.CloseAttempted && priorStatus == "publishing"
+		if e = p.checkCompletionWrite(ctx, verifyInitialState); e != nil {
+			state.Status = priorStatus
+			state.ProjectDoneAttempted = false
+			return errors.Join(e, p.saveState(ctx, state))
 		}
 		requestErr := p.client.updateProjectStatus(ctx, p.plan.Project.ID, p.plan.Project.ItemID, p.plan.Project.StatusFieldID, p.plan.Project.DoneOptionID)
 		current, e = p.revalidate(ctx, mergeSHA)

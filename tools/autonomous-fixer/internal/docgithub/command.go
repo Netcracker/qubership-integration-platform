@@ -60,6 +60,8 @@ func documentationSkipMessage(reason string) string {
 		return "A documentation run is already active."
 	case "publication-in-progress":
 		return "A documentation publication is still open. If its run has stopped, use the reconcile operation in QIP documentation agent."
+	case "publication-plan-too-large":
+		return "The documentation plan exceeds GitHub's comment size limit even without an author response. Review the linked implementation and complete the documentation review manually."
 	case "basis-already-published":
 		return "The documentation queue already published a result for these implementing changes."
 	case "basis-already-attempted":

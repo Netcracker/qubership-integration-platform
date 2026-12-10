@@ -64,6 +64,45 @@ func TestDuplicateCanUseTheCanonicalsMergedManualHelpPR(t *testing.T) {
 	}
 }
 
+func TestManualParentUsesVerifiedNoChangeChildBase(t *testing.T) {
+	t.Run("child assessed before the parent merge", func(t *testing.T) {
+		c, a := relatedReviewFixture(t)
+		a.completeManualParentDocumentation(t, false)
+
+		prepared, err := Prepare(t.Context(), c, 1, 12)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prepared.Plan.Resolution == nil || prepared.Plan.Resolution.Canonical == nil ||
+			prepared.Plan.Resolution.Canonical.PullRequest != 3 {
+			t.Errorf("Prepare() resolution = %+v, want the verified manual documentation PR #3", prepared.Plan.Resolution)
+		}
+	})
+	t.Run("child assessed after the parent merge", func(t *testing.T) {
+		c, a := relatedReviewFixture(t)
+		a.completeManualParentDocumentation(t, false)
+		a.descendantBaseComparison = "behind"
+
+		_, err := Prepare(t.Context(), c, 1, 12)
+		wantReviewHold(t, err, "related-documentation-unverified", []int{10, 20}, []int{3})
+	})
+}
+
+func TestDuplicateCanUseTheManualCanonicalsDescendantImplementation(t *testing.T) {
+	c, a := relatedReviewFixture(t)
+	a.completeManualParentDocumentation(t, true)
+	a.independentImplementation = true
+
+	prepared, err := Prepare(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolution := prepared.Plan.Resolution
+	if resolution == nil || resolution.Canonical == nil || resolution.Canonical.PullRequest != 3 {
+		t.Errorf("Prepare() resolution = %+v, want the manual result from PR #3 to cover descendant implementation PR #7", resolution)
+	}
+}
+
 func TestMixedManualPRDoesNotCertifyCanonicalDocumentation(t *testing.T) {
 	c, a := relatedReviewFixture(t)
 	a.reason = "DUPLICATE"
@@ -297,6 +336,9 @@ type relatedReviewAPI struct {
 	rootScopedImplementation   bool
 	scopedSharedImplementation bool
 	manualDocumentation        bool
+	descendantComments         []issueComment
+	descendantPR               *pullRequest
+	descendantBaseComparison   string
 }
 
 func relatedReviewFixture(t *testing.T) (*Client, *relatedReviewAPI) {
@@ -335,29 +377,65 @@ func (a *relatedReviewAPI) completeRelatedPublication(t *testing.T, withPR bool)
 		CandidateDigest: strings.Repeat("c", 64), IssueComment: "The current help already describes the child feature.",
 	}
 	if withPR {
-		state.Decision = "needed"
-		state.PRNumber = 3
-		state.CommitSHA = strings.Repeat("d", 40)
-		state.MergedHeadSHA = state.CommitSHA
-		state.Branch = fmt.Sprintf("agent/docs/10/%s", p.ID[:12])
-		a.pr = &pullRequest{Number: 3, State: "closed", Merged: true, ChangedFiles: 1, Body: "Related #10\n\n" + marker(p)}
-		a.pr.User.Login = a.viewerLogin
-		a.pr.Head.SHA = state.CommitSHA
-		a.pr.Head.Ref = state.Branch
-		a.pr.Head.Repo.FullName = "org/repo"
-		a.pr.Base.Ref = "main"
-		a.pr.Base.Repo.FullName = "org/repo"
+		a.pr = a.completeDocumentationPR(&state, 3)
 		a.prFiles = []map[string]string{{"filename": "help/docs/readme.md"}}
 		a.mergeSHA = a.head
 	}
+	a.relatedComments = []issueComment{a.completedReceipt(t, state)}
+}
+
+func (a *relatedReviewAPI) completeDocumentationPR(state *Publication, number int) *pullRequest {
+	p := *state.Plan
+	state.Decision = "needed"
+	state.PRNumber = number
+	state.CommitSHA = strings.Repeat("d", 40)
+	state.MergedHeadSHA = state.CommitSHA
+	state.Branch = fmt.Sprintf("agent/docs/%d/%s", p.IssueNumber, p.ID[:12])
+	pr := &pullRequest{Number: number, State: "closed", Merged: true, ChangedFiles: 1, Body: fmt.Sprintf("Related #%d\n\n", p.IssueNumber) + marker(p)}
+	pr.User.Login = a.viewerLogin
+	pr.Head.SHA = state.CommitSHA
+	pr.Head.Ref = state.Branch
+	pr.Head.Repo.FullName = "org/repo"
+	pr.Base.Ref = "main"
+	pr.Base.Repo.FullName = "org/repo"
+	return pr
+}
+
+func (a *relatedReviewAPI) completedReceipt(t *testing.T, state Publication) issueComment {
+	t.Helper()
 	encoded, err := json.Marshal(state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.relatedComments = []issueComment{{
+	return issueComment{
 		ID: 89, User: fixer.GitHubUser{Login: a.viewerLogin, ID: 99},
-		Body: marker(p) + "\n" + state.IssueComment + "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->",
-	}}
+		Body: marker(*state.Plan) + "\n" + state.IssueComment + "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->",
+	}
+}
+
+func (a *relatedReviewAPI) completeManualParentDocumentation(t *testing.T, descendantWithPR bool) {
+	t.Helper()
+	a.reason = "DUPLICATE"
+	a.canonical = 10
+	a.completeManualDocumentation(t)
+	a.mergeSHA = strings.Repeat("b", 40)
+	a.implementationSHA = strings.Repeat("f", 40)
+	a.descendantBaseComparison = "ahead"
+	p := bindRelationshipPlan(Plan{
+		Version: "docs-plan-v2", Repository: "org/repo", IssueNumber: 20, IssueNodeID: "ISSUE-20",
+		IssueTitle: "Grandchild request", IssueBodyHash: Digest("Implement the grandchild feature."), IssueState: "closed",
+		DefaultBranch: "main", BaseSHA: strings.Repeat("c", 40), PacketSHA256: strings.Repeat("b", 64),
+		Project:         Project{Number: 12, ID: "PROJECT", ItemID: "ITEM", StatusFieldID: "FIELD", ReviewOptionID: "REVIEW", DoneOptionID: "DONE"},
+		ImplementingPRs: []docpacket.PR{{Number: 7, MergeSHA: strings.Repeat("e", 40), Target: "main"}},
+	})
+	state := Publication{
+		PlanID: p.ID, Plan: &p, Decision: "no_change", Status: "completed", Applied: true,
+		CandidateDigest: strings.Repeat("c", 64), IssueComment: "The current help already describes the grandchild feature.",
+	}
+	if descendantWithPR {
+		a.descendantPR = a.completeDocumentationPR(&state, 4)
+	}
+	a.descendantComments = []issueComment{a.completedReceipt(t, state)}
 }
 
 func (a *relatedReviewAPI) completeManualDocumentation(t *testing.T) {
@@ -391,6 +469,21 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case "/repos/org/repo/issues/10/comments":
 		write(a.relatedComments)
 		return
+	case "/repos/org/repo/issues/20":
+		write(map[string]any{"number": 20, "node_id": "ISSUE-20", "title": "Grandchild request", "body": "Implement the grandchild feature.", "state": "closed"})
+		return
+	case "/repos/org/repo/issues/20/comments":
+		write(a.descendantComments)
+		return
+	case "/repos/org/repo/compare/" + strings.Repeat("c", 40) + "..." + a.mergeSHA:
+		write(map[string]string{"status": a.descendantBaseComparison})
+		return
+	case "/repos/org/repo/pulls/4":
+		write(a.descendantPR)
+		return
+	case "/repos/org/repo/pulls/4/files":
+		write([]map[string]string{{"filename": "help/docs/grandchild.md"}})
+		return
 	case "/repos/org/repo/pulls/7/files":
 		write([]map[string]string{{"filename": "engine/separate-feature.go"}})
 		return
@@ -414,6 +507,14 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.Unmarshal(body, &request)
+		if request.Variables.Number == 4 && strings.Contains(request.Query, "pullRequest(number:") {
+			pr := a.descendantPR
+			graph(map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
+				"number": pr.Number, "merged": pr.Merged, "headRefOid": pr.Head.SHA, "baseRefName": pr.Base.Ref,
+				"mergeCommit": map[string]string{"oid": strings.Repeat("9", 40)},
+			}}})
+			return
+		}
 		if strings.Contains(request.Query, "itemTypes:[RENAMED_TITLE_EVENT]") && request.Variables.Number == 10 {
 			var renamed []any
 			if !a.relatedTitleRenamedAt.IsZero() {
@@ -434,8 +535,8 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(request.Query, "subIssues(first:") {
 			ref := func(number int) map[string]any {
 				node := "ISSUE"
-				if number == 10 {
-					node = "ISSUE-10"
+				if number != 1 {
+					node = fmt.Sprintf("ISSUE-%d", number)
 				}
 				return map[string]any{"id": node, "number": number, "repository": map[string]string{"nameWithOwner": "org/repo"}}
 			}
@@ -451,9 +552,14 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 					nodes = append(nodes, ref(child))
 				}
 			}
-			if request.Variables.Number == 10 && a.relatedCanonical > 0 {
-				reason = "DUPLICATE"
-				issue["duplicateOf"] = ref(a.relatedCanonical)
+			if request.Variables.Number == 10 {
+				if a.relatedCanonical > 0 {
+					reason = "DUPLICATE"
+					issue["duplicateOf"] = ref(a.relatedCanonical)
+				}
+				if len(a.descendantComments) > 0 {
+					nodes = append(nodes, ref(20))
+				}
 			}
 			issue["state"], issue["stateReason"] = state, reason
 			issue["subIssues"] = map[string]any{"totalCount": len(nodes), "nodes": nodes}
@@ -462,13 +568,13 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.Contains(request.Query, "itemTypes:[CROSS_REFERENCED_EVENT,CLOSED_EVENT]") {
 			issueNode := "ISSUE"
-			if request.Variables.Number == 10 {
-				issueNode = "ISSUE-10"
+			if request.Variables.Number != 1 {
+				issueNode = fmt.Sprintf("ISSUE-%d", request.Variables.Number)
 			}
 			var nodes []any
-			if request.Variables.Number == 10 || a.rootImplementation {
+			if request.Variables.Number == 10 || request.Variables.Number == 20 || a.rootImplementation {
 				number := 2
-				if issueNode == "ISSUE" && a.independentImplementation {
+				if request.Variables.Number == 20 || issueNode == "ISSUE" && a.independentImplementation {
 					number = 7
 				}
 				pr := a.implementationPR(number)
@@ -503,7 +609,7 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"number": request.Variables.Number, "timelineItems": map[string]any{"nodes": nodes}}}})
 			return
 		}
-		if strings.Contains(request.Query, "projectV2(number:") && request.Variables.Node == "ISSUE-10" {
+		if strings.Contains(request.Query, "projectV2(number:") && (request.Variables.Node == "ISSUE-10" || request.Variables.Node == "ISSUE-20") {
 			relatedProject := *a.publicationAPI
 			relatedProject.project = "DONE"
 			relatedProject.serve(w, r)
@@ -515,8 +621,13 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 
 func (a *relatedReviewAPI) implementationPR(number int) map[string]any {
 	merge := a.head
-	if number == 3 {
+	switch {
+	case number == 3:
 		merge = a.mergeSHA
+	case number == 2 && a.implementationSHA != "":
+		merge = a.implementationSHA
+	case number == 7 && len(a.descendantComments) > 0:
+		merge = strings.Repeat("e", 40)
 	}
 	return map[string]any{
 		"number": number, "merged": true, "state": "MERGED", "baseRefName": "main",

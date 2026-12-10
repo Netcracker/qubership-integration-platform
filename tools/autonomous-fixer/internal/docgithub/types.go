@@ -82,6 +82,7 @@ type Plan struct {
 	ImplementingPRs      []docpacket.PR                   `json:"implementing_prs"`
 	Resolution           *IntakeResolution                `json:"resolution,omitempty"`
 	RelatedDocumentation []docpacket.RelatedDocumentation `json:"related_documentation,omitempty"`
+	RelationshipBasis    string                           `json:"relationship_basis,omitempty"`
 }
 
 func Digest(v any) string {
@@ -95,8 +96,15 @@ func (p Plan) Validate() error {
 	if p.Version != "docs-plan-v2" || (p.IssueState != "open" && p.IssueState != "closed") || p.Repository == "" || p.IssueNumber <= 0 || p.IssueNodeID == "" || p.IssueTitle == "" || p.IssueBodyHash == "" || len(p.BaseSHA) != 40 || p.DefaultBranch == "" || p.Project.ID == "" || p.Project.ItemID == "" || p.Project.StatusFieldID == "" || p.Project.ReviewOptionID == "" || p.Project.DoneOptionID == "" || id != Digest(p) {
 		return fmt.Errorf("invalid documentation publication plan")
 	}
+	if p.RelationshipBasis != "" {
+		basis, err := hex.DecodeString(p.RelationshipBasis)
+		if err != nil || len(basis) != sha256.Size || len(p.RelatedDocumentation) != 0 ||
+			(p.Resolution != nil && (p.Resolution.Kind != resolveDuplicate || Digest(p.Resolution) != Digest(compactResolution(p.Resolution)))) {
+			return fmt.Errorf("invalid documentation relationship basis")
+		}
+	}
 	if p.Resolution == nil {
-		if len(p.ImplementingPRs) == 0 && len(p.RelatedDocumentation) == 0 {
+		if len(p.ImplementingPRs) == 0 && !p.hasChildReviews() {
 			return fmt.Errorf("documentation plan has no implementation or verified child reviews")
 		}
 		return nil

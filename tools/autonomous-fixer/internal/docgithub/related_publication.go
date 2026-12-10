@@ -105,9 +105,13 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		}
 	}
 	for _, child := range scope.Children {
+		reviewCommit := child.MergeSHA
+		if reviewCommit == "" {
+			reviewCommit = child.AssessmentBaseSHA
+		}
 		covered := false
-		if child.MergeSHA != "" {
-			covered, err = c.commitIsAncestor(ctx, child.MergeSHA, result.MergeSHA)
+		if reviewCommit != "" {
+			covered, err = c.commitIsAncestor(ctx, reviewCommit, result.MergeSHA)
 			if err != nil {
 				return nil, err
 			}
@@ -125,6 +129,9 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		return nil, hold
 	}
 	result.ImplementingPRs = scope.PRs
+	for _, child := range scope.Children {
+		result.ImplementingPRs = append(result.ImplementingPRs, child.ImplementingPRs...)
+	}
 	return result, nil
 }
 

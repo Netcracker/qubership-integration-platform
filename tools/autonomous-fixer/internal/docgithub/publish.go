@@ -300,17 +300,47 @@ func (p *publisher) publicationBody(state Publication, current ScheduledAttempt)
 	return body
 }
 
-func (p *publisher) saveState(ctx context.Context, state Publication) error {
+const maxPublicationCommentBytes = 65536
+
+func (p *publisher) bindPublicationState(state Publication) Publication {
 	state.PlanID = p.plan.ID
 	state.Plan = &p.plan
 	state.Applied = true
 	if first, ok := p.plan.workflowAttempt(); ok && p.attempt.RunID == first.RunID && p.attempt.Attempt > first.Attempt {
 		state.WorkflowAttempt = max(state.WorkflowAttempt, p.attempt.Attempt)
 	}
+	return state
+}
+
+func (p *publisher) stateCommentBody(state Publication) string {
 	encoded, _ := json.Marshal(state)
 	body := p.publicationBody(state, ScheduledAttempt{})
-	body += "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->" + stateFooter(state)
-	if len(body) > 65536 {
+	return body + "\n\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(encoded) + " -->" + stateFooter(state)
+}
+
+// CheckPublicationSize checks the initial receipt before author text or usage is known.
+func (p Plan) CheckPublicationSize() *ReviewHold {
+	if p.PacketSHA256 == "" {
+		p.PacketSHA256 = strings.Repeat("0", 64)
+	}
+	state := Publication{
+		Status: "publishing", Decision: "needed", InitialIssueState: p.IssueState,
+		CandidateDigest: strings.Repeat("0", 64),
+	}
+	if p.Resolution != nil {
+		state.Decision, state.IssueComment = "no_change", p.Resolution.comment(p.Repository)
+	}
+	publisher := publisher{plan: p}
+	if len(publisher.stateCommentBody(publisher.bindPublicationState(state))) > maxPublicationCommentBytes {
+		return &ReviewHold{Reason: "publication-plan-too-large"}
+	}
+	return nil
+}
+
+func (p *publisher) saveState(ctx context.Context, state Publication) error {
+	state = p.bindPublicationState(state)
+	body := p.stateCommentBody(state)
+	if len(body) > maxPublicationCommentBytes {
 		return fmt.Errorf("documentation state exceeds GitHub comment size")
 	}
 	method, path := "POST", fmt.Sprintf("/issues/%d/comments", p.plan.IssueNumber)

@@ -414,8 +414,15 @@ func prepare(ctx context.Context, c *Client, number, projectNumber int, sha stri
 	}
 	out.Issue = docpacket.Issue{Number: number, Title: issue.Title, Body: issue.Body, URL: issue.HTMLURL, PRs: prs, RelatedDocumentation: relationships.Children}
 	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: "main", BaseSHA: sha, Project: project, ImplementingPRs: prs, Resolution: relationships.Resolution, RelatedDocumentation: relationships.Children}
+	out.Plan.compactRelationshipEvidence()
 	out.Plan.ID = Digest(out.Plan)
-	return out, out.Plan.Validate()
+	if err := out.Plan.Validate(); err != nil {
+		return out, err
+	}
+	if hold := out.Plan.CheckPublicationSize(); hold != nil {
+		return out, hold
+	}
+	return out, nil
 }
 func Revalidate(ctx context.Context, c *Client, p Plan) (Current, error) {
 	return revalidate(ctx, c, p, "")
@@ -479,7 +486,7 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 		}
 		return current, err
 	}
-	if Digest(relationships.Resolution) != Digest(p.Resolution) || Digest(relationships.Children) != Digest(p.RelatedDocumentation) {
+	if !p.matchesRelationships(relationships) {
 		return current, errStaleRelationships
 	}
 	if p.Resolution != nil {

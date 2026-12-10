@@ -70,7 +70,7 @@ The progress comment links to the run. The publisher edits that comment when it 
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
-If the claimed run stops before the documentation work step starts, a later queue run can try again. Once that step starts, the queue skips the same issue and implementing changes on later runs. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either step starts, the queue skips the same issue and implementing changes on later runs. This also applies to duplicate and not-planned issues that go straight to publication. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
 
 ### Review parents, children, and duplicates
 
@@ -82,7 +82,9 @@ A parent waits for each child's documentation result. The run lists the children
 any known open documentation PRs. After the child reviews finish, the author checks whether the parent
 still needs guidance, such as a workflow spanning multiple children. The agent verifies the child's completed publication or a merged documentation PR that explicitly
 closes the child. It also checks that the issue is closed and its project card is **Done**.
-The parent stays in review if the manual review has no linked documentation change or the child’s title or description changed after the documentation PR merged.
+A manual review includes verified implementation PRs from descendants. For a descendant that needed no help change, the manual PR must include the revision where the agent checked that decision. The parent stays in review if the manual review has no linked documentation change or the child’s title or description changed after the documentation PR merged.
+
+For a parent, the author receives the full child results. The publication comment stores a digest so the agent can verify those results again without copying every child’s explanation into the parent issue.
 
 For a closed duplicate, the agent checks GitHub's canonical issue and its completed documentation
 result. The same title and description checks apply to a manual PR for the canonical issue. If confirmed, it records the link on the duplicate and completes that card. A closed issue
@@ -155,7 +157,7 @@ Human reviewers can append documentation-only corrections to the published branc
 
 When a publisher-owned documentation PR merges into the default branch, **QIP documentation queue** checks the merge and the publisher's canonical issue comment before completing the issue. A reviewer with merge permission can finish an authorized publication. The actor allowlist still governs manual operations. The merge jobs use default-branch code and no model credentials. If the merge workflow stops before its jobs start, dispatch **QIP documentation agent** for the original issue with `operation=reconcile` and `apply=true`. Reconciliation verifies the merged PR before moving the card.
 
-The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
+If another open documentation PR links to the issue through a closing reference, the agent waits before closing the issue or moving its card to **Done**. After that PR closes, run `reconcile` for the original issue to resume. The workflow updates the issue and its project item once. If a merge check fails, inspect the `route` and `reconcile` job logs. After resolving the failure, use the manual `reconcile` operation in **QIP documentation agent**.
 
 `docs-feedback import --run <completed-directory> --output <new-record.json>` validates a completed archive. `docs-feedback adjudicate` adds an explicit later judgment with actor, basis and evidence. `summary` separates independent observations of one dataset case from corrections to the same observation. Human and model judgments remain separate. Records use the current `docs-feedback-v2` schema and never overwrite earlier exports. Standalone downloaded archives can be validated after controlled path relocation; relocated resume chains need their original evidence layout.
 

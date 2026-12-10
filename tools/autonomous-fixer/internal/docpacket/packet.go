@@ -46,6 +46,9 @@ type RelatedDocumentation struct {
 	Title           string   `json:"title"`
 	IssueBodyHash   string   `json:"issue_body_hash,omitempty"`
 	Result          string   `json:"result"`
+
+	// The verified receipt's PlanID already binds the assessment base.
+	AssessmentBaseSHA string `json:"-"`
 }
 type Config struct {
 	RepositoryPath, Repository, DocsRef string

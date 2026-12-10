@@ -519,3 +519,24 @@ func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
 		t.Fatalf("claim = %t, %+v, %v; want a hold with child #10 before writing a claim", claimed, hold, err)
 	}
 }
+
+func TestScheduleHistoryCountsPublicationWithoutModelWork(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	const path = "/actions/runs/500/attempts/1"
+	api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: c.Repository}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "completed"}
+	for _, tc := range []struct{ job, conclusion, want string }{
+		{"Process documentation issue #1 / publish", "failure", "basis-already-attempted"},
+		{"Documentation command / Process documentation issue #1 / publish", "success", "basis-already-attempted"},
+		{"Process documentation issue #11 / publish", "success", ""},
+		{"Process documentation issue #1 / publish", "skipped", ""},
+	} {
+		api.jobs[path] = []any{
+			map[string]any{"name": "Process documentation issue #1 / Work on documentation issue #1", "conclusion": "skipped", "steps": []any{}},
+			map[string]any{"name": tc.job, "steps": []any{map[string]string{"name": "Publish the documentation result", "status": "completed", "conclusion": tc.conclusion}}},
+		}
+		got, err := previousScheduleWork(t.Context(), c.API, c.Repository, plan.IssueNumber, ScheduledAttempt{RunID: 500, Attempt: 1})
+		if err != nil || got != tc.want {
+			t.Errorf("%s (%s): got %q, %v; want %q", tc.job, tc.conclusion, got, err, tc.want)
+		}
+	}
+}

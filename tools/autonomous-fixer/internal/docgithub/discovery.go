@@ -53,6 +53,9 @@ func (a ScheduledAttempt) url(repo string) string {
 }
 
 func scheduleBasis(plan Plan) string {
+	if plan.RelationshipBasis != "" {
+		return plan.RelationshipBasis
+	}
 	return Digest(struct {
 		Repository, Item, Issue, Title, BodyHash string
 		ImplementingPRs                          []docpacket.PR
@@ -237,7 +240,8 @@ func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo
 	if err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("Work on documentation issue #%d", issue)
+	workJob := fmt.Sprintf("Work on documentation issue #%d", issue)
+	publishJob := fmt.Sprintf("Process documentation issue #%d / publish", issue)
 	for _, raw := range rows {
 		var job struct {
 			Name, Status, Conclusion string
@@ -247,13 +251,16 @@ func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo
 		if err := json.Unmarshal(raw, &job); err != nil {
 			return "", err
 		}
-		if job.Name != name && !strings.HasSuffix(job.Name, " / "+name) {
+		stepName := "Run documentation work"
+		if job.Name == publishJob || strings.HasSuffix(job.Name, " / "+publishJob) {
+			stepName = "Publish the documentation result"
+		} else if job.Name != workJob && !strings.HasSuffix(job.Name, " / "+workJob) {
 			continue
 		}
 		unassigned := job.Status == "completed" && job.Conclusion == "cancelled" && job.RunnerID != nil && *job.RunnerID == 0 && job.Steps != nil
 		skipped := len(job.Steps) == 0 && (job.Conclusion == "skipped" || unassigned)
 		for _, step := range job.Steps {
-			if step.Name == "Run documentation work" {
+			if step.Name == stepName {
 				skipped = step.Status == "completed" && step.Conclusion == "skipped"
 				break
 			}

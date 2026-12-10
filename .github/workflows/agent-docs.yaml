@@ -355,6 +355,7 @@ jobs:
           path: ${{ steps.diagnostics.outputs.path }}
           if-no-files-found: error
 
+  # The queue checks this job and the Publish the documentation result step when work is skipped.
   publish:
     needs: [prepare, work]
     if: >-
