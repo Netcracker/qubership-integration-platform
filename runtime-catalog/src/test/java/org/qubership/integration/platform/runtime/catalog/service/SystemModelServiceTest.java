@@ -15,6 +15,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -67,6 +68,25 @@ class SystemModelServiceTest {
         assertThatThrownBy(() -> systemModelService.checkApiOwnershipAfterDeletes(apiIds, "replacement", deletions))
                 .isInstanceOf(ApiOwnershipException.class).hasMessageContainingAll(MODEL_ID, "previous", "replacement");
         verify(systemModelRepository, never()).delete(any(SystemModel.class));
+    }
+
+    @Test
+    void checksArchiveOwnersAcrossGroupsInOneBatch() {
+        var existingGroup = SpecificationGroup.builder().id("existing").build();
+        var model = SystemModel.builder().id("orders-v2").build();
+        existingGroup.addSystemModel(model);
+        var selected = new LinkedHashMap<String, String>();
+        for (int group = 0; group < 48; group++) {
+            selected.put("archived-" + group, "group-" + group);
+        }
+        selected.put(model.getId(), "replacement");
+        when(systemModelRepository.findAllWithOwnersByIdIn(any())).thenReturn(List.of(model));
+
+        var conflict = systemModelService.findArchiveOwnershipConflict(selected, null).orElseThrow();
+
+        assertThat(conflict.apiId()).isEqualTo(model.getId());
+        assertThat(conflict.message()).contains("orders-v2", "existing", "replacement");
+        verify(systemModelRepository).findAllWithOwnersByIdIn(List.copyOf(selected.keySet()));
     }
 
     @Test

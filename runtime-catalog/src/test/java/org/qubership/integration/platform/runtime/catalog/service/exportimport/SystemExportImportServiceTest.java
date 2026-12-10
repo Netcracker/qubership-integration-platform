@@ -240,7 +240,7 @@ class SystemExportImportServiceTest {
 
         service.verifyArchiveApiOwnership(archive.toFile(), request, instructions);
 
-        verify(systemModelService).checkApiOwnership(List.of("payments"), "orders-group");
+        verify(systemModelService).findArchiveOwnershipConflict(eq(Map.of("payments", "orders-group")), any());
         verify(serviceDeserializer, never()).readApiOwners(any(), eq("billing"));
         verify(serviceDeserializer, never()).readApiOwners(any(), eq("inventory"));
     }
@@ -271,7 +271,10 @@ class SystemExportImportServiceTest {
         when(importInstructionsService.performServiceIgnoreInstructions(Set.of(SYSTEM_ID), false))
                 .thenReturn(new IgnoreResult(Set.of(SYSTEM_ID), List.of()));
         when(serviceDeserializer.readApiOwners(any(), eq(SYSTEM_ID)))
-                .thenThrow(new ApiOwnershipException("API payments belongs to another group"));
+                .thenReturn(Map.of("payments", "orders"));
+        when(systemModelService.findArchiveOwnershipConflict(eq(Map.of("payments", "orders")), org.mockito.ArgumentMatchers.isNull()))
+                .thenReturn(java.util.Optional.of(new SystemModelService.ArchiveOwnershipConflict(
+                        "payments", "API payments belongs to another group")));
         executeTransaction();
 
         List<ImportSystemResult> results = service.importSystemRequest(file, null, null, Set.of());
@@ -637,6 +640,43 @@ class SystemExportImportServiceTest {
         assertEquals(ImportSystemStatus.UPDATED, grpcResult.getStatus());
         verify(systemModelService, org.mockito.Mockito.times(1)).compileGrpcLibrary(eq("grpc-v2"), any());
         verify(systemModelService).attachCompiledLibrary(eq(newModel), any());
+    }
+
+    @Test
+    void compilesAVersionRemovedAfterTheGrpcSnapshotOutsideTheSaveMonitor() throws IOException {
+        IntegrationSystem current = buildSystem(IntegrationSystemType.EXTERNAL);
+        current.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup currentGroup = SpecificationGroup.builder().id("billing").name("Billing").build();
+        var installed = SystemModel.builder().id("billing-v1").name("1.0").version("1.0").api(true).build();
+        currentGroup.addSystemModel(installed);
+        current.addSpecificationGroup(currentGroup);
+
+        IntegrationSystem imported = buildSystem(IntegrationSystemType.EXTERNAL);
+        imported.setProtocol(OperationProtocol.GRPC);
+        SpecificationGroup importedGroup = SpecificationGroup.builder().id("billing").name("Billing").build();
+        var first = SystemModel.builder().id("billing-v1").name("1.0").version("1.0").api(true).build();
+        var second = SystemModel.builder().id("billing-v2").name("2.0").version("2.0").api(true).build();
+        importedGroup.addSystemModel(first);
+        importedGroup.addSystemModel(second);
+        imported.addSpecificationGroup(importedGroup);
+
+        File archive = stubSystemImport(imported, current);
+        byte[] jar = {1, 2, 3};
+        when(systemModelService.compileGrpcLibrary(eq(second.getId()), any())).thenAnswer(invocation -> {
+            currentGroup.getSystemModels().remove(installed);
+            return jar;
+        });
+        when(systemModelService.compileGrpcLibrary(eq(first.getId()), any())).thenAnswer(invocation -> {
+            org.junit.jupiter.api.Assertions.assertFalse(Thread.holdsLock(service));
+            return jar;
+        });
+
+        ImportSystemResult result = service.importOneSystemInTransaction(archive, null, null, null);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        verify(systemModelService).attachCompiledLibrary(first, jar);
+        verify(systemModelService).attachCompiledLibrary(second, jar);
+        verify(systemModelService, never()).patchModelWithCompiledLibrary(any());
     }
 
     @Test

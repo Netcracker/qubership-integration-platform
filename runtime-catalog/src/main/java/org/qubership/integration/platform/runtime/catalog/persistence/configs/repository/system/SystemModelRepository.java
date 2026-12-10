@@ -50,4 +50,8 @@ public interface SystemModelRepository extends JpaRepository<SystemModel, String
     int lockSourceImportId(String id);
 
     SystemModel findFirstByIdInAndSpecificationGroupIdNot(Collection<String> ids, String specificationGroupId);
+
+    @Query("select model from SystemModel model join fetch model.specificationGroup groupOwner "
+            + "join fetch groupOwner.system where model.id in :ids")
+    List<SystemModel> findAllWithOwnersByIdIn(Collection<String> ids);
 }

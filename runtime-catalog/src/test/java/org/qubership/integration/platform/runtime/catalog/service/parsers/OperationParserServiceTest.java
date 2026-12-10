@@ -36,6 +36,7 @@ import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationSimilarVersionException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
@@ -375,6 +376,24 @@ class OperationParserServiceTest {
         order.verify(specificationGroupRepository).findByIdForUpdate(GROUP_ID);
         order.verify(systemModelBaseService).attachCompiledLibrary(result, library);
         order.verify(entityManager).persist(result);
+    }
+
+    @Test
+    void rejectsAnExplicitDuplicateGrpcVersionBeforeCompiling() {
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(SystemModel.builder().version("2.3.4").build()));
+        var sources = List.of(protoSource("orders-v2.3.4.proto", """
+                syntax = "proto3";
+                message Order { string id = 1; }
+                service Orders { rpc Read (Order) returns (Order); }
+                """));
+        OperationParserService parser = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
+
+        var upload = parser.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC, Set.of(), messages::add);
+
+        assertThatThrownBy(upload::get).hasCauseInstanceOf(SpecificationSimilarVersionException.class);
+        verify(systemModelBaseService, never()).compileGrpcLibraryForUpload(any(), any());
+        verify(entityManager, never()).persist(any());
     }
 
     @Test

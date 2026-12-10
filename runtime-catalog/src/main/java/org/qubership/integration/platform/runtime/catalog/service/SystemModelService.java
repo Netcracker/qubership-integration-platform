@@ -105,6 +105,29 @@ public class SystemModelService extends SystemModelBaseService {
         }
     }
 
+    public record ArchiveOwnershipConflict(String apiId, String message) {}
+
+    public Optional<ArchiveOwnershipConflict> findArchiveOwnershipConflict(
+            Map<String, String> archiveOwners, ImportDeletions deletions) {
+        List<String> ids = new ArrayList<>(archiveOwners.keySet());
+        Map<String, Boolean> removableServices = new HashMap<>();
+        int batchSize = 1000;
+        for (int offset = 0; offset < ids.size(); offset += batchSize) {
+            var batch = ids.subList(offset, Math.min(offset + batchSize, ids.size()));
+            for (SystemModel model : systemModelRepository.findAllWithOwnersByIdIn(batch)) {
+                String groupId = archiveOwners.get(model.getId());
+                if (groupId.equals(model.getSpecificationGroup().getId())) {
+                    continue;
+                }
+                if (deletions == null || !deletions.affectsOwners()
+                        || !isOwnershipCleared(model, groupId, deletions, removableServices)) {
+                    return Optional.of(new ArchiveOwnershipConflict(model.getId(), ownershipConflict(model, groupId).getMessage()));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     private boolean isOwnershipCleared(
             SystemModel model, String groupId, ImportDeletions deletions, Map<String, Boolean> removableServices) {
         SpecificationGroup owner = model.getSpecificationGroup();

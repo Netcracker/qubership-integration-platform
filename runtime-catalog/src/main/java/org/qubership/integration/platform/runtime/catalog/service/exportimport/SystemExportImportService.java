@@ -73,7 +73,6 @@ import java.io.InputStream;
 import java.nio.file.Paths;
 import java.sql.Timestamp;
 import java.util.*;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -318,7 +317,7 @@ public class SystemExportImportService {
                                 false)
                         .idsToImport();
                 ImportSystemResult ownershipError = transactionTemplate.execute(status ->
-                        validateApiOwnership(extractedSystemFiles, servicesToImport, systemIds, systemModelService::checkApiOwnership));
+                        validateApiOwnership(extractedSystemFiles, servicesToImport, systemIds, null));
                 if (ownershipError != null) {
                     return List.of(ownershipError);
                 }
@@ -379,11 +378,7 @@ public class SystemExportImportService {
                 requestedDeletes(instructions, ImportEntityType.SPECIFICATION),
                 requestedDeletes(instructions, ImportEntityType.SPECIFICATION_GROUP),
                 requestedDeletes(instructions, ImportEntityType.SERVICE));
-        Map<String, Boolean> removableServices = new HashMap<>();
-        BiConsumer<Collection<String>, String> checkOwnership = deletions.affectsOwners()
-                ? (ids, groupId) -> systemModelService.checkApiOwnershipAfterDeletes(ids, groupId, deletions, removableServices)
-                : systemModelService::checkApiOwnership;
-        ImportSystemResult error = validateApiOwnership(files, included, selected, checkOwnership);
+        ImportSystemResult error = validateApiOwnership(files, included, selected, deletions);
         if (error != null) {
             throw new ApiOwnershipException(error.getMessage());
         }
@@ -396,9 +391,9 @@ public class SystemExportImportService {
     }
 
     private ImportSystemResult validateApiOwnership(
-            List<File> files, Set<String> included, List<String> selected, BiConsumer<Collection<String>, String> checkOwnership
-    ) {
-        Map<String, String> archiveOwners = new HashMap<>();
+            List<File> files, Set<String> included, List<String> selected, SystemModelService.ImportDeletions deletions) {
+        Map<String, String> archiveOwners = new LinkedHashMap<>();
+        Map<String, String> servicesByApi = new HashMap<>();
         for (File file : files) {
             String serviceId = extractSystemIdFromFileName(file);
             if (!included.contains(serviceId) || !CollectionUtils.isEmpty(selected) && !selected.contains(serviceId)) {
@@ -406,29 +401,32 @@ public class SystemExportImportService {
             }
             try {
                 Map<String, String> owners = serviceDeserializer.readApiOwners(file, serviceId);
-                Map<String, List<String>> apiIdsByGroup = new HashMap<>();
                 owners.forEach((apiId, groupId) -> {
                     String existing = archiveOwners.putIfAbsent(apiId, groupId);
                     if (existing != null) {
                         throw new ApiOwnershipException("API " + apiId + " appears in groups "
                                 + existing + " and " + groupId + " in the archive");
                     }
-                    apiIdsByGroup.computeIfAbsent(groupId, key -> new ArrayList<>()).add(apiId);
+                    servicesByApi.put(apiId, serviceId);
                 });
-                apiIdsByGroup.forEach((groupId, apiIds) -> checkOwnership.accept(apiIds, groupId));
             } catch (UnreadableServiceDocumentException e) {
                 // The individual service import reports its read failure.
                 log.debug("Cannot check API ownership in " + file.getName(), e);
             } catch (ApiOwnershipException e) {
-                return ImportSystemResult.builder()
-                        .id(serviceId)
-                        .name(serviceId)
-                        .status(ImportSystemStatus.ERROR)
-                        .message(e.getMessage())
-                        .build();
+                return ownershipError(serviceId, e.getMessage());
             }
         }
-        return null;
+        return systemModelService.findArchiveOwnershipConflict(archiveOwners, deletions)
+                .map(conflict -> ownershipError(servicesByApi.get(conflict.apiId()), conflict.message())).orElse(null);
+    }
+
+    private static ImportSystemResult ownershipError(String serviceId, String message) {
+        return ImportSystemResult.builder()
+                .id(serviceId)
+                .name(serviceId)
+                .status(ImportSystemStatus.ERROR)
+                .message(message)
+                .build();
     }
 
     @Transactional(propagation = NOT_SUPPORTED)
@@ -509,8 +507,16 @@ public class SystemExportImportService {
             Map<String, String> grpcCompilationErrors = new HashMap<>();
             precompileGrpcLibraries(deserializedSystem, compiledGrpcLibraries, grpcCompilationErrors);
 
-            result = saveImportedSystemSynchronized(
-                    deserializationResult, deployLabel, technicalLabels, compiledGrpcLibraries, grpcCompilationErrors);
+            while (true) {
+                try {
+                    result = saveImportedSystemSynchronized(
+                            deserializationResult, deployLabel, technicalLabels, compiledGrpcLibraries, grpcCompilationErrors);
+                    break;
+                } catch (GrpcCompilationRequired required) {
+                    compileGrpcLibraries(baseSystem.getId(), required.models, compiledGrpcLibraries, grpcCompilationErrors);
+                    deserializationResult.setSystem(serviceDeserializer.deserializeSystem(mainServiceFile));
+                }
+            }
         } catch (Exception e) {
             result = ImportSystemResult.builder()
                     .id(baseSystemOptional.map(IntegrationSystem::getId).orElseGet(() ->
@@ -554,41 +560,67 @@ public class SystemExportImportService {
             return;
         }
         ExistingGrpcModels existing = snapshotExistingGrpcModels(system.getId());
-        for (SpecificationGroup group : system.getSpecificationGroups()) {
+        compileGrpcLibraries(system.getId(), newGrpcModels(system, existing), compiledLibraries, compilationErrors);
+    }
+
+    private static List<SystemModel> newGrpcModels(IntegrationSystem system, ExistingGrpcModels existing) {
+        return system.getSpecificationGroups().stream().flatMap(group -> {
             Set<String> existingVersions = existing.versionsByGroup().getOrDefault(group.getId(), Set.of());
-            for (SystemModel model : group.getSystemModels()) {
-                if (existing.modelIds().contains(model.getId())
-                        || existingVersions.contains(modelVersion(model))) {
-                    continue;
-                }
-                try {
-                    compiledLibraries.put(model.getId(),
-                            systemModelService.compileGrpcLibrary(model.getId(), model.getSpecificationSources()));
-                } catch (Exception exception) {
-                    compilationErrors.put(model.getId(), formatGrpcCompilationError(system.getId(), model.getId(), exception));
-                }
+            return group.getSystemModels().stream().filter(model -> !existing.modelIds().contains(model.getId())
+                    && !existingVersions.contains(modelVersion(model)));
+        }).toList();
+    }
+
+    private void compileGrpcLibraries(
+            String serviceId, Collection<SystemModel> models,
+            Map<String, byte[]> compiledLibraries, Map<String, String> compilationErrors) {
+        for (SystemModel model : models) {
+            try {
+                compiledLibraries.put(model.getId(),
+                        systemModelService.compileGrpcLibrary(model.getId(), model.getSpecificationSources()));
+            } catch (Exception exception) {
+                compilationErrors.put(model.getId(), formatGrpcCompilationError(serviceId, model.getId(), exception));
             }
         }
     }
 
+    private static void requirePreparedGrpcLibraries(
+            Collection<SystemModel> models, Map<String, byte[]> libraries, Map<String, String> compilationErrors) {
+        List<SystemModel> missing = models.stream().filter(model -> model.protocol() == OperationProtocol.GRPC
+                && !libraries.containsKey(model.getId()) && !compilationErrors.containsKey(model.getId())).toList();
+        if (!missing.isEmpty()) {
+            throw new GrpcCompilationRequired(missing);
+        }
+    }
+
+    private static final class GrpcCompilationRequired extends RuntimeException {
+        private final List<SystemModel> models;
+
+        private GrpcCompilationRequired(List<SystemModel> models) {
+            this.models = models;
+        }
+    }
+
     private ExistingGrpcModels snapshotExistingGrpcModels(String systemId) {
-        ExistingGrpcModels snapshot = transactionTemplate.execute(status -> {
-            IntegrationSystem oldSystem = systemService.getByIdOrNull(systemId);
-            if (oldSystem == null) {
-                return ExistingGrpcModels.EMPTY;
-            }
-            Set<String> modelIds = new HashSet<>();
-            Map<String, Set<String>> versionsByGroup = new HashMap<>();
-            for (SpecificationGroup group : oldSystem.getSpecificationGroups()) {
-                Set<String> versions = versionsByGroup.computeIfAbsent(group.getId(), ignored -> new HashSet<>());
-                for (SystemModel model : group.getSystemModels()) {
-                    modelIds.add(model.getId());
-                    versions.add(modelVersion(model));
-                }
-            }
-            return new ExistingGrpcModels(modelIds, versionsByGroup);
-        });
+        ExistingGrpcModels snapshot = transactionTemplate.execute(
+                status -> existingGrpcModels(systemService.getByIdOrNull(systemId)));
         return snapshot == null ? ExistingGrpcModels.EMPTY : snapshot;
+    }
+
+    private static ExistingGrpcModels existingGrpcModels(IntegrationSystem system) {
+        if (system == null) {
+            return ExistingGrpcModels.EMPTY;
+        }
+        Set<String> modelIds = new HashSet<>();
+        Map<String, Set<String>> versionsByGroup = new HashMap<>();
+        for (SpecificationGroup group : system.getSpecificationGroups()) {
+            Set<String> versions = versionsByGroup.computeIfAbsent(group.getId(), ignored -> new HashSet<>());
+            for (SystemModel model : group.getSystemModels()) {
+                modelIds.add(model.getId());
+                versions.add(modelVersion(model));
+            }
+        }
+        return new ExistingGrpcModels(modelIds, versionsByGroup);
     }
 
     private record ExistingGrpcModels(Set<String> modelIds, Map<String, Set<String>> versionsByGroup) {
@@ -618,9 +650,17 @@ public class SystemExportImportService {
             specificationGroupService.lockForImport(system.getSpecificationGroups().stream()
                     .map(SpecificationGroup::getId).filter(existingGroupIds::contains).toList());
             preserveApiProtocol(system, oldSystem);
+            if (system.getProtocol() == OperationProtocol.GRPC) {
+                requirePreparedGrpcLibraries(newGrpcModels(system, existingGrpcModels(oldSystem)),
+                        compiledGrpcLibraries, grpcCompilationErrors);
+            }
             newSystemModels.addAll(prepareIntegrationSystemForUpdate(system, oldSystem, deployLabel, messageHandler, technicalLabels));
         } else {
             status = ImportSystemStatus.CREATED;
+            if (system.getProtocol() == OperationProtocol.GRPC) {
+                requirePreparedGrpcLibraries(newGrpcModels(system, ExistingGrpcModels.EMPTY),
+                        compiledGrpcLibraries, grpcCompilationErrors);
+            }
             prepareIntegrationSystemForCreate(system, deployLabel, messageHandler);
             system.getSpecificationGroups().stream()
                     .map(SpecificationGroup::getSystemModels)
@@ -657,6 +697,7 @@ public class SystemExportImportService {
             Map<String, byte[]> compiledGrpcLibraries,
             Map<String, String> grpcCompilationErrors,
             Consumer<String> errorHandler) {
+        requirePreparedGrpcLibraries(models, compiledGrpcLibraries, grpcCompilationErrors);
         return models.stream()
                 .map(model -> {
                     if (grpcCompilationErrors.containsKey(model.getId())) {

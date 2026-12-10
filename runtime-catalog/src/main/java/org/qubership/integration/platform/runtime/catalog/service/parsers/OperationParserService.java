@@ -149,6 +149,11 @@ public class OperationParserService {
             if (rootSourceName != null) {
                 specificationSources.forEach(source -> source.setMainSource(rootSourceName.equals(source.getName())));
             }
+            String declaredVersion = StringUtils.isNotBlank(parsedSystemModel.getVersion())
+                    ? parsedSystemModel.getVersion() : protocol == null ? null : sourceVersion(specificationSources);
+            if (protocol == OperationProtocol.GRPC && declaredVersion != null) {
+                checkSimilarVersions(systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId), declaredVersion);
+            }
             byte[] grpcLibrary = protocol == OperationProtocol.GRPC
                     ? systemModelBaseService.compileGrpcLibraryForUpload(specificationGroupId, specificationSources) : null;
 
@@ -160,13 +165,7 @@ public class OperationParserService {
                 }
                 List<SystemModel> existingModels =
                         systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
-                String version = parsedSystemModel.getVersion();
-                if (StringUtils.isBlank(version)) {
-                    version = protocol == null ? null : sourceVersion(specificationSources);
-                    if (version == null) {
-                        version = generateVersion(existingModels);
-                    }
-                }
+                String version = declaredVersion == null ? generateVersion(existingModels) : declaredVersion;
                 SystemModel systemModel = buildSystemModel(
                         parsedSystemModel, specificationGroup, existingModels, version, oldSystemModelsIds, messageHandler);
 
