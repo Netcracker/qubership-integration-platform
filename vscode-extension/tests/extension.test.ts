@@ -21,7 +21,7 @@ const mockWebview = {
 const mockPanel = {
   webview: mockWebview,
   onDidChangeViewState: jest.fn(() => ({ dispose: jest.fn() })),
-  onDidDispose: jest.fn(() => ({ dispose: jest.fn() })),
+  onDidDispose: jest.fn((_handler: () => void) => ({ dispose: jest.fn() })),
 };
 
 jest.mock(
@@ -101,11 +101,11 @@ function activateAndGetProvider() {
 
 const validDocument = { uri: { path: "/test.yaml", fsPath: "/test.yaml" } };
 
-async function openEditorAndGetMessageHandler() {
+async function openEditorAndGetMessageHandler(panel = mockPanel) {
   const provider = activateAndGetProvider();
   await provider.resolveCustomTextEditor(
     validDocument as any,
-    mockPanel as any,
+    panel as any,
     {} as any,
   );
   return onDidReceiveMessageCallback!;
@@ -152,6 +152,28 @@ describe("extension.ts", () => {
 
     beforeEach(async () => {
       handleMessage = await openEditorAndGetMessageHandler();
+    });
+
+    test("drops a pending response when the editor closes", async () => {
+      const panel = { ...mockPanel, onDidDispose: jest.fn((_handler: () => void) => ({ dispose: jest.fn() })) };
+      const receive = await openEditorAndGetMessageHandler(panel);
+      let complete!: (value: unknown) => void;
+      mockGetApiResponse.mockReturnValueOnce(new Promise((resolve) => { complete = resolve; }));
+      const pending = receive({
+        command: "apiCall",
+        data: { requestId: "pending", type: "getChain", payload: {} },
+      });
+
+      const [dispose] = panel.onDidDispose.mock.calls[0];
+      dispose();
+      mockPostMessage.mockImplementationOnce(() => { throw new Error("Webview is disposed"); });
+      try {
+        complete({ id: "chain" });
+        await expect(pending).resolves.toBeUndefined();
+        expect(mockPostMessage).not.toHaveBeenCalledWith(expect.objectContaining({ requestId: "pending" }));
+      } finally {
+        mockPostMessage.mockReset();
+      }
     });
 
     test("populates response.error when getApiResponse throws an Error", async () => {

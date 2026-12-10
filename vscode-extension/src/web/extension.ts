@@ -46,6 +46,7 @@ type VSCodeMessageWrapper = {
 
 let globalCipProvider: CipExplorerProvider | null = null;
 const activeWebviewPanels = new Map<string, WebviewPanel>();
+const closedWebviewPanels = new WeakSet<WebviewPanel>();
 let currentExtensionVersion = "unknown";
 
 interface ThemePayload {
@@ -189,9 +190,22 @@ function getThemeData(): ThemePayload {
   };
 }
 
+async function postToOpenWebview(panel: WebviewPanel, message: unknown): Promise<void> {
+  if (closedWebviewPanels.has(panel)) {
+    return;
+  }
+  try {
+    await panel.webview.postMessage(message);
+  } catch (error) {
+    if (!closedWebviewPanels.has(panel)) {
+      throw error;
+    }
+  }
+}
+
 function sendThemeToWebview(panel: WebviewPanel) {
   const themeData = getThemeData();
-  panel.webview.postMessage({
+  return postToOpenWebview(panel, {
     type: "theme-update",
     payload: themeData,
   });
@@ -263,7 +277,7 @@ class BaseFileEditorProvider implements CustomTextEditorProvider {
               return;
             }
 
-            panel.webview.postMessage(response);
+            await postToOpenWebview(panel, response);
           }
         }
       });
@@ -439,22 +453,28 @@ async function enrichWebview(
     throw new Error("Invalid parameters for enrichWebview");
   }
 
-  panel.webview.html = await getWebviewContent(context, panel.webview);
-
   const panelId = crypto.randomUUID();
-  activeWebviewPanels.set(panelId, panel);
-
-  sendThemeToWebview(panel);
-  const themeResend = setTimeout(() => sendThemeToWebview(panel), 300);
-
+  let themeResend: ReturnType<typeof setTimeout> | undefined;
   panel.onDidDispose(() => {
+    closedWebviewPanels.add(panel);
     clearTimeout(themeResend);
     activeWebviewPanels.delete(panelId);
   });
 
-  panel.webview.onDidReceiveMessage(async (message: VSCodeMessageWrapper) => {
+  const webview = panel.webview;
+  const html = await getWebviewContent(context, webview);
+  if (closedWebviewPanels.has(panel)) {
+    return;
+  }
+  webview.html = html;
+  activeWebviewPanels.set(panelId, panel);
+
+  void sendThemeToWebview(panel);
+  themeResend = setTimeout(() => void sendThemeToWebview(panel), 300);
+
+  webview.onDidReceiveMessage(async (message: VSCodeMessageWrapper) => {
     if (message.command === "requestTheme") {
-      sendThemeToWebview(panel);
+      await sendThemeToWebview(panel);
       return;
     }
 
@@ -494,7 +514,7 @@ async function enrichWebview(
         response.error = { message: e.message, name: e.name };
       }
     }
-    panel.webview.postMessage(response);
+    await postToOpenWebview(panel, response);
   });
 }
 
