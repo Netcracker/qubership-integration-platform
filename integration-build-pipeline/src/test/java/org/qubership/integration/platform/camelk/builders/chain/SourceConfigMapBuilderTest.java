@@ -1,7 +1,5 @@
 package org.qubership.integration.platform.camelk.builders.chain;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.codehaus.stax2.XMLStreamWriter2;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +22,8 @@ import org.qubership.integration.platform.io.writers.camel.xml.ChainRouteBuilder
 import org.qubership.integration.platform.io.writers.camel.xml.XmlBuilder;
 import org.xmlunit.builder.Input;
 import org.xmlunit.xpath.JAXPXPathEngine;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.util.List;
 import java.util.Optional;

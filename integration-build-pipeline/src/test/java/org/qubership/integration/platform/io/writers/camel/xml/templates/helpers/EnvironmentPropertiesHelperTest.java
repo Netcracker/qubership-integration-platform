@@ -155,7 +155,7 @@ public class EnvironmentPropertiesHelperTest {
 
     @DisplayName("Extracting async environment properties stored as an empty object")
     @Test
-    public void emptyObjectAsyncPropertiesJsonTest() throws JsonProcessingException {
+    public void emptyObjectAsyncPropertiesJsonTest() throws JacksonException {
         String environmentJson = """
                    {
                       "id": "9c8c1b26-63b6-4f6d-91f9-371d743965f0",
