@@ -22,6 +22,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.io.input.XmlStreamReaderException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.qubership.integration.platform.io.model.exportimport.ExportImportConstants;
@@ -57,7 +58,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -313,7 +313,7 @@ public class SpecificationImportService {
                     content = XmlSourceEncoding.fromBytes(bytes);
                 } catch (IOException exception) {
                     throw new SpecificationImportException(
-                            xmlEncodingErrorMessage(file.getOriginalFilename(), bytes), exception);
+                            xmlEncodingErrorMessage(file.getOriginalFilename(), bytes, exception), exception);
                 }
             } else {
                 content = new String(bytes, StandardCharsets.UTF_8);
@@ -345,34 +345,27 @@ public class SpecificationImportService {
         return specificationSources;
     }
 
-    private static String xmlEncodingErrorMessage(String fileName, byte[] bytes) {
+    private static String xmlEncodingErrorMessage(String fileName, byte[] bytes, IOException failure) {
         String name = fileName == null || fileName.isBlank() ? "XML source" : fileName;
-        Charset byteOrder = xmlByteOrderMark(bytes);
-        String declared = extractDeclaredXmlEncoding(bytes, byteOrder);
         String recovery = " Save the file in its declared encoding and upload the file again.";
-        if (byteOrder != null && declared != null && !byteOrder.name().equalsIgnoreCase(declared)
-                && !"UTF-16".equalsIgnoreCase(declared)) {
-            return "Cannot read '" + name + "'. The file has a " + byteOrder.name()
-                    + " byte order mark, but its XML declaration specifies " + declared + "." + recovery;
+        String encoding = extractDeclaredXmlEncoding(bytes);
+        if (failure instanceof XmlStreamReaderException xmlFailure) {
+            String bomEncoding = xmlFailure.getBomEncoding();
+            String declared = xmlFailure.getXmlEncoding();
+            if (bomEncoding != null && declared != null && !bomEncoding.equalsIgnoreCase(declared)
+                    && !"UTF-16".equalsIgnoreCase(declared) && !"UTF-32".equalsIgnoreCase(declared)) {
+                return "Cannot read '" + name + "'. The file has a " + bomEncoding
+                        + " byte order mark, but its XML declaration specifies " + declared + "." + recovery;
+            }
+            encoding = StringUtils.defaultIfBlank(declared, bomEncoding);
         }
-        String encoding = declared != null ? declared
-                : byteOrder != null ? byteOrder.name() : StandardCharsets.UTF_8.name();
-        return "Cannot read '" + name + "' as " + encoding + "." + recovery;
+        return "Cannot read '" + name + "' as "
+                + StringUtils.defaultIfBlank(encoding, StandardCharsets.UTF_8.name()) + "." + recovery;
     }
 
-    private static Charset xmlByteOrderMark(byte[] bytes) {
-        if (bytes.length >= 2 && bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xfe) {
-            return StandardCharsets.UTF_16LE;
-        }
-        if (bytes.length >= 2 && bytes[0] == (byte) 0xfe && bytes[1] == (byte) 0xff) {
-            return StandardCharsets.UTF_16BE;
-        }
-        return null;
-    }
-
-    private static String extractDeclaredXmlEncoding(byte[] bytes, Charset byteOrder) {
+    private static String extractDeclaredXmlEncoding(byte[] bytes) {
         int prefixLength = Math.min(bytes.length, 256);
-        String prefix = new String(bytes, 0, prefixLength, byteOrder == null ? StandardCharsets.ISO_8859_1 : byteOrder);
+        String prefix = new String(bytes, 0, prefixLength, StandardCharsets.ISO_8859_1);
         var matcher = org.apache.commons.io.input.XmlStreamReader.ENCODING_PATTERN.matcher(prefix);
         if (matcher.find()) {
             String value = matcher.group(1);
