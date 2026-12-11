@@ -1,6 +1,7 @@
 package docpacket
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -352,7 +353,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			if reason == "" && compressed(path) {
 				reason = "test or developer reference body compressed; changed path retained"
 			}
-			if !helpAsset && (strings.Contains(string(body), "GIT binary patch") || !utf8.Valid(body)) {
+			if !helpAsset && (bytes.Contains(body, []byte("\nGIT binary patch\n")) || !utf8.Valid(body)) {
 				reason = "binary change requires separate inspection"
 				p.Complete = false
 				p.Limitations = append(p.Limitations, fmt.Sprintf("Inspect binary change %s in PR #%d.", path, change.prNumber))

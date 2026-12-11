@@ -43,7 +43,7 @@ func TestBuildEvidence(t *testing.T) {
 	git("commit", "-m", "initial")
 	initial := git("rev-parse", "HEAD")
 	git("checkout", "-b", "feature")
-	write("src/main/run.go", "production behavior hidden in test PR\n")
+	write("src/main/run.go", "production behavior hidden in test PR\nGIT binary patch\n")
 	write("src/test/run_test.go", strings.Repeat("test detail\n", 200))
 	git("add", ".")
 	git("commit", "-m", "tests")
@@ -122,6 +122,23 @@ func TestBuildEvidence(t *testing.T) {
 	if oe != nil || !op.Complete || !strings.Contains(op.Diff, "No textual patch bodies") {
 		t.Fatalf("test-only evidence: %+v %v", op, oe)
 	}
+
+	t.Run("Git binary patch", func(t *testing.T) {
+		write("src/main/resource.bin", "input\x00data")
+		git("add", "src/main/resource.bin")
+		git("commit", "-m", "add binary resource")
+		tip := git("rev-parse", "HEAD")
+		binary := c
+		binary.DocsRef = tip
+		binary.Issue.PRs = []PR{{Number: 44, MergeSHA: tip, Target: "main"}}
+		packet, report, err := Build(t.Context(), binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if packet.Complete || len(report.OmittedBodies) != 1 || report.OmittedBodies[0].Reason != "binary change requires separate inspection" {
+			t.Fatalf("complete = %t, omissions = %+v", packet.Complete, report.OmittedBodies)
+		}
+	})
 
 	c.MaxDiffBytes = 50
 	p, r, e = Build(context.Background(), c)
