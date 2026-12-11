@@ -5,11 +5,13 @@ import com.netcracker.cloud.dbaas.client.management.DatabaseConfig;
 import com.netcracker.cloud.dbaas.client.management.DatabasePool;
 import com.netcracker.cloud.dbaas.client.management.classifier.DbaasClassifierFactory;
 import com.netcracker.cloud.dbaas.client.opensearch.DbaasOpensearchClient;
+import com.netcracker.cloud.dbaas.client.opensearch.DbaasOpensearchClientBuilderCustomizer;
 import com.netcracker.cloud.dbaas.client.opensearch.DbaasOpensearchClientImpl;
 import com.netcracker.cloud.dbaas.client.opensearch.config.EnableTenantDbaasOpensearch;
 import com.netcracker.cloud.dbaas.client.opensearch.config.OpensearchConfig;
 import com.netcracker.cloud.dbaas.client.opensearch.entity.OpensearchDatabaseSettings;
 import com.netcracker.cloud.dbaas.client.opensearch.entity.OpensearchProperties;
+import org.apache.hc.client5.http.impl.async.HttpAsyncClientBuilder;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -22,7 +24,12 @@ import static com.netcracker.cloud.dbaas.client.opensearch.config.DbaasOpensearc
 @AutoConfiguration
 @ConditionalOnProperty(name = "cip.standalone", havingValue = "false")
 @EnableTenantDbaasOpensearch
-public class OpenSearchDbaasAutoConfiguration {
+public class OpenSearchDbaasAutoConfiguration implements DbaasOpensearchClientBuilderCustomizer {
+
+    @Override
+    public void customize(HttpAsyncClientBuilder builder) {
+        builder.disableContentCompression();
+    }
 
     @Bean(TENANT_NATIVE_OPENSEARCH_CLIENT)
     public DbaasOpensearchClient opensearchClient(

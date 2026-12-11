@@ -180,6 +180,9 @@ func (a *testAPI) serve(w http.ResponseWriter, r *http.Request) {
 			if a.Runs[i].ID != id {
 				continue
 			}
+			if len(parts) == 3 && parts[1] == "attempts" && strconv.Itoa(a.Runs[i].RunAttempt) != parts[2] {
+				continue
+			}
 			if len(parts) > 1 && parts[1] == "cancel" {
 				if !a.CancellationPending {
 					a.Runs[i].Status = "completed"

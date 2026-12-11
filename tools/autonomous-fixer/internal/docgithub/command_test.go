@@ -143,7 +143,7 @@ func TestDocumentationCommandReplyIsIdempotentAndLinksRun(t *testing.T) {
 			}
 			cmd := DocumentationCommand{Issue: 11, CommentID: 7}
 			for range 2 {
-				err = ReplyToDocumentationCommand(t.Context(), client, cmd, "outside-doc-review", 502)
+				err = ReplyToDocumentationCommand(t.Context(), client, cmd, ReviewHold{Reason: "outside-doc-review"}, 502)
 				if test.wrongAuthor || test.missingLogin {
 					if err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") || posts != 0 {
 						t.Fatal(err, posts)

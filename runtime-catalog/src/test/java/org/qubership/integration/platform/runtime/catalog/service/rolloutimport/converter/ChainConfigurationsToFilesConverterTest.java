@@ -1,6 +1,7 @@
 package org.qubership.integration.platform.runtime.catalog.service.rolloutimport.converter;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
@@ -121,6 +123,36 @@ class ChainConfigurationsToFilesConverterTest {
             Path expected = Path.of(id).resolve(id + ".chain." + APP_NAME + ".yaml");
             assertThat(result).containsKey(expected);
         }
+    }
+
+    @Test
+    @DisplayName("Written chain file preserves every RolloutImportConfigurationItem field")
+    void writtenChainFilePreservesAllConfigurationFields() throws Exception {
+        String schema = "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain";
+        String chainName = "test-chain";
+        String groupPath = "a/b/c";
+        String payload = """
+                {
+                  "id": "%s",
+                  "$schema": "%s",
+                  "name": "%s",
+                  "metaInfo": { "group": "%s" },
+                  "content": { "labels": [], "deployAction": "NONE", "migrations": "[108]" }
+                }
+                """.formatted(CHAIN_ID, schema, chainName, groupPath);
+
+        RolloutImportConfigurationItem item = objectMapper.readValue(payload, RolloutImportConfigurationItem.class);
+        Path chainFile = Path.of(CHAIN_ID).resolve(CHAIN_ID + ".chain." + APP_NAME + ".yaml");
+
+        Map<Path, byte[]> result = converter.convert(Map.of(CHAIN_ID, item), Collections.emptyMap());
+
+        assertThat(result).containsKey(chainFile);
+        JsonNode written = objectMapper.readTree(new String(result.get(chainFile), StandardCharsets.UTF_8));
+        assertThat(written.get("id").asText()).isEqualTo(CHAIN_ID);
+        assertThat(written.get("$schema").asText()).isEqualTo(schema);
+        assertThat(written.get("name").asText()).isEqualTo(chainName);
+        assertThat(written.get("metaInfo")).isEqualTo(item.getMetaInfo());
+        assertThat(written.get("content")).isEqualTo(item.getContent());
     }
 
     private RolloutImportConfigurationItem chainItem(String id, ObjectNode content) {

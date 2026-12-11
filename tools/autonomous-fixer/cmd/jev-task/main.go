@@ -16,6 +16,9 @@ import (
 )
 
 func run(ctx context.Context, args []string) error {
+	if len(args) == 2 && args[0] == "publish" {
+		return publish(ctx, args[1])
+	}
 	fs := flag.NewFlagSet("jev-task", flag.ContinueOnError)
 	packet := fs.String("packet", "", "Input packet JSON")
 	output := fs.String("output", "", "New output directory")

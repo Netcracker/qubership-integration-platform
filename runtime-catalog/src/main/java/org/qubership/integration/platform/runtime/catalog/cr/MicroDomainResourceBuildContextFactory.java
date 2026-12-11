@@ -21,6 +21,8 @@ import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.Resourc
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeUtil;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.User;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.SnapshotRepository;
+import org.qubership.integration.platform.runtime.catalog.service.variables.CommonVariablesService;
+import org.qubership.integration.platform.runtime.catalog.service.variables.SecuredVariableService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,9 +46,12 @@ public class MicroDomainResourceBuildContextFactory {
     private final IntegrationConfigurationSerdes integrationConfigurationSerdes;
     private final BuildInfoFactory buildInfoFactory;
     private final IntegrationServiceCatalog integrationServiceCatalog;
+    private final CommonVariablesService commonVariablesService;
+    private final SecuredVariableService securedVariableService;
     private final SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy;
     private final AuditorAware<User> auditor;
     private final boolean hostResourcesEnabled;
+    private final String namespace;
 
     @Autowired
     public MicroDomainResourceBuildContextFactory(
@@ -55,22 +60,28 @@ public class MicroDomainResourceBuildContextFactory {
             IntegrationConfigurationSerdes integrationConfigurationSerdes,
             BuildInfoFactory buildInfoFactory,
             IntegrationServiceCatalog integrationServiceCatalog,
+            CommonVariablesService commonVariablesService,
+            SecuredVariableService securedVariableService,
 
             @Qualifier("sourceDslConfigMapNamingStrategy")
             SourceDslConfigMapNamingStrategy sourceDslConfigMapNamingStrategy,
 
             AuditorAware<User> auditor,
 
-            @Value("${cip.istio.host-resources.enabled:true}") boolean hostResourcesEnabled
+            @Value("${cip.istio.host-resources.enabled:true}") boolean hostResourcesEnabled,
+            @Value("${kubernetes.cluster.namespace}") String namespace
     ) {
         this.snapshotRepository = snapshotRepository;
         this.microDomainService = microDomainService;
         this.integrationConfigurationSerdes = integrationConfigurationSerdes;
         this.buildInfoFactory = buildInfoFactory;
         this.integrationServiceCatalog = integrationServiceCatalog;
+        this.commonVariablesService = commonVariablesService;
+        this.securedVariableService = securedVariableService;
         this.sourceDslConfigMapNamingStrategy = sourceDslConfigMapNamingStrategy;
         this.auditor = auditor;
         this.hostResourcesEnabled = hostResourcesEnabled;
+        this.namespace = namespace;
     }
 
     /**
@@ -96,7 +107,10 @@ public class MicroDomainResourceBuildContextFactory {
         ResourceBuildOptions options = copyOptions(request.getOptions());
         String createdBy = auditor.getCurrentAuditor().map(User::getUsername).orElse(null);
         BuildInfo buildInfo = buildInfoFactory.createBuildInfo(options, createdBy);
-        ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext.create(buildInfo, integrationServiceCatalog)
+        RouteVariableLookup routeVariables =
+                new RouteVariableLookup(commonVariablesService, securedVariableService, namespace);
+        ResourceBuildContext<List<Snapshot>> context = ResourceBuildContext
+                .create(buildInfo, integrationServiceCatalog, routeVariables)
                 .updateTo(snapshots);
 
         Map<ResourceKey, V1ObjectMeta> observations = new LinkedHashMap<>();

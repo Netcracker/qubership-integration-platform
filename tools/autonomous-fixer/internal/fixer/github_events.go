@@ -41,18 +41,19 @@ type Comment struct {
 	UpdatedAt string     `json:"updated_at"`
 }
 type WorkflowRun struct {
-	ID             int64      `json:"id"`
-	RunAttempt     int        `json:"run_attempt"`
-	WorkflowID     int64      `json:"workflow_id"`
-	HeadRepository Repository `json:"head_repository"`
-	Event          string     `json:"event"`
-	Path           string     `json:"path"`
-	HeadSHA        string     `json:"head_sha"`
-	HeadBranch     string     `json:"head_branch"`
-	DisplayTitle   string     `json:"display_title"`
-	Status         string     `json:"status"`
-	Conclusion     string     `json:"conclusion"`
-	CreatedAt      string     `json:"created_at"`
+	TriggeringActor GitHubUser `json:"triggering_actor"`
+	ID              int64      `json:"id"`
+	RunAttempt      int        `json:"run_attempt"`
+	WorkflowID      int64      `json:"workflow_id"`
+	HeadRepository  Repository `json:"head_repository"`
+	Event           string     `json:"event"`
+	Path            string     `json:"path"`
+	HeadSHA         string     `json:"head_sha"`
+	HeadBranch      string     `json:"head_branch"`
+	DisplayTitle    string     `json:"display_title"`
+	Status          string     `json:"status"`
+	Conclusion      string     `json:"conclusion"`
+	CreatedAt       string     `json:"created_at"`
 }
 type GitHubPayload struct {
 	Repository  Repository                 `json:"repository"`
@@ -94,20 +95,21 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	}
 	if name == "issue_comment" {
 		c := payload.Comment
-		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 || strings.ContainsAny(c.Body, "\r\n") {
+		body := strings.TrimRight(c.Body, " \t\r\n")
+		if payload.Action != "created" || !human(c.User) || !human(payload.Sender) || c.User.ID != payload.Sender.ID || c.User.Login != payload.Sender.Login || c.ID <= 0 {
 			return nil
 		}
 		event := &Event{Actor: c.User.Login, Source: Source{Kind: "comment", ID: c.ID, Action: "created"}}
-		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(c.Body)
+		command := regexp.MustCompile(`^/agent (fix|status|stop|resume|retry)$`).FindStringSubmatch(body)
 		if command != nil {
 			event.Type = command[1]
-			if event.Type == "fix" && state == nil && !issue.ReadyForAgent() {
-				return nil
-			}
 			return event
 		}
-		answer := regexp.MustCompile(`^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*) ([^\r\n]+)$`).FindStringSubmatch(c.Body)
-		if answer == nil || strings.TrimSpace(answer[4]) == "" {
+		answer := regexp.MustCompile(`(?s)^/agent answer ([A-Za-z0-9/_-]+) ([1-9][0-9]*) ([1-9][0-9]*)(?:[ \t]*\r?\n| )(.+)$`).FindStringSubmatch(body)
+		if answer == nil || (state != nil && !versionedQuestionID(state, answer[1])) {
+			return bindShortAnswer(event, body, state)
+		}
+		if strings.TrimSpace(answer[4]) == "" {
 			return nil
 		}
 		version, e := strconv.Atoi(answer[2])
@@ -150,6 +152,9 @@ func DecodeGitHubEvent(name string, payload GitHubPayload, repo string, state *S
 	if e != nil || updated.UnixMilli() <= 0 {
 		return nil
 	}
+	if state != nil && state.Mode == "hosted" {
+		event.admissionTime = updated
+	}
 	event.Type = "requirements"
 	event.Requirements = issue.Requirements()
 	event.Source = Source{Kind: "issue", ID: issue.ID, Revision: updated.UnixMilli()}
@@ -162,8 +167,9 @@ type RevisionRunIdentity struct {
 	Automatic  bool
 }
 
-// RevisionIdentity reads the PR and request IDs from the agent-work workflow title.
-// A malformed request ID leaves the PR number available to its coordinator.
+// RevisionIdentity binds a revision title to its event and workflow path. Manual
+// revisions accept both controller and legacy worker runs. An invalid request
+// ID leaves the PR number available to its coordinator.
 func (run WorkflowRun) RevisionIdentity() (RevisionRunIdentity, error) {
 	var identity RevisionRunIdentity
 	kind, rest, _ := strings.Cut(run.DisplayTitle, "|")
@@ -181,7 +187,17 @@ func (run WorkflowRun) RevisionIdentity() (RevisionRunIdentity, error) {
 		return identity, err
 	}
 	identity.RequestID, err = PositiveID(request)
-	return identity, err
+	if err != nil {
+		return identity, err
+	}
+	path, ref, hasRef := strings.Cut(run.Path, "@")
+	if path != ".github/workflows/agent-work.yaml" && (identity.Automatic || path != ".github/workflows/agent-control.yaml") {
+		return identity, fmt.Errorf("unexpected revision workflow path")
+	}
+	if hasRef && (run.HeadBranch == "" || ref != run.HeadBranch && ref != "refs/heads/"+run.HeadBranch) {
+		return identity, fmt.Errorf("unexpected revision workflow ref")
+	}
+	return identity, nil
 }
 
 type WorkRunIdentity struct {

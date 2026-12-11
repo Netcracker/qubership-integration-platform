@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docgithub"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
@@ -84,17 +85,24 @@ func claimSchedule(ctx context.Context, prepared, basis, actor string) error {
 			return fmt.Errorf("documentation command changed before claim")
 		}
 	}
-	claimed, reason, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt, background)
+	claimed, hold, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt, background)
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"claimed": claimed, "reason": reason})
+	reason := ""
+	if hold != nil {
+		reason = hold.Reason
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"claimed": claimed, "reason": reason, "related": hold})
 }
 
 func schedulerAttempt(plan docgithub.Plan) (docgithub.ScheduledAttempt, error) {
-	workflow := fmt.Sprintf("%s/.github/workflows/agent-docs-schedule.yaml@refs/heads/%s", plan.Repository, plan.DefaultBranch)
+	branch := "refs/heads/" + plan.DefaultBranch
+	workflow, sameRepo := strings.CutPrefix(os.Getenv("GITHUB_WORKFLOW_REF"), plan.Repository+"/")
+	path, sameBranch := strings.CutSuffix(workflow, "@"+branch)
 	if os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("GITHUB_REPOSITORY") != plan.Repository ||
-		os.Getenv("GITHUB_WORKFLOW_REF") != workflow {
+		os.Getenv("GITHUB_REF") != branch || !sameRepo || !sameBranch ||
+		!docgithub.IsScheduleWorkflow(os.Getenv("GITHUB_EVENT_NAME"), path) {
 		return docgithub.ScheduledAttempt{}, fmt.Errorf("the default-branch documentation scheduler is required")
 	}
 	attempt := workflowAttempt(plan.Repository)

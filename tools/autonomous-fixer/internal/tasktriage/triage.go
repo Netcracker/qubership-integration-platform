@@ -59,6 +59,7 @@ type Packet struct {
 	Phase              string             `json:"phase"`
 	Task               string             `json:"task"`
 	Context            string             `json:"context,omitempty"`
+	RepositoryFacts    string             `json:"repository_facts,omitempty"`
 	BaseSHA            string             `json:"base_sha,omitempty"`
 	CandidateID        string             `json:"candidate_id,omitempty"`
 	ChangedPaths       []string           `json:"changed_paths,omitempty"`

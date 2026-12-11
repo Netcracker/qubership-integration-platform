@@ -13,6 +13,7 @@ import org.apache.camel.spi.CamelContextCustomizer;
 import org.qubership.integration.platform.engine.camel.components.grpc.GrpcCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.pubsub.CustomGooglePubSubComponent;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
+import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.camel.reifiers.CustomStepReifier;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 
@@ -36,6 +37,7 @@ public class ContextCustomizer implements CamelContextCustomizer {
         // Setting up debugger
         camelContext.setDebugger(debugger);
         camelContext.setDebugging(true);
+        camelContext.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 
         // Lets chains with an empty step element deploy, as they do in engine.
         ProcessorReifier.registerReifier(StepDefinition.class, CustomStepReifier::new);

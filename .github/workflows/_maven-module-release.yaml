@@ -301,10 +301,6 @@ jobs:
           # Per-module image (the action otherwise defaults to the repo name,
           # colliding). All images are qubership-integration-<module> → derive it.
           custom-image-name: qubership-integration-${{ inputs.module }}
-          # The default branch publishes only :latest (infra pulls :latest);
-          # release branches publish the immutable version plus their branch
-          # tag (:0.5.7, :release-0.5). The action's metadata-action alone
-          # would emit only the branch tag.
           tags: ${{ steps.tags.outputs.list }}
           component: '[{"name": "${{ inputs.module }}", "dockerfile": "./${{ inputs.module }}/Dockerfile", "build_context": "./${{ inputs.module }}"}]'
         env:

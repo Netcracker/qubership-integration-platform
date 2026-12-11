@@ -83,8 +83,8 @@ const COMPOSE_SCHEDULE: Record<string, string> = {
   "seed-teardown": "./specs/seed /.*\\.teardown\\.ts$/",
   tooling: "./specs/tooling; after seed",
   runtime: "./specs/runtime; after seed, tooling; parallel",
-  "process-snapshot": "./specs/process-snapshot /.*\\.setup\\.ts$/; after api, runtime, ui; teardown process-envelope; 1 worker",
-  "process-envelope": "./specs/env /process-envelope\\.spec\\.ts$/; 1 worker",
+  "process-snapshot": "./specs/process-snapshot /.*\\.setup\\.ts$/; after api, runtime, ui; 1 worker",
+  "process-envelope": "./specs/env /process-envelope\\.spec\\.ts$/; after process-snapshot; 1 worker",
   env: "./specs/env except **/process-envelope.spec.ts,**/external-restart.spec.ts,**/ai-recovery-lifecycle.spec.ts; after process-snapshot; 1 worker",
   "schemas-build": "./specs/schemas-build /.*\\.setup\\.ts$/",
   "ui-server": "./specs/ui-server /.*\\.setup\\.ts$/; after schemas-build; teardown ui-server-teardown",
@@ -183,8 +183,7 @@ test.describe("target", () => {
           const restarts = projects.find((each) => each.name === "env");
           expect(readings?.dependencies).toEqual(["api", "runtime", "ui"]);
           expect(readings?.workers).toBe(1);
-          expect(readings?.teardown).toBe("process-envelope");
-          expect(checks?.dependencies).toBeUndefined();
+          expect(checks?.dependencies).toEqual(["process-snapshot"]);
           expect(restarts?.dependencies).toEqual(["process-snapshot"]);
           const collected = (project: string) => {
             const report = JSON.parse(execFileSync(

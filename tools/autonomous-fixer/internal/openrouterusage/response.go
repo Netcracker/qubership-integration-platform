@@ -13,32 +13,48 @@ import (
 
 const maxFrameBytes = 2 << 20
 
-var modelName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_./:-]+$`)
+var (
+	modelName    = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_./:-]+$`)
+	providerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9 ._()/\-]{0,79}$`)
+	tokenPattern = regexp.MustCompile(`(?:sk-[a-zA-Z0-9_-]{12,}|gh[pousr]_[a-zA-Z0-9_]{12,}|github_pat_[a-zA-Z0-9_]+)`)
+)
+
+type ResponseObservation struct {
+	Provider      string
+	Stream        bool
+	Done          bool
+	ProviderError bool
+	EOF           bool
+	ReadFailed    bool
+}
 
 type responseReader struct {
 	io.ReadCloser
-	generation    *Generation
-	secret        string
-	stream        bool
-	line          []byte
-	event         []byte
-	discard       bool
-	lineTruncated bool
+	generation       *Generation
+	observation      *ResponseObservation
+	secret           string
+	line             []byte
+	event            []byte
+	discard          bool
+	lineTruncated    bool
+	watchJSON        bool
+	providerConflict bool
 }
 
-func Observe(body io.ReadCloser, contentType, secret string, generation *Generation) io.ReadCloser {
+func Observe(body io.ReadCloser, contentType, secret string, generation *Generation, observation *ResponseObservation) io.ReadCloser {
 	media, _, _ := mime.ParseMediaType(contentType)
-	if media != "text/event-stream" && media != "application/json" {
-		return body
+	observation.Stream = media == "text/event-stream"
+	return &responseReader{
+		ReadCloser: body, generation: generation, observation: observation, secret: secret,
+		watchJSON: media == "application/json",
 	}
-	return &responseReader{ReadCloser: body, generation: generation, secret: secret, stream: media == "text/event-stream"}
 }
 
 func (r *responseReader) Read(p []byte) (int, error) {
 	n, err := r.ReadCloser.Read(p)
-	if r.stream {
+	if r.observation.Stream {
 		r.readStream(p[:n])
-	} else if !r.discard {
+	} else if r.watchJSON && !r.discard {
 		if len(r.event)+n <= maxFrameBytes {
 			r.event = append(r.event, p[:n]...)
 		} else {
@@ -46,12 +62,16 @@ func (r *responseReader) Read(p []byte) (int, error) {
 			r.discard = true
 		}
 	}
-	if err == io.EOF && !r.discard {
-		if r.stream && len(r.line) > 0 {
-			r.readLine()
+	if err == io.EOF {
+		r.observation.EOF = true
+		if !r.discard {
+			if r.observation.Stream && len(r.line) > 0 {
+				r.readLine()
+			}
+			r.finishEvent()
 		}
-		r.observeJSON(r.event)
-		r.event = nil
+	} else if err != nil {
+		r.observation.ReadFailed = true
 	}
 	return n, err
 }
@@ -99,7 +119,11 @@ func (r *responseReader) readLine() {
 
 func (r *responseReader) finishEvent() {
 	if !r.discard {
-		r.observeJSON(r.event)
+		if r.observation.Stream && bytes.Equal(bytes.TrimSpace(r.event), []byte("[DONE]")) {
+			r.observation.Done = true
+		} else {
+			r.observeJSON(r.event)
+		}
 	}
 	r.event = nil
 	r.discard = false
@@ -107,9 +131,12 @@ func (r *responseReader) finishEvent() {
 
 func (r *responseReader) observeJSON(data []byte) {
 	var payload struct {
-		ID    string `json:"id"`
-		Model string `json:"model"`
-		Usage struct {
+		ID       string          `json:"id"`
+		Model    string          `json:"model"`
+		Provider json.RawMessage `json:"provider"`
+		Error    json.RawMessage `json:"error"`
+		Choices  json.RawMessage `json:"choices"`
+		Usage    struct {
 			InputTokens  *int64   `json:"prompt_tokens"`
 			OutputTokens *int64   `json:"completion_tokens"`
 			CostUSD      *float64 `json:"cost"`
@@ -124,6 +151,8 @@ func (r *responseReader) observeJSON(data []byte) {
 	if len(data) == 0 || json.Unmarshal(data, &payload) != nil {
 		return
 	}
+	r.observeProvider(payload.Provider)
+	r.observeProviderError(payload.Error, payload.Choices)
 	g := Generation{
 		InputTokens:  payload.Usage.InputTokens,
 		OutputTokens: payload.Usage.OutputTokens,
@@ -139,4 +168,39 @@ func (r *responseReader) observeJSON(data []byte) {
 		g.ServedModel = payload.Model
 	}
 	r.generation.merge(g)
+}
+
+func (r *responseReader) observeProvider(raw json.RawMessage) {
+	var provider string
+	if len(raw) == 0 || r.providerConflict || json.Unmarshal(raw, &provider) != nil || !providerName.MatchString(provider) ||
+		tokenPattern.MatchString(provider) || (r.secret != "" && strings.Contains(provider, r.secret)) {
+		return
+	}
+	if r.observation.Provider != "" && r.observation.Provider != provider {
+		r.observation.Provider = ""
+		r.providerConflict = true
+		return
+	}
+	r.observation.Provider = provider
+}
+
+func (r *responseReader) observeProviderError(value, choices json.RawMessage) {
+	if r.observation.ProviderError {
+		return
+	}
+	if len(value) != 0 && !bytes.Equal(value, []byte("null")) {
+		r.observation.ProviderError = true
+		return
+	}
+	var finishes []struct {
+		FinishReason string `json:"finish_reason"`
+	}
+	if json.Unmarshal(choices, &finishes) == nil {
+		for _, choice := range finishes {
+			if choice.FinishReason == "error" {
+				r.observation.ProviderError = true
+				return
+			}
+		}
+	}
 }

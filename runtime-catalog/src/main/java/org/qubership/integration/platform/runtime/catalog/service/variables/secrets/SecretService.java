@@ -26,6 +26,8 @@ public interface SecretService {
 
     Map<String, String> getSecretData(String secretName, boolean failIfNotExist);
 
+    Map<String, String> getSecuredSecretData(String secretName);
+
     boolean createSecret(String secretName);
 
     Map<String, String> addEntries(String secretName, Map<String, String> data, boolean init);

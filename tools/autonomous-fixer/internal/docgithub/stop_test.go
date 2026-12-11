@@ -25,9 +25,9 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 			plan.ID = Digest(plan)
 			attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
 			basis := scheduleBasis(plan)
-			claimed, reason, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
-			if err != nil || !claimed || reason != "" {
-				t.Fatal(claimed, reason, err)
+			claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+			if err != nil || !claimed || hold != nil {
+				t.Fatal(claimed, hold, err)
 			}
 			original := a.comments[0]
 			signature := agentsignature.Signature{Model: "observed-model", Effort: "high"}
@@ -56,9 +56,9 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 					"name": "Run documentation work", "status": "completed", "conclusion": "failure",
 				}},
 			}}
-			claimed, reason, err = ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: 501, Attempt: 1}, true)
-			if err != nil || claimed || reason != "basis-already-attempted" || a.commentCreates != 1 {
-				t.Fatal(claimed, reason, err, a.commentCreates)
+			claimed, hold, err = ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: 501, Attempt: 1}, true)
+			if err != nil || claimed || (hold == nil || hold.Reason != "basis-already-attempted") || a.commentCreates != 1 {
+				t.Fatal(claimed, hold, err, a.commentCreates)
 			}
 		})
 	}

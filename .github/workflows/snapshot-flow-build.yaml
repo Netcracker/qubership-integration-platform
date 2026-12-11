@@ -127,3 +127,4 @@ jobs:
             ${{ runner.temp }}/snapshotbundle
             runtime-catalog/target/surefire-reports
             micro-engine/target/surefire-reports
+            micro-engine/target/failsafe-reports

@@ -10,6 +10,7 @@
  * `closeContainingModal` with no dirty check), so there is no scenario for one.
  */
 import { test, expect } from "../../support/page-guard.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { ChainsPage } from "../../pages/ChainsPage.js";
 import type { Named } from "../../support/catalog-types.js";
 import { expectChainOpened } from "../../support/chain-opened.js";
@@ -85,6 +86,7 @@ test.describe("chain create, move, and delete", () => {
     await chains.gotoFolder(folder.id);
     await expect(await chains.rowAction(chain.name, "Delete")).toBeHidden();
     const confirm = page.getByRole("dialog").filter({ hasText: "Delete Chain" });
+    await waitForDialogReady(confirm);
     await confirm.getByRole("button", { name: "OK" }).click();
 
     await expect(confirm).toBeHidden();

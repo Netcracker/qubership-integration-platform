@@ -6,21 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
 type pullRequest struct {
-	ChangedFiles int `json:"changed_files"`
-	User         struct {
+	RequestedReviewers []fixer.GitHubUser `json:"requested_reviewers"`
+	ChangedFiles       int                `json:"changed_files"`
+	User               struct {
 		Login string `json:"login"`
 	} `json:"user"`
-	Number  int    `json:"number"`
-	State   string `json:"state"`
-	Body    string `json:"body"`
-	HTMLURL string `json:"html_url"`
-	Merged  bool   `json:"merged"`
-	Head    struct {
+	Number   int       `json:"number"`
+	State    string    `json:"state"`
+	Body     string    `json:"body"`
+	HTMLURL  string    `json:"html_url"`
+	Merged   bool      `json:"merged"`
+	MergedAt time.Time `json:"merged_at"`
+	Head     struct {
 		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo struct {
@@ -81,6 +84,14 @@ func (p *publisher) revalidate(ctx context.Context, mergeSHA string) (Current, e
 	}
 	return Revalidate(ctx, p.client, p.plan)
 }
+
+func (p *publisher) checkCompletionWrite(ctx context.Context, verifyInitialState bool) error {
+	if verifyInitialState {
+		return p.revalidateBeforePublicationWrite(ctx)
+	}
+	return p.checkCompetingDocumentationPR(ctx)
+}
+
 func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	current, e := p.revalidate(ctx, mergeSHA)
 	if e != nil {
@@ -93,17 +104,15 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if p.state.InitialIssueState == "closed" {
 			return fmt.Errorf("issue was reopened or a prior close is unresolved")
 		}
-		state := p.state
+		previous := p.state
+		state := previous
 		state.CloseAttempted = true
 		state.Status = "completing"
 		if e = p.saveState(ctx, state); e != nil {
 			return e
 		}
-		if mergeSHA == "" {
-			if e = p.revalidateBeforePublicationWrite(ctx); e != nil {
-				state.CloseAttempted = false
-				return errors.Join(e, p.saveState(ctx, state))
-			}
+		if e = p.checkCompletionWrite(ctx, mergeSHA == ""); e != nil {
+			return errors.Join(e, p.saveState(ctx, previous))
 		}
 		requestErr := p.client.Request(ctx, "PATCH", fmt.Sprintf("/issues/%d", p.plan.IssueNumber), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
 		current, e = p.revalidate(ctx, mergeSHA)
@@ -129,15 +138,13 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if e = p.saveState(ctx, state); e != nil {
 			return e
 		}
-		if mergeSHA == "" && !state.CloseAttempted && priorStatus == "publishing" {
-			if e = p.revalidateBeforePublicationWrite(ctx); e != nil {
-				state.Status = priorStatus
-				state.ProjectDoneAttempted = false
-				return errors.Join(e, p.saveState(ctx, state))
-			}
+		verifyInitialState := mergeSHA == "" && !state.CloseAttempted && priorStatus == "publishing"
+		if e = p.checkCompletionWrite(ctx, verifyInitialState); e != nil {
+			state.Status = priorStatus
+			state.ProjectDoneAttempted = false
+			return errors.Join(e, p.saveState(ctx, state))
 		}
-		query := `mutation($project:ID!,$item:ID!,$field:ID!,$option:String!){updateProjectV2ItemFieldValue(input:{projectId:$project,itemId:$item,fieldId:$field,value:{singleSelectOptionId:$option}}){projectV2Item{id}}}`
-		requestErr := p.client.projectGraphQL(ctx, query, map[string]any{"project": p.plan.Project.ID, "item": p.plan.Project.ItemID, "field": p.plan.Project.StatusFieldID, "option": p.plan.Project.DoneOptionID}, nil)
+		requestErr := p.client.updateProjectStatus(ctx, p.plan.Project.ID, p.plan.Project.ItemID, p.plan.Project.StatusFieldID, p.plan.Project.DoneOptionID)
 		current, e = p.revalidate(ctx, mergeSHA)
 		if current.ProjectStatus != p.plan.Project.DoneOptionID && fixer.GitHubWriteRejected(requestErr) {
 			state.ProjectDoneAttempted = false
@@ -160,6 +167,7 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	}
 	state := p.state
 	state.Status = "completed"
+	state.IssueComment = state.completedComment()
 	return p.saveState(ctx, state)
 }
 func Reconcile(ctx context.Context, c *Client, plan Plan, options PublishOptions) (Publication, error) {
@@ -209,7 +217,7 @@ func reconcile(ctx context.Context, c *Client, plan Plan, apply bool, merge *doc
 			return p.state, nil
 		}
 		current, err := p.revalidate(ctx, "")
-		if errors.Is(err, errStaleBase) {
+		if staleDocumentationPlan(err) {
 			return p.retireStalePublication(ctx, current, apply)
 		}
 		if err != nil || !apply {
@@ -257,6 +265,11 @@ func (p *publisher) reconcilePR(ctx context.Context, apply bool, merge *document
 			}
 			return p.state, e
 		}
+		if apply && p.state.Status == "publishing" {
+			if err := p.recordDocumentationPR(ctx, pr); err != nil {
+				return p.state, err
+			}
+		}
 		if p.state.UpdatedAfterPublication != adjusted {
 			state := p.state
 			state.UpdatedAfterPublication = adjusted
@@ -303,7 +316,7 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 	}
 	if number == 0 {
 		current, err := Revalidate(ctx, p.client, p.plan)
-		if errors.Is(err, errStaleBase) {
+		if staleDocumentationPlan(err) {
 			return p.retireStale(ctx, current, apply)
 		}
 		if err != nil {
@@ -325,13 +338,12 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 	if err = verifyDocumentationHead(ctx, p.client, pr, p.state.CommitSHA); err != nil {
 		return p.state, err
 	}
-	state := awaitingMerge(p.state, pr)
 	if apply {
-		if err = p.saveState(ctx, state); err != nil {
+		if err = p.recordDocumentationPR(ctx, pr); err != nil {
 			return p.state, err
 		}
 	} else {
-		p.state = state
+		p.state = awaitingMerge(p.state, pr)
 	}
 	return p.reconcilePR(ctx, apply, nil)
 }

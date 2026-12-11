@@ -89,6 +89,29 @@ public class SecuredVariableService {
         }
     }
 
+    public Map<String, String> getDefaultVariablesForResolution() {
+        if (!defaultSecretPolicyService.isDefaultSecretEnabled()) {
+            return Map.of();
+        }
+        return getSecuredSecretData(secretService.getDefaultSecretName());
+    }
+
+    public Map<String, String> getNamedVariablesForResolution(String secretName) {
+        if (secretService.isDefaultSecret(secretName)) {
+            return Map.of();
+        }
+        return getSecuredSecretData(secretName);
+    }
+
+    private Map<String, String> getSecuredSecretData(String secretName) {
+        lock.lock();
+        try {
+            return secretService.getSecuredSecretData(secretName);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     public Set<String> getVariablesForDefaultSecret(boolean failIfSecretNotExist) {
         return getVariablesForSecret(secretService.getDefaultSecretName(), failIfSecretNotExist);
     }

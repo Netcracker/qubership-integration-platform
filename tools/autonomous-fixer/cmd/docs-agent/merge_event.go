@@ -19,7 +19,7 @@ func handleDocumentationMerge(ctx context.Context, operation, repository, publis
 		return err
 	}
 	branch := "refs/heads/" + event.Repository.DefaultBranch
-	workflow := repository + "/.github/workflows/agent-docs-reconcile-merge.yaml@" + branch
+	workflow := repository + "/.github/workflows/agent-docs-schedule.yaml@" + branch
 	if os.Getenv("GITHUB_WORKFLOW_REF") != workflow || os.Getenv("GITHUB_REF") != branch {
 		return fmt.Errorf("documentation merge reconciliation requires the default-branch workflow")
 	}

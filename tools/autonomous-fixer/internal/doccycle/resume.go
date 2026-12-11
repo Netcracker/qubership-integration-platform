@@ -14,16 +14,19 @@ func ResumeVerification(ctx context.Context, req workcycle.Request, d workcycle.
 	report = clone(seed)
 	report.Status = "rejected"
 	report.Error = ""
+	report.RejectionCode = ""
 	report.Question = nil
 	defer func() {
 		if err != nil {
 			report.Status = "rejected"
 			report.Error = err.Error()
+			report.RejectionCode = RejectionCodeOf(err)
 		}
 		if e := d.Save(context.WithoutCancel(ctx), report); e != nil {
 			err = errors.Join(err, e)
 			report.Status = "rejected"
 			report.Error = err.Error()
+			report.RejectionCode = RejectionCodeOf(err)
 		}
 	}()
 	if !reflect.DeepEqual(req, seed.Request) {

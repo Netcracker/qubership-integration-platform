@@ -180,9 +180,34 @@ func (c *Controller) postReceipt(ctx context.Context, a Assignment) error {
 }
 
 type Result struct {
-	Status    string
-	Commit    string
-	Signature *agentsignature.Signature
+	PreparationFailed, CacheMissing, CacheWarmFailed bool
+	Status                                           string
+	Commit                                           string
+	Signature                                        *agentsignature.Signature
+}
+
+func rejectionStatus(err error) string {
+	switch {
+	case errors.Is(err, ErrClosed):
+		return "closed"
+	case errors.Is(err, ErrStale):
+		return "stale"
+	case errors.Is(err, ErrUnauthorized):
+		return "withdrawn"
+	default:
+		return ""
+	}
+}
+
+// ReportOutcome records the result of a revision or a confirmed rejection. It returns unconfirmed errors to the caller.
+func (c *Controller) ReportOutcome(ctx context.Context, a Assignment, result Result, err error) error {
+	if err != nil {
+		result.Status = rejectionStatus(err)
+		if result.Status == "" {
+			return err
+		}
+	}
+	return c.Report(ctx, a, result)
 }
 
 func resultPrefix(a Assignment) string {
@@ -229,6 +254,26 @@ func (c *Controller) HasResult(ctx context.Context, a Assignment) (bool, error) 
 	return RevisionResultRecorded(comments, c.authors, a), nil
 }
 
+// CompletedManualRevision reports whether this run has a terminal receipt for
+// a manual revision whose author still has permission to request changes.
+func (c *Controller) CompletedManualRevision(ctx context.Context) (bool, error) {
+	if c.automatic {
+		return false, ErrUnauthorized
+	}
+	actors, err := c.allowedActors(ctx)
+	if err != nil {
+		return false, err
+	}
+	if err := c.operatorCurrent(ctx, actors, c.cfg.Payload.Comment.User); err != nil {
+		return false, err
+	}
+	a, found, err := c.Assignment(ctx)
+	if err != nil || !found {
+		return false, err
+	}
+	return c.HasResult(ctx, a)
+}
+
 func (c *Controller) Report(ctx context.Context, a Assignment, result Result) error {
 	if a.Run.RunID != c.cfg.Run.RunID || a.CommentID != c.commentID {
 		return ErrUnauthorized
@@ -251,9 +296,17 @@ func (c *Controller) Report(ctx context.Context, a Assignment, result Result) er
 	case "needs-human":
 		outcome = "The author requested a maintainer decision. Read the report in the run evidence."
 	case "blocked":
-		outcome = "The author reported a blocker. Read the report in the run evidence."
+		outcome = "The revision is blocked. Read the report in the run evidence."
 	case "failed":
 		outcome = "The workflow ended before producing a sealed result. See the run for details."
+		if result.CacheWarmFailed {
+			outcome = "Maven cache recovery failed before the author started. Check the revision admission job for the cache workflow run."
+		} else if result.PreparationFailed {
+			outcome = "Revision environment preparation failed before the author started. Inspect the preparation step in the linked run."
+			if result.CacheMissing {
+				outcome += " No revision Maven cache was restored. For a missing private dependency, run `prewarm-revision-cache` in **QIP agent control** on the default branch, then submit a new `/agent revise` command."
+			}
+		}
 	default:
 		return fmt.Errorf("unknown revision result")
 	}

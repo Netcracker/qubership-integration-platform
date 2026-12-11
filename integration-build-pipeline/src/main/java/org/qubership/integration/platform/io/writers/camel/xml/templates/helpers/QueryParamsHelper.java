@@ -32,7 +32,9 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.StringJoiner;
 
 import static java.util.stream.Collectors.joining;
 
@@ -42,6 +44,7 @@ import static java.util.stream.Collectors.joining;
  */
 @TemplatesHelper("query")
 public class QueryParamsHelper extends BaseHelper implements Helper<Element> {
+    private static final String URI_OPTION = "uri";
 
     private final LibraryElementsService libraryElementsService;
 
@@ -53,19 +56,35 @@ public class QueryParamsHelper extends BaseHelper implements Helper<Element> {
     @Override
     public Object apply(Element element, Options options) throws IOException {
         ElementDescriptor descriptor = libraryElementsService.getElementDescriptorOrDefault(element.getType());
-        StringBuilder str = new StringBuilder();
+        StringJoiner query = new StringJoiner("&");
         List<ElementProperty> queryProperties = descriptor.getQueryProperties();
         ArrayList<String> maasEnabledParams = MaasUtils.getMaasParams(element);
         for (ElementProperty property : queryProperties) {
             String value = getPropertyValue(element, property);
             if (!maasEnabledParams.isEmpty() && maasEnabledParams.contains(property.getName())) {
                 value = MaasUtils.getMaasParamPlaceholder(element.getOriginalId().orElse(element.getId()), property.getName());
-                setPropertyValue(str, property, value);
-            } else if (StringUtils.isNotBlank(value)) {
-                setPropertyValue(str, property, value);
+            }
+            if (StringUtils.isNotBlank(value)) {
+                query.add(property.getName() + "=" + value);
             }
         }
-        return str.toString();
+        options.hash.forEach((name, value) -> {
+            if (!URI_OPTION.equals(name) && value != null) {
+                query.add(name + "=" + value);
+            }
+        });
+
+        String uri = Objects.toString(options.hash.get(URI_OPTION), "");
+        if (query.length() == 0) {
+            return uri;
+        }
+        if (uri.indexOf('?') < 0) {
+            return uri + "?" + query;
+        }
+        if (uri.endsWith("?") || uri.endsWith("&")) {
+            return uri + query;
+        }
+        return uri + "&" + query;
     }
 
     private String getPropertyValue(Element element, ElementProperty property) {
@@ -77,14 +96,5 @@ public class QueryParamsHelper extends BaseHelper implements Helper<Element> {
                     .orElse(value);
         }
         return value;
-    }
-
-    private void setPropertyValue(StringBuilder str, ElementProperty property, String value) {
-        if (str.isEmpty()) {
-            str.append("?");
-        } else {
-            str.append("&");
-        }
-        str.append(property.getName()).append("=").append(value);
     }
 }

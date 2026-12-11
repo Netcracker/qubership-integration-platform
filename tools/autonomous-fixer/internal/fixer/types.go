@@ -6,29 +6,41 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"time"
 )
 
 const SchemaVersion = 1
 
 type Seed struct {
-	TaskID       string   `json:"taskId"`
-	Repository   string   `json:"repository"`
-	IssueNumber  int64    `json:"issueNumber"`
-	BaseSHA      string   `json:"baseSha"`
-	TrustedSHA   string   `json:"trustedSha"`
-	Requirements string   `json:"requirements"`
-	ScopePaths   []string `json:"scopePaths"`
+	TaskID        string   `json:"taskId"`
+	Repository    string   `json:"repository"`
+	IssueNumber   int64    `json:"issueNumber"`
+	BaseSHA       string   `json:"baseSha"`
+	TrustedSHA    string   `json:"trustedSha"`
+	Requirements  string   `json:"requirements"`
+	ScopePaths    []string `json:"scopePaths"`
+	issueComments []IssueComment
 }
 
 type Contract struct {
-	Version            int      `json:"version"`
-	BaseSHA            string   `json:"baseSha"`
-	TrustedSHA         string   `json:"trustedSha"`
-	Requirements       string   `json:"requirements,omitempty"`
-	RequirementsSHA256 string   `json:"requirementsSha256,omitempty"`
-	ScopePaths         []string `json:"scopePaths"`
-	AllowCIChanges     bool     `json:"allowCiChanges"`
-	Criteria           []string `json:"criteria"`
+	Version            int            `json:"version"`
+	BaseSHA            string         `json:"baseSha"`
+	TrustedSHA         string         `json:"trustedSha"`
+	Requirements       string         `json:"requirements,omitempty"`
+	RequirementsSHA256 string         `json:"requirementsSha256,omitempty"`
+	ScopePaths         []string       `json:"scopePaths"`
+	AllowCIChanges     bool           `json:"allowCiChanges"`
+	Criteria           []string       `json:"criteria"`
+	IssueComments      []IssueComment `json:"issueComments,omitempty"`
+}
+
+type IssueComment struct {
+	CommentID int64  `json:"commentId"`
+	Actor     string `json:"actor"`
+	ActorID   int64  `json:"actorId"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+	Body      string `json:"body"`
 }
 
 type Attempt struct {
@@ -40,16 +52,23 @@ type RunIdentity struct {
 	RunID      int64 `json:"runId"`
 	RunAttempt int   `json:"runAttempt"`
 }
+type dispatchCommand struct {
+	Type      string `json:"type"`
+	Actor     string `json:"actor"`
+	CommentID int64  `json:"commentId"`
+}
+
 type Execution struct {
-	ID              string       `json:"id"`
-	Mode            string       `json:"mode,omitempty"`
-	AttemptID       string       `json:"attemptId"`
-	Generation      int          `json:"generation"`
-	ContractVersion int          `json:"contractVersion"`
-	TrustedSHA      string       `json:"trustedSha"`
-	Stage           string       `json:"stage"`
-	Status          string       `json:"status"`
-	Run             *RunIdentity `json:"run"`
+	ID              string           `json:"id"`
+	Mode            string           `json:"mode,omitempty"`
+	AttemptID       string           `json:"attemptId"`
+	Generation      int              `json:"generation"`
+	ContractVersion int              `json:"contractVersion"`
+	TrustedSHA      string           `json:"trustedSha"`
+	Stage           string           `json:"stage"`
+	Status          string           `json:"status"`
+	Run             *RunIdentity     `json:"run"`
+	Command         *dispatchCommand `json:"command,omitempty"`
 }
 type WorkItem struct {
 	ID           string   `json:"id"`
@@ -68,6 +87,7 @@ type Decision struct {
 	ID              string             `json:"id"`
 	Version         int                `json:"version"`
 	ContractVersion int                `json:"contractVersion"`
+	OpenedAt        string             `json:"openedAt,omitempty"`
 	Reason          string             `json:"reason"`
 	Question        string             `json:"question"`
 	ResumeCondition string             `json:"resumeCondition"`
@@ -133,6 +153,7 @@ type State struct {
 	Recovery          string             `json:"recovery,omitempty"`
 	Replan            bool               `json:"replan"`
 	NoChangeConfirmed bool               `json:"noChangeConfirmed"`
+	RetryAvailableAt  string             `json:"retryAvailableAt,omitempty"`
 }
 type Source struct {
 	Kind       string `json:"kind"`
@@ -165,6 +186,10 @@ type Event struct {
 	Manifest          *Manifest          `json:"manifest,omitempty"`
 	HostedCandidate   *HostedCandidate   `json:"hostedCandidate,omitempty"`
 	HostedIssueResult *HostedIssueResult `json:"hostedIssueResult,omitempty"`
+	shortAnswer       bool
+	numberedAnswer    bool
+	commentCreatedAt  *string
+	admissionTime     time.Time
 }
 type TransitionContext struct {
 	Task                Seed
@@ -177,6 +202,7 @@ type TransitionContext struct {
 	Internal            bool
 	EvidenceVerified    bool
 	ExpectedCandidate   *ManifestExpected
+	stateUpdatedAt      string
 }
 type Result struct {
 	State       *State `json:"state"`
@@ -184,9 +210,10 @@ type Result struct {
 	Reason      string `json:"reason"`
 }
 type StateRead struct {
-	State  *State
-	Status string
-	Reason string
+	State     *State
+	Status    string
+	Reason    string
+	updatedAt string
 }
 type Observation struct {
 	Status string

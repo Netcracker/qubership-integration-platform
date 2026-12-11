@@ -179,6 +179,9 @@ cip:
   variables:
     default-secret:
       enabled: ${DEFAULT_SECRET_ENABLED:false}
+    secrets-role:
+      name: cip-secured-variables-reader # Role that grants the engines get on the secured variables secrets; must match kubernetes.secrets-role.name of the engine
+      sync-delay: 60000 # milliseconds between two checks of the Role against the secured variables secrets
   deploy:
     classic:
       enabled: ${CLASSIC_DEPLOY_ENABLED:true}
@@ -335,10 +338,6 @@ cip:
       mcp-service: ${MCP_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/mcp-service}
       specification-group: ${SPECIFICATION_GROUP_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group}
       specification: ${SPECIFICATION_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification}
-  element-descriptors:
-    # These properties are injected in element descriptors
-    properties:
-      filter-header-allowlist-name: ${camel.constants.request-filter-header.name}
   access-control:
     resource-type:
       chain: 'CIP-CHAIN'
@@ -349,11 +348,6 @@ protoc:
   work-directory: /tmp/tmp-data
   compiler: /usr/bin/protoc
   grpc-java-plugin: /usr/bin/protoc-gen-grpc-java
-
-camel:
-  constants:
-    request-filter-header:
-      name: 'requestFilterHeaderAllowlist'
 
 listeners: # settings for spring @EventListener's
   RestoreVariablesListener:

@@ -64,7 +64,7 @@ func (f knownClassifier) Classify(_ context.Context, r jev.Request) (jev.Respons
 func publicationFixture(t *testing.T, needed bool) (Plan, string, string) {
 	return publicationFixtureRoute(t, needed, false)
 }
-func publicationFixtureRoute(t *testing.T, needed, assessment bool) (Plan, string, string) {
+func publicationFixtureRoute(t *testing.T, needed, assessment bool, related ...docpacket.RelatedDocumentation) (Plan, string, string) {
 	t.Helper()
 	base := t.TempDir()
 	source := filepath.Join(base, "source")
@@ -86,8 +86,10 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool) (Plan, strin
 	}
 	sha := strings.TrimSpace(string(head))
 	plan := Plan{Version: "docs-plan-v2", IssueState: "closed", Repository: "org/repo", IssueNumber: 1, IssueNodeID: "ISSUE", IssueTitle: "Documentation behavior", IssueBodyHash: Digest("Issue body"), DefaultBranch: "main", BaseSHA: sha, Project: Project{ID: "PROJECT", Number: 12, ItemID: "ITEM", StatusFieldID: "FIELD", ReviewOptionID: "REVIEW", DoneOptionID: "DONE", ReviewStatus: "In doc review", DoneStatus: "Done"}, ImplementingPRs: []docpacket.PR{{Number: 2, MergeSHA: sha, Target: "main"}}}
+	plan.RelatedDocumentation = related
+	plan.compactRelationshipEvidence()
 	plan.ID = Digest(plan)
-	issue, _ := json.Marshal(docpacket.Issue{Number: 1, Title: plan.IssueTitle, Body: "Issue body", PRs: plan.ImplementingPRs})
+	issue, _ := json.Marshal(docpacket.Issue{Number: 1, Title: plan.IssueTitle, Body: "Issue body", PRs: plan.ImplementingPRs, RelatedDocumentation: related})
 	packet := doctriage.Packet{ID: "issue-1", Scope: "Complete issue change", Repository: plan.Repository, Issue: issue, BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: []string{"engine/file.go"}, Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}}, Complete: true}
 	if assessment {
 		packet.Complete = false
@@ -140,7 +142,7 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool) (Plan, strin
 		doc.Decision = "needed"
 		doc.Reason = "stale_guidance"
 		doc.PRTitle = "docs: update instruction"
-		doc.PRBody = "Describe the shipped control.\n\n<sub>🤖 draft-model in=999</sub>"
+		doc.PRBody = "Describe the shipped control.\n\nRelated #1\n\nRelated #1\n\n<sub>🤖 draft-model in=999</sub>"
 		doc.Claims[0].Attribution = "change_related"
 		doc.Claims[0].NeedsChange = true
 		report.Request.DocumentationEntry.Decision = nil
@@ -257,7 +259,7 @@ func nativeNoChangeFixture(t *testing.T, route string) (Plan, string, string) {
 func TestNativeNoChangeRequiresMatchingObservationAndFreshEvidence(t *testing.T) {
 	for _, route := range []string{"docs-write", "docs-assess"} {
 		t.Run(route, func(t *testing.T) {
-			for _, damage := range []string{"none", "missing_observation", "routing_only", "changed_snapshot", "different_decision", "wrong_stage", "question"} {
+			for _, damage := range []string{"none", "missing_observation", "routing_only", "changed_snapshot", "different_decision", "wrong_stage", "question", "signature_only"} {
 				t.Run(damage, func(t *testing.T) {
 					plan, run, source := nativeNoChangeFixture(t, route)
 					var report workcycle.Report
@@ -265,6 +267,9 @@ func TestNativeNoChangeRequiresMatchingObservationAndFreshEvidence(t *testing.T)
 						t.Fatal(err)
 					}
 					switch damage {
+					case "signature_only":
+						report.Documentation.IssueComment = "<sub>🤖 usage</sub>"
+						report.Observations[0].Declaration.Documentation = report.Documentation
 					case "missing_observation":
 						report.Observations = nil
 					case "routing_only":

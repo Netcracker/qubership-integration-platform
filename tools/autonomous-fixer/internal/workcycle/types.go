@@ -144,6 +144,7 @@ type Report struct {
 	Observations        []Observation          `json:"observations"`
 	Question            *Question              `json:"question,omitempty"`
 	Error               string                 `json:"error,omitempty"`
+	RejectionCode       string                 `json:"rejection_code,omitempty"`
 }
 
 type CommandRecipe struct {

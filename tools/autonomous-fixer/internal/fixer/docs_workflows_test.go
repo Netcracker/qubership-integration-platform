@@ -22,8 +22,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 				"Update the documentation claim",
 			},
 		},
-		{file: "agent-docs-schedule.yaml", projectSteps: []string{"Discover issues in documentation review"}},
-		{file: "agent-docs-reconcile-merge.yaml", projectSteps: []string{"Complete the documentation issue"}},
+		{file: "agent-docs-schedule.yaml", projectSteps: []string{"Discover issues in documentation review", "Complete the documentation issue"}},
 	} {
 		t.Run(workflow.file, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", workflow.file))
@@ -102,7 +101,7 @@ func TestDocumentationPullRequestGatesUseConfiguredPublisher(t *testing.T) {
 			"AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}",
 			"if [[ \"$AGENT_USE_ORG_BOT\" == true && -z \"$AGENT_ORG_BOT_LOGIN\" ]]; then",
 		},
-		"agent-docs-reconcile-merge.yaml": {
+		"agent-docs-schedule.yaml": {
 			"vars.AGENT_USE_ORG_BOT == 'true' && vars.AGENT_ORG_BOT_LOGIN != '' && github.event.pull_request.user.login == vars.AGENT_ORG_BOT_LOGIN",
 			"vars.AGENT_USE_ORG_BOT != 'true' && vars.AGENT_DOCS_PUBLISHER_LOGIN != '' && github.event.pull_request.user.login == vars.AGENT_DOCS_PUBLISHER_LOGIN",
 			"(vars.AGENT_USE_ORG_BOT == 'true' && vars.AGENT_ORG_BOT_LOGIN) || (vars.AGENT_USE_ORG_BOT != 'true' && vars.AGENT_DOCS_PUBLISHER_LOGIN) || ''",

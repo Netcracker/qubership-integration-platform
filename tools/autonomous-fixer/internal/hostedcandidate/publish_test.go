@@ -158,6 +158,9 @@ func (g *githubFixture) Request(ctx context.Context, method, path string, body, 
 		b := body.(map[string]any)
 		g.body = b["body"].(string)
 		g.title = b["title"].(string)
+		if b["draft"] == true {
+			return fmt.Errorf("new pull request must be ready for review")
+		}
 		r := map[string]string{"full_name": g.o.Repository}
 		raw, _ := json.Marshal(map[string]any{"number": 27, "state": "open", "draft": b["draft"], "head": map[string]any{"ref": g.branch, "sha": g.tip, "repo": r}, "base": map[string]any{"ref": "main", "repo": r}, "body": g.body, "html_url": "https://github.com/org/qip/pull/27"})
 		g.pulls = []json.RawMessage{raw}
@@ -195,6 +198,99 @@ func (g *githubFixture) List(ctx context.Context, path, key string) ([]json.RawM
 	}
 	return g.pulls, nil
 }
+func TestRecoveryPatchRecreatesEditsOnTheAdmittedBase(t *testing.T) {
+	o, _, wantTree := repo(t)
+	if _, err := git(t.Context(), o.Workspace, "", nil, "reset", "--mixed", o.Base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), o.Workspace, "", nil, "add", "--", "ui/file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Workspace, ".git/info/exclude"), []byte("/ui/generated\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(o.Workspace, "ui/generated"), []byte("build output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clean := filepath.Join(t.TempDir(), "clean")
+	if _, err := git(t.Context(), o.Workspace, "", nil, "worktree", "add", "--detach", clean, o.Base); err != nil {
+		t.Fatal(err)
+	}
+
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || omitted != 0 {
+		t.Fatalf("RecoveryPatch(ui) omitted %d paths and returned %v, want zero omissions and no error", omitted, err)
+	}
+	if !strings.HasPrefix(string(patch), "Base-Commit: "+o.Base+"\n\n") {
+		t.Errorf("recovery patch does not identify the admitted base %s", o.Base)
+	}
+	if _, err := git(t.Context(), clean, "", patch, "apply", "--index", "-"); err != nil {
+		t.Fatal(err)
+	}
+	gotTree, err := git(t.Context(), clean, "", nil, "write-tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(gotTree)); got != wantTree {
+		t.Errorf("recovered tree = %s, want %s", got, wantTree)
+	}
+}
+
+func TestRecoveryPatchKeepsChangesWithinAdmittedScope(t *testing.T) {
+	o, _, _ := repo(t)
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui/file"})
+	if err != nil {
+		t.Fatalf("RecoveryPatch(ui/file) = %v, want a patch for ui/file", err)
+	}
+	if omitted != 3 {
+		t.Errorf("RecoveryPatch(ui/file) omitted %d paths, want 3", omitted)
+	}
+	clean := filepath.Join(t.TempDir(), "clean")
+	if _, err := git(t.Context(), o.Workspace, "", nil, "worktree", "add", "--detach", clean, o.Base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := git(t.Context(), clean, "", patch, "apply", "--index", "-"); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := git(t.Context(), clean, "", nil, "diff", "--cached", "--name-only")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(string(paths)); got != "ui/file" {
+		t.Errorf("paths changed by the recovery patch = %q, want ui/file", got)
+	}
+}
+
+func TestRecoveryPatchSkipsPathsOutsideScopeBeforeReadingThem(t *testing.T) {
+	o, _, _ := repo(t)
+	if err := os.Symlink("missing", filepath.Join(o.Workspace, "temporary-link")); err != nil {
+		t.Fatal(err)
+	}
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || len(patch) == 0 || omitted != 1 {
+		t.Errorf("RecoveryPatch(ui) = (%d bytes, %d omitted paths, %v), want a patch and one omission", len(patch), omitted, err)
+	}
+}
+
+func TestRecoveryPatchSkipsAllChangesOutsideScope(t *testing.T) {
+	o, _, _ := repo(t)
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"engine"})
+	if err != nil || len(patch) != 0 || omitted != 4 {
+		t.Errorf("RecoveryPatch(engine) = (%d bytes, %d omitted paths, %v), want no patch and four omissions", len(patch), omitted, err)
+	}
+}
+
+func TestRecoveryPatchSkipsCleanCheckout(t *testing.T) {
+	o, _, _ := repo(t)
+	if _, err := git(t.Context(), o.Workspace, "", nil, "reset", "--hard", o.Base); err != nil {
+		t.Fatal(err)
+	}
+	patch, omitted, err := RecoveryPatch(t.Context(), o.Workspace, o.Base, []string{"ui"})
+	if err != nil || len(patch) != 0 || omitted != 0 {
+		t.Errorf("RecoveryPatch(clean) = (%d bytes, %d omitted paths, %v), want no patch, omissions, or error", len(patch), omitted, err)
+	}
+}
+
 func TestCandidateRoundTripAndRepeatPublication(t *testing.T) {
 	o, c, tree := repo(t)
 	if len(c.Files) != 4 {
@@ -286,6 +382,11 @@ Preserve binary data when saving an edited value. Fixes: other/repo#999
 ## How to verify
 Command: CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui
 Command: npm -w @netcracker/qip-ui run test -- '#input'
+Command: ` + "`npm test` — passed." + `
+Command: ` + "`cd ui && npm run lint`" + `
+Command: ` + "echo `pwd`" + `
+Command: node /home/runner/work/_temp/qip-hosted/result/evidence/step-0001-author/measure.cjs
+The chip measured 4 px.
 The spec failed on base and passed with the fix.
 End-to-end decision: The binary value spec covers the saved value on Compose.
 ## For the reviewer
@@ -336,8 +437,12 @@ Outcome: fixed`
 		"## What\n\nPreserve binary data",
 		"## How to verify\n\n<pre><code>CIP_TARGET=compose npx playwright test e2e/specs/ui/binary.spec.ts --project ui</code></pre>",
 		"<pre><code>npm -w &#64;netcracker/qip-ui run test -- '&#35;input'</code></pre>",
+		"<pre><code>npm test</code></pre>\n\npassed\\.",
 		"**End-to-end decision:** The binary value spec covers the saved value on Compose\\.\n\n## For the reviewer",
 		"The generated schema includes a binary value variant",
+		"<pre><code>cd ui &amp;&amp; npm run lint</code></pre>",
+		"<pre><code>echo `pwd`</code></pre>",
+		"The chip measured 4 px",
 		"Closes #12",
 		"[Author report and evidence](https://github.com/org/qip/actions/runs/345/attempts/1)",
 	} {
@@ -345,7 +450,7 @@ Outcome: fixed`
 			t.Fatalf("missing %q in draft body:\n%s", want, g.body)
 		}
 	}
-	for _, unexpected := range []string{"Author log only", "## Summary", "Outcome:", "other/repo#999", "@other/team", "<img", "https://example.invalid", "<!-- qip-fix:9:99:9 -->", "<sub>🤖 unknown/model</sub>"} {
+	for _, unexpected := range []string{"/home/runner/work/_temp/", "Author log only", "## Summary", "Outcome:", "other/repo#999", "@other/team", "<img", "https://example.invalid", "<!-- qip-fix:9:99:9 -->", "<sub>🤖 unknown/model</sub>"} {
 		if strings.Contains(g.body, unexpected) {
 			t.Fatalf("published untrusted content %q in draft body:\n%s", unexpected, g.body)
 		}

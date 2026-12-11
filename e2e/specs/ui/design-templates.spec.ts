@@ -8,6 +8,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { test, expect } from "../../support/page-guard.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { TableView } from "../../pages/TableView.js";
 import { callToken, tokenized } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
@@ -45,6 +46,7 @@ test.describe("design templates", () => {
       await row.getByRole("checkbox").check();
       await page.getByTestId("design-templates-delete").click();
       const confirm = page.getByRole("dialog").filter({ hasText: "Delete template?" });
+      await waitForDialogReady(confirm);
       await confirm.getByRole("button", { name: "OK" }).click();
       await expect(confirm).toBeHidden();
       await expect(row).toHaveCount(0);

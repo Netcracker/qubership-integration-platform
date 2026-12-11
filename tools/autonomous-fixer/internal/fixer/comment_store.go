@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-const stateMarker = "qip-agent-state:"
+const stateMarker = "<!-- qip-agent-state:"
 
 func escapeComment(text string) string {
 	var result strings.Builder
@@ -48,9 +48,9 @@ func EncodeStateComment(state *State) (string, error) {
 			candidate.Run.RunID, candidate.Run.RunAttempt, state.Repository, candidate.Run.RunID, candidate.Run.RunAttempt))
 	}
 	if publication := state.HostedPublication; publication != nil {
-		lines = append(lines, "", fmt.Sprintf("Draft pull request #%d was published. It awaits checks and human review.", publication.Number))
+		lines = append(lines, "", fmt.Sprintf("Pull request #%d was published. It awaits checks and human review.", publication.Number))
 	}
-	for _, q := range state.Decisions {
+	for i, q := range state.Decisions {
 		if q.Status != "open" {
 			continue
 		}
@@ -61,7 +61,11 @@ func EncodeStateComment(state *State) (string, error) {
 				break
 			}
 		}
-		lines = append(lines, "", fmt.Sprintf("Question %s (version %d, contract %d):", escapeComment(q.ID), q.Version, q.ContractVersion), question, "", "Resume condition: "+escapeComment(q.ResumeCondition), "", "Answer with: "+escapeComment(fmt.Sprintf("/agent answer %s %d %d <answer>", q.ID, q.Version, q.ContractVersion)))
+		if q.workerBlocked() {
+			lines = append(lines, "", "Worker blocked", question, "", retryWorker)
+			continue
+		}
+		lines = append(lines, "", fmt.Sprintf("Question %d", i+1), question, "", "Resume condition: "+escapeComment(q.ResumeCondition), "", "Answer with `"+answerCommand(state, i)+"`.")
 		if q.Kind == "no-change" {
 			lines = append(lines, "Replace the answer placeholder with `confirm` to accept no change, or `continue` to request more work.")
 		} else {
@@ -96,15 +100,16 @@ func DecodeStateComment(body string) (*State, error) {
 }
 
 type CommentStore struct {
-	client          *GitHubClient
-	repository      string
-	issue           int64
-	authors         EngineeringAuthors
-	taskID          string
-	canonicalID     int64
-	canonicalAuthor GitHubUser
-	observed        *State
-	read, unknown   bool
+	client           *GitHubClient
+	repository       string
+	issue            int64
+	authors          EngineeringAuthors
+	taskID           string
+	canonicalUpdated string
+	canonicalID      int64
+	canonicalAuthor  GitHubUser
+	observed         *State
+	read, unknown    bool
 }
 
 func NewEngineeringCommentStore(client *GitHubClient, repo string, issue int64, authors EngineeringAuthors, taskID string) *CommentStore {
@@ -140,6 +145,7 @@ func (s *CommentStore) inspect(ctx context.Context) (*State, error) {
 	if len(marked) == 0 {
 		return nil, nil
 	}
+	s.canonicalUpdated = marked[0].UpdatedAt
 	s.canonicalID = marked[0].ID
 	s.canonicalAuthor = marked[0].User
 	if s.canonicalID <= 0 {
@@ -165,7 +171,7 @@ func (s *CommentStore) ReadState(ctx context.Context) (StateRead, error) {
 	}
 	s.read = true
 	s.observed = cloneState(state)
-	return StateRead{Status: "ok", State: state}, nil
+	return StateRead{Status: "ok", State: state, updatedAt: s.canonicalUpdated}, nil
 }
 func (s *CommentStore) WriteState(ctx context.Context, state *State) error {
 	if s.unknown || !s.read {

@@ -182,14 +182,37 @@ func run(ctx context.Context, args []string) error {
 				}
 			}
 		}
-		intake, e := docgithub.Prepare(ctx, client, *number, *project)
+		reportHold := func(hold *docgithub.ReviewHold) error {
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{"skip_reason": hold.Reason, "related": hold, "message": hold.Message(client.Repository)})
+		}
+		intake, e := docgithub.PrepareReview(ctx, client, *number, *project)
 		if e != nil {
-			if skip := docgithub.DiscoverySkipReason(e); *basis != "" && skip != "" {
-				return json.NewEncoder(os.Stdout).Encode(map[string]string{"skip_reason": skip})
+			if hold := docgithub.AsReviewHold(e); hold != nil {
+				return reportHold(hold)
 			}
 			return e
 		}
 		intake.Plan.RequestID = *requestID
+		if intake.Plan.Resolution != nil {
+			intake.Plan.PacketSHA256 = docgithub.Digest(intake.Plan.Resolution)
+			intake.Plan.ID = ""
+			intake.Plan.ID = docgithub.Digest(intake.Plan)
+			if e = intake.Plan.Validate(); e != nil {
+				return e
+			}
+			if hold := intake.Plan.CheckPublicationSize(); hold != nil {
+				return reportHold(hold)
+			}
+			if e = os.Mkdir(*output, 0700); e != nil {
+				return e
+			}
+			if e = save(filepath.Join(*output, "plan.json"), intake.Plan); e != nil {
+				return e
+			}
+			return json.NewEncoder(os.Stdout).Encode(map[string]any{
+				"base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
+			})
+		}
 		refs := []string{intake.Plan.BaseSHA}
 		for _, pr := range intake.Issue.PRs {
 			refs = append(refs, pr.MergeSHA)
@@ -217,6 +240,9 @@ func run(ctx context.Context, args []string) error {
 		intake.Plan.PacketSHA256 = docgithub.Digest(packet)
 		intake.Plan.ID = ""
 		intake.Plan.ID = docgithub.Digest(intake.Plan)
+		if hold := intake.Plan.CheckPublicationSize(); hold != nil {
+			return reportHold(hold)
+		}
 		if e = os.Mkdir(*output, 0700); e != nil {
 			return e
 		}
@@ -233,6 +259,9 @@ func run(ctx context.Context, args []string) error {
 			return e
 		}
 		task := fmt.Sprintf("Handle the documentation stage for %s#%d against source and help at %s. Read packet.json and the current repository. Automatic retrieval is heuristic; investigate limitations and affected consumers before declaring no change. Follow the controller-selected entry route. Record unrelated older help defects separately. Existing help edits are permitted. Do not modify product code, commit, push, or write to GitHub. A publisher handles delivery.\n\nFor a patch, verify help-only diff scope, actual source facts, changed-page structure and local links, and the existing help index build. Put generated checks and indexes outside the checkout. Product startup is unnecessary for source-verifiable prose. A successful no-change decision needs a specific English issue comment and source/help evidence.\n", *repo, *number, intake.Plan.BaseSHA)
+		if len(intake.Issue.RelatedDocumentation) > 0 {
+			task += "\nAssess the parent issue against current product help. The packet identifies the completed child reviews. Address only guidance that the parent still needs after those results.\n"
+		}
 		if e = os.WriteFile(filepath.Join(*output, "task.md"), []byte(task), 0600); e != nil {
 			return e
 		}

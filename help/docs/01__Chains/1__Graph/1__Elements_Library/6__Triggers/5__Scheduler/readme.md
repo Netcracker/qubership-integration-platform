@@ -21,4 +21,6 @@
 ---
 Can't set input dependency to element.
 
-On a micro domain, a scheduled chain runs only on pods whose blue-green state is `ACTIVE`. During a blue-green update, the candidate version fires nothing until it becomes `ACTIVE`, and the previous version stops firing when it leaves `ACTIVE`.
+On a micro domain, pods start new scheduled executions only while their blue-green state is `ACTIVE`.
+When a pod leaves `ACTIVE`, Quartz releases triggers it acquired but has yet to fire so an active instance can pick them up.
+Any execution that Quartz already accepted can finish.

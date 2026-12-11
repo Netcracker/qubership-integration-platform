@@ -62,6 +62,79 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertNotIn("preparation/extra.log", files)
         self.assertNotIn("result/step-0001-author/stdout.jsonl", files)
 
+    def test_final_author_step_owns_screenshots_even_when_some_are_missing(self):
+        self.file("result/step-0001-author/evidence/before-light.png", b"old")
+        self.file("result/step-0002-author/evidence/after-light.png", b"new")
+        hosted_evidence.stage(self.hosted, self.archive)
+        manifest = json.loads((self.archive / "manifest.json").read_text())
+        final = self.archive / "result/evidence" / manifest["final_author_step"]
+        self.assertEqual((final / "after-light.png").read_bytes(), b"new")
+        self.assertFalse((final / "before-light.png").exists())
+
+    def test_reporting_turn_reuses_engineering_screenshots(self):
+        self.file("result/step-0001-author/evidence/after-light.png", b"verified")
+        self.file(
+            "result/step-0007-author/submitted-result.json",
+            b'{"outcome":"fixed","evidence_step":"step-0001-author"}',
+        )
+        hosted_evidence.stage(self.hosted, self.archive)
+        manifest = json.loads((self.archive / "manifest.json").read_text())
+        self.assertEqual(manifest["final_author_step"], "step-0007-author")
+        self.assertEqual(manifest["visual_author_step"], "step-0001-author")
+
+    def test_collects_visual_evidence_from_either_author_directory(self):
+        step = "step-0001-author"
+        alternate = f"result/{step}/evidence"
+        canonical = f"result/evidence/{step}"
+        expected = {}
+        for stage in ("before", "after"):
+            for name in (
+                f"{stage}-light.png",
+                f"{stage}-dark.png",
+                f"{stage}-measurements.json",
+            ):
+                expected[name] = name.encode()
+                self.file(f"{alternate}/{name}", expected[name])
+        expected["before-light.png"] = b"canonical screenshot"
+        self.file(f"{canonical}/before-light.png", expected["before-light.png"])
+        self.file(f"{alternate}/auth.json", b"private")
+        linked = self.file("private", b"outside evidence")
+        (self.hosted / "result/step-0002-author/evidence").mkdir(parents=True)
+        (self.hosted / "result/step-0002-author/evidence/after-light.png").symlink_to(
+            linked
+        )
+        hosted_evidence.stage(self.hosted, self.archive)
+        actual = {p.name: p.read_bytes() for p in (self.archive / canonical).iterdir()}
+        self.assertEqual(expected, actual)
+        self.assertFalse(
+            (self.archive / "result/evidence/step-0002-author/after-light.png").exists()
+        )
+
+    def test_reserves_space_for_step_diagnostics_before_images(self):
+        step = "result/step-0002-author"
+        self.file(f"{step}/process.json", b'{"ExitCode":1}')
+        self.file(f"{step}/provider-requests.json", b"[]")
+        self.file("result/evidence/large.png", bytes(1024))
+        self.file("result/step-0001-author/evidence/before-light.png", bytes(1024))
+        with patch.object(hosted_evidence, "MAX_ARCHIVE_BYTES", 1024):
+            hosted_evidence.stage(self.hosted, self.archive)
+        for name in ("runtime-failure.json", "process.json", "provider-requests.json"):
+            self.assertTrue((self.archive / step / name).is_file(), name)
+
+    def test_records_conflicting_visual_directory_and_continues(self):
+        target = "result/evidence/step-0001-author"
+        self.file(target, b"canonical evidence")
+        self.file("result/step-0001-author/evidence/after-dark.png", b"image")
+        self.file("result/step-0002-author/evidence/after-dark.png", b"later")
+        hosted_evidence.stage(self.hosted, self.archive)
+        self.assertEqual((self.archive / target).read_bytes(), b"canonical evidence")
+        later = self.archive / "result/evidence/step-0002-author/after-dark.png"
+        self.assertEqual(later.read_bytes(), b"later")
+        omissions = json.loads((self.archive / "manifest.json").read_text())[
+            "omissions"
+        ]
+        self.assertIn(target, omissions["path_conflict"]["examples"])
+
     def test_stages_nonzero_exit_and_provider_error_without_copying_native_output(self):
         step = "result/step-0001-author"
         self.file(
@@ -80,7 +153,8 @@ class HostedEvidenceTest(unittest.TestCase):
                 )
             ),
         )
-        self.file(f"{step}/response-raw.txt", b"Outcome: fixed\n")
+        self.file(f"{step}/response-raw.txt", b"Outcome: needs-human\n")
+        self.file(f"{step}/submitted-result.json", b'{"outcome":"fixed"}')
         self.file(
             "result/report.json",
             b'{"status":"execution-failed","error":"exit status 1"}',
@@ -133,6 +207,80 @@ class HostedEvidenceTest(unittest.TestCase):
         )
         self.assertEqual(diagnostic["stdout"], {"capture": "unavailable"})
         self.assertFalse((self.archive / succeeded / "runtime-failure.json").exists())
+
+    def test_error_records_time_and_recognized_cli_reason_without_message_text(self):
+        for message, reason in (
+            (
+                "Event stream disconnected during prompt execution",
+                "stream-lost-during-execution",
+            ),
+            (
+                "Event stream disconnected before prompt admission",
+                "stream-lost-before-admission",
+            ),
+            (
+                "Cancelled a request for input this run cannot answer: private form",
+                "unanswered-form",
+            ),
+            ("Session interrupted: private text", "session-interrupted"),
+        ):
+            with self.subTest(reason=reason):
+                event = {
+                    "type": "error",
+                    "timestamp": 1796133266506,
+                    "error": {
+                        "type": "unknown",
+                        "message": message,
+                        "retryAfterMs": 1500,
+                    },
+                }
+                self.assertEqual(
+                    hosted_evidence.last_opencode_error(json.dumps(event).encode()),
+                    {
+                        "type": "unknown",
+                        "reason": reason,
+                        "timestamp_ms": 1796133266506,
+                        "retry_after_ms": 1500,
+                    },
+                )
+
+    def test_stages_failure_with_an_unpaired_surrogate_in_the_error_message(self):
+        step = "result/step-0001-author"
+        self.file(
+            f"{step}/process.json", b'{"ExitCode":1,"Classification":"process_error"}'
+        )
+        self.file(
+            f"{step}/stdout.jsonl",
+            b'{"type":"error","error":{"message":"\\ud800 private text"}}\n',
+        )
+
+        hosted_evidence.stage(self.hosted, self.archive)
+
+        diagnostic = json.loads(
+            (self.archive / step / "runtime-failure.json").read_text()
+        )
+        self.assertEqual(diagnostic["stdout"]["last_error"], {"type": "unknown"})
+        self.assertEqual(diagnostic["reason"], "unknown")
+
+    def test_exports_separate_provider_timelines_for_author_attempts(self):
+        for n in (1, 2):
+            self.file(
+                f"result/step-{n:04}-author/provider-requests.json",
+                json.dumps(
+                    {
+                        "requests": [
+                            {"sequence": 1, "role": "unknown", "duration_ms": n * 1000}
+                        ]
+                    }
+                ).encode(),
+            )
+        hosted_evidence.stage(self.hosted, self.archive)
+        for n in (1, 2):
+            trace = self.archive / f"result/step-{n:04}-author/provider-requests.json"
+            self.assertTrue(trace.is_file(), trace)
+            self.assertEqual(
+                json.loads(trace.read_text())["requests"][0]["duration_ms"], n * 1000
+            )
 
     def test_records_missing_session_outcome_from_terminal_stdout_event(self):
         step = "result/step-0001-author"

@@ -73,9 +73,6 @@ class ElementSchemaParityTest {
         for (JsonNode group : descriptor.path("properties")) {
           for (JsonNode property : group) {
             String key = property.path("name").asText();
-            if ("${filter-header-allowlist-name}".equals(key)) {
-              key = "requestFilterHeaderAllowlist";
-            }
             if (!property.path("type").asText().equals("custom") && !keys.contains(key)
                 && !LEGACY_PROPERTIES.getOrDefault(type, Set.of()).contains(key)) {
               differences.add(type + "." + key);

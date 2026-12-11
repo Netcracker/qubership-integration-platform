@@ -23,6 +23,10 @@ import (
 )
 
 func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest) (workcycle.AgentAuthorResult, error) {
+	return d.author(ctx, input, nil)
+}
+
+func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest, submission *hostedSubmission) (workcycle.AgentAuthorResult, error) {
 	var result workcycle.AgentAuthorResult
 	if err := d.validateAgentContext(input.Request); err != nil {
 		return result, err
@@ -54,6 +58,8 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	}
 	var prompt string
 	switch {
+	case d.Config.Hosted && d.Config.Workflow == "fix-issue" && d.authorSessionID != "":
+		prompt = nativeAuthorContinuationPrompt
 	case d.Config.Workflow == "fix-issue":
 		prompt = d.nativeAuthorPrompt(evidence)
 	case d.authorSessionID != "":
@@ -64,8 +70,35 @@ func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest)
 	if err = writeJSON(filepath.Join(dir, "invocation.json"), input); err != nil {
 		return result, err
 	}
+	var stop func()
+	if submission != nil {
+		socket, closeSocket, err := startAuthorHelper(ctx, submission.accept)
+		if err != nil {
+			return result, err
+		}
+		stop = closeSocket
+		if d.authorSessionID == "" {
+			prompt += hostedReviewInstructions(d.reviewRefreshSocket)
+		}
+		prompt += hostedSubmissionInstructions(socket)
+	}
 	priorSession := d.authorSessionID
+	priorArchive := d.authorArchive
 	text, err := d.runAgent(ctx, "author", dir, home, prompt, d.Config.Profile, priorSession, false, nil)
+	if stop != nil {
+		stop()
+		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
+			err = nil
+		}
+		if submission.Outcome != "" {
+			receipt := map[string]string{"outcome": submission.Outcome}
+			if priorSession != "" && priorArchive != "" {
+				receipt["evidence_step"] = filepath.Base(priorArchive)
+			}
+			saveErr := writeJSON(filepath.Join(dir, "submitted-result.json"), receipt)
+			err = errors.Join(err, saveErr)
+		}
+	}
 	result.Text = text
 	if err != nil {
 		return result, err
@@ -332,7 +365,7 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		}
 		stopRelay = stop
 		defer stopRelay()
-		config, e := experimentruntime.HostedOpenCodeConfig(profile, *d.Config.ReviewProfile, d.Config.Workspace, relayURL)
+		config, e := experimentruntime.HostedOpenCodeConfig(profile, *d.Config.ReviewProfile, d.Config.Workspace, relayURL, d.hostedReviewDirectory())
 		if e != nil {
 			return "", e
 		}
@@ -365,7 +398,12 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 	archiveErr := writeJSON(filepath.Join(dir, "process.json"), process)
 	if providerUsage != nil {
 		stopRelay()
-		archiveErr = errors.Join(archiveErr, writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()))
+		trace := providerUsage.Trace()
+		d.providerTrace.Requests = append(d.providerTrace.Requests, trace.Requests...)
+		archiveErr = errors.Join(archiveErr,
+			writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), d.providerTrace.Report()),
+			writeJSON(filepath.Join(dir, openrouterusage.TraceFilename), trace),
+		)
 	}
 	if view == nil {
 		archiveErr = errors.Join(archiveErr, workcontext.VerifyTaskFiles(d.Config.TaskDirectory, d.Packet))
@@ -378,10 +416,13 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		return "", errors.Join(runErr, archiveErr, readErr)
 	}
 	id, sessionErr := agentSessionID(stream, profile.Runtime)
-	if stage == "author" && id != "" && sessionErr == nil {
-		if session != "" && session != id {
+	if stage == "author" && sessionErr == nil {
+		switch {
+		case d.Config.Hosted && session != "" && id == "":
+			sessionErr = fmt.Errorf("OpenCode did not confirm the requested author session")
+		case id != "" && session != "" && session != id:
 			sessionErr = fmt.Errorf("runtime continued a different author session")
-		} else {
+		case id != "":
 			d.authorSessionID, d.authorSessionRuntime, d.authorProfile = id, profile.Runtime, profile
 		}
 	}
@@ -408,13 +449,44 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		text = sanitizeDiagnostic(text)
 	}
 	archiveErr = errors.Join(archiveErr, os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(text), 0600))
-	if runErr != nil || archiveErr != nil || parseErr != nil || finalErr != nil || sessionErr != nil {
-		return text, errors.Join(runErr, archiveErr, parseErr, finalErr, sessionErr)
+	if err := errors.Join(runErr, archiveErr, parseErr, sessionErr); err != nil {
+		return text, errors.Join(err, finalErr)
+	}
+	if finalErr != nil {
+		if events.HasError || events.MalformedLines != 0 || len(events.UnknownTypes) != 0 {
+			return text, fmt.Errorf("invalid runtime event stream: %w", finalErr)
+		}
+		return text, finalErr
 	}
 	if !events.CompletionValid {
 		return text, fmt.Errorf("runtime did not produce a complete response")
 	}
 	return text, nil
+}
+
+func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error) {
+	home := filepath.Join(d.Config.OutputDirectory, "author-home")
+	env, err := d.environmentFor(home, d.Config.Profile)
+	if err != nil {
+		return false, err
+	}
+	// OpenCode can create a session when --session names an ID absent from its store.
+	command := exec.CommandContext(ctx, d.Config.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
+	command.Dir, command.Env = d.Config.Workspace, env
+	output, err := command.Output()
+	if err != nil {
+		return false, err
+	}
+	var sessions []struct{ ID string }
+	if err := json.Unmarshal(output, &sessions); err != nil {
+		return false, err
+	}
+	for _, session := range sessions {
+		if session.ID == d.authorSessionID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func agentRuntimeCommand(cfg Config, profile experimentruntime.Profile, prompt, promptPath, session string) (experimentruntime.Command, error) {

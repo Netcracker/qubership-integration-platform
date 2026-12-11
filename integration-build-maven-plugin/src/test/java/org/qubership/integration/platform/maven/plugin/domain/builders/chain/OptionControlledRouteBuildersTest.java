@@ -41,14 +41,15 @@ class OptionControlledRouteBuildersTest {
 
     @Test
     void istioBuildsTheChainTriggerRoutes() {
-        givenRoutes(RouteType.EXTERNAL_TRIGGER);
+        givenRoute(Route.builder().type(RouteType.EXTERNAL_TRIGGER).path("/test").build());
 
         assertTrue(httpRouteBuilder.enabled(contextFor(ControlPlaneType.ISTIO)));
     }
 
     @Test
     void istioBuildsTheEgressRoutes() {
-        givenRoutes(RouteType.EXTERNAL_SENDER);
+        givenRoute(Route.builder().type(RouteType.EXTERNAL_SENDER).path("http://receiver.invalid")
+            .gatewayPrefix("/http-sender/sender/hash").build());
 
         assertTrue(egressRouteBuilder.enabled(contextFor(ControlPlaneType.ISTIO)));
     }
@@ -70,7 +71,10 @@ class OptionControlledRouteBuildersTest {
 
     @Test
     void coreSkipsTheEgressRoutesWithoutCollectingThem() {
-        assertFalse(egressRouteBuilder.enabled(contextFor(ControlPlaneType.CORE)));
+        ResourceBuildContext<List<Snapshot>> context = contextFor(ControlPlaneType.CORE);
+
+        assertFalse(egressRouteBuilder.enabled(context));
+        assertTrue(egressRouteBuilder.serviceGatewayPrefixes(context.updateTo(context.getData().getFirst())).isEmpty());
         verifyNoInteractions(routesGetterService);
     }
 
@@ -79,9 +83,8 @@ class OptionControlledRouteBuildersTest {
         assertFalse(engineRoutesBuilder.enabled(contextFor(ControlPlaneType.CORE)));
     }
 
-    private void givenRoutes(RouteType routeType) {
-        when(routesGetterService.getRoutes(any(), any()))
-            .thenReturn(List.of(Route.builder().path("/test").type(routeType).build()));
+    private void givenRoute(Route route) {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(route));
     }
 
     private static ResourceBuildContext<List<Snapshot>> contextFor(ControlPlaneType controlPlaneType) {

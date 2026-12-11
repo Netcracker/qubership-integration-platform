@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +16,121 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
+
+func TestWorkSummaryPreservesSafeQuestion(t *testing.T) {
+	t.Setenv("OPENROUTER_API_KEY", "configured-work-key")
+	run, out := t.TempDir(), t.TempDir()
+	writeFixtureFile(t, filepath.Join(run, "work", "report.json"), `{
+		"workflow": "docs-author", "status": "needs-human", "observations": [{"stage":"docs-author"}],
+		"question": {"kind": "needs-human", "text": "Which import layouts should help explain?\n[Untrusted markup](https://example.com)",
+			"needed": "Confirm the archive contract. Token configured-work-key. Bearer sk-external-example-key.",
+			"evidence":["/tmp/keep-private.txt"]}
+	}`, 0600)
+	if err := writeWorkSummary("", run, out, "success", ""); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "summary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary struct {
+		Question workcycle.Question `json:"question"`
+		Stop     struct {
+			Stage    string `json:"stage"`
+			Reason   string `json:"reason"`
+			NextStep string `json:"next_step"`
+		} `json:"stop"`
+	}
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(summary.Question.Text, "Which import layouts should help explain?") || !strings.Contains(summary.Question.Needed, "Confirm the archive contract.") ||
+		summary.Stop.Stage != "docs-author" || summary.Stop.Reason != "needs-human" || summary.Stop.NextStep == "" {
+		t.Fatalf("missing question or stop information: %s", data)
+	}
+	for _, private := range []string{"configured-work-key", "sk-external-example-key", "keep-private.txt"} {
+		if strings.Contains(string(data), private) {
+			t.Errorf("summary contains private information %q", private)
+		}
+	}
+}
+
+func TestWorkSummaryDistinguishesRejectedAuthorResults(t *testing.T) {
+	for _, tc := range []struct{ name, error, code, reason string }{
+		{"legacy observation", "documentation author observation does not match the final candidate and evidence", "", "author-observation-mismatch"},
+		{"legacy result format", "decode stage result: legacy diagnostic", "", "rejected-result-format"},
+		{"code takes priority over legacy wording", "decode stage result: /tmp/private-file.log", "evidence-file-missing", "evidence-file-missing"},
+		{"code survives wrapped error", "wrapped diagnostic: /tmp/private-file.log", "evidence-file-empty", "evidence-file-empty"},
+		{"result format code", "wrapped diagnostic: /tmp/private-file.log", "rejected-result-format", "rejected-result-format"},
+		{"unknown code", "wrapped diagnostic: /tmp/private-file.log", "unexpected-bot-value", "rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report := workcycle.Report{Status: "rejected", Error: tc.error, RejectionCode: tc.code, Observations: []workcycle.Observation{{Stage: doccycle.AuthorStage}}}
+			d := collectWorkDiagnostics(report, doctriage.Routing{}, classifierDiagnostics{}, authorDiagnostics{}, nil, "failure")
+			if d.Stop == nil || d.Stop.Stage != string(doccycle.AuthorStage) || d.Stop.Reason != tc.reason || d.Stop.NextStep == "" {
+				t.Errorf("collectWorkDiagnostics() stop = %+v, want docs-author with reason %s and a next step", d.Stop, tc.reason)
+			}
+			if got := formatWorkSummary(d, ""); strings.Contains(got, "private-file.log") || strings.Contains(got, "unexpected-bot-value") {
+				t.Errorf("summary exposed a private path or an unrecognized code:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestWorkSummaryExplainsMissingIssueComment(t *testing.T) {
+	run, out := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(run, "work"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	driver := summaryAuthorDriver{report: filepath.Join(run, "work", "report.json")}
+	request := workcycle.Request{TaskID: "issue-1", Task: "Review the help.", Context: "The current help covers the issue."}
+	if report, err := doccycle.RunAuthor(t.Context(), request, driver); err == nil || report.Status != "rejected" {
+		t.Fatalf("RunAuthor() = status %q, error %v, want a rejected result", report.Status, err)
+	}
+	if err := writeWorkSummary("", run, out, "failure", ""); err != nil {
+		t.Fatal(err)
+	}
+	var summary workDiagnostics
+	if err := read(filepath.Join(out, "summary.json"), &summary); err != nil {
+		t.Fatal(err)
+	}
+	want := workStop{
+		Stage: "docs-author", Reason: "author-issue-comment-missing",
+		Detail:   "The no-change result omits the explanation for the issue.",
+		NextStep: "Explain why the current help is sufficient in `documentation.issue_comment`.",
+	}
+	if summary.Stop == nil || *summary.Stop != want {
+		t.Errorf("work summary stop = %+v, want %+v", summary.Stop, &want)
+	}
+	if got := formatWorkSummary(summary, ""); !strings.Contains(got, want.NextStep) {
+		t.Errorf("formatWorkSummary() = %s, want remedy %q", got, want.NextStep)
+	}
+}
+
+type summaryAuthorDriver struct{ report string }
+
+func (d summaryAuthorDriver) Snapshot(context.Context) (workcycle.Snapshot, error) {
+	return workcycle.Snapshot{ID: "unchanged"}, nil
+}
+
+func (d summaryAuthorDriver) Run(_ context.Context, invocation workcycle.Invocation) (workcycle.Response, error) {
+	evidence := []string{"implementation.txt"}
+	return workcycle.Response{
+		CandidateID: invocation.Candidate.ID,
+		Evidence:    evidence,
+		Documentation: &workcycle.DocumentationDecision{
+			Decision: "no_change", Reason: "already_covered", Summary: "The help describes the issue.",
+			Claims: []workcycle.DocClaim{{
+				ID: "current-help", Behavior: "Import accepts ZIP archives.", Attribution: "unchanged",
+				SourceEvidence: evidence, DocumentationEvidence: evidence, Action: "Keep the current import help.",
+			}},
+		},
+	}, nil
+}
+
+func (d summaryAuthorDriver) Save(_ context.Context, report workcycle.Report) error {
+	return save(d.report, report)
+}
 
 func TestWorkSummaryOutputs(t *testing.T) {
 	noChange := "docs-no-change"
@@ -85,7 +203,7 @@ func TestWorkSummaryOutputs(t *testing.T) {
 			d.RoutingReason = explainRoute(d.Route, c.routing, c.classifier)
 			d.JevActivity = describeClassifier(c.classifier, d.JevCost, false)
 			d.AuthorActivity = describeAuthor(d, c.provider, experimentruntime.Progress{}, c.profile, agentsignature.Identity{})
-			got := formatWorkSummary(d, c.report, logURL)
+			got := formatWorkSummary(d, logURL)
 			for _, wanted := range c.want {
 				if !strings.Contains(got, wanted) {
 					t.Errorf("summary missing %q:\n%s", wanted, got)

@@ -42,7 +42,7 @@ func openCodeConfig(p Profile, workspace string) (map[string]any, error) {
 	}, nil
 }
 
-func HostedOpenCodeConfig(author, reviewer Profile, workspace, relayURL string) (string, error) {
+func HostedOpenCodeConfig(author, reviewer Profile, workspace, relayURL, reviewDirectory string) (string, error) {
 	config, err := openCodeConfig(author, workspace)
 	if err != nil {
 		return "", err
@@ -69,11 +69,14 @@ func HostedOpenCodeConfig(author, reviewer Profile, workspace, relayURL string) 
 		"description": "Review candidate code and tests for the assigned risk.",
 		"mode":        "subagent",
 		"model":       openCodeModelReference(reviewer),
+		"prompt": fmt.Sprintf(`Read the frozen task at %q, including any maintainer clarification, and the current candidate diff at %q before reviewing. Read both files again if the author asks you to review a repair. Use the original task to determine requirements and the assignment to focus the review. Read relevant source, tests, and callers to verify findings. Use read, glob, and grep. Report missing inputs or checks that need execution to the author.`,
+			filepath.Join(reviewDirectory, "task.md"), filepath.Join(reviewDirectory, "candidate.diff")),
 		"permissions": []map[string]string{
 			rule("*", "*", "deny"),
 			rule("read", "*", "allow"),
 			rule("glob", "*", "allow"),
 			rule("grep", "*", "allow"),
+			rule("external_directory", filepath.Join(reviewDirectory, "*"), "allow"),
 		},
 	}
 	config["default_agent"] = HostedOpenCodeAuthor

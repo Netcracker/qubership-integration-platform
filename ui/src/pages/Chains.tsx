@@ -26,7 +26,6 @@ import { api } from "../api/api.ts";
 import { formatTimestamp } from "../misc/format-utils.ts";
 import { EntityLabels } from "../components/labels/EntityLabels.tsx";
 import { TableRowSelection } from "antd/lib/table/interface";
-import { CompactSearch } from "../components/table/CompactSearch.tsx";
 import { tableScroll } from "../components/table/tableScroll.ts";
 import { shouldIgnoreRowClick } from "../components/table/rowClick.ts";
 import { nameLinkStyle } from "../components/table/nameLinkStyle.ts";
@@ -81,7 +80,6 @@ import {
 } from "../components/table/useTableConfiguration.tsx";
 import { tableEmpty } from "../components/table/tableEmpty.tsx";
 import { TableToolbar } from "../components/table/TableToolbar.tsx";
-import commonStyles from "../components/admin_tools/CommonStyle.module.css";
 import { createActionsColumnBase } from "../components/table/actionsColumn.ts";
 import { ChainDetailsDrawer } from "../components/chains/ChainDetailsDrawer.tsx";
 import { useGenerateDds } from "../hooks/useGenerateDds.tsx";
@@ -787,7 +785,7 @@ const Chains = () => {
               }
             }}
           >
-            <OverridableIcon name="home" />
+            Chains
           </a>
         </span>
       ),
@@ -1464,6 +1462,12 @@ const Chains = () => {
       <Flex vertical gap={16} className={styles.container}>
         <TableToolbar
           refresh={{ onRefresh: updateFolderItems, loading: isLoading }}
+          search={{
+            value: searchString,
+            onChange: setSearchString,
+            placeholder: "Search",
+            style: { width: 264, marginInlineStart: "auto" },
+          }}
           leading={
             <Flex
               align="center"
@@ -1477,12 +1481,6 @@ const Chains = () => {
                   className={styles.breadcrumb}
                 />
               ) : null}
-              <CompactSearch
-                value={searchString}
-                onChange={setSearchString}
-                placeholder="Search chains and folders..."
-                className={commonStyles["searchField"]}
-              />
             </Flex>
           }
           trailing={

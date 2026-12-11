@@ -86,7 +86,7 @@
   align-items: center;
   gap: 6px;
   padding: 1px 10px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--chip-bg, transparent);
   border: 1px solid var(--chip-border, currentColor);
   color: var(--chip-fg, inherit);
@@ -197,7 +197,7 @@
   letter-spacing: 1.2px;
   text-transform: uppercase;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--console-badge-bg, transparent);
   color: var(--console-badge-fg, inherit);
   pointer-events: none;

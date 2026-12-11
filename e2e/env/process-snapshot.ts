@@ -24,7 +24,7 @@ async function capture<T>(read: () => Promise<T>): Promise<Reading<T>> {
   }
 }
 
-/** Saves observations and read errors before any intentional restart. Assertions run in teardown. */
+/** Saves observations and read errors before any intentional restart. */
 export async function saveProcessSnapshot(
   env: Pick<Env, "processEnvelope" | "resourcePeaks">,
   run: string,

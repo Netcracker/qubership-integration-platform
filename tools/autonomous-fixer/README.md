@@ -1,6 +1,6 @@
 # Autonomous fixer
 
-The autonomous fixer turns assigned GitHub issues into draft pull requests in `hosted` mode. The worker runs OpenCode through OpenRouter and verifies the fix on a QIP kind cluster. A separate job validates the candidate and publishes the draft PR. The controller tracks task state in a GitHub issue comment and checks run admission and candidate identity before authorizing publication. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
+The autonomous fixer turns assigned GitHub issues into pull requests in `hosted` mode. The worker runs OpenCode through OpenRouter and verifies the fix on a QIP kind cluster. A separate job validates the candidate and publishes the PR. The controller tracks task state in a GitHub issue comment and checks run admission and candidate identity before authorizing publication. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
 
 The local `experiment` command prepares model comparisons with independent workspaces and runtime archives. See [Local model experiments](EXPERIMENTS.md).
 
@@ -19,7 +19,7 @@ The documentation pipeline has a separate lifecycle because an issue in `In doc 
 | Operation | Model usage | GitHub changes |
 | --- | --- | --- |
 | `prepare` | None | Reads the issue and merged PRs and saves the evidence packet in Actions. |
-| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a draft help PR or records a no-change decision, closes the issue if open, and moves its project item to **Done**. |
+| `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a help PR and waits for merge. A no-change decision closes the issue if open and moves its project item to **Done** immediately. |
 | `reconcile` | None | Inspects a previous publication. With **Apply** enabled, finishes an eligible publication using its recorded GitHub state. |
 
 Manual runs default to a dry run. The documentation queue can also start work daily or in response to `/agent docs`. Merging a verified documentation PR triggers reconciliation. The workflows use a GitHub App or a dedicated PAT.
@@ -65,22 +65,23 @@ The native CLI tests compile the executable with a loopback API endpoint and inv
 
 ## GitHub configuration
 
-Engineering and pre-ready triage run in these workflows.
+The fixer uses these workflows.
 
 | Workflow | Behavior |
 | --- | --- |
-| `.github/workflows/agent-control.yaml` | Checks pull requests that change this tool; routes issue events and handles worker completion |
+| `.github/workflows/agent-control.yaml` | Routes issue and PR commands, handles worker completion, checks fixer changes, and provides manual cache preparation. |
 | `.github/workflows/agent-work.yaml` | Admits the exact run and saves its checkpoint. In `hosted` mode it starts OpenCode, then exports the author result and evidence. |
-| `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a draft pull request |
-| `.github/workflows/agent-revision-cache.yaml` | Prepares the Maven dependency cache from the default branch for PR revisions. |
+| `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a pull request |
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
-| `.github/workflows/agent-ci.yaml` | Reports CI and batches actionable failures with requested review changes for the current PR head. |
-| `.github/workflows/agent-outcome.yaml` | Records the final patch comparison when an engineering PR closes. |
-| `.github/workflows/agent-pre-ready.yaml` | Offers read-only triage on issue opening and in authorized manual runs |
+| `.github/workflows/agent-ci.yaml` | Reports CI, batches failures with requested review changes, and records the final patch when an engineering PR closes. |
+| `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, the daily queue, and merged documentation PRs. |
+| `.github/workflows/agent-docs.yaml` | Assesses documentation, updates help and publishes the result. |
+| `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |
 
-Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins and `AGENT_SCOPE_PATHS` as comma-separated permitted product paths. An empty or malformed allowlist denies every actor. Missing or invalid scope prevents execution. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.
+Operational jobs require repository variable `AGENT_ENABLED` to equal `true`. Configure `AGENT_ALLOWED_ACTORS` as comma-separated GitHub logins. An empty or malformed allowlist denies every actor. New tasks default to the QIP product modules, end-to-end tests, and shared root build files. Set `AGENT_SCOPE_PATHS` to a comma-separated list to override that scope. Invalid settings block new tasks. Existing tasks keep their assigned paths. Set the repository variable `AGENT_MODE=hosted` to enable the hosted worker. An unset mode selects `fake`.
 
-For `agent-control`, `agent-work`, `agent-publish`, and the `follow` job in `agent-ci`, set repository secret `AGENT_VARIABLES_READ_TOKEN` to a fine-grained token for this repository with Variables read access. The controller uses it to reread `AGENT_ENABLED` and `AGENT_ALLOWED_ACTORS` before a transition. The built-in `GITHUB_TOKEN` handles repository and Actions operations. Both tokens are scoped to the trusted steps that use them. [GitHub repository variables API](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable)
+Trusted engineering jobs use the configured publisher credential to read repository variables before admission and publication. Grant Variables read access to `GH_ACCESS_TOKEN` in organization mode or to `AGENT_PUBLICATION_TOKEN` on a standalone repository.
+The worker receives the configured values through the workflow environment. [GitHub repository variables API](https://docs.github.com/en/rest/actions/variables#get-a-repository-variable)
 
 The CLI supports `demo`, `authorize`, `route`, `control`, `admit`, `work`, and `publish`. `authorize` checks the pre-ready workflow operators against the job's allowlist. `route` selects supported events and checkpoint downloads. `control` applies commands or completed-run observations. `admit` records run admission. `work` writes checkpoint metadata to `AGENT_CHECKPOINT_PATH`. `publish` authorizes publication of the selected hosted artifact. In fake mode publication stays disabled.
 
@@ -90,7 +91,15 @@ Follow the [GitHub Actions setup](GITHUB-ACTIONS.md#repository-setup) before ena
 
 For feedback on an existing engineering PR, see [Request changes in the same PR](GITHUB-ACTIONS.md#request-changes-in-the-same-pr).
 
-An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <question-id> <question-version> <contract-version> <answer>`. The canonical state comment lists open questions and their answer syntax.
+An allowed user starts a task with `/agent fix` or the `ready-for-agent` label. Supported comment commands include `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`, and `/agent answer <answer>`.
+With one open question, write your answer on the command line or start it on the next line.
+With several open questions, use the number shown beside the question, for example `/agent answer 2 Keep the existing behavior.` Numbers stay with their questions. To start the answer itself with a number, put the text on the next line.
+The agent acknowledges the question it answered. A numbered answer stays valid when another question is answered, as long as its own question version is still open. If the agent cannot match an answer, its reply shows what needs your input.
+After resolving a technical blocker, post `/agent retry`. Use `/agent answer` for questions about the product.
+Commands copied from older comments with a question ID and two versions still work.
+The agent replies to `/agent fix` and `/agent retry` in the issue. The reply links to the worker run once GitHub confirms it, or explains why the command could not start work.
+The agent replies to each `/agent status` comment with the task phase and a worker run link when available.
+The canonical state comment lists open questions and their answer syntax.
 
 Only newly created comments execute commands. Editing a comment does not issue another command. The event decoder checks the actor and source identity; workflow trust comes from GitHub reads rather than a callback's own claim. The contract records a SHA-256 digest of the issue title and body. The worker reads both from GitHub and checks the digest before using the text. Requirements edits update the contract version. Their receipt identity includes the requirements body hash so distinct edits within one timestamp remain distinct.
 

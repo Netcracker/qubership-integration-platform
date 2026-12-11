@@ -38,6 +38,8 @@ Depending on the selected service, specification and operation, additional secti
 
 Parameters in sections below are either predefined for selected type of service or propagated from the other sources, such as Environment settings, etc.
 
+The active environment address of an external service can use common or secured design-time variables. See [Variables](../../../../../03__Admin_Tools/2__Variables/readme.md).
+
 > ℹ️ Parameter and its value, added to the element will override the one, specified on the environment, if parameter's name matches. If mentioned override is detected, parameter will be marked with label **"overridden"** in the table under element.
 
 
@@ -236,3 +238,4 @@ The tab is responsible for configuring common Service call parameters.
 ---
 - Header ```Authorization``` will be removed by the system before sending the message to the Kafka or RabbitMQ services.
 - For GraphQL calls, the outgoing request body cannot be overridden through the **Prepare request** tab. The body is constructed from **Query**, **Operation Name**, and **Variables JSON** on the **Endpoint** tab.
+- For external HTTP calls, the Kubernetes egress route contains the resolved hostname and port. If a secured variable supplies the environment address, the route can also contain its path.

@@ -95,7 +95,7 @@ public class CamelQuartzConfiguration {
 
         // JobStore
         properties.setProperty(StdSchedulerFactory.PROP_JOB_STORE_CLASS,
-            "org.quartz.impl.jdbcjobstore.JobStoreTX");
+            StandbyAwareJobStore.class.getName());
         properties.setProperty("org.quartz.jobStore.driverDelegateClass",
             "org.quartz.impl.jdbcjobstore.PostgreSQLDelegate");
 

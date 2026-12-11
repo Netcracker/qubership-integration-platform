@@ -2,8 +2,14 @@ import argparse
 import json
 import os
 import signal
+import stat
 import subprocess
+import time
+from datetime import datetime, timezone
 from pathlib import Path
+
+from hosted_activity import PUBLIC_TOOLS, ActivityLog
+from hosted_evidence import DIR_FLAGS, FILE_FLAGS, json_object
 
 PRODUCT_ENVIRONMENT = {
     "CIP_TARGET",
@@ -65,6 +71,71 @@ def assignment_config(
     }
 
 
+def progress_message(hosted):
+    try:
+        root = os.open(hosted / "result", DIR_FLAGS)
+        try:
+            fd = os.open("runtime-progress.json", FILE_FLAGS, dir_fd=root)
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    return "Runtime progress unavailable"
+                snapshot = json_object(stream.read(1024 * 1024))
+        finally:
+            os.close(root)
+    except OSError:
+        return "Runtime progress unavailable"
+
+    stage = snapshot.get("stage")
+    if stage not in ("author", "review", "verify", "declaration-correction"):
+        return "Runtime progress unavailable"
+    timestamp = snapshot.get("last_event_at")
+    if not isinstance(timestamp, str):
+        return f"{stage} | waiting for the first runtime event"
+    try:
+        observed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+        when = observed.astimezone(timezone.utc).strftime("%H:%M:%S UTC")
+    except (ValueError, OverflowError, OSError):
+        return "Runtime progress unavailable"
+    event = snapshot.get("last_event_type")
+    if event == "tool_use":
+        tool = snapshot.get("last_tool")
+        event = tool if tool in PUBLIC_TOOLS else "tool use"
+    elif event not in (
+        "step_start",
+        "step_finish",
+        "reasoning",
+        "text",
+        "background_wait",
+        "retry",
+        "error",
+    ):
+        event = "runtime event"
+    active = snapshot.get("active_commands")
+    shell = (
+        " | shell command in progress" if isinstance(active, list) and active else ""
+    )
+    return f"{stage} | last event: {event} at {when}{shell}"
+
+
+def wait_with_progress(child, hosted, interval=60, activity=None):
+    heartbeat = time.monotonic() + interval
+    while True:
+        finished = child.poll() is not None
+        if activity:
+            for line in activity.lines():
+                print(line, flush=True)
+        if finished:
+            break
+        try:
+            child.wait(timeout=min(3, interval) if activity else interval)
+        except subprocess.TimeoutExpired:
+            if not activity or time.monotonic() >= heartbeat:
+                print(progress_message(hosted), flush=True)
+                heartbeat = time.monotonic() + interval
+    print(progress_message(hosted), flush=True)
+    return child.returncode
+
+
 def launch(workspace, assignment, hosted, work, opencode, settings):
     issue = json.loads((assignment / "issue.json").read_text(encoding="utf-8"))
     runner = json.loads((hosted / "runner.json").read_text(encoding="utf-8"))
@@ -107,6 +178,7 @@ def launch(workspace, assignment, hosted, work, opencode, settings):
         json.dump(config, config_file, indent=2)
         config_file.write("\n")
 
+    activity = ActivityLog.from_checkout(hosted, workspace, head, shell_env)
     provisioner = Path(__file__).with_name("hosted_provision.mjs").resolve()
     preview_command = ["node", "--experimental-transform-types", str(provisioner)]
     stop_signal = None
@@ -141,7 +213,7 @@ def launch(workspace, assignment, hosted, work, opencode, settings):
                 stdout=output,
                 stderr=subprocess.STDOUT,
             )
-            status = child.wait()
+            status = wait_with_progress(child, hosted, activity=activity)
         if status:
             print(
                 "Hosted work ended before reporting a fix. See the run report and controller log.",

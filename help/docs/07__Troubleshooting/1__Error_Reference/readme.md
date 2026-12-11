@@ -113,6 +113,44 @@ It shall be also noted that [Retry Session from the Middle] functionality will c
 
 List of technical headers is available in the [article](https://github.com/Netcracker/qubership-core-java-libs/tree/main/core-context-propagation#framework-contexts).
 
+Chain elements can read the incoming `X-Channel-Request-Id` with outbound propagation on
+or off. The engine records it in chain logs as `x_channel_request_id`.
+By default, Core blocks outbound propagation of `X-Channel-Request-Id`. Core reads the
+optional header list from the engine's application configuration at startup. Camel checks
+the resulting restriction before forwarding the header. To allow the header, add it to the
+comma-separated list for that engine and enable **Propagate context** in the sender.
+
+- Classic engine uses `context.propagation.headers.enable.optional`.
+- Micro engine uses `quarkus.context.propagation.headers.enable.optional`.
+
+Remove the header from the effective list to disable outbound propagation. Restart each
+affected engine after changing the list.
+
+##### Configure propagation through Consul
+
+Classic engine imports application properties through Spring Cloud Consul. Micro engine
+imports them through the Core Consul configuration extension. To set the Core property
+for one engine, use its `NAMESPACE` in the Consul KV key and store the list as the key's
+value. Use `X-Channel-Request-Id` if you only need to enable this header.
+
+- Classic engine uses `config/<NAMESPACE>/<MICROSERVICE_NAME>/context/propagation/headers/enable/optional`.
+  `MICROSERVICE_NAME` defaults to `cip-engine`.
+- Micro engine uses `config/<NAMESPACE>/<CLOUD_SERVICE_NAME>/quarkus/context/propagation/headers/enable/optional`.
+  Use the `CLOUD_SERVICE_NAME` from the engine's environment.
+
+Use `application` in the service name segment of the key to share a value across a
+namespace. A service-specific value takes precedence over the shared value for the same
+property.
+
+To manage one list for both engine types in a namespace, create the two entries below.
+Store the expression as the literal value of the Quarkus key. Quarkus resolves it to the
+shared list at startup.
+
+```text
+config/<NAMESPACE>/application/context/propagation/headers/enable/optional = X-Channel-Request-Id
+config/<NAMESPACE>/application/quarkus/context/propagation/headers/enable/optional = ${context.propagation.headers.enable.optional:}
+```
+
 #### Rest API Errors
 
 Please refer to the tables below to see all available codes for each of CIP REST API, exposed for usage. Tables also contain technical information about error resolution, expected frequency of the error, etc., so it could be used to more operative analysis and resolution.

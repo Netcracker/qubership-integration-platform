@@ -75,7 +75,10 @@ func (c *nativeCLI) call(mode string, event nativeEvent) nativeResult {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, c.binary, mode)
 	cmd.Dir = dir
-	cmd.Env = []string{"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1", "AGENT_ENABLED=true", "AGENT_MODE=fake", "GITHUB_TOKEN=local-test-token", "AGENT_VARIABLES_READ_TOKEN=variables-test-token", "GITHUB_REPOSITORY=org/repo", "GITHUB_REF=refs/heads/main", "GITHUB_ACTOR=bob", "GITHUB_TRIGGERING_ACTOR=bob", "AGENT_SCOPE_PATHS=engine", "GITHUB_EVENT_NAME=" + event.name, "GITHUB_EVENT_PATH=" + eventPath, "GITHUB_OUTPUT=" + outputPath, "AGENT_CHECKPOINT_PATH=" + checkpoint, "GITHUB_RUN_ID=" + strconv.FormatInt(event.runID, 10), "GITHUB_RUN_ATTEMPT=1"}
+	cmd.Env = []string{"HTTP_PROXY=http://127.0.0.1:1", "HTTPS_PROXY=http://127.0.0.1:1", "NO_PROXY=127.0.0.1,localhost,::1", "AGENT_ENABLED=true", "AGENT_MODE=fake", "GITHUB_TOKEN=local-test-token", "AGENT_ALLOWED_ACTORS=alice,bob", "GITHUB_REPOSITORY=org/repo", "GITHUB_REF=refs/heads/main", "GITHUB_ACTOR=bob", "GITHUB_TRIGGERING_ACTOR=bob", "AGENT_SCOPE_PATHS=engine", "GITHUB_EVENT_NAME=" + event.name, "GITHUB_EVENT_PATH=" + eventPath, "GITHUB_OUTPUT=" + outputPath, "AGENT_CHECKPOINT_PATH=" + checkpoint, "GITHUB_RUN_ID=" + strconv.FormatInt(event.runID, 10), "GITHUB_RUN_ATTEMPT=1"}
+	if mode != "work" {
+		cmd.Env = append(cmd.Env, "AGENT_PUBLICATION_TOKEN=variables-test-token")
+	}
 	for key, value := range event.inputs {
 		cmd.Env = append(cmd.Env, "INPUT_"+strings.ToUpper(key)+"="+value)
 	}

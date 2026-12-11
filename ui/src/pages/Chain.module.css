@@ -36,6 +36,16 @@
   padding: 6px 15px 6px 4px;
 }
 
+.chainTitleRow {
+  padding: 0 15px 6px 4px;
+}
+
+h1.chainTitle {
+  margin: 0;
+  font-size: 24px;
+  overflow-wrap: anywhere;
+}
+
 .breadcrumb ol {
   align-items: center;
 }

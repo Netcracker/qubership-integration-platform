@@ -36,6 +36,7 @@ import { load } from "js-yaml";
 import { test, expect } from "../../support/vscode-guard.js";
 import { TableView } from "../../pages/TableView.js";
 import type { VsCodePage } from "../../pages/VsCodePage.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 import { addTag } from "../../support/pick-option.js";
 import {
   fixturePath,
@@ -137,7 +138,9 @@ test.describe("service editor", () => {
     await expect(table.row("e2e-added")).toContainText("http://e2e-edited.invalid");
 
     await table.row("primary").getByTestId("environments-delete").click();
-    await webview.getByRole("dialog", { name: "Are you sure you want to delete this Environment?" }).getByRole("button", { name: "OK" }).click();
+    const confirm = webview.getByRole("dialog", { name: "Are you sure you want to delete this Environment?" });
+    await waitForDialogReady(confirm);
+    await confirm.getByRole("button", { name: "OK" }).click();
     await expect(table.row("primary")).toHaveCount(0);
 
     const environments = (each: ServiceFile) => (each.content.environments ?? []).map(({ name, address }) => ({ name, address }));
