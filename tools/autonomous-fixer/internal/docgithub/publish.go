@@ -418,6 +418,9 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	candidateDigest, decision := p.state.CandidateDigest, p.state.Decision
 	if !options.Apply {
 		_, e = Revalidate(ctx, c, plan)
+		if e == nil {
+			e = p.checkOverlappingDocumentationPRs(ctx, candidate.Files)
+		}
 		return p.state, e
 	}
 	if e = Authorize(ctx, c, options.Actor); e != nil {
@@ -453,6 +456,17 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	}
 	if e = p.checkCompetingDocumentationPR(ctx); e != nil {
 		return p.state, e
+	}
+	if !p.state.PRAttempted && p.state.PRNumber == 0 {
+		if e = p.checkOverlappingDocumentationPRs(ctx, candidate.Files); e != nil {
+			var hold *ReviewHold
+			if !found && errors.As(e, &hold) {
+				if err := p.deferScheduledPublication(ctx, hold, candidate); err != nil {
+					return p.state, publicationFailed(PublicationFailedSaveState, err)
+				}
+			}
+			return p.state, e
+		}
 	}
 	if !found {
 		existing, err := RecoverPlan(ctx, c, plan.IssueNumber)

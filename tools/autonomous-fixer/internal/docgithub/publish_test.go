@@ -105,6 +105,8 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&request)
 		switch {
+		case strings.Contains(request.Query, "pullRequests(first:"):
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequests": map[string]any{"nodes": []any{}}}}})
 		case strings.Contains(request.Query, "viewer"):
 			write(map[string]any{"data": map[string]any{"viewer": map[string]any{"databaseId": 99, "login": a.viewerLogin}}})
 		case strings.Contains(request.Query, "updateProjectV2ItemFieldValue"):

@@ -63,14 +63,25 @@ The queue uses the same repository and project permissions as manual documentati
 
 Manual runs, commands, and the queue check the implementation links before starting model work. For an ambiguous link or an existing documentation PR, the run lists the relevant PRs. The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
-scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled jobs
-share the same concurrency group for an issue.
+scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled runs
+share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
-If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either step starts, the queue skips the same issue and implementing changes on later runs. This also applies to duplicate and not-planned issues that go straight to publication. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+When an open documentation PR shares an implementing PR and changes a page in the candidate, publication waits.
+The run summary links to the blocking PRs, including in preview mode. After those PRs merge or close, the queue can
+assess the issue again against the current default branch. For a manual run, start a fresh assessment with
+`operation=run`. If publication already has a saved record, use **Re-run failed jobs** after the blocking PRs close.
+If the default branch changed, reconcile the saved publication before starting a fresh assessment.
+
+If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
+step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
+overlapping documentation PR. This also applies to duplicate and not-planned issues that go straight to publication.
+Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use
+`reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset
+`AGENT_DOCS_SCHEDULE_APPLY`.
 
 ### Review parents, children, and duplicates
 

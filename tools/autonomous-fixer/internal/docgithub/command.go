@@ -56,6 +56,8 @@ func documentationSkipMessage(reason string) string {
 		return "The linked implementing pull requests need manual review."
 	case "existing-docs-pr":
 		return "A documentation pull request already exists for this issue."
+	case OverlappingDocsPR:
+		return "Documentation publication is on hold. An open documentation pull request shares an implementing pull request and changes a page in the candidate."
 	case "active-docs-run", "unidentified-active-docs-run":
 		return "A documentation run is already active."
 	case "publication-in-progress":

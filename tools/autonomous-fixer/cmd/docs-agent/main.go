@@ -430,6 +430,17 @@ func run(ctx context.Context, args []string) error {
 			opts.Attempt = workflowAttempt(plan.Repository)
 			result, e := docgithub.Publish(ctx, client, plan, *runDir, opts)
 			if e != nil {
+				if hold := docgithub.AsReviewHold(e); hold != nil && hold.Reason == docgithub.OverlappingDocsPR {
+					retryPublication := result.Status != "planned"
+					next := "Start a fresh assessment after the blocking pull requests close."
+					if retryPublication {
+						next = "After the blocking pull requests close, use Re-run failed jobs to resume publication. If the default branch has changed, reconcile the saved publication first."
+					}
+					return json.NewEncoder(os.Stdout).Encode(map[string]any{
+						"status": "held", "related": hold, "message": hold.Message(plan.Repository) + " " + next,
+						"plan_id": plan.ID, "retry_publication": retryPublication,
+					})
+				}
 				return reportPublicationFailure(e)
 			}
 			return json.NewEncoder(os.Stdout).Encode(result)

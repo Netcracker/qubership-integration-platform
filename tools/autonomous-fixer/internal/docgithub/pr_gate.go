@@ -49,29 +49,37 @@ func relatedIssueLines(body string, issue int) ([]string, int) {
 
 func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLogin string) (pullRequest, Publication, error) {
 	var pr pullRequest
-	var publication Publication
 	if number <= 0 || publisherLogin == "" {
-		return pr, publication, fmt.Errorf("PR and trusted publisher login are required")
+		return pr, Publication{}, fmt.Errorf("PR and trusted publisher login are required")
 	}
 	if e := c.Request(ctx, "GET", fmt.Sprintf("/pulls/%d", number), nil, &pr); e != nil {
-		return pr, publication, e
+		return pr, Publication{}, e
 	}
+	if pr.Number != number {
+		return pr, Publication{}, fmt.Errorf("PR differs from the requested pull request")
+	}
+	publication, err := readDocumentationPRState(ctx, c, pr, publisherLogin)
+	return pr, publication, err
+}
+
+func readDocumentationPRState(ctx context.Context, c *Client, pr pullRequest, publisherLogin string) (Publication, error) {
+	var publication Publication
 	m := documentationBranch.FindStringSubmatch(pr.Head.Ref)
-	if len(m) != 3 || pr.Number != number || !strings.EqualFold(pr.User.Login, publisherLogin) || pr.Head.Repo.FullName != c.Repository || pr.Base.Repo.FullName != c.Repository {
-		return pr, publication, fmt.Errorf("PR is not a trusted documentation publication")
+	if len(m) != 3 || !strings.EqualFold(pr.User.Login, publisherLogin) || pr.Head.Repo.FullName != c.Repository || pr.Base.Repo.FullName != c.Repository {
+		return publication, fmt.Errorf("PR is not a trusted documentation publication")
 	}
 	issue, err := strconv.Atoi(m[1])
 	if err != nil {
-		return pr, publication, fmt.Errorf("documentation branch issue number is invalid")
+		return publication, fmt.Errorf("documentation branch issue number is invalid")
 	}
 	comments, e := c.API.List(ctx, fmt.Sprintf("/issues/%d/comments", issue), "")
 	if e != nil {
-		return pr, publication, e
+		return publication, e
 	}
 	for _, raw := range comments {
 		var comment issueComment
 		if e = json.Unmarshal(raw, &comment); e != nil {
-			return pr, publication, e
+			return publication, e
 		}
 		if !strings.EqualFold(comment.User.Login, publisherLogin) || !strings.HasPrefix(comment.Body, "<!-- qip-docs:") {
 			continue
@@ -88,16 +96,16 @@ func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLo
 		if !strings.Contains(pr.Body, marker(*p)) || references == 0 {
 			continue
 		}
-		if state.Branch != pr.Head.Ref || state.CandidateDigest == "" || p.DefaultBranch != pr.Base.Ref || (state.PRNumber != number && !(state.PRNumber == 0 && state.Status == "publishing")) {
-			return pr, publication, fmt.Errorf("PR differs from its recorded documentation publication")
+		if state.Branch != pr.Head.Ref || state.CandidateDigest == "" || p.DefaultBranch != pr.Base.Ref || (state.PRNumber != pr.Number && !(state.PRNumber == 0 && state.Status == "publishing")) {
+			return publication, fmt.Errorf("PR differs from its recorded documentation publication")
 		}
 		if publication.Plan != nil {
-			return pr, publication, fmt.Errorf("multiple matching documentation state comments")
+			return publication, fmt.Errorf("multiple matching documentation state comments")
 		}
 		publication = state
 	}
 	if publication.Plan == nil {
-		return pr, publication, fmt.Errorf("no matching authenticated documentation state")
+		return publication, fmt.Errorf("no matching authenticated documentation state")
 	}
-	return pr, publication, nil
+	return publication, nil
 }
