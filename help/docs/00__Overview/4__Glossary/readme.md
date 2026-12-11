@@ -46,8 +46,8 @@ another for order management. Not available for Context and MCP services. See [S
 ### API Version
 
 A versioned description of the operations a service exposes, stored alongside its specification source files. API
-versions belong to an [API Group](#api-group), carry a status (**New**, **In Use**, or **Deprecated**), and are
-uploaded manually or added by service discovery. Not available for Context and MCP services. See
+versions belong to an [API Group](#api-group) and carry an [API version status](../../02__Services/readme.md#api-specification-status-lifecycle).
+Upload a version or add it through service discovery. Not available for Context and MCP services. See
 [Services](../../02__Services/readme.md).
 
 ### Checkpoint

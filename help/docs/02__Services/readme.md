@@ -53,6 +53,10 @@ API version statuses details:
 
 🔴 **Deprecated** - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 
+The **Usage incomplete** status appears in VS Code when the editor cannot check every chain and has found no callers for the
+active version. When the warning appears beside **Used by**, the list shows the callers found so far. Restore access
+to the chain files or fix invalid chain definitions, then refresh **API Groups**.
+
 > ℹ️ **Notes:**
 > - It is only possible to delete **deprecated** API specifications, not used in any chain.
 > - See [API version selection](#api-version-selection) for how each format supplies its version.

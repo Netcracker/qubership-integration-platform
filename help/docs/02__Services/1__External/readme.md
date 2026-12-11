@@ -30,12 +30,13 @@ Table with External services is accessible by navigating to **Services** → **E
 - **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
   - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
 - **Labels** - list of colored labels of the service, API group or specification, unique within particular entity of each type.
-- **Used By** - chains that use the service, API group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains".
+- **Used By** - chains that use the service, API group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains". In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
 - **Modified At** - datetime of entity modifying (hidden by default).
@@ -84,12 +85,13 @@ When service is clicked, the system shows the table with all API groups and spec
 - **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
   - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
 - **Labels** - list of colored labels of the API group, unique within particular API group.
-- **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
+- **Used By** - lists the chains that use the API. Select a chain to open its graph. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
 - **Modified At** - datetime of entity modifying.
@@ -106,7 +108,7 @@ Column visibility and order can be adjusted using the ![setting](img/setting.svg
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
 - **Expand** ![down](img/down.svg) / **Collapse** ![up](img/up.svg) - fully expands or collapses the entity.
 - **Add API Version** ![plus](img/plus.svg) - allows to add a new specification to the group.
-- **Delete** ![delete](img/delete.svg) - deletes the API group, all specifications in the group, and their imported API definition files.
+- **Delete** ![delete](img/delete.svg) - deletes the API group and all its versions. VS Code keeps source files that another API version uses.
 
 **Control panel**
 
@@ -122,12 +124,13 @@ When particular API group name is clicked, the system opens new page with the ta
 - **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
   - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
 - **Labels** - list of colored labels of the specification.
-- **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
+- **Used By** - lists the chains that use the API. Select a chain to open its graph. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Method** - method of the operation, mentioned in the specification (GET, POST, etc.)
 - **URL** - operation path.
 
@@ -145,7 +148,7 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
 - ![down](img/down.svg) / ![up](img/up.svg) - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
 - ![stop](img/stop.svg) - deprecates the specification, that makes it unavailable for newly added chain elements.
-- ![delete](img/delete.svg) - deletes the specification and its imported API definition files.
+- ![delete](img/delete.svg) - deletes the API version. VS Code keeps source files that another API version uses.
 
   > ℹ️ The **"Delete"** action is available only for deprecated specifications.
 
@@ -167,7 +170,7 @@ identified in the **path** (parameters, mentioned in the **{ }** are ignored). R
 - **Topic** - topic name used for publishing and consuming messages. Only applicable for services using **Kafka** protocol.
 - **Channel** - channel used for queuing, publishing and consuming messages. Only applicable for services using **AMQP** protocol.
 - **Operation** - GraphQL operation definition (without operation type). Only applicable for services using **GraphQL** protocol.
-- **Used by** - list, that contains references to the chains, utilizing this operation.
+- **Used by** - lists the chains that use this operation. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 
 **Control panel**
 
