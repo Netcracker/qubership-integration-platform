@@ -1255,8 +1255,10 @@ MCP interaction controls under `response.properties` include:
 Idempotency cases reuse `idempotency-postgres`, its actual repository and isolated
 PostgreSQL database. Two tools with different contexts share one store, so context
 isolation is not inferred from separate databases. The `idempotent` annotation is
-independent of generated idempotency settings. SDK 1.8.0 advertises JSON schemas
-without enforcing their constraints on dynamic arguments or results.
+independent of generated idempotency settings. Dynamic tool arguments pass through to
+the generated chain without validation against the advertised input schema. A top-level
+argument value of `null` is rejected with JSON-RPC error code `-32602`; nested nulls pass
+through.
 
 The fixture supplies real default-allow initialization and visibility policies;
 authentication and authorization are outside this boundary. Its protocol mapper
