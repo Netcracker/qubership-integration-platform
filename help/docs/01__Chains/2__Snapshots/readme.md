@@ -9,16 +9,18 @@ Snapshot represents a chain state in the particular moment. In a nutshell, snaps
 ## Process Initialization
 
 ---
-To create a snapshot without deploying it, use the **Snapshots** tab. To create and deploy a snapshot from the chain
-graph, click **Save and Deploy**, select one or more **Domains**, optionally enter a **Snapshot name**, and click
-**Deploy**. If you leave **Snapshot name** blank, the platform assigns the next automatically generated name.
+Create a snapshot manually in the CIP UI in one of two ways:
+
+- On the **Snapshots** tab, available for each chain. The platform names the snapshot automatically.
+- With **Save and Deploy** on the **Graph** tab, which also deploys the snapshot. The dialog lets you enter a name
+  before the snapshot is created. See [Save and Deploy](../1__Graph/readme.md#save-and-deploy).
 
 ## User Interface
 
 ---
 ### Snapshot Table View
 There is a **"Snapshots"** tab, available for each particular chain. By navigating to this tab user will be presented with a table, that contains next info and control elements:
-- **Name** - snapshot's name. When you do not enter a custom name, the platform assigns sequential names (**V1**, **V2**, **V3**, etc.).
+- **Name** - snapshot's name. The first snapshot is automatically named "**V1**". Every subsequent snapshot is named with an incremented number (**V2**, **V3**, etc.), unless you enter a name in the **Save and Deploy** dialog.
     > ℹ️ To change a snapshot's name, click its **Name** cell, enter a new name, and press **`Enter`** or click outside the cell.
 - **Labels** - list of colored snapshot labels, unique within particular snapshot. It might contain **custom** labels, entered on the snapshot by user via Cloud Integration Platform UI or **technical** labels, populated as part of the deployment via Samples Repository. **Custom** labels can be added or removed by clicking the cell. Click outside the cell to submit the changes. **Technical** labels cannot be updated manually.
 - **Created By** - username of snapshot creation.
@@ -41,7 +43,7 @@ Placed on the top of the table. Provides next capabilities:
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
 
 ### Create Snapshot
-To create snapshot, click button ![plus](img/plus.svg). If chain graph is valid, snapshot will be created.
+To create snapshot, click button ![plus](img/plus.svg). If chain graph is valid, snapshot will be created and named automatically. To use a custom name, rename the snapshot in the table afterward, or create it with [Save and Deploy](../1__Graph/readme.md#save-and-deploy).
 
 ### Delete Snapshot
 To delete snapshot(s), mark all suitable rows with ticks in the snapshot table view and click ![delete](img/delete.svg) on control panel or select "**Delete**" option in actions menu for each row.
