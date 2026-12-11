@@ -70,7 +70,8 @@ class ConsulClientTransactionTest {
     void skipsEmptyRequestsAndRejectsAnOversizedOperation() {
         client.checkAndSetKVsInTransaction(List.of());
 
-        assertThatThrownBy(() -> client.checkAndSetKVsInTransaction(List.of(update(0, "x".repeat(512 * 1024)))))
+        var updates = List.of(update(0, "x".repeat(512 * 1024)));
+        assertThatThrownBy(() -> client.checkAndSetKVsInTransaction(updates))
                 .isInstanceOf(ConsulException.class)
                 .hasMessageContaining("config/test/chain-0");
         server.verify();
@@ -80,7 +81,8 @@ class ConsulClientTransactionTest {
     void reportsConflicts() {
         server.expect(requestTo(CONSUL_URL + "/v1/txn")).andRespond(withStatus(CONFLICT));
 
-        assertThatThrownBy(() -> client.checkAndSetKVsInTransaction(List.of(update(1, JSON))))
+        var updates = List.of(update(1, JSON));
+        assertThatThrownBy(() -> client.checkAndSetKVsInTransaction(updates))
                 .isInstanceOf(TxnConflictException.class);
         server.verify();
     }
@@ -90,7 +92,7 @@ class ConsulClientTransactionTest {
                 .andExpect(method(PUT))
                 .andExpect(request -> {
                     byte[] body = ((MockClientHttpRequest) request).getBodyAsBytes();
-                    assertThat(body.length).isLessThanOrEqualTo(512 * 1024);
+                    assertThat(body).hasSizeLessThanOrEqualTo(512 * 1024);
                     JsonNode operations = objectMapper.readTree(body);
                     assertThat(operations.size()).isEqualTo(size);
                     for (int offset = 0; offset < size; offset++) {

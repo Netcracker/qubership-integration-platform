@@ -306,7 +306,8 @@ class ChainImportServiceTest {
         ReflectionTestUtils.setField(service, "updateMaskedFieldsInConsul", enabled);
         when(chainExternalEntityMapper.toInternalEntity(any())).thenReturn(Chain.builder().id("c1").build());
         DataSource dataSource = mock(DataSource.class);
-        when(dataSource.getConnection()).thenReturn(mock(Connection.class));
+        Connection connection = mock(Connection.class);
+        when(dataSource.getConnection()).thenReturn(connection);
         new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
             service.saveImportedChain(external, null, Set.of());
             verifyNoInteractions(runtimeConfigurationService);
