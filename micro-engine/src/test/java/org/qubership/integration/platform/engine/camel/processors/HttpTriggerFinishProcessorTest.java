@@ -11,8 +11,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
@@ -44,7 +44,7 @@ class HttpTriggerFinishProcessorTest {
     @Mock
     MetricsService metricsService;
     @Mock
-    ChainRuntimeProperties runtimeProperties;
+    ChainRuntimeConfiguration runtimeProperties;
 
     Exchange exchange;
 

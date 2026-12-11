@@ -47,12 +47,10 @@ test.describe("route smoke", () => {
   test("every tab of a chain opens", async ({ page, catalog, folder, run }) => {
     const chain = await catalog.createChain(tokenized(run, "ui-smoke-tabs"), folder.id);
     const base = `/chains/${chain.id}`;
-    await visit(
-      page,
-      ["graph", "snapshots", "deployments", "sessions", "properties", "logging-settings", "masking"].map((tab) => ({
-        open: `${base}/${tab}`,
-      })),
-    );
+    await visit(page, [
+      ...["graph", "snapshots", "deployments", "sessions", "properties", "logging-settings"].map((tab) => ({ open: `${base}/${tab}` })),
+      { open: `${base}/masking`, settles: `${base}/logging-settings` },
+    ]);
   });
 
   test("a service, its specification and its environments open", async ({ page, catalog, run }) => {

@@ -27,8 +27,8 @@ import org.qubership.integration.platform.engine.service.DeploymentsUpdateServic
 import org.qubership.integration.platform.engine.service.IntegrationRuntimeService;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.contextstorage.ContextStorageService;
-import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
 import org.qubership.integration.platform.engine.service.externallibrary.ExternalLibraryService;
+import org.qubership.integration.platform.engine.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -49,7 +49,7 @@ public class TasksScheduler {
     private final ConsulService consulService;
     private final DeploymentsUpdateService deploymentsUpdateService;
     private final ExternalLibraryService externalLibraryService;
-    private final CamelDebuggerPropertiesService debuggerPropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @Value("${cip.sessions.checkpoints.cleanup.interval}")
     private String checkpointsInterval;
@@ -64,7 +64,8 @@ public class TasksScheduler {
                           ConsulService consulService,
                           DeploymentsUpdateService deploymentsUpdateService,
                           ExternalLibraryService externalLibraryService,
-                          CamelDebuggerPropertiesService debuggerPropertiesService, ContextStorageService contextStorageService) {
+                          ChainRuntimeConfigurationService chainRuntimeConfigurationService,
+                          ContextStorageService contextStorageService) {
         this.variableService = variableService;
         this.runtimeService = runtimeService;
         this.checkpointSessionService = checkpointSessionService;
@@ -72,7 +73,7 @@ public class TasksScheduler {
         this.consulService = consulService;
         this.deploymentsUpdateService = deploymentsUpdateService;
         this.externalLibraryService = externalLibraryService;
-        this.debuggerPropertiesService = debuggerPropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.contextStorageService = contextStorageService;
     }
 
@@ -174,6 +175,6 @@ public class TasksScheduler {
 
     @Scheduled(fixedDelay = 1000)
     public void checkRuntimeDeploymentProperties() {
-        debuggerPropertiesService.watchRuntimeProperties();
+        chainRuntimeConfigurationService.updateRuntimeConfigurationCache();
     }
 }

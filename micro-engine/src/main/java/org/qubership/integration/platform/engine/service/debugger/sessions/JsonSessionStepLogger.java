@@ -10,9 +10,9 @@ import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
@@ -53,7 +53,7 @@ public class JsonSessionStepLogger extends AbstractTruncatedFieldLogger implemen
 
     @Override
     public void recordStepAfter(SessionStepLogContext ctx) {
-        ChainRuntimeProperties props = chainRuntimePropertiesService.getRuntimeProperties(ctx.exchange());
+        ChainRuntimeConfiguration props = chainRuntimePropertiesService.getRuntimeProperties(ctx.exchange());
         SessionLogDetails details = props.getSessionLogDetails();
         if (details == SessionLogDetails.OFF) {
             return;
@@ -70,7 +70,7 @@ public class JsonSessionStepLogger extends AbstractTruncatedFieldLogger implemen
 
     @Override
     public void recordStepAfterForStep(SessionStepLogContext ctx) {
-        ChainRuntimeProperties props = chainRuntimePropertiesService.getRuntimeProperties(ctx.exchange());
+        ChainRuntimeConfiguration props = chainRuntimePropertiesService.getRuntimeProperties(ctx.exchange());
         SessionLogDetails details = props.getSessionLogDetails();
         if (details == SessionLogDetails.OFF) {
             return;

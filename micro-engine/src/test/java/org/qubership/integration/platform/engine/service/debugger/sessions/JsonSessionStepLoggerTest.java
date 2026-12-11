@@ -15,9 +15,9 @@ import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
 import org.qubership.integration.platform.engine.metadata.SnapshotInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
@@ -90,7 +90,7 @@ class JsonSessionStepLoggerTest {
     void recordStepAfterBuildsRecordAndLogs() {
         Exchange exchange = mockExchange();
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -121,7 +121,7 @@ class JsonSessionStepLoggerTest {
     @Test
     void recordStepAfterDoesNotLogWhenDetailsOff() {
         Exchange exchange = mockExchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.OFF);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.OFF);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
         AtomicReference<SessionStepLogRecord> ref = new AtomicReference<>();
@@ -137,7 +137,7 @@ class JsonSessionStepLoggerTest {
     void recordStepAfterDeduplicatesSameKey() {
         Exchange exchange = mockExchange();
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -162,7 +162,7 @@ class JsonSessionStepLoggerTest {
     @Test
     void recordStepAfterDoesNotLogWhenNodeIdEmpty() {
         Exchange exchange = mockExchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
         AtomicReference<SessionStepLogRecord> ref = new AtomicReference<>();
@@ -177,7 +177,7 @@ class JsonSessionStepLoggerTest {
     @Test
     void recordStepAfterDoesNotLogWhenElementPropertiesMissing() {
         Exchange exchange = mockExchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
         AtomicReference<SessionStepLogRecord> ref = new AtomicReference<>();
@@ -199,7 +199,7 @@ class JsonSessionStepLoggerTest {
         Exchange exchange = mockExchange();
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
         elementInfo.setParentId("parentId");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -225,7 +225,7 @@ class JsonSessionStepLoggerTest {
         steps.add("stepChild");
         exchange.setProperty(CamelConstants.Properties.STEPS, steps);
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -253,7 +253,7 @@ class JsonSessionStepLoggerTest {
         executionMap.put("p", "execParent");
         exchange.setProperty(CamelConstants.Properties.ELEMENT_EXECUTION_MAP, executionMap);
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -275,7 +275,7 @@ class JsonSessionStepLoggerTest {
     void recordStepAfterForStepBuildsRecordAndLogs() {
         Exchange exchange = mockExchange();
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -303,7 +303,7 @@ class JsonSessionStepLoggerTest {
     @Test
     void recordStepAfterForStepDoesNotLogWhenStepNameEmpty() {
         Exchange exchange = mockExchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
         AtomicReference<SessionStepLogRecord> ref = new AtomicReference<>();
@@ -319,7 +319,7 @@ class JsonSessionStepLoggerTest {
     @Test
     void recordStepAfterForStepDoesNotLogWhenParentPropertiesMissing() {
         Exchange exchange = mockExchange();
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
         AtomicReference<SessionStepLogRecord> ref = new AtomicReference<>();
@@ -345,7 +345,7 @@ class JsonSessionStepLoggerTest {
         steps.add("b");
         exchange.setProperty(CamelConstants.Properties.STEPS, steps);
         ElementInfo elementInfo = elementInfo("chainElem", "http-sender", "elemName");
-        ChainRuntimeProperties props = runtimeProperties(SessionLogDetails.FULL);
+        ChainRuntimeConfiguration props = runtimeProperties(SessionLogDetails.FULL);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
         DeploymentInfo deploymentInfo = deploymentInfo("snap");
         JsonSessionStepLogger logger = new JsonSessionStepLogger(extractor, chainRuntimePropertiesService, logExchangeMarkers);
@@ -475,8 +475,8 @@ class JsonSessionStepLoggerTest {
                 .build();
     }
 
-    private ChainRuntimeProperties runtimeProperties(SessionLogDetails details) {
-        return ChainRuntimeProperties.builder()
+    private ChainRuntimeConfiguration runtimeProperties(SessionLogDetails details) {
+        return ChainRuntimeConfiguration.builder()
                 .sessionLogDetails(details)
                 .build();
     }

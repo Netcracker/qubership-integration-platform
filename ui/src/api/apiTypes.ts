@@ -320,6 +320,26 @@ export type ChainLoggingProperties = {
   sessionLogDetails?: SessionLogDetails;
 };
 
+export type MaskedFieldV3 = {
+  name: string;
+}
+
+export type ChainRuntimeConfiguration = {
+  sessionsLoggingLevel?: SessionsLoggingLevel;
+  logLoggingLevel?: LogLoggingLevel;
+  logPayload?: LogPayload[];
+  sessionLogDetails?: SessionLogDetails;
+  dptEventsEnabled?: boolean;
+  maskingEnabled?: boolean;
+  maskedFields?: MaskedFieldV3[];
+};
+
+export type ChainRuntimeConfigurations = {
+  fallbackDefault?: ChainRuntimeConfiguration;
+  consulDefault?: ChainRuntimeConfiguration;
+  custom?: ChainRuntimeConfiguration;
+}
+
 export enum SessionsLoggingLevel {
   OFF = "OFF",
   ERROR = "ERROR",

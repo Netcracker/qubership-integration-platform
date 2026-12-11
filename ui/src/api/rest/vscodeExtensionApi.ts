@@ -1,4 +1,4 @@
-import type {
+import {
   ApiResponse,
   ChainSnapshot,
   DeleteImportInstructionsRequest,
@@ -19,6 +19,7 @@ import type {
   TestsRunView,
   TestCaseRunView,
   TestingValidationError,
+  ChainRuntimeConfigurations,
 } from "../apiTypes.ts";
 import {
   AccessControlResponse,
@@ -1394,6 +1395,14 @@ export class VSCodeExtensionApi implements Api {
 
   getSessionByExternalId(): Promise<Session> {
     throw new Error("Method getSessionByExternalId not implemented.");
+  }
+
+  getRuntimeConfigurations(): Promise<ChainRuntimeConfigurations> {
+    throw new Error("Method getRuntimeConfigurations not implemented.");
+  }
+
+  updateRuntimeConfiguration(): Promise<void> {
+    throw new Error("Method updateRuntimeConfiguration not implemented.");
   }
 }
 

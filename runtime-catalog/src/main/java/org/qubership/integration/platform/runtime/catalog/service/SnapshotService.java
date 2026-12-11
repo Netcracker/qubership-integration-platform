@@ -81,7 +81,6 @@ public class SnapshotService {
     private final DeploymentService deploymentService;
     private final ActionsLogService actionLogger;
     private final ElementPropertiesVerificationService elementPropertiesVerificationService;
-    private final MaskedFieldsService maskedFieldsService;
     private final TransactionHandler transactionHandler;
     private final SnapshotService self;
     private final SnapshotWriterFactory snapshotWriterFactory;
@@ -97,7 +96,6 @@ public class SnapshotService {
                            @Lazy SnapshotService self,
                            ActionsLogService actionLogger,
                            ElementPropertiesVerificationService elementPropertiesVerificationService,
-                           MaskedFieldsService maskedFieldsService,
                            TransactionHandler transactionHandler,
                            SnapshotWriterFactory snapshotWriterFactory) {
         this.snapshotRepository = snapshotRepository;
@@ -109,7 +107,6 @@ public class SnapshotService {
         this.deploymentService = deploymentService;
         this.actionLogger = actionLogger;
         this.elementPropertiesVerificationService = elementPropertiesVerificationService;
-        this.maskedFieldsService = maskedFieldsService;
         this.transactionHandler = transactionHandler;
         this.self = self;
         this.snapshotWriterFactory = snapshotWriterFactory;
@@ -195,7 +192,6 @@ public class SnapshotService {
         snapshot = snapshotRepository.saveAndFlush(snapshot);
 
         moveElementsToSnapshot(chain, snapshot);
-        moveMaskedFields(chain.getMaskedFields(), snapshot);
         List<ChainElement> snapshotElements = snapshot.getElements();
         fillServiceEnvironments(snapshotElements);
 
@@ -257,11 +253,9 @@ public class SnapshotService {
 
     public Snapshot revert(String chainId, String snapshotId) {
         elementService.deleteAllByChainIdAndFlush(chainId);
-        maskedFieldsService.deleteAllByChainIdAndFlush(chainId);
         Chain chain = chainFinderService.findById(chainId);
         Snapshot snapshot = findById(snapshotId);
         revertElements(snapshot, chain);
-        revertMaskedFields(snapshot.getMaskedFields(), chain);
         chain.setCurrentSnapshot(snapshot);
         chain.setUnsavedChanges(false);
 
@@ -286,24 +280,6 @@ public class SnapshotService {
         chain.setReuseSwimlane((SwimlaneChainElement) replacements.get(snapshot.getReuseSwimlane()));
         replaceChildren(replacements);
         replaceDependencies(replacements);
-    }
-
-    private void revertMaskedFields(Set<MaskedField> maskedFields, Chain chain) {
-        for (MaskedField maskedField : maskedFields) {
-            MaskedField copiedMaskedField = maskedField.copy();
-            copiedMaskedField.setChain(chain);
-            copiedMaskedField = maskedFieldsService.save(copiedMaskedField);
-            chain.addMaskedField(copiedMaskedField);
-        }
-    }
-
-    private void moveMaskedFields(Set<MaskedField> maskedFields, Snapshot snapshot) {
-        for (MaskedField maskedField : maskedFields) {
-            MaskedField copiedMaskedField = maskedField.copy();
-            copiedMaskedField.setSnapshot(snapshot);
-            copiedMaskedField = maskedFieldsService.save(copiedMaskedField);
-            snapshot.addMaskedField(copiedMaskedField);
-        }
     }
 
     private void moveElementsToSnapshot(@NonNull Chain chain, Snapshot snapshot) {

@@ -31,12 +31,6 @@ properties:
       folder:
         deprecated: true
         $ref: "#/definitions/Folder"
-      maskingEnabled:
-        type: boolean
-      maskedFields:
-        type: array
-        items:
-          $ref: "#/definitions/MaskedField"
       elements:
         type: array
         items:
@@ -69,16 +63,6 @@ definitions:
         $ref: "#/definitions/Folder"
     required:
       - name
-  MaskedField:
-    type: object
-    properties:
-      id:
-        type: string
-      name:
-        type: string
-    required:
-      - name
-    additionalProperties: false
   Dependency:
     type: object
     properties:

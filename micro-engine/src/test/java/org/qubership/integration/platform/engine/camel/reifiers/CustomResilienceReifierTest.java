@@ -14,7 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
@@ -67,7 +67,7 @@ class CustomResilienceReifierTest {
         Route route = mock(Route.class);
         Registry registry = mock(Registry.class);
         ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeProperties chainRuntimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfiguration chainRuntimeProperties = mock(ChainRuntimeConfiguration.class);
         DeploymentInfo deploymentInfo = DeploymentInfo.builder()
                 .chain(ChainInfo.builder().id("chain-1").build())
                 .build();
@@ -155,7 +155,7 @@ class CustomResilienceReifierTest {
         Route route = mock(Route.class);
         Registry registry = mock(Registry.class);
         ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeProperties chainRuntimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfiguration chainRuntimeProperties = mock(ChainRuntimeConfiguration.class);
         DeploymentInfo deploymentInfo = DeploymentInfo.builder()
                 .chain(ChainInfo.builder().id("chain-1").build())
                 .build();

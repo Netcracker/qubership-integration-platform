@@ -31,10 +31,10 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeContextPropagation;
 import org.qubership.integration.platform.engine.errorhandling.LoggingMaskingException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.logging.CachingPayloadSupplierWrapper;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
@@ -68,7 +68,7 @@ public class PayloadExtractor {
     }
 
     public Payload extractPayload(Exchange exchange) {
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
         Set<String> maskedFields = MaskedFieldUtils.getMaskedFields(exchange);
         boolean isMaskingEnabled = chainRuntimeProperties.isMaskingEnabled();
         return new CachingPayloadSupplierWrapper(

@@ -9,7 +9,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRuntimePropertiesUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.CommonVariablesUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.DeploymentUpdateParser;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -55,7 +55,7 @@ public class UpdateGetterProducer {
     @Produces
     @Named("chainRuntimePropertiesUpdateGetter")
     @ApplicationScoped
-    public UpdateGetterHelper<Map<String, ChainRuntimeProperties>> chainRuntimePropertiesUpdateGetter(
+    public UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> chainRuntimePropertiesUpdateGetter(
             Supplier<ConsulClient> consulClientSupplier,
             ChainRuntimePropertiesUpdateParser valueParser
     ) {

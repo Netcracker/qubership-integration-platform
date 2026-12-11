@@ -22,10 +22,13 @@ import org.qubership.integration.platform.engine.model.ChainElementType;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 
+import java.util.Collections;
 import java.util.Deque;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ConcurrentMap;
@@ -93,10 +96,12 @@ public class DebuggerUtils {
     }
 
     public static String chooseLogPayload(Exchange exchange, String body, CamelDebuggerProperties dbgProperties) {
-        if (dbgProperties.getRuntimeProperties(exchange).getLogPayload() != null) {
-            return dbgProperties.getRuntimeProperties(exchange).getLogPayload().contains(LogPayload.BODY) ? body : "<body not logged>";
-        }
-        return dbgProperties.getRuntimeProperties(exchange).isLogPayloadEnabled() ? body : "<body not logged>";
+        return Optional.ofNullable(dbgProperties.getRuntimeProperties(exchange))
+            .map(ChainRuntimeConfiguration::getLogPayload)
+            .orElse(Collections.emptySet())
+            .contains(LogPayload.BODY)
+                ? body
+                : "<body not logged>";
     }
 
     public static void initInternalExchangeVariables(Exchange exchange) {

@@ -22,7 +22,9 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.ArrayUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
 import org.qubership.integration.platform.chain.model.ImportChain;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.*;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
@@ -60,12 +62,15 @@ import org.qubership.integration.platform.runtime.catalog.service.difference.Ent
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain.ChainExternalEntityMapper;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.ChainUtils;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.File;
@@ -101,7 +106,6 @@ public class ChainImportService {
     private final ActionsLogService actionsLogService;
     private final DependencyService dependencyService;
     private final ElementService elementService;
-    private final MaskedFieldsService maskedFieldsService;
     private final ChainDifferenceService chainDifferenceService;
     private final ImportInstructionsService importInstructionsService;
     private final FileMigrationService fileMigrationService;
@@ -109,9 +113,13 @@ public class ChainImportService {
     private final ChainModelMapper chainModelMapper;
     private final ChainReader chainReader;
     private final BulkDeploymentService bulkDeploymentService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @Value("${cip.build.artifact-descriptor-version}")
     private String artifactDescriptorVersion;
+
+    @Value("${cip.import.update-masked-fields-in-consul:true}")
+    private boolean updateMaskedFieldsInConsul;
 
     @Autowired
     public ChainImportService(
@@ -126,14 +134,14 @@ public class ChainImportService {
             ActionsLogService actionsLogService,
             DependencyService dependencyService,
             ElementService elementService,
-            MaskedFieldsService maskedFieldsService,
             ChainDifferenceService chainDifferenceService,
             ImportInstructionsService importInstructionsService,
             FileMigrationService fileMigrationService,
             Collection<ChainImportFileMigration> chainImportFileMigrations,
             ChainModelMapper chainModelMapper,
             ChainReader chainReader,
-            BulkDeploymentService bulkDeploymentService
+            BulkDeploymentService bulkDeploymentService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService
     ) {
         this.yamlMapper = yamlMapper;
         this.transactionTemplate = transactionTemplate;
@@ -146,7 +154,6 @@ public class ChainImportService {
         this.actionsLogService = actionsLogService;
         this.dependencyService = dependencyService;
         this.elementService = elementService;
-        this.maskedFieldsService = maskedFieldsService;
         this.chainDifferenceService = chainDifferenceService;
         this.importInstructionsService = importInstructionsService;
         this.fileMigrationService = fileMigrationService;
@@ -154,6 +161,7 @@ public class ChainImportService {
         this.chainModelMapper = chainModelMapper;
         this.chainReader = chainReader;
         this.bulkDeploymentService = bulkDeploymentService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
     }
 
     public List<ImportChainPreviewDTO> getChainsImportPreview(File importDirectory, ChainImportInstructionsConfig instructionsConfig) {
@@ -486,6 +494,15 @@ public class ChainImportService {
 
         persistImportedChainReplacingElements(currentChainState, newChainState);
 
+        if (updateMaskedFieldsInConsul && chainExternalEntity.getContent().getMaskedFields() != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    updateMaskedFieldsInConsul(chainExternalEntity);
+                }
+            });
+        }
+
         logImportAction(newChainState, LogOperation.CREATE_OR_UPDATE);
 
         chainService.clearContext();
@@ -497,6 +514,20 @@ public class ChainImportService {
                 .deployments(chainExternalEntity.getContent().getDeployments())
                 .status(importStatus)
                 .build();
+    }
+
+    private void updateMaskedFieldsInConsul(ChainExternalEntity chainExternalEntity) {
+        chainRuntimeConfigurationService.checkAndSet(
+            chainExternalEntity.getId(),
+            chainRuntimeConfiguration -> chainRuntimeConfiguration.toBuilder()
+                .maskedFields(chainExternalEntity.getContent()
+                    .getMaskedFields()
+                    .stream()
+                    .<MaskedField>map(field -> MaskedFieldImpl.builder()
+                        .name(field.getName())
+                        .build())
+                    .toList())
+                .build());
     }
 
     public static void replaceTechnicalLabels(Set<String> technicalLabels, Chain chain) {
@@ -711,11 +742,6 @@ public class ChainImportService {
     }
 
     private void finalizeImportedChainPersistence(Chain currentChainState, Chain newChainState) {
-        maskedFieldsService.setActualizedMaskedFields(
-                currentChainState != null ? currentChainState.getMaskedFields() : Collections.emptySet(),
-                newChainState.getMaskedFields()
-        );
-
         if (newChainState.getParentFolder() != null) {
             newChainState.setParentFolder(folderService.setActualizedFolderState(newChainState.getParentFolder()));
         }

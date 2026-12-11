@@ -19,14 +19,8 @@ import { platformFetch as fetch } from "../env/platform-http.js";
  * 2. **Raise the session logging level.** `DeploymentRuntimeProperties` defaults to
  *    `SessionsLoggingLevel.OFF` and `SessionsService` writes nothing at that level, so a corpus
  *    deployed without this step records no trace at all — and every trace assertion in the suite
- *    reads that trace. The level is **not** part of the deployment: the
- *    deployment carries `maskedFields` and no runtime properties, and the engine resolves the
- *    properties per exchange out of a live Consul-backed `AtomicReference`
- *    (`CamelDebuggerProperties.getRuntimeProperties`), so a change takes effect on a running route.
- *    That is what makes the level dangerous rather than ordering-sensitive: it is one setting
- *    shared by every spec on a seed chain, and lowering it mid-run silences their trace assertions
- *    along with the one doing the lowering. A spec that needs a different level builds its own
- *    chain.
+ *    reads that trace. The engines read the logging level and masked fields from Consul per exchange.
+ *    A spec that changes these settings builds its own chain.
  * 3. **Gate on the route, not on the status.** `DEPLOYED` means the catalog accepted and dispatched
  *    the deployment; it is not a readiness signal. A chain whose listener never connects reports
  *    `DEPLOYED` indefinitely, and even a healthy one serves seconds after the status flips. So the
@@ -36,7 +30,7 @@ import { expect, test, type APIResponse } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Catalog, DEFAULT_DOMAIN, type LoggingProperties } from "./catalog.js";
+import { Catalog, DEFAULT_DOMAIN, type ChainRuntimeConfiguration, type LoggingProperties } from "./catalog.js";
 import {
   assembleCorpus,
   assembleTrees,
@@ -202,18 +196,16 @@ export const SEED_LOGGING: LoggingProperties = {
 export const UNRECORDED_FIXTURES: ReadonlySet<string> = new Set(["large-body-echo", "script-large-body.yaml"]);
 
 /** The session logging the seed deploys fixture `fixture` with. */
-export function seedLogging(fixture: string): LoggingProperties {
-  return UNRECORDED_FIXTURES.has(fixture) ? { ...SEED_LOGGING, sessionsLoggingLevel: "OFF" } : SEED_LOGGING;
+export function seedLogging(fixture: string): ChainRuntimeConfiguration {
+  const { logPayloadEnabled: _legacy, ...settings } = SEED_LOGGING;
+  return {
+    ...settings,
+    sessionsLoggingLevel: UNRECORDED_FIXTURES.has(fixture) ? "OFF" : settings.sessionsLoggingLevel,
+    maskedFields: fixture === MASKED_FIXTURE ? [{ name: MASKED_FIELD }] : [],
+  };
 }
 
-/**
- * The one fixture that deploys with a masked field, and the field it masks.
- *
- * The field is created between the import and the deploy for the same reason the logging level is:
- * masked fields travel to the engine inside the deployment (`IntegrationRuntimeService:428` reads
- * `deployment.getMaskedFields()`), so a field added after the deploy would not reach the running
- * route. The runtime masking spec calls this chain with a body carrying the field.
- */
+/** The runtime masking case sends this field to the seeded chain. */
 export const MASKED_FIXTURE = "masking";
 export const MASKED_FIELD = "cardNumber";
 
@@ -375,10 +367,7 @@ export async function seedCorpus(
     `seed-${run}.zip`,
   );
 
-  for (const chain of chains) await catalog.saveLoggingProperties(chain.id, seedLogging(chain.fixture));
-
-  const masked = chains.find((each) => each.fixture === MASKED_FIXTURE);
-  if (masked) await catalog.createMaskedField(masked.id, MASKED_FIELD);
+  for (const chain of chains) await catalog.saveRuntimeConfiguration(chain.id, seedLogging(chain.fixture));
 
   await catalog.addCommonVariables({ [placeholderVariable(run)]: placeholderValue(run) });
 
@@ -829,10 +818,7 @@ export async function seedMicroCorpus(
   const corpus: MicroCorpus = { run, domain: microDomainName(run), chains, services };
   writeMicroCorpusState(corpus);
 
-  for (const chain of chains) await catalog.saveLoggingProperties(chain.id, seedLogging(chain.fixture));
-  // The build compiles the masked fields into the Integration, so the field exists before the deploy.
-  const masked = chains.find((each) => each.fixture === MASKED_FIXTURE);
-  if (masked) await catalog.createMaskedField(masked.id, MASKED_FIELD);
+  for (const chain of chains) await catalog.saveRuntimeConfiguration(chain.id, seedLogging(chain.fixture));
   // The micro engine substitutes placeholders once, when the domain loads its routes. `seed` writes
   // the same variable, and runs in parallel, so this seed cannot rely on it.
   await catalog.addCommonVariables({ [placeholderVariable(run)]: placeholderValue(run) });

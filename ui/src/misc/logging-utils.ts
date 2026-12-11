@@ -1,11 +1,11 @@
 import {
-  ChainLoggingProperties,
-  ChainLoggingSettings,
+  ChainRuntimeConfiguration,
+  ChainRuntimeConfigurations,
 } from "../api/apiTypes.ts";
 
-export function pickLoggingProperties(
-  settings: ChainLoggingSettings | null | undefined,
-): ChainLoggingProperties | undefined {
+export function pickChainRuntimeConfiguration(
+  settings: ChainRuntimeConfigurations | null | undefined,
+): ChainRuntimeConfiguration | undefined {
   if (!settings) {
     return undefined;
   }

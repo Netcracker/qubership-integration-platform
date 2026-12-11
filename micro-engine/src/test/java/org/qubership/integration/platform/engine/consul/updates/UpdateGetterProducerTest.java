@@ -15,7 +15,7 @@ import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRun
 import org.qubership.integration.platform.engine.consul.updates.parsers.CommonVariablesUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.DeploymentUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.LibrariesUpdateParser;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.List;
@@ -81,14 +81,14 @@ class UpdateGetterProducerTest {
 
     @Test
     void shouldCreateChainRuntimePropertiesUpdateGetterWithConfiguredKeyAndParser() {
-        UpdateGetterHelper<Map<String, ChainRuntimeProperties>> getter =
+        UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> getter =
                 producer.chainRuntimePropertiesUpdateGetter(() -> consulClient, chainRuntimePropertiesUpdateParser);
 
         List<KeyValue> entries = List.of(mock(KeyValue.class));
         KeyValueList kvList = changedKvList(entries);
-        Map<String, ChainRuntimeProperties> properties = Map.of(
+        Map<String, ChainRuntimeConfiguration> properties = Map.of(
                 "chain-1",
-                ChainRuntimeProperties.builder()
+                ChainRuntimeConfiguration.builder()
                         .maskingEnabled(true)
                         .build()
         );
@@ -99,7 +99,7 @@ class UpdateGetterProducerTest {
         )).thenReturn(Uni.createFrom().item(kvList));
         when(chainRuntimePropertiesUpdateParser.apply(entries)).thenReturn(properties);
 
-        AtomicReference<Map<String, ChainRuntimeProperties>> result = new AtomicReference<>();
+        AtomicReference<Map<String, ChainRuntimeConfiguration>> result = new AtomicReference<>();
 
         getter.checkForUpdates(result::set);
 

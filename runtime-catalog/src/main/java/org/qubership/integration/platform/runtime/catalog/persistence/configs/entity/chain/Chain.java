@@ -71,11 +71,6 @@ public class Chain extends FoldableEntity {
     private SwimlaneChainElement reuseSwimlane;
 
     @Builder.Default
-    @OrderBy("name")
-    @OneToMany(mappedBy = "chain")
-    private Set<MaskedField> maskedFields = new LinkedHashSet<>();
-
-    @Builder.Default
     @OneToMany(
             mappedBy = "chain",
             fetch = FetchType.LAZY,
@@ -131,7 +126,6 @@ public class Chain extends FoldableEntity {
         this.elements = new LinkedList<>();
         this.snapshots = new LinkedList<>();
         this.deployments = new LinkedList<>();
-        this.maskedFields = new LinkedHashSet<>(0);
         this.labels = new LinkedHashSet<>(0);
     }
 
@@ -158,19 +152,6 @@ public class Chain extends FoldableEntity {
         if (element instanceof ContainerChainElement containerElement) {
             addElementsHierarchy(containerElement.getElements());
         }
-    }
-
-    public void clearMaskedFields() {
-        this.maskedFields.clear();
-    }
-
-    public void addMaskedField(MaskedField maskedField) {
-        getMaskedFields().add(maskedField);
-        maskedField.setChain(this);
-    }
-
-    public void addMaskedFields(Collection<MaskedField> maskedFields) {
-        this.maskedFields.addAll(maskedFields);
     }
 
     public void setDefaultSwimlane(SwimlaneChainElement defaultSwimlane) {

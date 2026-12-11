@@ -41,9 +41,9 @@ To secure sensitive data use the **action menu** to  **Add New Masked Field** ![
 > - Masking is supported for **json**, **xml**, **soap+xml**, **json-patch+json** and **x-www-form-urlencoded** content types only (type is being specified via *Content-Type* header).
 > - Data for fields, that were selected for masking will be replaced with six symbols "*" (e.g.: ******).
 > - All fields in the chain with the specified name are going to be masked. If there are two or more fields with the same name in the chain, then masking is going to be performed for all of them.
-> - When masking settings are updated for specific chain, it is required to redeploy the chain to apply the changes. Chain itself will be marked with **"Unsaved Changes"** label.
+> - Changes to masked fields apply at runtime without a chain redeployment.
 > - Session data, that is going to be logged to Graylog will also be masked accordingly.
-> - Field's configuration is stored at snapshot. This means, that when chain's snapshot is being reinstated to the older versions, field configuration is being reinstated to the corresponding version as well.
+> - Restoring a chain snapshot retains the chain's current masked fields.
 > - When using sub-chains (via [Chain Call](../1__Graph/1__Elements_Library/1__Routing/6__Chain_Call/readme.md) element), the masked fields list is determined by combining the fields defined in the parent chain with those specified in the sub-chain. This essentially means the **sub-chain inherits the masked fields from its parent chain**.
 
 ### Delete Field(s)
@@ -52,10 +52,11 @@ To delete masking field(s) select the items by checkbox and click ![delete](img/
 ## Data Storage
 
 ---
-- In the CIP UI: masked fields are stored in CIP Runtime-Catalog DB.
+- Runtime Catalog stores masked field names in each chain's runtime configuration in Consul.
 - In the CIP VSCode extension: masked fields are stored locally within chain resources.
 
 ## Configuration
-All configurations are performed via user interface (Web UI or VSCode extension UI).
+
+By default, Runtime Catalog applies `content.maskedFields` from the archive after the chain import commits. The list replaces the chain's masked fields in Consul. An empty list clears them. Omitting the field preserves them. To preserve the chain's masked fields on every import, set `cip.import.update-masked-fields-in-consul` to `false`.
 
 ---

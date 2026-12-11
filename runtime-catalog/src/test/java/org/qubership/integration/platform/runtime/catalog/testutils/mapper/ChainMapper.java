@@ -19,20 +19,15 @@ package org.qubership.integration.platform.runtime.catalog.testutils.mapper;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.FoldableEntity;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Folder;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.SwimlaneChainElement;
 import org.qubership.integration.platform.runtime.catalog.testutils.dto.ChainImportDTO;
 import org.qubership.integration.platform.runtime.catalog.testutils.dto.FolderImportDTO;
-import org.qubership.integration.platform.runtime.catalog.testutils.dto.MaskedFieldImportDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestComponent;
 
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @TestComponent
 public class ChainMapper implements ImportDTOMapper<Chain, ChainImportDTO> {
@@ -62,7 +57,6 @@ public class ChainMapper implements ImportDTOMapper<Chain, ChainImportDTO> {
             folder.addChildChain(chain);
         }
         chain.addElements(elements);
-        chain.setMaskedFields(createMaskedFields(chainDTO.getMaskedFields(), chain));
         if (chainDTO.getDefaultSwimlaneId() != null) {
             SwimlaneChainElement defaultSwimlane = elements.stream()
                     .filter(element -> chainDTO.getDefaultSwimlaneId().equals(element.getId()))
@@ -97,7 +91,6 @@ public class ChainMapper implements ImportDTOMapper<Chain, ChainImportDTO> {
                 .modifiedWhen(chain.getModifiedWhen())
                 .elements(elementDTOS.getElementImportDTOS())
                 .dependencies(elementDTOS.getDependencyImportDTOS())
-                .maskedFields(createMaskedFieldDtos(chain.getMaskedFields()))
                 .defaultSwimlaneId(Optional.ofNullable(chain.getDefaultSwimlane()).map(ChainElement::getId).orElse(null))
                 .reuseSwimlaneId(Optional.ofNullable(chain.getReuseSwimlane()).map(ChainElement::getId).orElse(null))
                 .build();
@@ -125,23 +118,5 @@ public class ChainMapper implements ImportDTOMapper<Chain, ChainImportDTO> {
                     .build();
         }
         return folderDTO;
-    }
-
-    private Set<MaskedField> createMaskedFields(Set<MaskedFieldImportDTO> maskedFieldDTOS, Chain chain) {
-        Set<MaskedField> maskedFields = new HashSet<>();
-        for (MaskedFieldImportDTO maskedFieldDTO : maskedFieldDTOS) {
-            maskedFields.add(MaskedField.builder()
-                    .id(maskedFieldDTO.getId())
-                    .name(maskedFieldDTO.getName())
-                    .chain(chain)
-                    .build());
-        }
-        return maskedFields;
-    }
-
-    private Set<MaskedFieldImportDTO> createMaskedFieldDtos(Set<MaskedField> maskedFields) {
-        return maskedFields.stream()
-                .map(maskedField -> new MaskedFieldImportDTO(maskedField.getId(), maskedField.getName()))
-                .collect(Collectors.toSet());
     }
 }

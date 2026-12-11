@@ -11,12 +11,15 @@ import org.apache.camel.util.json.JsonObject;
 import org.apache.camel.util.json.Jsoner;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomEndpoint;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+
+import java.util.Collections;
+import java.util.Optional;
 
 /**
  * Reconstructs the GraphQL HTTP request body before a {@code graphql-custom} endpoint is invoked.
@@ -57,7 +60,7 @@ public class GraphQLSessionLoggingProcessor implements Processor {
             return false;
         }
 
-        ChainRuntimeProperties runtimeProperties = propertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = propertiesService.getRuntimeProperties(exchange);
         SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
         boolean sessionShouldBeLogged = exchange.getProperty(
                 CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED,
@@ -74,10 +77,11 @@ public class GraphQLSessionLoggingProcessor implements Processor {
         return applicationPayloadLoggingEnabled || sessionPayloadLoggingEnabled;
     }
 
-    private static boolean isBodyLoggingEnabled(ChainRuntimeProperties runtimeProperties) {
-        return runtimeProperties.getLogPayload() == null
-                ? runtimeProperties.isLogPayloadEnabled()
-                : runtimeProperties.getLogPayload().contains(LogPayload.BODY);
+    private static boolean isBodyLoggingEnabled(ChainRuntimeConfiguration runtimeProperties) {
+        return Optional.ofNullable(runtimeProperties)
+            .map(ChainRuntimeConfiguration::getLogPayload)
+            .orElse(Collections.emptySet())
+            .contains(LogPayload.BODY);
     }
 
     private static String buildRequestBody(String query, String operationName, JsonObject variables) {

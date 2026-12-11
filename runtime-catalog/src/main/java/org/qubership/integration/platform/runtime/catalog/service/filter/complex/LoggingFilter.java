@@ -16,12 +16,12 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.filter.complex;
 
-import org.qubership.integration.platform.runtime.catalog.model.chain.SessionsLoggingLevel;
-import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.model.filter.FilterFeature;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.FilterRequestDTO;
-import org.qubership.integration.platform.runtime.catalog.service.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 
 import java.util.Arrays;
 import java.util.List;
@@ -29,10 +29,10 @@ import java.util.Map;
 
 public class LoggingFilter implements FilterApplier {
 
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
-    public LoggingFilter(ChainRuntimePropertiesService chainRuntimePropertiesService) {
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+    public LoggingFilter(ChainRuntimeConfigurationService chainRuntimeConfigurationService) {
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
     }
 
     @Override
@@ -43,25 +43,29 @@ public class LoggingFilter implements FilterApplier {
         if (loggingFilters.isEmpty()) {
             return chains;
         }
-        Map<String, DeploymentRuntimeProperties> runtimePropertiesMap = chainRuntimePropertiesService.getRuntimePropertiesCache();
+        Map<String, ChainRuntimeConfiguration> runtimePropertiesMap
+            = chainRuntimeConfigurationService.getCachedConfigurations();
         return chains.stream()
                 .filter(chain -> loggingFilters.stream()
                         .allMatch(filter -> chainMatchLoggingFilter(runtimePropertiesMap, chain, filter)))
                 .toList();
     }
 
-    private boolean chainMatchLoggingFilter(Map<String, DeploymentRuntimeProperties> runtimePropertiesMap,
-                                            Chain chain, FilterRequestDTO chainFilter) {
-        DeploymentRuntimeProperties props = runtimePropertiesMap.get(chain.getId());
+    private boolean chainMatchLoggingFilter(
+        Map<String, ChainRuntimeConfiguration> runtimePropertiesMap,
+        Chain chain,
+        FilterRequestDTO chainFilter
+    ) {
+        ChainRuntimeConfiguration props = runtimePropertiesMap.get(chain.getId());
         return props != null && getSessionsLoggingLevelPredicate(chainFilter, props.getSessionsLoggingLevel());
     }
 
     private boolean getSessionsLoggingLevelPredicate(FilterRequestDTO filter, SessionsLoggingLevel loggingLevel) {
         return switch (filter.getCondition()) {
             case IN -> Arrays.stream(filter.getValue().split(","))
-                    .anyMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()) == loggingLevel);
+                    .anyMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()).equals(loggingLevel));
             case NOT_IN -> Arrays.stream(filter.getValue().split(","))
-                    .noneMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()) == loggingLevel);
+                    .noneMatch(value -> SessionsLoggingLevel.valueOf(value.toUpperCase()).equals(loggingLevel));
             default -> throw new IllegalStateException("Unexpected value: " + filter.getCondition());
         };
     }

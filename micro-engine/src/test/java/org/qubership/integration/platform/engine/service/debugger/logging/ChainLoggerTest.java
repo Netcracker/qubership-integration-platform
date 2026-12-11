@@ -34,10 +34,10 @@ import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
 import org.qubership.integration.platform.engine.metadata.ServiceCallInfo;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
@@ -205,7 +205,7 @@ class ChainLoggerTest {
             Message msg = mock(Message.class);
             when(exchange.getMessage()).thenReturn(msg);
 
-            ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+            ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                     .logLoggingLevel(LogLoggingLevel.INFO)
                     .build();
             Payload payloadMock = mock(Payload.class);
@@ -271,7 +271,7 @@ class ChainLoggerTest {
             when(exchange.getFromRouteId()).thenReturn("r1");
             when(exchange.getContext()).thenReturn(camelContext);
             when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                    .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(LogLoggingLevel.WARN).build());
+                    .thenReturn(ChainRuntimeConfiguration.builder().logLoggingLevel(LogLoggingLevel.WARN).build());
 
             logger.logRetryRequestAttempt(exchange, "el");
 
@@ -281,7 +281,7 @@ class ChainLoggerTest {
             mapBad.put("enKey", "true");
             when(exchangeBad.getProperties()).thenReturn(mapBad);
             when(chainRuntimePropertiesService.getRuntimeProperties(exchangeBad))
-                    .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(LogLoggingLevel.INFO).build());
+                    .thenReturn(ChainRuntimeConfiguration.builder().logLoggingLevel(LogLoggingLevel.INFO).build());
 
             logger.logRequestAttempt(exchangeBad, "el");
         }
@@ -325,7 +325,7 @@ class ChainLoggerTest {
 
             Payload payloadMock = mock(Payload.class);
             when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                    .thenReturn(ChainRuntimeProperties.builder().build());
+                    .thenReturn(ChainRuntimeConfiguration.builder().build());
             when(payloadExtractor.extractPayload(exchange)).thenReturn(payloadMock);
 
             peMock.when(() -> PayloadExtractor.getServletResponseCode(eq(exchange), isNull()))
@@ -378,7 +378,7 @@ class ChainLoggerTest {
 
         Payload payloadMock = mock(Payload.class);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(ChainRuntimeProperties.builder().build());
+                .thenReturn(ChainRuntimeConfiguration.builder().build());
         when(payloadExtractor.extractPayload(exchange)).thenReturn(payloadMock);
 
         try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class)) {
@@ -419,7 +419,7 @@ class ChainLoggerTest {
         when(registry.lookupByNameAndType("ElementInfo-n2", ElementInfo.class))
                 .thenReturn(ElementInfo.builder().type("HTTP_SENDER").build());
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
                 .build();
         Payload payloadMock = mock(Payload.class);
@@ -468,7 +468,7 @@ class ChainLoggerTest {
         when(registry.lookupByNameAndType("ElementInfo-n", ElementInfo.class))
                 .thenReturn(ElementInfo.builder().type("HTTP_SENDER").build());
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
                 .build();
         Payload payloadMock = mock(Payload.class);
@@ -515,7 +515,7 @@ class ChainLoggerTest {
         when(registry.lookupByNameAndType("ElementInfo-n", ElementInfo.class))
                 .thenReturn(ElementInfo.builder().type("SERVICE_CALL").build());
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
                 .build();
         Payload payloadMock = mock(Payload.class);
@@ -575,7 +575,7 @@ class ChainLoggerTest {
         when(registry.lookupByNameAndType("ElementInfo-nodeFormatted", ElementInfo.class))
                 .thenReturn(ElementInfo.builder().id("E-1").name("EN").build());
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.WARN)
                 .build();
         Payload payloadMock = mock(Payload.class);
@@ -650,7 +650,7 @@ class ChainLoggerTest {
         when(registry.lookupByNameAndType("ElementInfo-nodeFormatted", ElementInfo.class))
                 .thenReturn(ElementInfo.builder().id("E-1").name("EN").build());
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeProperties = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.WARN)
                 .build();
         Payload payloadMock = mock(Payload.class);
@@ -703,7 +703,7 @@ class ChainLoggerTest {
             when(registry.lookupByNameAndType("ServiceCallInfo-el", ServiceCallInfo.class))
                     .thenReturn(serviceCallInfo);
 
-            ChainRuntimeProperties warnProperties = ChainRuntimeProperties.builder()
+            ChainRuntimeConfiguration warnProperties = ChainRuntimeConfiguration.builder()
                     .logLoggingLevel(LogLoggingLevel.WARN)
                     .build();
 
@@ -749,7 +749,7 @@ class ChainLoggerTest {
 
         Payload payloadMock = mock(Payload.class);
         when(chainRuntimePropertiesService.getRuntimeProperties(ex))
-                .thenReturn(ChainRuntimeProperties.builder().build());
+                .thenReturn(ChainRuntimeConfiguration.builder().build());
         when(payloadExtractor.extractPayload(ex)).thenReturn(payloadMock);
 
         try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);

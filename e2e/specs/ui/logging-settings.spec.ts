@@ -1,25 +1,15 @@
-/**
- * The chain's Logging tab: overriding the logging properties and dropping the override again.
- *
- * What the API cannot see: that the form posts the values its selects show, that unchecking
- * "Override default properties" sends the delete rather than a write of the defaults, and that the
- * source tag and the disabled selects follow the change with no reload.
- *
- * The catalog answers `GET .../properties/logging` from a cache it refills from Consul every second,
- * so every read of `custom` here polls.
- */
 import { test, expect } from "../../support/page-guard.js";
 import { ChainTabsPage } from "../../pages/ChainTabsPage.js";
 import { pickOption } from "../../support/pick-option.js";
-import type { Catalog, LoggingProperties } from "../../support/catalog.js";
+import type { Catalog, ChainRuntimeConfiguration } from "../../support/catalog.js";
 import { tokenized } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
 
 /** The custom layer once the cache shows it, or `undefined` once it shows none. */
-async function settledCustom(catalog: Catalog, chainId: string, present: boolean): Promise<LoggingProperties | undefined> {
-  let custom: LoggingProperties | undefined;
+async function settledCustom(catalog: Catalog, chainId: string, present: boolean): Promise<ChainRuntimeConfiguration | undefined> {
+  let custom: ChainRuntimeConfiguration | undefined;
   await expect
-    .poll(async () => (custom = (await catalog.getLoggingProperties(chainId)).custom) !== undefined, {
+    .poll(async () => (custom = (await catalog.getRuntimeConfiguration(chainId)).custom) !== undefined, {
       message: `waiting for the custom logging layer of ${chainId} to be ${present ? "written" : "gone"}`,
     })
     .toBe(present);
@@ -27,8 +17,8 @@ async function settledCustom(catalog: Catalog, chainId: string, present: boolean
 }
 
 /** `logPayload` is a set on the server, so its order changes between catalog boots. */
-function sorted(properties: LoggingProperties | undefined): LoggingProperties | undefined {
-  return properties && { ...properties, logPayload: [...properties.logPayload].sort() };
+function sorted(properties: ChainRuntimeConfiguration | undefined): ChainRuntimeConfiguration | undefined {
+  return properties?.logPayload ? { ...properties, logPayload: [...properties.logPayload].sort() } : properties;
 }
 
 /** Picks `option` in the select labelled `label`. */
@@ -38,9 +28,9 @@ async function choose(tabs: ChainTabsPage, label: string, option: string): Promi
 }
 
 /** Clicks Apply and returns once the page has the answer, so the next change starts from the saved form. */
-async function apply(tabs: ChainTabsPage, method: "POST" | "DELETE"): Promise<void> {
+async function apply(tabs: ChainTabsPage): Promise<void> {
   const answered = tabs.page.waitForResponse(
-    (response) => response.request().method() === method && response.url().endsWith("/properties/logging"),
+    (response) => response.request().method() === "PUT" && response.url().endsWith("/runtime-configuration"),
   );
   await tabs.apply.click();
   expect((await answered).ok()).toBe(true);
@@ -54,7 +44,7 @@ test.describe("logging settings", () => {
     const sessionLevel = tabs.field("combobox", "Session level");
 
     try {
-      const initial = await catalog.getLoggingProperties(chain.id);
+      const initial = await catalog.getRuntimeConfiguration(chain.id);
       expect(initial.custom, "a new chain has no custom logging layer").toBeUndefined();
       const defaultSource = initial.consulDefault ? "Default (Consul)" : "Default (Fallback)";
       const defaults = initial.consulDefault ?? initial.fallbackDefault;
@@ -68,7 +58,7 @@ test.describe("logging settings", () => {
       await expect(sessionLevel).toBeEnabled();
       await choose(tabs, "Session level", "Debug");
       await choose(tabs, "Log level", "Warning");
-      await apply(tabs, "POST");
+      await apply(tabs);
 
       // The fields the case did not touch keep the defaults the form was filled with.
       expect(sorted(await settledCustom(catalog, chain.id, true))).toEqual(
@@ -78,14 +68,13 @@ test.describe("logging settings", () => {
 
       await override.uncheck();
       await expect(sessionLevel).toBeDisabled();
-      await apply(tabs, "DELETE");
+      await apply(tabs);
 
       expect(await settledCustom(catalog, chain.id, false)).toBeUndefined();
       await expect(page.getByText(defaultSource, { exact: true })).toBeVisible();
       await expect(page.getByText("Custom", { exact: true })).toBeHidden();
     } finally {
-      // The override lives in Consul, which the folder cascade does not reach.
-      await catalog.deleteLoggingProperties(chain.id).catch(leftBehind(`the logging properties of ${chain.name}`));
+      await catalog.saveRuntimeConfiguration(chain.id, {}).catch(leftBehind(`the logging properties of ${chain.name}`));
     }
   });
 });

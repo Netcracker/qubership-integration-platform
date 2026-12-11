@@ -30,7 +30,6 @@ import org.qubership.integration.platform.runtime.catalog.model.deployment.updat
 import org.qubership.integration.platform.runtime.catalog.model.deployment.update.DeploymentUpdate;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Deployment;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Snapshot;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.DeploymentRouteMapper;
@@ -45,7 +44,6 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -56,7 +54,7 @@ import static org.mockito.Mockito.when;
 /**
  * Covers the two public assemblers of {@link DeploymentBuilderService}: the stop list, which only
  * carries the deployment info through, and the update list, which resolves the chain and snapshot,
- * fills the deployment info, collects masked fields, builds element properties, and substitutes the
+ * fills the deployment info, builds element properties, and substitutes the
  * deployment-id and domain placeholders in the snapshot XML. A deployment whose snapshot has broker
  * elements with an environment without properties is left out of the update.
  */
@@ -101,7 +99,7 @@ class DeploymentBuilderServiceTest {
     }
 
     @Test
-    void buildDeploymentsUpdateFillsInfoMaskedFieldsAndSubstitutesPlaceholders() {
+    void buildDeploymentsUpdateFillsInfoAndSubstitutesPlaceholders() {
         Deployment deployment = deploymentFixture(Map.of(ConfigurationPropertiesConstants.ELEMENT_TYPE, CamelNames.CHECKPOINT));
         stubLookups();
 
@@ -119,8 +117,6 @@ class DeploymentBuilderServiceTest {
         assertThat(info.getCreatedWhen()).isEqualTo(1000L);
         assertThat(info.getContainsCheckpointElements()).isTrue();
         assertThat(info.getContainsSchedulerElements()).isFalse();
-
-        assertThat(update.getMaskedFields()).containsExactly("password");
 
         assertThat(update.getConfiguration().getXml())
                 .contains("deploymentId=dep-1")
@@ -232,7 +228,6 @@ class DeploymentBuilderServiceTest {
         Chain chain = Chain.builder().build();
         chain.setId(chainId);
         chain.setName("chain-name");
-        chain.setMaskedFields(Set.of());
 
         Deployment deployment = new Deployment();
         deployment.setId(deploymentId);
@@ -258,12 +253,9 @@ class DeploymentBuilderServiceTest {
         snapshot.setId("snap-1");
         snapshot.setName("snap-name");
 
-        MaskedField maskedField = new MaskedField();
-        maskedField.setName("password");
         Chain chain = Chain.builder().build();
         chain.setId("chain-1");
         chain.setName("chain-name");
-        chain.setMaskedFields(Set.of(maskedField));
 
         Deployment deployment = new Deployment();
         deployment.setId("dep-1");

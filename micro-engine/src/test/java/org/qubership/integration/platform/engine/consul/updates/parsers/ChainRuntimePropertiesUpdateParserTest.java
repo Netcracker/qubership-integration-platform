@@ -1,129 +1,107 @@
 package org.qubership.integration.platform.engine.consul.updates.parsers;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import io.quarkus.test.InjectMock;
-import io.quarkus.test.component.QuarkusComponentTest;
-import io.quarkus.test.component.TestConfigProperty;
-import io.smallrye.common.annotation.Identifier;
 import io.vertx.ext.consul.KeyValue;
-import jakarta.inject.Inject;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
-import org.qubership.integration.platform.engine.service.debugger.RuntimePropertiesException;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
+import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
+import org.qubership.integration.platform.engine.testutils.ObjectMappers;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
-@QuarkusComponentTest
-@TestConfigProperty(
-        key = "consul.keys.runtime-configurations",
-        value = "/runtime-configurations"
-)
 @DisplayNameGeneration(DisplayNameUtils.ReplaceCamelCase.class)
 class ChainRuntimePropertiesUpdateParserTest {
 
-    @Inject
-    ChainRuntimePropertiesUpdateParser parser;
+    private static final String PREFIX = "root/runtime-configurations/chains/";
 
-    @InjectMock
-    @Identifier("jsonMapper")
-    ObjectMapper objectMapper;
+    private final ChainRuntimePropertiesUpdateParser parser = new ChainRuntimePropertiesUpdateParser();
+
+    @BeforeEach
+    void setUp() {
+        parser.keyRuntimeConfigurations = "/runtime-configurations";
+        parser.objectMapper = ObjectMappers.getObjectMapper();
+    }
 
     @Test
-    void shouldReturnRuntimePropertiesMappedByChainIdWhenEntriesValid() throws Exception {
-        KeyValue firstEntry = entry(
-                "root/runtime-configurations/chains/e3f499f4-d36f-4984-b7d1-a76ed6879eeb",
-                "{\"maskingEnabled\":true}"
-        );
-        KeyValue secondEntry = entry(
-                "root/runtime-configurations/chains/c1fc486d-0e83-48b5-a866-091756c3ff7f",
-                "{\"dptEventsEnabled\":true}"
-        );
-
-        ChainRuntimeProperties firstProperties = ChainRuntimeProperties.builder()
-                .maskingEnabled(true)
-                .build();
-        ChainRuntimeProperties secondProperties = ChainRuntimeProperties.builder()
-                .dptEventsEnabled(true)
-                .build();
-
-        when(objectMapper.readValue(firstEntry.getValue(), ChainRuntimeProperties.class))
-                .thenReturn(firstProperties);
-        when(objectMapper.readValue(secondEntry.getValue(), ChainRuntimeProperties.class))
-                .thenReturn(secondProperties);
-
-        Map<String, ChainRuntimeProperties> result = parser.apply(List.of(firstEntry, secondEntry));
+    void shouldReturnRuntimePropertiesMappedByChainIdWhenEntriesValid() {
+        Map<String, ChainRuntimeConfiguration> result = parser.apply(List.of(
+                entry(PREFIX + "first", "{\"maskingEnabled\":true}"),
+                entry(PREFIX + "second", "{\"dptEventsEnabled\":true}")
+        ));
 
         assertEquals(2, result.size());
-        assertSame(firstProperties, result.get("e3f499f4-d36f-4984-b7d1-a76ed6879eeb"));
-        assertSame(secondProperties, result.get("c1fc486d-0e83-48b5-a866-091756c3ff7f"));
+        assertTrue(result.get("first").isMaskingEnabled());
+        assertTrue(result.get("second").isDptEventsEnabled());
     }
 
     @Test
-    void shouldThrowRuntimePropertiesExceptionWhenKeyIsInvalid() {
-        KeyValue entry = entry(
-                "root/other-config/chains/e3f499f4-d36f-4984-b7d1-a76ed6879eeb",
-                "{\"maskingEnabled\":true}"
-        );
-
-        RuntimePropertiesException exception = assertThrows(
-                RuntimePropertiesException.class,
-                () -> parser.apply(List.of(entry))
-        );
-
-        assertEquals(
-                "Failed to parse response, invalid 'key' field: root/other-config/chains/e3f499f4-d36f-4984-b7d1-a76ed6879eeb",
-                exception.getMessage()
-        );
-        verifyNoInteractions(objectMapper);
+    void shouldSkipEntriesWhenKeysAreInvalid() {
+        assertTrue(parser.apply(List.of(entry("root/other-config/chains/chain", "{}"))).isEmpty());
     }
 
     @Test
-    void shouldThrowRuntimePropertiesExceptionWhenAnyEntryCannotBeDeserialized() throws Exception {
-        KeyValue invalidEntry = entry(
-                "root/runtime-configurations/chains/e3f499f4-d36f-4984-b7d1-a76ed6879eeb",
-                "invalid-json"
-        );
-        KeyValue validEntry = entry(
-                "root/runtime-configurations/chains/c1fc486d-0e83-48b5-a866-091756c3ff7f",
-                "{\"maskingEnabled\":false}"
-        );
+    void shouldReturnNullValueWhenEntryCannotBeDeserialized() {
+        Map<String, ChainRuntimeConfiguration> result =
+                parser.apply(List.of(entry(PREFIX + "malformed", "invalid-json")));
 
-        ChainRuntimeProperties validProperties = ChainRuntimeProperties.builder()
-                .maskingEnabled(false)
-                .build();
+        assertTrue(result.containsKey("malformed"));
+        assertNull(result.get("malformed"));
+    }
 
-        when(objectMapper.readValue(invalidEntry.getValue(), ChainRuntimeProperties.class))
-                .thenThrow(new IllegalArgumentException("Invalid json"));
-        when(objectMapper.readValue(validEntry.getValue(), ChainRuntimeProperties.class))
-                .thenReturn(validProperties);
+    @Test
+    void shouldInheritDefaultMaskedFieldsUnlessTheChainSuppliesItsOwnList() {
+        ChainRuntimePropertiesService service = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
+        service.updateRuntimeProperties(parser.apply(List.of(
+                entry(PREFIX + "default-settings", "{\"maskedFields\":[{\"name\":\"customerToken\"}]}"),
+                entry(PREFIX + "inherited", "{\"maskingEnabled\":true}"),
+                entry(PREFIX + "cleared", "{\"maskedFields\":[]}"),
+                entry(PREFIX + "replaced", "{\"maskedFields\":[{\"name\":\"accountNumber\"}]}")
+        )));
 
-        RuntimePropertiesException exception = assertThrows(
-                RuntimePropertiesException.class,
-                () -> parser.apply(List.of(invalidEntry, validEntry))
-        );
+        assertEquals(List.of(new MaskedField("customerToken")),
+                List.copyOf(service.getActualProperties("inherited").getMaskedFields()));
+        assertTrue(service.getActualProperties("cleared").getMaskedFields().isEmpty());
+        assertEquals(List.of(new MaskedField("accountNumber")),
+                List.copyOf(service.getActualProperties("replaced").getMaskedFields()));
+    }
 
+    @Test
+    void shouldUseDefaultsWhenAnEntryCannotBeDeserialized() {
+        ChainRuntimePropertiesService service = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
+        service.updateRuntimeProperties(parser.apply(List.of(
+                entry(PREFIX + "malformed", "{\"maskedFields\":[{\"name\":\"customerToken\"}]}"),
+                entry(PREFIX + "updated", "{\"sessionsLoggingLevel\":\"DEBUG\"}"),
+                entry(PREFIX + "removed", "{\"sessionsLoggingLevel\":\"DEBUG\"}")
+        )));
+
+        service.updateRuntimeProperties(parser.apply(List.of(
+                entry(PREFIX + "default-settings", "{\"sessionsLoggingLevel\":\"ERROR\"}"),
+                entry(PREFIX + "malformed", "invalid-json"),
+                entry(PREFIX + "updated", "{\"sessionsLoggingLevel\":\"INFO\"}"),
+                entry(PREFIX + "new-malformed", "invalid-json")
+        )));
+
+        assertTrue(service.getActualProperties("malformed").getMaskedFields().isEmpty());
+        assertEquals(SessionsLoggingLevel.ERROR, service.getActualProperties("malformed").getSessionsLoggingLevel());
+        assertEquals(SessionsLoggingLevel.INFO, service.getActualProperties("updated").getSessionsLoggingLevel());
+        assertEquals(SessionsLoggingLevel.ERROR, service.getActualProperties("removed").getSessionsLoggingLevel());
         assertEquals(
-                "Failed to deserialize consul response for one or more chains",
-                exception.getMessage()
-        );
+                SessionsLoggingLevel.ERROR, service.getActualProperties("new-malformed").getSessionsLoggingLevel());
     }
 
     @Test
     void shouldReturnEmptyMapWhenEntriesEmpty() {
-        Map<String, ChainRuntimeProperties> result = parser.apply(List.of());
-
-        assertTrue(result.isEmpty());
-        verifyNoInteractions(objectMapper);
+        assertTrue(parser.apply(List.of()).isEmpty());
     }
 
     private static KeyValue entry(String key, String value) {

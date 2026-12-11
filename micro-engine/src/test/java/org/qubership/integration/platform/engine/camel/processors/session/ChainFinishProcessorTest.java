@@ -17,9 +17,9 @@ import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.SnapshotInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
@@ -107,7 +107,7 @@ class ChainFinishProcessorTest {
     @Mock
     private CamelDebugger camelDebugger;
     @Mock
-    private ChainRuntimeProperties runtimeProperties;
+    private ChainRuntimeConfiguration runtimeProperties;
 
     private final ChainInfo chainInfo = ChainInfo.builder()
             .id("c4f2ab78-9d93-4f0f-8f79-2d55d9d4e125")

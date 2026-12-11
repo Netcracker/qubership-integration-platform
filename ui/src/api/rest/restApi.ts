@@ -109,6 +109,8 @@ import {
   TestsRunSource,
   TestCaseRunView,
   TestingValidationError,
+  ChainRuntimeConfigurations,
+  ChainRuntimeConfiguration,
 } from "../apiTypes.ts";
 import { Api } from "../api.ts";
 import { getFileFromResponse } from "../../misc/download-utils.ts";
@@ -779,10 +781,13 @@ export class RestApi implements Api {
     return response.data;
   };
 
-  createSnapshot = async (chainId: string, name?: string): Promise<Snapshot> => {
+  createSnapshot = async (
+    chainId: string,
+    name?: string,
+  ): Promise<Snapshot> => {
     const response = await this.instance.post<Snapshot>(
       `${this.v1()}/catalog/chains/${chainId}/snapshots`,
-      name?.trim() ? { name } : undefined
+      name?.trim() ? { name } : undefined,
     );
     return response.data;
   };
@@ -2676,5 +2681,24 @@ export class RestApi implements Api {
       `${this.v1()}/sessions-management/sessions/external-id/${externalSessionId}`,
     );
     return response.data;
+  };
+
+  getRuntimeConfigurations = async (
+    chainId: string,
+  ): Promise<ChainRuntimeConfigurations> => {
+    const response = await this.instance.get<ChainRuntimeConfigurations>(
+      `${this.v3()}/chains/${chainId}/runtime-configuration`,
+    );
+    return response.data;
+  };
+
+  updateRuntimeConfiguration = async (
+    chainId: string,
+    configuration: ChainRuntimeConfiguration,
+  ): Promise<void> => {
+    await this.instance.put<ChainRuntimeConfiguration>(
+      `${this.v3()}/chains/${chainId}/runtime-configuration`,
+      configuration,
+    );
   };
 }

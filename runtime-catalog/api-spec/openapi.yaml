@@ -30,6 +30,8 @@ tags:
   name: chain-design-controller
 - description: Deprecated Chain Roles Controller
   name: chain-roles-controller
+- description: Chain Runtime Configuration Controller
+  name: chain-runtime-configuration-controller
 - description: Common Variables Controller
   name: common-variables-controller
 - description: Common Variables Controller V2
@@ -2815,6 +2817,7 @@ paths:
       - element-controller
   /v1/chains/{chainId}/masking:
     get:
+      deprecated: true
       description: Get masked fields for specified chain
       operationId: findByChainId_1
       parameters:
@@ -2834,6 +2837,7 @@ paths:
       tags:
       - masked-fields-controller
     post:
+      deprecated: true
       description: Create new masked field for specified chain
       operationId: createField
       parameters:
@@ -2860,6 +2864,7 @@ paths:
       - masked-fields-controller
   /v1/chains/{chainId}/masking/field:
     post:
+      deprecated: true
       description: Bulk delete masked fields from a chain
       operationId: deleteFields
       parameters:
@@ -2883,8 +2888,35 @@ paths:
           description: OK
       tags:
       - masked-fields-controller
+    put:
+      deprecated: true
+      description: Update specified masked field in a chain
+      operationId: updateField
+      parameters:
+      - description: Chain id
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MaskedFieldDTO"
+        required: true
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/MaskedFieldDTO"
+          description: OK
+      tags:
+      - masked-fields-controller
   /v1/chains/{chainId}/masking/field/{fieldId}:
     delete:
+      deprecated: true
       description: Delete specified masked field from a chain
       operationId: deleteField
       parameters:
@@ -2906,8 +2938,9 @@ paths:
       tags:
       - masked-fields-controller
     put:
+      deprecated: true
       description: Update specified masked field in a chain
-      operationId: updateField
+      operationId: updateField_1
       parameters:
       - description: Chain id
         in: path
@@ -2985,6 +3018,7 @@ paths:
       - chain-controller
   /v1/chains/{chainId}/properties/logging:
     delete:
+      deprecated: true
       description: Remove custom logging properties for chain (make default)
       operationId: deleteProperties
       parameters:
@@ -3000,6 +3034,7 @@ paths:
       tags:
       - logging-properties-controller
     get:
+      deprecated: true
       description: Get logging deployment properties for specified chain
       operationId: findByChainId
       parameters:
@@ -3019,6 +3054,7 @@ paths:
       tags:
       - logging-properties-controller
     post:
+      deprecated: true
       description: Save logging deployment properties for specified chain
       operationId: saveProperties
       parameters:
@@ -5796,6 +5832,47 @@ paths:
           description: OK
       tags:
       - secured-variable-controller-v-2
+  /v3/chains/{chainId}/runtime-configuration:
+    get:
+      description: Get runtime configuration for a specified chain
+      operationId: getRuntimeConfiguration
+      parameters:
+      - description: Chain ID
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ChainRuntimeConfigurationsDTO"
+          description: OK
+      tags:
+      - chain-runtime-configuration-controller
+    put:
+      description: Update the runtime configuration of a specified chain
+      operationId: updateRuntimeConfiguration
+      parameters:
+      - description: Chain ID
+        in: path
+        name: chainId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
+        required: true
+      responses:
+        "200":
+          description: OK
+      tags:
+      - chain-runtime-configuration-controller
   /v3/import:
     get:
       description: Get import sessions
@@ -6395,11 +6472,6 @@ components:
           uniqueItems: true
         lastImportHash:
           type: string
-        maskedFields:
-          type: array
-          items:
-            $ref: "#/components/schemas/MaskedField"
-          uniqueItems: true
         modifiedBy:
           $ref: "#/components/schemas/User"
         modifiedWhen:
@@ -6971,6 +7043,66 @@ components:
           description: Chain roles object
           items:
             $ref: "#/components/schemas/ChainRolesDTO"
+    ChainRuntimeConfigurationDTO:
+      type: object
+      description: Chain runtime configuration
+      properties:
+        dptEventsEnabled:
+          type: boolean
+          description: Produce DPT Events
+        logLoggingLevel:
+          type: string
+          description: Log level
+          enum:
+          - ERROR
+          - WARN
+          - INFO
+        logPayload:
+          type: array
+          description: Log payload
+          items:
+            type: string
+            enum:
+            - BODY
+            - HEADERS
+            - PROPERTIES
+          uniqueItems: true
+        maskedFields:
+          type: array
+          description: Masked fields
+          items:
+            $ref: "#/components/schemas/MaskedFieldV3DTO"
+        maskingEnabled:
+          type: boolean
+          description: Enable logging masking
+        sessionLogDetails:
+          type: string
+          description: Session log details
+          enum:
+          - SENDERS
+          - FULL
+          - "OFF"
+        sessionsLoggingLevel:
+          type: string
+          description: Session level
+          enum:
+          - "OFF"
+          - ERROR
+          - INFO
+          - DEBUG
+    ChainRuntimeConfigurationsDTO:
+      type: object
+      description: Chain runtime configurations
+      properties:
+        consulDefault:
+          $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
+          description: Consul default chain runtime configuration
+        custom:
+          $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
+          description: Custom chain runtime configuration
+        fallbackDefault:
+          $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
+          description: Default chain runtime configuration
     ChainRuntimeDeployment:
       type: object
       description: Chain deployment status on engine pod
@@ -7642,9 +7774,11 @@ components:
           description: Information about particular deployment applied on engine pod
         maskedFields:
           type: array
+          deprecated: true
           description: List of masked fields
           items:
             type: string
+            deprecated: true
           uniqueItems: true
     DeploymentsUpdate:
       type: object
@@ -9563,27 +9697,6 @@ components:
           format: int64
         name:
           type: string
-    MaskedField:
-      type: object
-      properties:
-        createdBy:
-          $ref: "#/components/schemas/User"
-        createdWhen:
-          type: string
-          format: date-time
-        description:
-          type: string
-        id:
-          type: string
-        modifiedBy:
-          $ref: "#/components/schemas/User"
-        modifiedWhen:
-          type: string
-          format: date-time
-        name:
-          type: string
-        snapshot:
-          $ref: "#/components/schemas/Snapshot"
     MaskedFieldDTO:
       type: object
       description: Masked field data
@@ -9608,6 +9721,13 @@ components:
         name:
           type: string
           description: Masked field name
+    MaskedFieldV3DTO:
+      type: object
+      description: Masked field
+      properties:
+        name:
+          type: string
+          description: Field name
     MaskedFieldsResponse:
       type: object
       description: Masked fields set for a chain
@@ -9967,11 +10087,6 @@ components:
           type: array
           items:
             type: string
-          uniqueItems: true
-        maskedFields:
-          type: array
-          items:
-            $ref: "#/components/schemas/MaskedField"
           uniqueItems: true
         modifiedBy:
           $ref: "#/components/schemas/User"

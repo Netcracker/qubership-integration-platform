@@ -17,7 +17,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain;
 
 import org.apache.commons.collections4.CollectionUtils;
-import org.codehaus.plexus.util.StringUtils;
 import org.qubership.integration.platform.chain.model.Connection;
 import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.ImportChain;
@@ -87,27 +86,6 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
 
         resultChain.addLabels(createMissingChainLabels(importChain.getLabels(), resultChain));
 
-        Set<MaskedField> resultMaskedFields = resultChain.getMaskedFields();
-        Set<MaskedField> externalMaskedFields = createMaskedFieldInternalEntities(importChain.getMaskedFields(), resultChain);
-        Set<MaskedField> mergedResultMaskedFields = resultMaskedFields
-                .stream()
-                .filter(resultMaskedField -> externalMaskedFields
-                        .stream()
-                        .anyMatch(externalMaskedField -> externalMaskedField.getName().equals(resultMaskedField.getName()))
-                )
-                .collect(Collectors.toSet());
-        Set<MaskedField> mergedExternalMaskedFields = externalMaskedFields
-                .stream()
-                .filter(
-                        externalMaskedField -> mergedResultMaskedFields
-                                .stream()
-                                .noneMatch(resultMaskedField -> resultMaskedField.getName().equals(externalMaskedField.getName()))
-                )
-                .collect(Collectors.toSet());
-        resultChain.clearMaskedFields();
-        resultChain.addMaskedFields(mergedResultMaskedFields);
-        resultChain.addMaskedFields(mergedExternalMaskedFields);
-
         List<String> groupSegments = extractGroupSegments(importChain);
         if (!groupSegments.isEmpty()) {
             Folder newFolder = createFolderInternalEntity(groupSegments, externalMapperEntity.getExistingFolder());
@@ -160,7 +138,6 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
                         .outOfScope(chain.getOutOfScope())
                         .labels(chain.getLabels().stream().filter(label -> !label.isTechnical())
                                 .map(ChainLabel::getName).toList())
-                        .maskedFields(createMaskedFieldExternalEntities(chain.getMaskedFields()))
                         .defaultSwimlaneId(
                                 Optional.ofNullable(chain.getDefaultSwimlane())
                                         .map(SwimlaneChainElement::getId)
@@ -323,25 +300,6 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
                 .filter(label -> !resultChain.getLabels().stream().map(ChainLabel::getName).toList().contains(label))
                 .map(label -> ChainLabel.builder().name(label).chain(resultChain).build())
                 .collect(Collectors.toSet());
-    }
-
-    private Set<MaskedField> createMaskedFieldInternalEntities(Collection<org.qubership.integration.platform.chain.model.MaskedField> maskedFieldModels, Chain chain) {
-        Set<MaskedField> maskedFields = new HashSet<>();
-        for (org.qubership.integration.platform.chain.model.MaskedField maskedFieldModel : maskedFieldModels) {
-            maskedFields.add(MaskedField.builder()
-                    .name(maskedFieldModel.getName())
-                    .chain(chain)
-                    .build());
-        }
-        return maskedFields;
-    }
-
-    private Set<MaskedFieldExternalEntity> createMaskedFieldExternalEntities(Set<MaskedField> maskedFields) {
-        return maskedFields.stream()
-                .map(maskedField -> new MaskedFieldExternalEntity(maskedField.getId(), maskedField.getName()))
-                .filter(entity -> StringUtils.isNotBlank(entity.getName()))
-                .sorted(Comparator.comparing(MaskedFieldExternalEntity::getName))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
     private Map<String, ChainElement> extractAllElements(List<ChainElement> elements) {

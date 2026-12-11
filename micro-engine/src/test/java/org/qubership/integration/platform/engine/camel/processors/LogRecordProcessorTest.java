@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
@@ -160,7 +160,7 @@ class LogRecordProcessorTest {
 
     private void givenChainLogLevel(LogLoggingLevel level) {
         when(propertiesService.getRuntimeProperties(exchange))
-                .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(level).build());
+                .thenReturn(ChainRuntimeConfiguration.builder().logLoggingLevel(level).build());
     }
 
     private static String getStaticString(String fieldName) {

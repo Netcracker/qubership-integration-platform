@@ -257,9 +257,6 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
             chainDeployments.add(deploymentUpdate);
         }
 
-        if (!updatesPerChain.isEmpty()) {
-            propertiesService.refreshRuntimePropertiesForDeployment();
-        }
         for (Entry<String, TreeSet<DeploymentUpdate>> entry : updatesPerChain.entrySet()) {
             TreeSet<DeploymentUpdate> chainDeployments = entry.getValue();
             completableFutures.add(process(chainDeployments, DeploymentOperation.UPDATE, retry));
@@ -436,9 +433,8 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
 
         deploymentProcessingService.processBeforeContextCreated(deploymentInfo, configuration);
 
-        propertiesService.mergeWithRuntimeProperties(CamelDebuggerProperties.builder()
+        propertiesService.putDeployProperties(CamelDebuggerProperties.builder()
             .deploymentInfo(deployment.getDeploymentInfo())
-            .maskedFields(deployment.getMaskedFields())
             .properties(configuration.getProperties())
             .build());
 

@@ -1,0 +1,25 @@
+package org.qubership.integration.platform.engine.configuration.consul;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Data
+@ConfigurationProperties(prefix = "consul.keys")
+public class ConsulKeysProperties {
+    private String prefix;
+    private String engineConfigRoot;
+    private String deploymentsUpdate;
+    private String enginesState;
+    private String librariesUpdate;
+    private String runtimeConfigurations;
+    private String chains;
+
+    /**
+     * Use keyCommonVariablesV2
+     */
+    @Deprecated(since = "24.1")
+    public String keyCommonVariablesV1;
+
+    // No multitenancy
+    private String commonVariablesV2;
+}

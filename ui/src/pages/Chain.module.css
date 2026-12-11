@@ -88,6 +88,7 @@ h1.chainTitle {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
+  gap: 8px;
   justify-content: flex-end;
   align-items: center;
   margin-inline-start: 12px;
