@@ -152,6 +152,10 @@ definitions:
           - query
           - mutation
           - subscription
+      sdl:
+        type: string
+        title: Field SDL
+        description: GraphQL field declaration. When omitted, the operation name and kind identify the field in the source.
     required:
       - type
       - name
@@ -169,6 +173,10 @@ definitions:
         type: string
         title: Package
         description: Package name
+      javaPackage:
+        type: string
+        title: Java package
+        description: Java package hint for the generated service. When omitted, the reader uses the source declaration or falls back to the Protobuf package.
       service:
         type: string
         title: Protobuf Service
