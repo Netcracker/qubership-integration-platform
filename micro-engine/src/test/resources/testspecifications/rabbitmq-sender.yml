@@ -2956,7 +2956,7 @@ scenarios:
         properties:
           expectedSendCount: 0
   - id: positioned-buffer
-    expectedBehavior: "Reject the positioned ByteBuffer conversion without delivering an AMQP message."
+    expectedBehavior: "Deliver the complete positioned ByteBuffer as an AMQP message."
     body: '00010203'
     headers:
       Authorization: Bearer positioned-buffer
@@ -2970,11 +2970,17 @@ scenarios:
     interactions:
     - fixture: rabbitmq-broker
       expectedRequest:
-        count: 0
+        count: 1
         destination: test
         headers:
           Authorization: null
           X-Request-Id: positioned-buffer
+      response:
+        properties:
+          expectedBodyBase64: AAECAw==
+          expectedBodyLength: 4
+          expectedMessageProperties:
+            contentType: application/octet-stream
     - fixture: rabbitmq-no-context-broker
       expectedRequest:
         count: 0
@@ -3002,16 +3008,8 @@ scenarios:
         endpointUri: cip-chain:95160f10-b129-44e0-8fef-8afeedbf8b5e
         bodyType: byte-buffer
         bufferPosition: 2
-    expectedFailure:
-      type: org.apache.camel.TypeConversionException
-      message: 'Error during type conversion from type: java.nio.HeapByteBuffer to the required type: byte[] with value java.nio.HeapByteBuffer[pos=2
-        lim=4 cap=4] due to java.nio.BufferUnderflowException: null'
-      cause:
-        type: java.nio.BufferUnderflowException
-        message: null
-        cause: null
   - id: after-positioned-buffer
-    expectedBehavior: "Deliver valid text after rejecting the positioned ByteBuffer."
+    expectedBehavior: "Deliver valid text after the positioned ByteBuffer."
     endpointUri: cip-chain:95160f10-b129-44e0-8fef-8afeedbf8b5e
     body: Accepted after positioned buffer
     headers:
