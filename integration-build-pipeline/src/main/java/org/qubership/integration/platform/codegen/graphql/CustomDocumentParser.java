@@ -250,8 +250,7 @@ public abstract class CustomDocumentParser extends DocumentParser {
         ParserOptions newDefault = ParserOptions.newParserOptions().maxTokens(configuration.getMaxTokens()).build();
         ParserOptions.setDefaultParserOptions(newDefault);
 
-        Map<String, String> roots = GraphqlSpecificationParser.operationRootTypes(documents);
-        documents.forEach(document -> parseOneDocument(document, roots));
+        parseDefinitions(documents);
 
         logger.debug("Documents have been parsed. Executing internal finalizations");
 
@@ -279,15 +278,18 @@ public abstract class CustomDocumentParser extends DocumentParser {
      * @param document
      */
     public void parseOneDocument(Document document) {
-        parseOneDocument(document, GraphqlSpecificationParser.operationRootTypes(List.of(document)));
+        parseDefinitions(List.of(document));
     }
 
-    private void parseOneDocument(Document document, Map<String, String> roots) {
-        document.getDefinitions().stream().filter(n -> (n instanceof DirectiveDefinition))
+    private void parseDefinitions(List<Document> sourceDocuments) {
+        Map<String, String> roots = GraphqlSpecificationParser.operationRootTypes(sourceDocuments);
+        List<Definition<?>> definitions = new ArrayList<>();
+        sourceDocuments.forEach(document -> document.getDefinitions().forEach(definitions::add));
+        definitions.stream().filter(n -> (n instanceof DirectiveDefinition))
                 .forEach(node -> directives.add(readDirectiveDefinition((DirectiveDefinition) node)));
 
         logger.debug("Reading node definitions");
-        for (Definition<?> node : document.getDefinitions()) {
+        for (Definition<?> node : definitions) {
             // directive
             if (node instanceof DirectiveDefinition) {
                 // Directives are read latter
@@ -381,7 +383,7 @@ public abstract class CustomDocumentParser extends DocumentParser {
 
         // Once all Types have been properly read, we can read the union types
         logger.debug("Reading union definitions");
-        document.getDefinitions().stream().filter(n -> (n instanceof UnionTypeDefinition))
+        definitions.stream().filter(n -> (n instanceof UnionTypeDefinition))
                 .forEach(n -> unionTypes.add(readUnionType((UnionTypeDefinition) n)));
     }
 

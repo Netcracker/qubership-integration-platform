@@ -17,9 +17,17 @@ import org.qubership.integration.platform.io.readers.system.ApiOwnershipExceptio
 import org.qubership.integration.platform.io.readers.system.SystemImportModelMapper;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
+import org.qubership.integration.platform.parsers.configuration.SaxParserFactoryConfiguration;
 import org.qubership.integration.platform.parsers.impl.AsyncapiSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
+import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser.MissingWsdlDependencyException;
+import org.qubership.integration.platform.parsers.model.ParsedOperation;
+import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
+import org.xml.sax.SAXException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import javax.xml.parsers.ParserConfigurationException;
 
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.ARCHIVE_RESOURCES_PREFIX;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.CONTENT;
@@ -43,6 +52,9 @@ public final class V103ServiceFileMigration {
     static final String SERVICE_TYPE = "integrationSystemType";
     static final String SOURCES = "specificationSources";
     private static final String OPERATIONS = "operations";
+    private static final Set<String> API_CONTENT_FIELDS = Set.of(
+            "description", "createdWhen", "modifiedWhen", "createdBy", "modifiedBy", "deprecated", "version", "source",
+            "labels", PARENT_ID, MIGRATIONS, SPECIFICATION_TYPE, SPECIFICATION_VERSION, SPECIFICATIONS, OPERATIONS);
 
     public static final String RETRY_IN_LEGACY_FORMAT =
             "Set CIP_EXPORT_LEGACY_FORMAT=true on Runtime Catalog, restart it, and retry the export.";
@@ -226,6 +238,7 @@ public final class V103ServiceFileMigration {
             ObjectNode version, String serviceProtocol, Function<String, String> readSource) {
         ObjectNode content = content(version);
         String id = version.path(ID).asText();
+        validateApiContentFields(content, id);
         List<SpecificationSourceDto> sources = new ArrayList<>();
         int index = 0;
         for (JsonNode resource : content.path(SPECIFICATIONS)) {
@@ -270,7 +283,19 @@ public final class V103ServiceFileMigration {
         for (JsonNode operation : operations) {
             ServiceDocument.readApiOperation((ObjectNode) operation, type, packages);
         }
+        if ("wsdl".equals(type)) {
+            validateWsdlLocators(id, operations, parserSources);
+        }
         return apiSources;
+    }
+
+    public static void validateApiContentFields(JsonNode content, String documentName) {
+        content.fieldNames().forEachRemaining(field -> {
+            if (!API_CONTENT_FIELDS.contains(field) && !field.startsWith("x-")) {
+                throw new ApiOwnershipException("Unexpected field \"content." + field + "\" in \"" + documentName
+                        + "\". Use \"content.operations\" for the operation list.");
+            }
+        });
     }
 
     private static void validateOperationNames(String id, String type, JsonNode operations) {
@@ -279,6 +304,35 @@ public final class V103ServiceFileMigration {
                 throw new ApiOwnershipException(
                         "API " + id + " " + rootFormat(type) + " operation " + operation.path(ID).asText()
                                 + " must define a non-blank name.");
+            }
+        }
+    }
+
+    private static void validateWsdlLocators(String id, JsonNode operations, List<SpecificationSource> sources) {
+        if (operations.isEmpty() || sources.stream().anyMatch(source -> source.getSource() == null)) {
+            return;
+        }
+        Map<String, List<ParsedOperation>> locators;
+        try {
+            var factory = SaxParserFactoryConfiguration.createWsdlVersionSaxParserFactory();
+            locators = new WsdlSpecificationParser(new WsdlVersionParser(factory)).readStoredOperationLocators(sources);
+        } catch (SpecificationParserException e) {
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof MissingWsdlDependencyException) {
+                    // Import can preserve a project pending restoration of its source files.
+                    return;
+                }
+            }
+            throw new ApiOwnershipException("Cannot read WSDL sources for API \"" + id + "\". " + e.getMessage(), e);
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new IllegalStateException("Cannot configure the WSDL version parser", e);
+        }
+        for (JsonNode operation : operations) {
+            if (WsdlSpecificationParser.findUniqueBinding(
+                    locators.getOrDefault(operation.path("name").asText(), List.of()), operation.path("specification")) == null) {
+                throw new ApiOwnershipException("Operation " + operation.path(ID).asText()
+                        + " in API \"" + id + "\" has no unique match in the WSDL sources. "
+                        + "Correct its operation name, binding, or binding namespace and retry.");
             }
         }
     }
@@ -292,7 +346,7 @@ public final class V103ServiceFileMigration {
         JsonNode document = DeserializationUtils.deserializeIntoTree(root.getSource(), root.getName());
         String declaredProtocol;
         try {
-            declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document, serviceProtocol);
+            declaredProtocol = AsyncapiSpecificationParser.resolveProtocol(document, serviceProtocol, root.getName());
         } catch (SpecificationParserException e) {
             throw new ApiOwnershipException("AsyncAPI API " + id + ": " + e.getMessage(), e);
         }
@@ -348,7 +402,7 @@ public final class V103ServiceFileMigration {
         JsonNode sourceDocuments = content.path(SOURCES);
         boolean rootMayDefault = sourceDocuments.size() == 1 || List.of("openapi", "graphql").contains(type);
         long explicitRoots = sourceDocuments.valueStream().filter(source -> source.path("mainSource").asBoolean()).count();
-        if (List.of("openapi", "wsdl", "graphql", "asyncapi").contains(type) && explicitRoots > 1) {
+        if (List.of("wsdl", "asyncapi").contains(type) && explicitRoots > 1) {
             throw formatException(documents, group, id, "Cannot identify one " + rootFormat(type) + " root among multiple main sources");
         }
         boolean useFirstSource = rootMayDefault && explicitRoots == 0;
@@ -369,6 +423,29 @@ public final class V103ServiceFileMigration {
             hasRoot |= root;
             if (source.hasNonNull("sourceHash")) {
                 resource.set("sourceHash", source.get("sourceHash"));
+            }
+        }
+        if (explicitRoots > 1 && List.of("openapi", "graphql").contains(type)) {
+            String root;
+            try {
+                root = "graphql".equals(type) ? GraphqlSpecificationParser.selectUploadRoot(sources)
+                        : SwaggerSpecificationParser.selectUploadRoot(sources.stream()
+                                .map(source -> new SpecificationSource(source.getName(), source.getSource(),
+                                        source.isMainSource() && isOpenApiDefinition(source.getSource())))
+                                .toList());
+                if ("openapi".equals(type) && sources.stream().noneMatch(source ->
+                        root.equals(source.getName()) && isOpenApiDefinition(source.getSource()))) {
+                    throw new SpecificationParserException("No OpenAPI definition found");
+                }
+            } catch (SpecificationParserException | IllegalArgumentException e) {
+                throw formatException(documents, group, id,
+                        "Cannot identify one " + rootFormat(type) + " root among multiple main sources");
+            }
+            for (int index = 0; index < sources.size(); index++) {
+                SpecificationSource source = sources.get(index);
+                boolean selected = root.equals(source.getName());
+                sources.set(index, new SpecificationSource(source.getName(), source.getSource(), selected));
+                ((ObjectNode) specifications.get(index)).put("isRoot", selected);
             }
         }
         if (!hasRoot && "protobuf".equals(type)) {
@@ -420,6 +497,15 @@ public final class V103ServiceFileMigration {
     private static ServiceFormatException formatException(ServiceDocuments documents, ObjectNode group, String versionId, String reason) {
         return new ServiceFormatException(documents.service().path(ID).asText(), group.path(ID).asText(), versionId, reason,
                 RETRY_IN_LEGACY_FORMAT);
+    }
+
+    private boolean isOpenApiDefinition(String text) {
+        try {
+            JsonNode document = yamlMapper.readTree(text);
+            return document != null && (document.hasNonNull("openapi") || document.hasNonNull("swagger"));
+        } catch (JsonProcessingException e) {
+            return false;
+        }
     }
 
     private String specificationVersion(String type, List<SpecificationSource> sources) {

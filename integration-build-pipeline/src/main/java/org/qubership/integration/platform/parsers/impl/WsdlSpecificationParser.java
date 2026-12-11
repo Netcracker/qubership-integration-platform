@@ -120,6 +120,10 @@ public class WsdlSpecificationParser implements SpecificationParser {
     private static final URI ARCHIVE_ROOT = URI.create("https://wsdl-archive.invalid/");
     private static final String NO_MAIN_SOURCE_ERROR_MESSAGE = "Couldn't determine main specification source";
 
+    private enum Output {
+        SCHEMAS, LOCATORS
+    }
+
     private final WsdlVersionParser wsdlVersionParser;
 
     public WsdlSpecificationParser(WsdlVersionParser wsdlVersionParser) {
@@ -143,19 +147,52 @@ public class WsdlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
-        return parseSources(sources, false, false);
+        return parseSources(sources, false, false, Output.SCHEMAS);
     }
 
+    /**
+     * Reads operations in endpoint order, including repeated bindings, to recover historical operation IDs.
+     * Resolves dependencies from the supplied sources and bundled WSDL support files.
+     */
     public ParsedSystemModel parseHistoricalSpecification(Collection<SpecificationSource> sources) {
-        return parseSources(sources, true, true);
+        return parseSources(sources, true, true, Output.SCHEMAS);
     }
 
+    /**
+     * Reads each binding once, including declarations without endpoints.
+     * Resolves dependencies from the supplied sources and bundled WSDL support files.
+     */
     public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
-        return parseSources(sources, false, true);
+        return parseSources(sources, false, true, Output.SCHEMAS);
+    }
+
+    /** Reads qualified operation identities without generating message schemas. */
+    public Map<String, List<ParsedOperation>> readStoredOperationLocators(Collection<SpecificationSource> sources) {
+        return parseSources(sources, false, true, Output.LOCATORS).getOperations().stream()
+                .collect(Collectors.groupingBy(ParsedOperation::getName));
+    }
+
+    public static ParsedOperation findUniqueBinding(List<ParsedOperation> candidates, JsonNode locator) {
+        if (locator == null || !locator.hasNonNull("binding")) {
+            return null;
+        }
+        List<ParsedOperation> matches = candidates.stream()
+                .filter(candidate -> {
+                    JsonNode metadata = candidate.getSpecification();
+                    String namespace = candidate instanceof BoundOperation operation
+                            ? operation.namespace : metadata == null ? null : metadata.path("bindingNamespace").textValue();
+                    return metadata != null && locator.path("binding").equals(metadata.path("binding"))
+                            && (!locator.hasNonNull("bindingNamespace")
+                            || locator.path("bindingNamespace").asText().equals(namespace))
+                            && (!locator.hasNonNull("protocol") || locator.path("protocol").equals(metadata.path("protocol")));
+                })
+                .limit(2)
+                .toList();
+        return matches.size() == 1 ? matches.getFirst() : null;
     }
 
     private ParsedSystemModel parseSources(
-            Collection<SpecificationSource> sources, boolean historical, boolean storedSourcesOnly) {
+            Collection<SpecificationSource> sources, boolean historical, boolean storedSourcesOnly, Output output) {
         SpecificationSource mainSource = null;
         for (SpecificationSource source : sources) {
             if (source.isMainSource()) {
@@ -168,7 +205,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
         if (mainSource.getSource() == null) {
             throw missingWsdlSource(mainSource.getName());
         }
-        ParsedSystemModel model = parse(sources, mainSource, historical, storedSourcesOnly).systemModel();
+        ParsedSystemModel model = parse(sources, mainSource, historical, storedSourcesOnly, output).systemModel();
         ((ParsedSystemModelImpl) model).setRootSourceName(mainSource.getName());
         return model;
     }
@@ -182,11 +219,12 @@ public class WsdlSpecificationParser implements SpecificationParser {
      * @throws SpecificationParserException if the sources cannot be parsed
      */
     public WsdlParseResult parse(Collection<SpecificationSource> sources, SpecificationSource mainSource) {
-        return parse(sources, mainSource, false, false);
+        return parse(sources, mainSource, false, false, Output.SCHEMAS);
     }
 
     private WsdlParseResult parse(
-            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly,
+            Output output) {
         Map<SpecificationSource, SpecificationSource> decodedSources = new LinkedHashMap<>();
         sources.forEach(source -> decodedSources.put(source, parserSource(source)));
         if (decodedSources.values().stream().map(SpecificationSource::getSource).filter(Objects::nonNull)
@@ -197,9 +235,9 @@ public class WsdlSpecificationParser implements SpecificationParser {
         Collection<SpecificationSource> decoded = decodedSources.values();
         WsdlVersion wsdlVersion = wsdlVersionParser.getWSDLVersion(root.getSource());
         if (WsdlVersion.WSDL_2.equals(wsdlVersion)) {
-            return parseWsdlV2(decoded, root, historical, storedSourcesOnly);
+            return parseWsdlV2(decoded, root, historical, storedSourcesOnly, output);
         }
-        return parseWsdlV1(decoded, root, historical, storedSourcesOnly);
+        return parseWsdlV1(decoded, root, historical, storedSourcesOnly, output);
     }
 
     private static SpecificationSource parserSource(SpecificationSource source) {
@@ -272,7 +310,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
     }
 
     private WsdlParseResult parseWsdlV1(
-            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly,
+            Output output) {
         try {
             WSDLParser parser = new WSDLParser();
             List<SpecificationSource> dependencies = orderedSources(sources);
@@ -288,7 +327,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
             Definitions definitions = parser.parse(wsdlParserContext);
             List<WsdlEndpoint> endpoints = collectSOAEndpoints(definitions);
             ParsedSystemModel systemModel = toSystemModel(
-                    generateSOAOperationsList(definitions, new WsdlBodySchemas(sources, mainSource, location -> resolveSource(location, dependencies).orElse(null)), historical), endpoints);
+                    generateSOAOperationsList(definitions, new WsdlBodySchemas(sources, mainSource,
+                            location -> resolveSource(location, dependencies).orElse(null)), historical, output), endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WrongGrammarException e) {
             String location = Arrays.stream(e.getLocation().toString().split("\n")).filter(StringUtils::isNotBlank)
@@ -301,7 +341,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
     }
 
     private WsdlParseResult parseWsdlV2(
-            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly) {
+            Collection<SpecificationSource> sources, SpecificationSource mainSource, boolean historical, boolean storedSourcesOnly,
+            Output output) {
         Path workingDir = createWorkingDirectory();
         try {
             Map<SpecificationSource, URI> sourceUriMap = materializeSources(sources, workingDir);
@@ -339,7 +380,7 @@ public class WsdlSpecificationParser implements SpecificationParser {
                     generateWoodenOperationsList(
                             description,
                             new WsdlBodySchemas(sources, mainSource, location -> resolveSource(location, dependencies).orElse(null)),
-                            historical),
+                            historical, output),
                     endpoints);
             return new WsdlParseResult(systemModel, endpoints);
         } catch (WSDLException e) {
@@ -568,7 +609,8 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 .collect(Collectors.toList());
     }
 
-    private List<ParsedOperation> generateSOAOperationsList(Definitions definitions, WsdlBodySchemas schemas, boolean historical) {
+    private List<ParsedOperation> generateSOAOperationsList(
+            Definitions definitions, WsdlBodySchemas schemas, boolean historical, Output output) {
         List<Binding> endpointBindings = definitions
                 .getServices()
                 .stream()
@@ -582,19 +624,20 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return bindings.stream().flatMap(binding -> binding.getOperations().stream()
                         .map(bindingOperation -> {
                             String name = bindingOperation.getName();
-                            var operation = definitions.getOperation(name, binding.getType());
+                            var operation = output == Output.LOCATORS ? null : definitions.getOperation(name, binding.getType());
                             JsonNode request = operation == null ? null
                                     : schemas.message(messageParts(operation.getInput(), bindingOperation.getInput()));
                             JsonNode response = operation == null ? null
                                     : schemas.message(messageParts(operation.getOutput(), bindingOperation.getOutput()));
-                            String namespace = bindingCounts.get(binding.getName()) > 1
-                                    ? binding.getQName().getNamespaceURI() : null;
-                            return parsedOperation(name, asText(binding.getProtocol()), binding.getName(), namespace, request, response);
+                            String namespace = binding.getQName().getNamespaceURI();
+                            return parsedOperation(name, asText(binding.getProtocol()), binding.getName(), namespace,
+                                    bindingCounts.get(binding.getName()) > 1, request, response);
                         }))
                 .collect(Collectors.toList());
     }
 
-    private List<ParsedOperation> generateWoodenOperationsList(Description description, WsdlBodySchemas schemas, boolean historical) {
+    private List<ParsedOperation> generateWoodenOperationsList(
+            Description description, WsdlBodySchemas schemas, boolean historical, Output output) {
         var endpointBindings = Arrays.stream(description.getServices())
                 .flatMap(service -> Arrays.stream(service.getEndpoints()))
                 .map(Endpoint::getBinding)
@@ -604,13 +647,14 @@ public class WsdlSpecificationParser implements SpecificationParser {
                 .collect(Collectors.groupingBy(binding -> binding.getName().getLocalPart(), Collectors.counting()));
         return bindings.stream().flatMap(binding -> Arrays.stream(binding.getBindingOperations())
                         .map(bindingOperation -> {
-                            InterfaceOperation operation = bindingOperation.getInterfaceOperation();
                             QName name = binding.getName();
                             String localName = name == null ? null : name.getLocalPart();
-                            String namespace = bindingCounts.getOrDefault(localName, 0L) > 1 ? name.getNamespaceURI() : null;
+                            String namespace = name == null ? null : name.getNamespaceURI();
+                            InterfaceOperation operation = output == Output.LOCATORS ? null : bindingOperation.getInterfaceOperation();
                             return parsedOperation(bindingOperation.toElement().getRef().getLocalPart(), asText(binding.getType()),
-                                    localName, namespace, schemas.message(messageParts(operation, Direction.IN)),
-                                    schemas.message(messageParts(operation, Direction.OUT)));
+                                    localName, namespace, bindingCounts.getOrDefault(localName, 0L) > 1,
+                                    output == Output.LOCATORS ? null : schemas.message(messageParts(operation, Direction.IN)),
+                                    output == Output.LOCATORS ? null : schemas.message(messageParts(operation, Direction.OUT)));
                         }))
                 .collect(Collectors.toList());
     }
@@ -654,20 +698,23 @@ public class WsdlSpecificationParser implements SpecificationParser {
     }
 
     private static ParsedOperation parsedOperation(
-            String name, String protocol, String binding, String bindingNamespace, JsonNode request, JsonNode response) {
+            String name, String protocol, String binding, String bindingNamespace, boolean qualify, JsonNode request, JsonNode response) {
         ObjectNode specification = soapBindingNode(protocol, binding);
-        if (bindingNamespace != null) {
+        if (qualify && bindingNamespace != null) {
             specification.put("bindingNamespace", bindingNamespace);
         }
-        return ParsedOperationImpl.builder()
-                .name(name)
-                .method(POST_VERB_NAME)
-                .path(DEFAULT_PATH)
-                .specification(specification)
-                .requestSchema(request == null ? Map.of() : Map.of("application/xml", request))
-                .responseSchemas(response == null ? Map.of() : Map.of("200",
-                        JsonNodeFactory.instance.objectNode().set("application/xml", response)))
-                .build();
+        return new BoundOperation(name, specification, bindingNamespace, request, response);
+    }
+
+    private static final class BoundOperation extends ParsedOperationImpl {
+        private final String namespace;
+
+        private BoundOperation(String name, JsonNode specification, String namespace, JsonNode request, JsonNode response) {
+            super(name, POST_VERB_NAME, DEFAULT_PATH, specification,
+                    request == null ? Map.of() : Map.of("application/xml", request),
+                    response == null ? Map.of() : Map.of("200", JsonNodeFactory.instance.objectNode().set("application/xml", response)));
+            this.namespace = namespace;
+        }
     }
 
     private List<WsdlEndpoint> collectSOAEndpoints(Definitions definitions) {

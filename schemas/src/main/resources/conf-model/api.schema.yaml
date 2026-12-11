@@ -192,7 +192,30 @@ metaInfo:
 properties:
   content:
     type: object
+    additionalProperties: false
+    patternProperties:
+      '^x-': {}
     properties:
+      description:
+        type: string
+      createdWhen: {}
+      modifiedWhen: {}
+      createdBy: {}
+      modifiedBy: {}
+      deprecated:
+        type: boolean
+      source:
+        type: string
+      labels:
+        type: array
+        items:
+          type: string
+      parentId:
+        type: string
+        description: Historical group identifier retained for files created before group membership moved to the API group.
+      migrations:
+        type: string
+        description: File migrations already applied to the API document.
       specificationType:
         type: string
         title: API Specification Type

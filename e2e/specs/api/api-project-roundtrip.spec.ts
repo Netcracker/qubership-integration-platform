@@ -1354,6 +1354,98 @@ components:
     }
   });
 
+  test("rejects a stale SOAP binding on archive reimport", async ({ catalog, run }) => {
+    const { id } = await catalog.createSystem(tokenized(run, "renamed-wsdl-binding"), "EXTERNAL");
+    try {
+      const { operations: [operation] } = await catalog.awaitSpecificationImport(
+        await catalog.importSpecificationGroup(id, "Hello", readSpecificationFixture("hello.wsdl")),
+      );
+      const original = await catalog.operationInfo(operation.id);
+      const originalArchive = await catalog.exportSystems([id]);
+      const archive = await JSZip.loadAsync(originalArchive);
+      const source = Object.keys(archive.files).find((path) => path.endsWith("/hello.wsdl"))!;
+      const wsdl = await archive.file(source)!.async("string");
+      archive.file(source, wsdl.replaceAll("HelloBinding", "GreetingBinding"));
+
+      await catalog.deleteSystem(id);
+      const response = await catalog.importArchive("/v1/import/system", await archive.generateAsync({ type: "nodebuffer" }));
+
+      expect(response.status(), await response.text()).toBe(207);
+      expect(await response.text()).toContain(`Operation ${operation.id}`);
+      expect(await catalog.holds(`/v1/systems/${id}`)).toBe(false);
+      await expectImportedServices(await catalog.importArchive("/v1/import/system", originalArchive), [{ id }]);
+      expect(await catalog.operationInfo(operation.id)).toEqual(original);
+    } finally {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("exports a historical OpenAPI project with one root", async ({ catalog, run }) => {
+    const id = randomUUID();
+    const directory = `services/${id}`;
+    const group = `${id}-orders`;
+    const api = `${group}-1.0`;
+    const operationId = `${api}-listOrders`;
+    const sourcePath = `source-${api}`;
+    const sources = {
+      "orders.yaml": `
+openapi: 3.0.3
+info: { title: Orders, version: '1.0' }
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      responses:
+        '200':
+          description: Orders
+          content:
+            application/json:
+              schema: { type: string }
+              examples:
+                orders: { externalValue: './example.json' }
+`,
+      "example.json": '"Orders"',
+    };
+    try {
+      await importProject(catalog, [
+        projectDocument(directory, id, "service", tokenized(run, "historical-openapi-root"), {
+          integrationSystemType: "EXTERNAL", protocol: "HTTP",
+        }),
+        projectDocument(directory, group, "specification-group", "Orders", { parentId: id }),
+        projectDocument(directory, api, "specification", "1.0", {
+          parentId: group, version: "1.0",
+          operations: [{ id: operationId, name: "listOrders", method: "GET", path: "/orders" }],
+          specificationSources: Object.keys(sources).map((name) => ({
+            id: randomUUID(), name, fileName: `${sourcePath}/${name}`, mainSource: true,
+          })),
+        }),
+        ...Object.entries(sources).map(([name, text]): [string, string] => [`${directory}/resources/${sourcePath}/${name}`, text]),
+      ], id);
+
+      const archive = await catalog.exportSystems([id]);
+      const exported = yaml.load(await entryText(archive, `${directory}/${api}.api.cip.yaml`));
+      expect(exported).toMatchObject({ content: {
+        operations: [{ id: operationId }],
+        specifications: [
+          { filePath: `${sourcePath}/orders.yaml`, isRoot: true },
+          { filePath: `${sourcePath}/example.json`, isRoot: false },
+        ],
+      } });
+      for (const [file, text] of Object.entries(sources)) {
+        expect(await entryText(archive, `${directory}/resources/${sourcePath}/${file}`)).toBe(text);
+      }
+
+      await catalog.deleteSystem(id);
+      await expectImportedServices(await catalog.importArchive("/v1/import/system", archive), [{ id }]);
+      expect(await catalog.operationInfo(operationId)).toMatchObject({
+        id: operationId,
+        responseSchemas: { "200": { "application/json": { type: "string" } } },
+      });
+    } finally {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
   for (const [title, distinctRequest] of [
     ["an old VS Code WSDL operation keeps its request on reimport", true],
     ["an old VS Code WSDL keeps its saved schemas when ordinary export rejects its ambiguous binding", false],

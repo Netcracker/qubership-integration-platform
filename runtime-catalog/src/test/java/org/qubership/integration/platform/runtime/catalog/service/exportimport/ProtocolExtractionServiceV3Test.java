@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.springframework.mock.web.MockMultipartFile;
@@ -27,6 +29,28 @@ class ProtocolExtractionServiceV3Test {
         ObjectMapper objectMapper = new ObjectMapper();
         YAMLMapper yamlMapper = new YAMLMapper();
         service = new ProtocolExtractionService(objectMapper, yamlMapper);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"orders.yaml", "customers.yaml"})
+    void identifiesTheDefinitionAndServersInATransportConflict(String name) {
+        String text = """
+                asyncapi: 2.6.0
+                info: { title: Orders, version: '1.0' }
+                servers:
+                  ordersKafka: { url: kafka.example.com, protocol: kafka }
+                  refundsAmqp: { url: amqp.example.com, protocol: amqp }
+                channels:
+                  orders: { servers: [ordersKafka], publish: { operationId: createOrder } }
+                  refunds: { servers: [refundsAmqp], subscribe: { operationId: receiveRefund } }
+                """;
+        var source = new MockMultipartFile("spec", name, null, text.getBytes(StandardCharsets.UTF_8));
+        var companion = new MockMultipartFile("spec", "payload.yaml", null, "type: string".getBytes(StandardCharsets.UTF_8));
+        var error = assertThrows(SpecificationImportException.class, () -> service.getOperationProtocol(List.of(source, companion)));
+
+        assertEquals("AsyncAPI definition \"" + name + "\" uses conflicting transport protocols on servers "
+                + "\"ordersKafka\" (KAFKA), \"refundsAmqp\" (AMQP). Use one transport protocol per API or split the specification.",
+                error.getMessage());
     }
 
     @Test

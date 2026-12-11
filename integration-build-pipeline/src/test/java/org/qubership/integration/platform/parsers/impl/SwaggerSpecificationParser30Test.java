@@ -87,6 +87,7 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
                   /orders:
                     parameters:
                       - { $ref: '%s' }
+                      - { in: header, name: limit, type: integer, minimum: 2 }
                       - { in: query, name: page, type: integer, minimum: 1 }
                     get:
                       operationId: findOrders
@@ -113,11 +114,14 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
         for (ParsedSystemModel model : models) {
             for (ParsedOperation operation : model.getOperations()) {
                 JsonNode parameters = operation.getRequestSchema().get("parameters");
-                assertEquals(2, parameters.size(), operation.getMethod());
+                assertEquals(3, parameters.size(), operation.getMethod());
+                assertEquals(parameters, operation.getSpecification().path("parameters"), operation.getMethod());
                 parameters.forEach(parameter -> {
                     String name = parameter.path("name").asText();
-                    int minimum = "POST".equals(operation.getMethod()) && "limit".equals(name) ? 3 : 1;
-                    assertEquals(minimum, parameter.at("/schema/minimum").asInt(), operation.getMethod() + " " + name);
+                    String location = parameter.path("in").asText();
+                    int minimum = "header".equals(location) ? 2
+                            : "POST".equals(operation.getMethod()) && "limit".equals(name) ? 3 : 1;
+                    assertEquals(minimum, parameter.at("/schema/minimum").asInt(), operation.getMethod() + " " + location + " " + name);
                 });
             }
         }

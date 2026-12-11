@@ -41,6 +41,46 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
 
     @ParameterizedTest
+    @CsvSource({"'#/$defs/Zip', false", "'address-book.json#/$defs/Zip', false",
+            "'#/$defs/Zip', true", "'address-book.json#/$defs/Zip', true"})
+    void retainsConstraintsOfPeerDefinitionsInAnEmbeddedResource(String reference, boolean companion) {
+        String text = """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders:
+                    get:
+                      operationId: findOrders
+                      responses:
+                        '200':
+                          description: Orders
+                          content:
+                            application/json:
+                              schema: { $ref: 'address-book.json#/$defs/Address' }
+                components:
+                  schemas:
+                    AddressBook:
+                      $id: address-book.json
+                      $defs:
+                        Address:
+                          type: object
+                          properties:
+                            zip: { $ref: '%s' }
+                        Zip: %s
+                """.formatted(reference, companion ? "{ $ref: 'zip.yaml' }" : "{ type: string, minLength: 5 }");
+        var root = new SpecificationSource("orders.yaml", text, true);
+        var sources = companion ? List.of(root, new SpecificationSource("zip.yaml", "type: string\nminLength: 5"))
+                : List.of(root);
+        var uploaded = parser.parseUploadedSpecification(sources, ignored -> { }).getOperations().getFirst();
+        var reopened = parser.parseOperation(sources, "/orders", "get", ignored -> { }).getOperations().getFirst();
+        JsonNode schema = uploaded.getResponseSchemas().get("200").get("application/json");
+
+        assertAll(
+                () -> assertEquals(5, schema.at("/properties/zip/minLength").asInt(), schema::toString),
+                () -> assertEquals(schema, reopened.getResponseSchemas().get("200").get("application/json")));
+    }
+
+    @ParameterizedTest
     @CsvSource({"'#', ''", "'#category', '$anchor: category'", "'#', '$id: definitions/category.json'"})
     void preservesRecursionInAnUploadedResponseSchema(String reference, String identity) {
         var sources = List.of(new SpecificationSource("orders.yaml", """

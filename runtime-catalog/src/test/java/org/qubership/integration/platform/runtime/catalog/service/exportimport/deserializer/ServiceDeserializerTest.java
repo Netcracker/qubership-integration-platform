@@ -39,8 +39,12 @@ import org.qubership.integration.platform.io.readers.migrations.versions.strateg
 import org.qubership.integration.platform.io.readers.migrations.versions.strategies.VersionFieldStrategy;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.parsers.configuration.SaxParserFactoryConfiguration;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
+import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
+import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
@@ -87,6 +91,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.SERVICE_YAML_NAME_POSTFIX;
@@ -110,7 +115,22 @@ class ServiceDeserializerTest {
 
     private static final String FALLBACK_SOURCE_NAME = "main.wsdl";
     private static final String DIRECT_SOURCE_NAME = "types.xsd";
-    private static final String FALLBACK_SOURCE_CONTENT = "<wsdl>main</wsdl>";
+    private static final String FALLBACK_SOURCE_CONTENT = """
+            <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:tns="urn:payments"
+                         xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:payments">
+              <message name="Payment"/>
+              <portType name="PaymentPortType">
+                <operation name="createPayment"><input message="tns:Payment"/></operation>
+              </portType>
+              <binding name="PaymentBinding" type="tns:PaymentPortType">
+                <soap:binding transport="http://schemas.xmlsoap.org/soap/http" style="document"/>
+                <operation name="createPayment"><soap:operation soapAction="createPayment"/><input><soap:body use="literal"/></input></operation>
+              </binding>
+              <service name="Payments">
+                <port name="PaymentPort" binding="tns:PaymentBinding"><soap:address location="https://payments.example.com"/></port>
+              </service>
+            </definitions>
+            """;
     private static final String DIRECT_SOURCE_CONTENT = "<xsd>types</xsd>";
 
     private YAMLMapper yamlMapper;
@@ -124,11 +144,11 @@ class ServiceDeserializerTest {
     private String directSourceHash;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         initializeComponents(List.of(new V100ServiceImportFileMigration()));
     }
 
-    private void initializeComponents(List<ServiceImportFileMigration> serviceMigrations) {
+    private void initializeComponents(List<ServiceImportFileMigration> serviceMigrations) throws Exception {
         yamlMapper = new MapperAutoConfiguration().yamlExportImportMapper(true);
         schemas = new ApplicationJsonSchemaProperties();
 
@@ -147,6 +167,10 @@ class ServiceDeserializerTest {
                         GraphQLCodegenConfiguration.graphqlOperationParserOptions(), yamlMapper));
 
         schemaExtractor = mock(OperationSchemaExtractor.class);
+        var factory = SaxParserFactoryConfiguration.createWsdlVersionSaxParserFactory();
+        var actualExtractor = new OperationSchemaExtractor(List.of(new WsdlSpecificationParser(new WsdlVersionParser(factory))));
+        when(schemaExtractor.readWsdlOperationLocators(anyList()))
+                .thenAnswer(invocation -> actualExtractor.readWsdlOperationLocators(invocation.getArgument(0)));
         serializer = new ServiceSerializer(yamlMapper, systemMapper, groupMapper, modelMapper,
                 fileMigrationService, schemaExtractor);
         deserializer = new ServiceDeserializer(reader, schemas, systemMapper, groupMapper, modelMapper);
@@ -345,7 +369,7 @@ class ServiceDeserializerTest {
         Map<String, JsonNode> response = Map.of("200", yamlMapper.createObjectNode().put("type", "boolean"));
         saved.setRequestSchema(request);
         saved.setResponseSchemas(response);
-        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+        stubHistoricalBindings(model, List.of(
                 wsdlCandidate("OtherRequest", Map.of(), response),
                 wsdlCandidate("OtherResponse", request, Map.of()),
                 wsdlCandidate("PaymentBinding", request, response)));
@@ -358,8 +382,13 @@ class ServiceDeserializerTest {
 
     private ParsedOperationImpl wsdlCandidate(String binding, Map<String, JsonNode> request, Map<String, JsonNode> response) {
         return ParsedOperationImpl.builder().name("createPayment").requestSchema(request).responseSchemas(response)
-                .specification(yamlMapper.createObjectNode().put("binding", binding).put("bindingNamespace", "urn:payments"))
+                .specification(yamlMapper.createObjectNode().put("binding", binding).put("bindingNamespace", "urn:payments").put("protocol", "SOAP"))
                 .build();
+    }
+
+    private void stubHistoricalBindings(SystemModel model, List<ParsedOperation> candidates) {
+        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(candidates);
+        when(schemaExtractor.readWsdlOperationLocators(model.getSpecificationSources())).thenReturn(Map.of("createPayment", candidates));
     }
 
     @Test
@@ -381,7 +410,7 @@ class ServiceDeserializerTest {
         String operationId = "model-1-createPayment-1";
         saved.setId(operationId);
         saved.setSpecification(null);
-        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources())).thenReturn(List.of(
+        stubHistoricalBindings(model, List.of(
                 wsdlCandidate("FirstBinding", Map.of(), Map.of()),
                 wsdlCandidate("SecondBinding", Map.of(), Map.of())));
 
@@ -397,8 +426,7 @@ class ServiceDeserializerTest {
         Operation saved = model.getOperations().getFirst();
         saved.setId("imported-id");
         saved.setSpecification(null);
-        when(schemaExtractor.readHistoricalWsdlOperations(model.getSpecificationSources()))
-                .thenReturn(List.of(wsdlCandidate("PaymentBinding", Map.of(), Map.of())));
+        stubHistoricalBindings(model, List.of(wsdlCandidate("PaymentBinding", Map.of(), Map.of())));
 
         JsonNode operation = serializer.serialize(model).getObjectNode().at("/content/operations/0");
         assertEquals("imported-id", operation.path("id").asText());
@@ -640,6 +668,44 @@ class ServiceDeserializerTest {
                 .hasMessageContainingAll(SYSTEM_ID, GROUP_ID, MODEL_ID, "UTF-8", DIRECT_SOURCE_NAME);
         Path service = unpackSystem(system, archiveDir, false);
         assertArrayEquals(source, Files.readAllBytes(service.resolveSibling("resources/source-model-1/types.xsd")));
+    }
+
+    @Test
+    void refusesToExportAHistoricalSoapOperationWithAStaleBinding() {
+        IntegrationSystem system = buildSystemGraph();
+        SystemModel model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        Operation operation = model.getOperations().getFirst();
+        operation.setSpecification(yamlMapper.createObjectNode().put("protocol", "SOAP").put("binding", "RetiredBinding"));
+
+        assertThatThrownBy(() -> serializer.serialize(system, null, false))
+                .isInstanceOf(ServiceFormatException.class)
+                .hasMessageContainingAll(operation.getId(), "no unique match", "CIP_EXPORT_LEGACY_FORMAT=true");
+    }
+
+    @Test
+    void refusesToImportASoapApiAfterItsSourceBindingIsRenamed(@TempDir Path directory) throws Exception {
+        Path service = unpackSystem(buildSystemGraph(), directory, false);
+        Path wsdl = service.resolveSibling("resources/source-model-1/main.wsdl");
+        Files.writeString(wsdl, Files.readString(wsdl).replace("PaymentBinding", "OrdersBinding"));
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(service.toFile()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll("model-1-createPayment", "no unique match");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"operation", "operationList"})
+    void refusesToImportASoapApiWithAMisspelledOperationList(String field, @TempDir Path directory) throws Exception {
+        Path service = unpackSystem(buildSystemGraph(), directory, false);
+        Path api = service.resolveSibling(MODEL_ID + ".api.cip.yaml");
+        ObjectNode document = (ObjectNode) yamlMapper.readTree(api.toFile());
+        ObjectNode content = document.withObjectProperty("content");
+        content.set(field, content.remove("operations"));
+        yamlMapper.writeValue(api.toFile(), document);
+
+        assertThatThrownBy(() -> deserializer.deserializeSystem(service.toFile()))
+                .isInstanceOf(ApiOwnershipException.class)
+                .hasMessageContainingAll("content." + field, MODEL_ID, "content.operations");
     }
 
     @ParameterizedTest
@@ -901,6 +967,7 @@ class ServiceDeserializerTest {
     @ValueSource(booleans = {false, true})
     void rejectsExportWhenEquivalentDotSegmentPathsHaveDistinctBytes(boolean legacy) {
         IntegrationSystem system = buildSystemGraph();
+        system.setProtocol(OperationProtocol.HTTP);
         SpecificationGroup group = system.getSpecificationGroups().getFirst();
         SystemModel first = group.getSystemModels().getFirst();
         first.getSpecificationSources().clear();

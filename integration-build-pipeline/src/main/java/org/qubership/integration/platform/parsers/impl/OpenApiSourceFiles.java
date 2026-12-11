@@ -163,6 +163,9 @@ final class OpenApiSourceFiles {
         Map<String, List<String>> externalPathItems = isolateExternalPathItems(specification, mainPath, scan);
         Map<String, String> inheritedParameters = swagger
                 ? isolateInheritedParameters(specification, mainPath, scan, externalPathItems.keySet()) : Map.of();
+        if (swagger) {
+            materializeSwaggerParameters(scan);
+        }
         Path directory = Files.createTempDirectory("openapi-");
         try {
             OpenApiRecursiveSchemas recursive = OpenApiRecursiveSchemas.prepare(
@@ -274,6 +277,56 @@ final class OpenApiSourceFiles {
             parameter = swagger.getParameters().get(name);
         }
         return new ParameterIdentity(parameter.getName(), parameter.getIn());
+    }
+
+    // Swagger's ParameterProcessor replaces referenced parameters by name alone.
+    private static void materializeSwaggerParameters(ReferenceScan scan) throws IOException {
+        Map<ObjectNode, Path> pathItems = new IdentityHashMap<>();
+        scan.documents().forEach((path, document) -> document.path("paths").properties().forEach(entry -> {
+            if (entry.getKey().startsWith("/") && entry.getValue() instanceof ObjectNode item) {
+                pathItems.put(item, path);
+            }
+        }));
+        scan.pathItems().values().forEach(target -> pathItems.put(target.item(), target.document()));
+        for (var entry : pathItems.entrySet()) {
+            ObjectNode item = entry.getKey();
+            Path file = entry.getValue();
+            materializeSwaggerParameters(item.path("parameters"), file, scan);
+            for (String method : HTTP_METHODS) {
+                materializeSwaggerParameters(item.path(method).path("parameters"), file, scan);
+            }
+        }
+    }
+
+    private static void materializeSwaggerParameters(JsonNode parameters, Path file, ReferenceScan scan) throws IOException {
+        if (!parameters.isArray()) {
+            return;
+        }
+        for (JsonNode node : parameters) {
+            if (!(node instanceof ObjectNode reference) || !reference.hasNonNull("$ref") || !scan.reachable().contains(reference)) {
+                continue;
+            }
+            AddressedObject target = structuralReferences(
+                    new AddressedObject(file, JsonPointer.empty(), reference), scan.documents()::get).getLast();
+            if (!(target.node() instanceof ObjectNode parameter) || parameter.has("$ref")
+                    || !parameter.path("name").isTextual() || !parameter.path("in").isTextual()) {
+                continue;
+            }
+            ObjectNode copy = parameter.deepCopy();
+            for (Reference nested : documentReferences(copy, true)) {
+                URI uri = referenceUri(nested.value(), target.document().toString(), nested.location());
+                if (!target.document().equals(file) && !uri.isAbsolute()
+                        && uri.getRawAuthority() == null && !uri.getPath().startsWith("/")) {
+                    Path document = uri.getPath().isEmpty() ? target.document()
+                            : target.document().resolveSibling(uri.getPath()).normalize();
+                    nested.node().put("$ref", new PathItemTarget(document, uri.getFragment(), nested.node()).referenceFrom(file));
+                }
+                scan.reachable().add(nested.node());
+            }
+            reference.removeAll();
+            reference.setAll(copy);
+            scan.rewrittenDocuments().add(file);
+        }
     }
 
     private static Map<String, String> isolateInheritedParameters(
@@ -986,24 +1039,6 @@ final class OpenApiSourceFiles {
                         || current.isScopedFragment() || !resourceId.equals(lookupBase))) {
                     String resolvedPointer = resolveIndexedPointer(embedded, resolvedUri.getFragment());
                     if (resolvedPointer != null) {
-                        IndexedSchemaResource enclosing = current.resourceBase() == null
-                                ? null : embeddedResources.get(lookupBase);
-                        String localRef = current.isScopedFragment() || enclosing == null ? null
-                                : referenceWithinSchemaResource(
-                                        enclosing.pointer(), JsonPointer.compile(resolvedPointer), null);
-                        if (localRef != null) {
-                            reachable.add(current.node());
-                            if (!discoveringRoot) {
-                                recordSchemaEdge(schemaEdges, path, current, path, JsonPointer.compile(resolvedPointer),
-                                        documents.get(path).at(resolvedPointer));
-                                current.node().put("$ref", localRef);
-                                rewrittenDocuments.add(path);
-                                if (current.node().size() > 1) {
-                                    schemaReferences.computeIfAbsent(path, ignored -> new ArrayList<>()).add(current);
-                                }
-                            }
-                            continue;
-                        }
                         target = embedded.document();
                         pointer = resolvedPointer.isEmpty() ? null : resolvedPointer;
                         local = target.equals(path);

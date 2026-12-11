@@ -34,8 +34,6 @@ import java.util.stream.Collectors;
 public class OperationSchemaExtractor {
 
     private static final String BINDING = "binding";
-    private static final String BINDING_NAMESPACE = "bindingNamespace";
-    private static final String PROTOCOL = "protocol";
 
     private enum ParseMode { UPLOAD, STORED, HISTORICAL_WSDL }
 
@@ -103,6 +101,14 @@ public class OperationSchemaExtractor {
 
     public List<ParsedOperation> readHistoricalWsdlOperations(List<SpecificationSource> sources) {
         return parse(OperationProtocol.SOAP.getType(), null, sources, ignored -> { }, ParseMode.HISTORICAL_WSDL, null, null).getOperations();
+    }
+
+    public Map<String, List<ParsedOperation>> readWsdlOperationLocators(List<SpecificationSource> sources) {
+        SpecificationParser parser = parsers.get(OperationProtocol.SOAP.getType());
+        if (!(parser instanceof WsdlSpecificationParser wsdl)) {
+            throw new SpecificationImportException("No specification parser is registered for protocol 'soap'");
+        }
+        return wsdl.readStoredOperationLocators(toParserSources(sources));
     }
 
     public Schemas resolve(Operation operation) {
@@ -364,7 +370,9 @@ public class OperationSchemaExtractor {
             return matchProtobuf(operation, parsed, candidates);
         }
         if (protocol == OperationProtocol.SOAP && hasWsdlBinding(operation.getSpecification())) {
-            return matchSoap(operation, parsed.candidates(operation.getPath(), operation.getMethod(), operation.getName()));
+            return WsdlSpecificationParser.findUniqueBinding(
+                    parsed.candidates("", "POST", operation.getName()),
+                    operation.getSpecification());
         }
         if (candidates.size() == 1) {
             return candidates.getFirst();
@@ -379,18 +387,6 @@ public class OperationSchemaExtractor {
 
     private static boolean hasWsdlBinding(JsonNode specification) {
         return specification != null && specification.hasNonNull(BINDING);
-    }
-
-    private static ParsedOperation matchSoap(Operation operation, List<ParsedOperation> candidates) {
-        JsonNode specification = operation.getSpecification();
-        return candidates.stream()
-                .filter(candidate -> candidate.getSpecification() != null
-                        && specification.path(BINDING).equals(candidate.getSpecification().path(BINDING))
-                        && (!specification.hasNonNull(BINDING_NAMESPACE)
-                                || specification.path(BINDING_NAMESPACE).equals(candidate.getSpecification().path(BINDING_NAMESPACE)))
-                        && (!specification.hasNonNull(PROTOCOL)
-                                || specification.path(PROTOCOL).equals(candidate.getSpecification().path(PROTOCOL))))
-                .findFirst().orElse(null);
     }
 
     private ParsedOperation matchGraphql(Operation operation, OperationLookup parsed) {

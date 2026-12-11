@@ -27,6 +27,7 @@ import org.qubership.integration.platform.io.readers.migrations.system.V103Servi
 import org.qubership.integration.platform.io.readers.system.ServiceFileUtil;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser.MissingWsdlDependencyException;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
@@ -280,38 +281,55 @@ public class ServiceSerializer {
 
     private void restoreWsdlBindings(ObjectNode document, SystemModel model) {
         JsonNode operations = document.path(CONTENT).path(OPERATIONS);
-        Map<String, JsonNode> bindings = readMissingWsdlMetadata(model, document.path(ID).asText(), operations, model.getSpecificationSources());
+        List<SpecificationSource> sources = model.getSpecificationSources();
+        Map<String, List<ParsedOperation>> locators;
+        Map<String, JsonNode> bindings;
+        try {
+            locators = schemaExtractor.readWsdlOperationLocators(sources);
+            bindings = readMissingWsdlMetadata(document.path(ID).asText(), operations, sources);
+        } catch (SpecificationImportException | SpecificationParserException e) {
+            throw wsdlBindingFailure(model, sources, e);
+        }
         for (JsonNode operation : operations) {
-            JsonNode parsed = bindings.get(operation.path(ID).asText());
+            String operationId = operation.path(ID).asText();
+            JsonNode parsed = bindings.get(operationId);
             if (parsed != null) {
                 ObjectNode object = (ObjectNode) operation;
                 ObjectNode metadata = object.get(SPECIFICATION) instanceof ObjectNode existing
                         ? existing : object.putObject(SPECIFICATION);
                 parsed.fields().forEachRemaining(field -> metadata.set(field.getKey(), field.getValue()));
             }
+            JsonNode locator = operation.path(SPECIFICATION);
+            if (locator.hasNonNull("binding")) {
+                ParsedOperation match = WsdlSpecificationParser.findUniqueBinding(
+                        locators.getOrDefault(operation.path("name").asText(), List.of()), locator);
+                if (match == null) {
+                    String recovery = "Correct the operation name, binding, or binding namespace in the API document or WSDL, then retry.";
+                    if (!model.isApi()) {
+                        recovery += " " + RETRY_IN_LEGACY_FORMAT;
+                    }
+                    throw formatFailure(model, "Operation " + operationId + " has no unique match in the WSDL sources",
+                            recovery);
+                }
+                if (!locator.hasNonNull("protocol")) {
+                    ((ObjectNode) locator).set("protocol", match.getSpecification().path("protocol"));
+                }
+            }
         }
     }
 
     private Map<String, JsonNode> readMissingWsdlMetadata(
-            SystemModel model, String modelId, JsonNode operations, List<SpecificationSource> sources) {
-        if (sources.stream().anyMatch(source -> source.getSource() == null)) {
-            return Map.of();
-        }
+            String modelId, JsonNode operations, List<SpecificationSource> sources) {
         List<JsonNode> missing = new ArrayList<>();
         operations.forEach(operation -> {
             if (!operation.path(SPECIFICATION).hasNonNull("binding")) {
                 missing.add(operation);
             }
         });
-        List<ParsedOperation> candidates;
-        try {
-            candidates = schemaExtractor.readHistoricalWsdlOperations(sources);
-        } catch (SpecificationImportException | SpecificationParserException e) {
-            throw wsdlBindingFailure(model, sources, e);
-        }
         if (missing.isEmpty()) {
             return Map.of();
         }
+        List<ParsedOperation> candidates = schemaExtractor.readHistoricalWsdlOperations(sources);
 
         Map<String, JsonNode> byId = new HashMap<>();
         Map<String, List<ParsedOperation>> byName = new HashMap<>();

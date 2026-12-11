@@ -424,6 +424,7 @@ public class IntegrationSystemReader {
             ObjectNode document = file.document();
             if (file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API) {
                 if (file.kind() == DocumentKind.API) {
+                    V103ServiceFileMigration.validateApiContentFields(document.path(CONTENT), file.name());
                     document.put(ServiceDocument.SCHEMA, ServiceDocument.schema(ServiceDocument.API));
                 }
                 versions.add(migrate(document, migrations));
@@ -619,7 +620,7 @@ public class IntegrationSystemReader {
         }
     }
 
-    private record SiblingDocument(ObjectNode document, DocumentKind kind) { }
+    private record SiblingDocument(ObjectNode document, DocumentKind kind, String name) { }
 
     private List<SiblingDocument> readSiblingDocuments(File systemFile, UnaryOperator<String> schemaNormalizer)
             throws IOException {
@@ -674,7 +675,7 @@ public class IntegrationSystemReader {
             } catch (IOException e) {
                 throw new UnreadableServiceDocumentException("Cannot read API fields in " + name + ": " + e.getMessage(), e);
             }
-            documents.add(new SiblingDocument(document, effective));
+            documents.add(new SiblingDocument(document, effective, name));
         }
         return documents;
     }

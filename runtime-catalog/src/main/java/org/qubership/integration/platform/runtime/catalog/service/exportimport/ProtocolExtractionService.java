@@ -170,15 +170,15 @@ public class ProtocolExtractionService {
         }
         ObjectMapper mapper = YAML_EXTENSION.equalsIgnoreCase(fileExtension) || YML_EXTENSION.equalsIgnoreCase(fileExtension)
                 ? yamlExportImportMapper : objectMapper;
-        return getProtocolFromNode(mapper.readTree(file.getInputStream()));
+        return getProtocolFromNode(mapper.readTree(file.getInputStream()), file.getOriginalFilename());
     }
 
-    private OperationProtocol getProtocolFromNode(JsonNode jsonNode) {
+    private OperationProtocol getProtocolFromNode(JsonNode jsonNode, String sourceName) {
         if (jsonNode != null) {
             if (jsonNode.has(SWAGGER) || jsonNode.has(OPENAPI)) {
                 return OperationProtocol.HTTP;
             } else if (jsonNode.has(ASYNCAPI)) {
-                return getProtocolFromAsyncSpec(jsonNode);
+                return getProtocolFromAsyncSpec(jsonNode, sourceName);
             } else if (Stream.of(METAMODEL_DYNAMIC_METADATA, METAMODEL_STATIC_METADATA,
                     METAMODEL_LAYOUTS, METAMODEL_VALIDATIONS).allMatch(jsonNode::has)) {
                 return OperationProtocol.METAMODEL;
@@ -187,9 +187,9 @@ public class ProtocolExtractionService {
         return null;
     }
 
-    private OperationProtocol getProtocolFromAsyncSpec(JsonNode jsonNode) {
+    private OperationProtocol getProtocolFromAsyncSpec(JsonNode jsonNode, String sourceName) {
         try {
-            String protocol = AsyncapiSpecificationParser.resolveProtocol(jsonNode);
+            String protocol = AsyncapiSpecificationParser.resolveProtocol(jsonNode, null, sourceName);
             return protocol == null ? null : OperationProtocol.fromValue(protocol);
         } catch (SpecificationParserException e) {
             throw new SpecificationImportException(e.getMessage(), e);

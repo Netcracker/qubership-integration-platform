@@ -22,6 +22,27 @@ class GraphQLCodeGeneratorTest {
     private final GraphQLCodeGenerator generator = createGenerator();
 
     @Test
+    void generatesTheSameUnionWhenMemberTypesAreInACompanionFile() throws Exception {
+        String root = """
+                type Query { find: SearchResult }
+                union SearchResult = Book | Film
+                """;
+        String members = "type Book { title: String }\ntype Film { title: String }";
+
+        assertEquals(generator.generateCode(model(List.of(source("api.graphql", root + members, true)))),
+                generator.generateCode(model(List.of(source("api.graphql", root, true), source("members.graphql", members, false)))));
+    }
+
+    @Test
+    void generatesTheSameDtosWhenTheDirectiveIsInACompanionFile() throws Exception {
+        String root = "type Query { book: Book }\ntype Book { title: String @catalogName }\n";
+        String declaration = "directive @catalogName on FIELD_DEFINITION";
+
+        assertEquals(generator.generateCode(model(List.of(source("api.graphql", root + declaration, true)))),
+                generator.generateCode(model(List.of(source("api.graphql", root, true), source("directives.graphql", declaration, false)))));
+    }
+
+    @Test
     void generatesDtosDeclaredInCompanionGraphqlSource() throws Exception {
         var root = source("api.graphql", "type Query { payment: Payment }", true);
         var companion = source("payments.graphql", """

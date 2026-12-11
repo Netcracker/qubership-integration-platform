@@ -157,7 +157,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                         .map(AsyncapiSpecificationParser::canonicalProtocol).orElseGet(() -> resolveFallbackXProtocol(rootNode));
                 return toSystemModel(importedAsyncApi, firstProtocol);
             }
-            ResolvedServers selection = resolveServers(rootNode, protocol);
+            ResolvedServers selection = resolveServers(rootNode, protocol, source == null ? null : source.getName());
             String effectiveProtocol = protocol == null ? selection.protocol() : canonicalProtocol(protocol);
             return toSystemModel(importedAsyncApi, effectiveProtocol, selection.eligibleServerNames());
         } catch (SpecificationParserException e) {
@@ -172,7 +172,11 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
     }
 
     public static String resolveProtocol(JsonNode document, String serviceProtocol) {
-        return resolveServers(document, serviceProtocol).protocol();
+        return resolveProtocol(document, serviceProtocol, null);
+    }
+
+    public static String resolveProtocol(JsonNode document, String serviceProtocol, String sourceName) {
+        return resolveServers(document, serviceProtocol, sourceName).protocol();
     }
 
     private static String resolveFallbackXProtocol(JsonNode document) {
@@ -185,38 +189,38 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
 
     private record ResolvedServers(String protocol, Set<String> eligibleServerNames) { }
 
-    private static ResolvedServers resolveServers(JsonNode document, String serviceProtocol) {
+    private record ServerProtocol(String name, String protocol) { }
+
+    private static ResolvedServers resolveServers(JsonNode document, String serviceProtocol, String sourceName) {
         if (document == null) {
             return new ResolvedServers(null, Set.of());
         }
         Map<String, String> serverProtocols = extractServerProtocols(document);
         String expected = canonicalProtocol(serviceProtocol);
         String hint = resolveFallbackXProtocol(document);
-        if (serverProtocols.isEmpty()) {
-            return new ResolvedServers(hint, Set.of());
-        }
         Set<String> restrictedServerNames = new LinkedHashSet<>();
-        List<String> restrictedProtocols = new ArrayList<>();
+        Set<ServerProtocol> restrictedProtocols = new LinkedHashSet<>();
         boolean unrestricted = collectOperationServerRestrictions(
                 document, serverProtocols, restrictedServerNames, restrictedProtocols);
         if (!restrictedProtocols.isEmpty()) {
-            Map<String, String> byTransport = new LinkedHashMap<>();
-            for (String candidate : restrictedProtocols) {
-                if (candidate == null || candidate.isBlank()) {
-                    continue;
-                }
-                byTransport.putIfAbsent(canonicalProtocol(candidate), candidate);
-            }
-            if (byTransport.size() > 1) {
+            Set<String> transports = restrictedProtocols.stream().map(server -> canonicalProtocol(server.protocol()))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (transports.size() > 1) {
+                String subject = sourceName == null ? "The AsyncAPI specification" : "AsyncAPI definition \"" + sourceName + "\"";
+                String servers = restrictedProtocols.stream()
+                        .map(server -> "\"" + server.name() + "\" (" + canonicalProtocol(server.protocol()).toUpperCase(Locale.ROOT) + ")")
+                        .collect(Collectors.joining(", "));
                 throw new SpecificationParserException(
-                        "AsyncAPI specification references servers with conflicting transport protocols ("
-                                + String.join(", ", byTransport.values())
-                                + "). Use one transport protocol per API or split the specification.");
+                        subject + " uses conflicting transport protocols on servers " + servers
+                                + ". Use one transport protocol per API or split the specification.");
             }
-            String selectedProtocol = byTransport.isEmpty() ? null : byTransport.keySet().iterator().next();
+            String selectedProtocol = transports.iterator().next();
             Set<String> eligible = unrestricted
                     ? filterServersByProtocol(serverProtocols, selectedProtocol) : restrictedServerNames;
             return new ResolvedServers(selectedProtocol, eligible);
+        }
+        if (serverProtocols.isEmpty()) {
+            return new ResolvedServers(hint, Set.of());
         }
         Set<String> matching = filterServersByProtocol(serverProtocols, expected);
         if (!matching.isEmpty()) {
@@ -292,7 +296,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
             JsonNode document,
             Map<String, String> serverProtocols,
             Set<String> restrictedServerNames,
-            List<String> restrictedProtocols) {
+            Set<ServerProtocol> restrictedProtocols) {
         boolean unrestricted = false;
         String version = document.path("asyncapi").asText("");
         if (version.startsWith("3.")) {
@@ -337,7 +341,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
             JsonNode channelNode,
             Map<String, String> serverProtocols,
             Set<String> restrictedServerNames,
-            List<String> restrictedProtocols) {
+            Set<ServerProtocol> restrictedProtocols) {
         if (channelNode == null || !channelNode.isObject()) {
             return false;
         }
@@ -351,12 +355,13 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                 String protocol = serverProtocols.get(serverName);
                 if (protocol != null) {
                     restrictedServerNames.add(serverName);
-                    restrictedProtocols.add(protocol);
+                    restrictedProtocols.add(new ServerProtocol(serverName, protocol));
                 }
             } else if (serverRef.isObject()) {
                 String ref = serverRef.path("$ref").textValue();
+                String serverName = ref == null ? "inline server" : ref;
                 if (ref != null && ref.startsWith("#/servers/")) {
-                    String serverName = ref.substring("#/servers/".length());
+                    serverName = ref.substring("#/servers/".length());
                     if (serverName.indexOf('%') >= 0) {
                         serverName = URLDecoder.decode(serverName, StandardCharsets.UTF_8);
                     }
@@ -368,7 +373,7 @@ public class AsyncapiSpecificationParser implements SpecificationParser {
                 JsonNode resolvedServer = resolveLocalRef(document, serverRef);
                 String protocol = resolvedServer == null ? null : resolvedServer.path("protocol").textValue();
                 if (protocol != null && !protocol.isBlank()) {
-                    restrictedProtocols.add(protocol);
+                    restrictedProtocols.add(new ServerProtocol(serverName, protocol));
                 }
             }
         }
