@@ -43,6 +43,41 @@ describe("SpecificationTypeDetector", () => {
     });
   });
 
+  it.each(["operation", "reply"])("rejects a mixed AsyncAPI transport through a reusable %s channel", (kind) => {
+    const channel = { $ref: "#/channels/partner" };
+    const orders = { $ref: "#/channels/orders" };
+    const spec = {
+      asyncapi: "3.0.0",
+      servers: { ordersKafka: { protocol: "kafka" } },
+      components: {
+        channels: { partner: { servers: [{ $ref: "#/components/servers/partnerAmqp" }] } },
+        servers: { partnerAmqp: { protocol: "amqp" } },
+      },
+      channels: {
+        orders: { servers: [{ $ref: "#/servers/ordersKafka" }] },
+        partner: { $ref: "#/components/channels/partner" },
+      },
+      operations: kind === "reply"
+        ? { send: { action: "send", channel: orders, reply: { channel } } }
+        : { send: { action: "send", channel: orders }, receive: { action: "receive", channel } },
+    };
+
+    expect(() => SpecificationTypeDetector.extractAsyncProtocolName(spec, undefined, "orders.yaml"))
+      .toThrow(/AsyncAPI file "orders\.yaml".*"ordersKafka" \(KAFKA\).*"\/components\/servers\/partnerAmqp" \(AMQP\)/);
+  });
+
+  it.each(["%", "%xy"])("reports the channel reference location for a malformed server escape %s", (escape) => {
+    const spec = {
+      asyncapi: "3.0.0",
+      servers: { kafka: { protocol: "kafka" } },
+      channels: { orders: { servers: [{ $ref: "#/servers/kafka" + escape }] } },
+      operations: { send: { action: "send", channel: { $ref: "#/channels/orders" } } },
+    };
+
+    expect(() => SpecificationTypeDetector.extractAsyncProtocolName(spec, undefined, "orders.json"))
+      .toThrow('Invalid AsyncAPI reference at "/channels/orders/servers/0/$ref" in "orders.json"');
+  });
+
   describe("extractSpecVersion", () => {
     it("reads info.version for a recognized spec", () => {
       expect(

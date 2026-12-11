@@ -103,6 +103,21 @@ describe("API ownership in Problems", () => {
     ]);
   });
 
+  test("clears the Problems entry when a historical version document is repaired", async () => {
+    const historical = "services/svc/payments-v1.specification.cip.yaml";
+    const historicalUri = workspaceUri(historical);
+    await write(historical, "[");
+    await diagnostics.refresh(API_URI);
+    expect(languages.getDiagnostics(historicalUri).map(({ message }) => message)).toEqual([
+      'Cannot read API version document "payments-v1.specification.cip.yaml". Fix the file to check its group ownership.',
+    ]);
+
+    await write(historical, "id: payments-v1\nname: Payments 1\ncontent: { parentId: first }\n");
+    await diagnostics.refresh(historicalUri);
+
+    expect(languages.getDiagnostics(historicalUri)).toEqual([]);
+  });
+
   test("reports an unreadable group's membership field in Problems", async () => {
     const groupUri = workspaceUri(FIRST_GROUP);
     await write(FIRST_GROUP, "id: first\ncontent: { parentId: svc, apis: payments-v2 }\n");

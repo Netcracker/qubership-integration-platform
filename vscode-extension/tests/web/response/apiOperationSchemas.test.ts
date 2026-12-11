@@ -2,7 +2,7 @@ import Ajv from "ajv";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse, stringify } from "yaml";
-import { getOperationInfo, getOperations } from "../../../src/web/response/serviceApiRead";
+import { getOperationInfo, getOperations, getSpecificationModelSource } from "../../../src/web/response/serviceApiRead";
 import { seedWorkspace, workspace, workspaceTree, workspaceUri } from "../../fake-vscode";
 import { errorMessagesShown, fixtureText, postImportGroup, resetImportWorkspace, serializedFile } from "../../helpers/importHarness";
 import { seedServiceDocument } from "../../helpers/seedServiceDocument";
@@ -63,6 +63,29 @@ describe("operation details from existing API documents", () => {
   });
 
   afterEach(() => ids.restore());
+
+  test.each(["operation", "operationList"])("reports a misspelled API operation list at content.%s", async (field) => {
+    seedWorkspace({
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders",
+        name: "Orders",
+        content: { specificationType: "openapi", specifications: [], [field]: [{ id: "list-orders" }] },
+      }),
+    });
+
+    await expect(getOperations(service, "orders")).rejects.toThrow(
+      `Unexpected field "content.${field}" in "orders.api.cip.yaml"`,
+    );
+  });
+
+  test("reports the YAML error for the identified version source", async () => {
+    seedGraphqlOperation({ type: "graphql", operationType: "query" }, true);
+    seedWorkspace({ [`${BASE}/customers.api.cip.yaml`]: "[" });
+
+    await expect(getSpecificationModelSource("customers")).rejects.toThrow(
+      'Cannot read API version document "customers.api.cip.yaml". Failed to parse content: not valid JSON or YAML',
+    );
+  });
 
   test.each([
     { variant: "unlisted file", reference: "./details.yaml", listed: false },
@@ -497,6 +520,7 @@ describe("operation details from existing API documents", () => {
               name: "createOrder",
               protocol: "SOAP",
               binding: "OrdersBinding",
+              bindingNamespace: "http://orders.qip.test/",
             },
           ],
         },
@@ -505,7 +529,7 @@ describe("operation details from existing API documents", () => {
 
     await expect(getOperationInfo(service, "create-order")).resolves.toMatchObject({
       id: "create-order",
-      specification: { protocol: "SOAP", binding: "OrdersBinding" },
+      specification: { protocol: "SOAP", binding: "OrdersBinding", bindingNamespace: "http://orders.qip.test/" },
       requestSchema: {
         "application/xml": {
           properties: { createOrderRequest: expect.any(Object) },
@@ -519,6 +543,47 @@ describe("operation details from existing API documents", () => {
         },
       },
     });
+  });
+
+  test.each(["inventory.xsd", "accounts.xsd"])("reads a SOAP operation when unused %s cannot be opened", async (unused) => {
+    const root = `${BASE}/resources/source-orders`;
+    seedWorkspace({
+      [`${root}/orders.wsdl`]: fixtureText("orders.wsdl"),
+      [`${root}/orders-types.xsd`]: fixtureText("orders-types.xsd"),
+      [`${root}/${unused}`]: '<schema xmlns="http://www.w3.org/2001/XMLSchema"/>',
+      [`${BASE}/orders.api.cip.yaml`]: stringify({
+        id: "orders", name: "Orders",
+        content: {
+          specificationType: "wsdl",
+          specifications: [
+            { filePath: "source-orders/orders.wsdl", isRoot: true },
+            { filePath: "source-orders/orders-types.xsd" },
+            { filePath: `source-orders/${unused}` },
+          ],
+          operations: [{
+            id: "create-order", name: "createOrder", type: "wsdl", protocol: "SOAP", binding: "OrdersBinding",
+          }],
+        },
+      }),
+    });
+    const read = workspace.fs.readFile.bind(workspace.fs);
+    let inaccessible = unused;
+    const provider = jest.spyOn(workspace.fs, "readFile").mockImplementation(async (uri) => {
+      if (uri.path.endsWith("/" + inaccessible)) {
+        throw Object.assign(new Error("Access denied"), { code: "NoPermissions" });
+      }
+      return read(uri);
+    });
+    try {
+      await expect(getOperationInfo(service, "create-order")).resolves.toMatchObject({
+        requestSchema: { "application/xml": { properties: { createOrderRequest: expect.any(Object) } } },
+      });
+      inaccessible = "orders-types.xsd";
+      await expect(getOperationInfo(service, "create-order"))
+        .rejects.toThrow('Cannot read WSDL dependency "source-orders/orders-types.xsd"');
+    } finally {
+      provider.mockRestore();
+    }
   });
   test("returns the binding of the selected WSDL operation", async () => {
     const first = fixtureText("orders.wsdl");

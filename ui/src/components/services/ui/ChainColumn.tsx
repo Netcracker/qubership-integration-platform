@@ -7,6 +7,7 @@ import {
 } from "../../../api/rest/vscodeExtensionApi";
 import { api } from "../../../api/api";
 import type { ChainUsage } from "../../../api/apiTypes";
+import { useNotificationService } from "../../../hooks/useNotificationService";
 import { OverridableIcon } from "../../../icons/IconProvider.tsx";
 
 export const ChainUsageWarning = () => (
@@ -29,6 +30,7 @@ export const ChainColumn: React.FC<ChainColumnProps> = ({
   incomplete,
 }) => {
   const [open, setOpen] = useState(false);
+  const notify = useNotificationService();
 
   const warning = incomplete && <ChainUsageWarning />;
 
@@ -49,7 +51,11 @@ export const ChainColumn: React.FC<ChainColumnProps> = ({
   const handleMenuClick = ({ id, filePath }: Chain) => {
     if (isVsCode) {
       if (api instanceof VSCodeExtensionApi) {
-        void api.openChainInNewTab(id, filePath);
+        void api.openChainInNewTab(id, filePath).catch(() => {
+          notify.error(
+            "Cannot open the caller. Reopen API Groups to refresh the caller list, then try again.",
+          );
+        });
       }
     } else {
       window.open(`/chains/${id}/graph`, "_blank");

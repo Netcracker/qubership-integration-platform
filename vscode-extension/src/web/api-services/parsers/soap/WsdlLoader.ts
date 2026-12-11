@@ -4,7 +4,7 @@ import { resolveElementXmlBase, resolveWorkspaceRelativePath } from "./xmlBase";
 export interface WsdlResource {
   uri: string;
   content: string;
-  decodeError?: Error;
+  sourceError?: Error;
 }
 
 export type WsdlResolver = (

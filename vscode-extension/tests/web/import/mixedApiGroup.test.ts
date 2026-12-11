@@ -12,7 +12,7 @@ import { IntegrationSystemType } from "../../../src/web/api-services/servicesTyp
 import { fileApi, setFileApi } from "../../../src/web/response/file/fileApiProvider";
 import { VSCodeFileApi } from "../../../src/web/response/file/fileApiImpl";
 import { readServiceFiles } from "../../../src/web/response/file/serviceFiles";
-import { deleteSpecificationModel, updateService } from "../../../src/web/response/serviceApiModify";
+import { deleteSpecificationGroupByUri, deleteSpecificationModel, updateService } from "../../../src/web/response/serviceApiModify";
 import {
   workspace,
   seedWorkspace,
@@ -149,6 +149,78 @@ content:
   });
 
   afterEach(() => frozen.restore());
+
+  test("deletes the API group beside the selected file when another project has the same IDs", async () => {
+    await importVersion("1.1");
+    await workspace.fs.delete(workspaceUri(CHAIN));
+    const currentGroup = `${SERVICE}/payments.api-group.cip.yaml`;
+    const document = parse(workspaceTree()[GROUP_FILE]);
+    document.$schema = `${SCHEMA}/api-group`;
+    await workspace.fs.delete(workspaceUri(GROUP_FILE));
+    seedWorkspace({ [currentGroup]: stringify(document) });
+    const first = workspaceTree();
+    const second = Object.fromEntries(Object.entries(first)
+      .filter(([name, text]) => name.startsWith(SERVICE + "/") && text !== "<Directory>")
+      .map(([name, text]) => ["copy/" + name, text]));
+    seedWorkspace(second);
+    const group = "copy/" + currentGroup;
+
+    await deleteSpecificationGroupByUri(workspaceUri(group));
+
+    const remaining = workspaceTree();
+    expect(Object.fromEntries(Object.entries(remaining).filter(([name]) => name.startsWith(SERVICE + "/"))))
+      .toEqual(Object.fromEntries(Object.entries(first).filter(([name]) => name.startsWith(SERVICE + "/"))));
+    expect(remaining[group]).toBeUndefined();
+    expect(remaining["copy/" + API_V2_FILE]).toBeUndefined();
+    expect(remaining["copy/" + SOURCE_V2_FILE]).toBeUndefined();
+  });
+
+  test.each(["api-group.cip.yaml", "api-group.qip.yaml"])("restores membership when replacing %s writes and rejects", async (suffix) => {
+    await importVersion("1.1");
+    const groupFile = `${SERVICE}/payments.${suffix}`;
+    await workspace.fs.rename(workspaceUri(GROUP_FILE), workspaceUri(groupFile));
+    const before = workspaceTree();
+    const rename = workspace.fs.rename.bind(workspace.fs);
+    const writer = jest.spyOn(workspace.fs, "rename").mockImplementationOnce(async (from, to, options) => {
+      await rename(from, to, options);
+      throw new Error("Cannot finish replacing the API group");
+    });
+
+    try {
+      await expect(deleteSpecificationModel(workspaceUri(SERVICE_FILE), API_V2_ID, true))
+        .rejects.toThrow("Cannot finish replacing the API group");
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      writer.mockRestore();
+    }
+
+    await deleteSpecificationModel(workspaceUri(SERVICE_FILE), API_V2_ID, true);
+    expect(workspaceTree()[API_V2_FILE]).toBeUndefined();
+    expect(parse(workspaceTree()[groupFile]).content.apis).toEqual([]);
+  });
+
+  test("restores membership while keeping a group edit made after the rejected write", async () => {
+    await importVersion("1.1");
+    const rename = workspace.fs.rename.bind(workspace.fs);
+    const writer = jest.spyOn(workspace.fs, "rename").mockImplementationOnce(async (from, to, options) => {
+      await rename(from, to, options);
+      const current = parse(workspaceTree()[GROUP_FILE]);
+      current.content.labels = ["Billing"];
+      await workspace.fs.writeFile(to, new TextEncoder().encode(stringify(current)));
+      throw new Error("Cannot finish replacing the API group");
+    });
+
+    try {
+      await expect(deleteSpecificationModel(workspaceUri(SERVICE_FILE), API_V2_ID, true))
+        .rejects.toThrow("Cannot finish replacing the API group");
+      expect(parse(workspaceTree()[GROUP_FILE]).content).toMatchObject({
+        labels: ["Billing"],
+        apis: [API_V2_ID],
+      });
+    } finally {
+      writer.mockRestore();
+    }
+  });
 
   test("imports a version, preserves old IDs, and refuses both versions before writing", async () => {
     const before = workspaceTree();

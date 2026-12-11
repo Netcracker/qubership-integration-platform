@@ -29,6 +29,27 @@ type ApiFile = ServiceFile & {
   document: API & { content: NonNullable<API["content"]> };
 };
 
+const apiContentFields = new Set([
+  "description", "createdWhen", "modifiedWhen", "createdBy", "modifiedBy",
+  "deprecated", "version", "source", "labels", "parentId", "migrations", "specificationType",
+  "specificationVersion", "specifications", "operations",
+]);
+
+export class InvalidApiContentField extends Error {}
+
+export class ApiDocumentReadError extends Error {
+  constructor(uri: Uri, cause: unknown) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`Cannot read API version document "${extractFilename(uri)}". ${detail}`);
+  }
+}
+
+export function apiFilenameMatches(uri: Uri, modelId: string): boolean {
+  const name = extractFilename(uri);
+  return [FILE_EXTENSIONS.api, legacyQipExtension(FILE_EXTENSIONS.api), FILE_EXTENSIONS.specification]
+    .some((suffix) => name === modelId + suffix);
+}
+
 export async function serviceDirectory(
   workspace: Uri,
   serviceId: string,
@@ -266,13 +287,14 @@ async function legacyAdapterNames(service: Uri, kind: "group" | "api") {
 
 export async function* serviceOperationFiles(
   service: Uri,
-  readVersion = false,
+  onUnreadable?: (uri: Uri, error: unknown) => void,
 ): AsyncGenerator<ServiceFile> {
   const names = fileApi.getServiceSpecificationFiles
     ? (await fileApi.getServiceSpecificationFiles(service)).apis
     : await legacyAdapterNames(service, "api");
   for (const name of names) {
-    const file = await readServiceDocument(Uri.joinPath(service, "..", name), readVersion ? "api" : "operations");
+    const uri = Uri.joinPath(service, "..", name);
+    const file = await readServiceDocument(uri, "operations", (error) => onUnreadable?.(uri, error));
     if (file) {
       yield file;
     }
@@ -319,11 +341,22 @@ async function readServiceDocument(
     ) {
       throw new Error(`Invalid service document ${uri.path}`);
     }
-    return {
+    const file = {
       uri,
       document: { ...document, content: content ?? {} },
-      ...(kind === "api" && { version: await readApiVersion(uri, content?.version, source) }),
     };
+    if (kind !== "group" && isApiFile(file)) {
+      for (const field of Object.keys(file.document.content)) {
+        if (!apiContentFields.has(field) && !field.startsWith("x-")) {
+          throw new InvalidApiContentField(
+            `Unexpected field "content.${field}" in "${extractFilename(uri)}". Use "content.operations" for the operation list.`,
+          );
+        }
+      }
+    }
+    return kind === "api"
+      ? { ...file, version: await readApiVersion(uri, content?.version, source) }
+      : file;
   } catch (error) {
     onError?.(error);
     console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
@@ -350,8 +383,13 @@ export async function findApiFile(
   modelId: string,
   currentFile?: Uri,
 ): Promise<ServiceFile | undefined> {
+  let failure: ApiDocumentReadError | undefined;
   if (currentFile && hasFileExtension(currentFile, FILE_EXTENSIONS.service)) {
-    for await (const api of serviceOperationFiles(currentFile, true)) {
+    for await (const api of serviceOperationFiles(currentFile, (uri, error) => {
+      if (apiFilenameMatches(uri, modelId) && !isFileNotFound(error)) {
+        failure ??= new ApiDocumentReadError(uri, error);
+      }
+    })) {
       if (api.document.id === modelId) {
         return api;
       }
@@ -361,12 +399,26 @@ export async function findApiFile(
     FILE_EXTENSIONS.api,
     FILE_EXTENSIONS.specification,
   ]) {
+    let uri: Uri;
     try {
-      const uri = await fileApi.findFileById(modelId, extension);
-      return { uri, document: await fileApi.parseFile(uri) };
-    } catch {
-      // The next file type may contain the ID.
+      uri = await fileApi.findFileById(modelId, extension);
+    } catch (error) {
+      if (error instanceof ApiDocumentReadError) {
+        failure ??= error;
+      }
+      continue;
     }
+    const api = await readServiceDocument(uri, "operations", (error) => {
+      if (!isFileNotFound(error)) {
+        failure ??= new ApiDocumentReadError(uri, error);
+      }
+    });
+    if (api) {
+      return api;
+    }
+  }
+  if (failure) {
+    throw failure;
   }
 }
 

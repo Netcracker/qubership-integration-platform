@@ -735,7 +735,9 @@ async function scanWorkspaceChains(strict: boolean): Promise<{ chains: ScannedCh
   let complete = true;
   const onError = strict ? undefined : (uri: Uri, error: unknown) => {
     complete = false;
-    console.warn(`Skipping unreadable chain ${uri.path}:`, error);
+    const root = fileApi.getRootDirectory(uri);
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`API usage scan skipped "${formatChainLocation(uri, root)}". ${reason}`);
   };
   for (const root of roots) {
     try {

@@ -122,10 +122,13 @@ export class AttributeImporter {
     if (schema.$ref) {
       const rootId = (root as JSONSchema7 | undefined)?.$id?.split("#", 1)[0];
       const ref =
-        rootId && schema.$ref.startsWith(`${rootId}#/`)
+        rootId && schema.$ref.startsWith(`${rootId}#`)
           ? schema.$ref.slice(rootId.length)
           : schema.$ref;
-      if (!ref.startsWith("#/")) {
+      if (
+        !ref.startsWith("#") ||
+        !decodeURIComponent(ref.slice(1)).startsWith("/")
+      ) {
         throw new Error(`Not supported schema reference kind: ${schema.$ref}`);
       }
       if (definitionMap.has(ref)) {
@@ -455,18 +458,29 @@ export class AttributeImporter {
   }
 
   public static getDefinitionName(path: string): string {
-    return path.split("/").pop() ?? "";
+    return this.pointerTokens(path).at(-1) ?? "";
   }
 
-  public static resolveSchema(path: string, root: JsonSchema): JsonSchema {
-    return path
-      .substring(2)
+  private static pointerTokens(path: string): string[] {
+    return decodeURIComponent(path.slice(1))
       .split("/")
-      .reduce(
-        // @ts-expect-error Didn't find a way to get value by key from schema without triggering a type checker
-        (schema, key) => schema[key as JsonSchemaKey] as JsonSchema,
-        root,
-      );
+      .slice(1)
+      .map((token) => token.replace(/~1/g, "/").replace(/~0/g, "~"));
+  }
+
+  public static resolveSchema(
+    path: string,
+    root: unknown,
+  ): JsonSchema | undefined {
+    return this.pointerTokens(path).reduce<unknown>(
+      (schema, key) =>
+        schema !== null &&
+        typeof schema === "object" &&
+        Object.prototype.hasOwnProperty.call(schema, key)
+          ? (schema as Record<string, unknown>)[key]
+          : undefined,
+      root,
+    ) as JsonSchema | undefined;
   }
 
   public static buildAttributeMetadata(

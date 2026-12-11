@@ -141,13 +141,13 @@ export class GraphQLSpecificationParser {
 
     if (schemaDefiners.length > 1) {
       throw new Error(
-        `Multiple main GraphQL schema files found in the ZIP archive: ${schemaDefiners.join(", ")}.`,
+        `The ZIP archive contains more than one GraphQL schema definition (${[...new Set(schemaDefiners)].join(", ")}). Use one schema definition per API, or upload each schema and its dependencies in a separate ZIP archive.`,
       );
     }
-    for (const definers of rootTypeDefiners.values()) {
+    for (const [type, definers] of rootTypeDefiners) {
       if (definers.length > 1) {
         throw new Error(
-          `Multiple main GraphQL schema files found in the ZIP archive: ${definers.join(", ")}.`,
+          `GraphQL root object type "${type}" is defined in multiple files (${definers.join(", ")}). To use one schema, keep one type definition and use "extend type ${type}" in the other files. To use separate schemas, upload each one and its dependencies in a separate ZIP archive.`,
         );
       }
     }

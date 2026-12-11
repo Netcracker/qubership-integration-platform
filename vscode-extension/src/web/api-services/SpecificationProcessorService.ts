@@ -428,7 +428,7 @@ export class SpecificationProcessorService {
         documents.push({
           uri: candidatePath,
           content: "",
-          decodeError: new Error(
+          sourceError: new Error(
             `Cannot decode WSDL source "${candidatePath}". Save it in its declared XML encoding and retry.`,
           ),
         });
@@ -594,7 +594,11 @@ export class SpecificationProcessorService {
     requireWsdlImports = false,
     openApiCache?: OpenApiSourceCache,
     strictWsdlPaths = false,
-    storedSourceOptions?: { allowFlatWsdlSources?: boolean; asyncProtocol?: string },
+    storedSourceOptions?: {
+      allowFlatWsdlSources?: boolean;
+      wsdlReadErrors?: ReadonlyMap<string, Error>;
+      asyncProtocol?: string;
+    },
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -632,6 +636,9 @@ export class SpecificationProcessorService {
             allFiles,
             contentCache,
           );
+          for (const [uri, sourceError] of storedSourceOptions?.wsdlReadErrors ?? []) {
+            additionalDocuments.push({ uri, content: "", sourceError });
+          }
           const wsdlData = await SoapSpecificationParser.parseWsdlContent(
             content,
             {
@@ -640,6 +647,7 @@ export class SpecificationProcessorService {
               requireImports: requireWsdlImports,
               strictRelativePaths: strictWsdlPaths,
               allowFlatSources: storedSourceOptions?.allowFlatWsdlSources,
+              qualifyBindings: strictWsdlPaths,
             },
           );
           return SoapSpecificationParser.createOperationsFromWsdl(

@@ -13,6 +13,7 @@ interface SoapParseOptions {
   requireImports?: boolean;
   strictRelativePaths?: boolean;
   allowFlatSources?: boolean;
+  qualifyBindings?: boolean;
 }
 
 export class SoapSpecificationParser {
@@ -114,7 +115,7 @@ export class SoapSpecificationParser {
     );
     const loader = new WsdlLoader(async (uri, baseUri) => resolve(uri, baseUri), options?.requireImports);
     const resources = await loader.load(mainUri, content);
-    return wsdlParser.parse(resources, mainUri);
+    return wsdlParser.parse(resources, mainUri, options?.qualifyBindings);
   }
 
   private static documentResolver(
@@ -139,8 +140,8 @@ export class SoapSpecificationParser {
       const resource = exact ?? (fallback
         ? documentsMap.get(normalized) ?? documentsByName.get((relative ?? normalized).split("/").pop()!)
         : undefined);
-      if (resource?.decodeError) {
-        throw resource.decodeError;
+      if (resource?.sourceError) {
+        throw resource.sourceError;
       }
       return resource ?? null;
     };

@@ -5,6 +5,10 @@ import { describe, it, expect, jest } from "@jest/globals";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
+jest.mock("../../../../src/hooks/useNotificationService", () => ({
+  useNotificationService: () => ({ error: jest.fn() }),
+}));
+
 jest.mock("../../../../src/api/api", () => ({
   api: {},
 }));

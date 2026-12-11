@@ -4,7 +4,9 @@ import { ApiSpecificationType } from "../api-services/importApiTypes";
 import { normalizePath } from "../api-services/pathUtils";
 import { decodeXmlSource } from "../api-services/parsers/soap/xmlSource";
 import { parseStructuredContent } from "../api-services/parsers/structuredContentParser";
-import { asyncPointerSegment, isObject, resolveAsyncReference, resolveAsyncV3Operations } from "../api-services/parsers/async/asyncJsonUtils";
+import { asyncPointerSegment, decodeAsyncPointerSegment, isObject, resolveAddressedAsyncReference, resolveAsyncReference, resolveAsyncV3Operations } from "../api-services/parsers/async/asyncJsonUtils";
+
+type AsyncServer = { name: string; protocol: string; url?: string };
 
 export interface SourceProtocol {
   format: ApiSpecificationType;
@@ -196,37 +198,67 @@ export class SpecificationTypeDetector {
     content: any,
     serviceProtocol?: string,
     sourceName?: string,
-  ): { protocol?: string; servers: Array<{ name: string; url?: string }> } {
+  ): { protocol?: string; servers: AsyncServer[] } {
     const hint = this.canonicalAsyncProtocol(content?.info?.["x-protocol"]);
     const expected = this.canonicalAsyncProtocol(serviceProtocol);
-    const servers: Array<{ name: string; protocol: string; url?: string }> = [];
+    const declared = new Map<string, AsyncServer>();
     if (isObject(content?.servers)) {
       for (const [name, rawServer] of Object.entries(content.servers)) {
         const server = resolveAsyncReference(content, rawServer, sourceName, `/servers/${asyncPointerSegment(name)}`);
-        if (!isObject(server)) {
-          continue;
-        }
-        const protocol = this.canonicalAsyncProtocol(server.protocol);
-        if (protocol) {
-          const url = server.url ?? (typeof server.host === "string" ? server.host + (server.pathname ?? "") : undefined);
-          servers.push({ name, protocol, url });
+        const selected = this.readAsyncServer(name, server);
+        if (selected) {
+          declared.set(name, selected);
         }
       }
     }
 
     const channels = this.collectActiveAsyncChannels(content, sourceName);
-    const restrictedKeys = new Set<string>(channels.flatMap((channel) =>
-      Array.isArray(channel.servers) ? channel.servers.map((entry: unknown) => this.extractAsyncServerKey(entry)) : [],
-    ).filter((key): key is string => key !== undefined));
-    const restricted = servers.filter(({ name }) => restrictedKeys.has(name));
-    const restrictedTransports = new Set(restricted.map(({ protocol }) => protocol));
-    if (restrictedTransports.size > 1) {
-      this.rejectConflictingProtocols(restricted, sourceName);
+    const restricted = new Set<AsyncServer>();
+    const components = new Map<string, AsyncServer>();
+    for (const { value, path } of channels) {
+      if (!Array.isArray(value.servers)) {
+        continue;
+      }
+      value.servers.forEach((entry: unknown, index: number) => {
+        if (typeof entry === "string") {
+          const server = declared.get(entry);
+          if (server) {
+            restricted.add(server);
+          }
+        } else if (isObject(entry) && typeof entry.$ref === "string") {
+          const target = resolveAddressedAsyncReference(content, entry, sourceName, `${path}/servers/${index}`);
+          const rootServer = /^#\/servers\/([^/]+)$/.exec(entry.$ref);
+          if (rootServer && target) {
+            const server = declared.get(decodeAsyncPointerSegment(rootServer[1]));
+            if (server) {
+              restricted.add(server);
+              return;
+            }
+          }
+          if (target?.path) {
+            const server = this.readAsyncServer(target.path, target.value);
+            if (server) {
+              components.set(target.path, server);
+            }
+          }
+        }
+      });
     }
-    if (restricted.length) {
-      const protocol = restricted[0].protocol;
-      const unrestricted = channels.some((channel) => !Array.isArray(channel.servers) || channel.servers.length === 0);
-      return { protocol, servers: unrestricted ? servers.filter((server) => server.protocol === protocol) : restricted };
+    const servers = [...declared.values()];
+    const restrictedServers = [...servers.filter((server) => restricted.has(server)), ...components.values()];
+    const restrictedTransports = new Set(restrictedServers.map(({ protocol }) => protocol));
+    if (restrictedTransports.size > 1) {
+      this.rejectConflictingProtocols(restrictedServers, sourceName);
+    }
+    if (restrictedServers.length) {
+      const protocol = restrictedServers[0].protocol;
+      const unrestricted = channels.some(({ value }) => !Array.isArray(value.servers) || value.servers.length === 0);
+      return {
+        protocol,
+        servers: unrestricted
+          ? [...servers.filter((server) => server.protocol === protocol), ...components.values()]
+          : restrictedServers,
+      };
     }
 
     const declaredTransports = new Set(servers.map(({ protocol }) => protocol));
@@ -238,6 +270,18 @@ export class SpecificationTypeDetector {
     const mainProtocol = v3 ? undefined : servers.find(({ name }) => name === "main")?.protocol;
     const protocol = preference ?? mainProtocol ?? servers[0]?.protocol ?? hint;
     return { protocol, servers: servers.filter((server) => server.protocol === protocol) };
+  }
+
+  private static readAsyncServer(name: string, value: unknown): AsyncServer | undefined {
+    if (!isObject(value)) {
+      return undefined;
+    }
+    const protocol = this.canonicalAsyncProtocol(value.protocol);
+    if (!protocol) {
+      return undefined;
+    }
+    const url = value.url ?? (typeof value.host === "string" ? value.host + (value.pathname ?? "") : undefined);
+    return { name, protocol, url };
   }
 
   private static rejectConflictingProtocols(servers: Array<{ name: string; protocol: string }>, sourceName?: string): never {
@@ -256,35 +300,24 @@ export class SpecificationTypeDetector {
     return this.ASYNC_PROTOCOL_MAP[normalized]?.toLowerCase() ?? normalized;
   }
 
-  private static collectActiveAsyncChannels(content: any, sourceName?: string): Array<Record<string, any>> {
+  private static collectActiveAsyncChannels(content: any, sourceName?: string) {
+    const resolve = (value: unknown, path: string) => {
+      const channel = resolveAddressedAsyncReference(content, value, sourceName, path);
+      return channel && isObject(channel.value) ? { value: channel.value, path: channel.path ?? path } : undefined;
+    };
     if (String(content?.asyncapi ?? "").startsWith("3.") && isObject(content?.operations)) {
       return resolveAsyncV3Operations(content, sourceName).flatMap(([name, operation]) => {
         const path = `/operations/${asyncPointerSegment(name)}`;
-        return [resolveAsyncReference(content, operation.channel, sourceName, `${path}/channel`),
-          resolveAsyncReference(content, operation.reply?.channel, sourceName, `${path}/reply/channel`)].filter(isObject);
+        return [resolve(operation.channel, `${path}/channel`),
+          resolve(operation.reply?.channel, `${path}/reply/channel`)].filter((channel) => channel !== undefined);
       });
     }
     const channels = Object.entries(content?.channels ?? {}).flatMap(([name, channel]) => {
-      const resolved = resolveAsyncReference(content, channel, sourceName, `/channels/${asyncPointerSegment(name)}`);
-      return isObject(resolved) ? [resolved] : [];
+      const resolved = resolve(channel, `/channels/${asyncPointerSegment(name)}`);
+      return resolved ? [resolved] : [];
     });
-    const withOperations = channels.filter((channel) => channel.publish || channel.subscribe);
+    const withOperations = channels.filter(({ value }) => value.publish || value.subscribe);
     return withOperations.length > 0 ? withOperations : channels;
-  }
-
-  private static extractAsyncServerKey(entry: unknown): string | undefined {
-    if (typeof entry === "string" && entry.trim().length > 0) {
-      return entry;
-    }
-    if (entry && typeof entry === "object" && typeof (entry as any).$ref === "string") {
-      const ref: string = (entry as any).$ref;
-      if (ref.startsWith("#/servers/")) {
-        return decodeURIComponent(ref.slice("#/servers/".length))
-          .replace(/~1/g, "/")
-          .replace(/~0/g, "~");
-      }
-    }
-    return undefined;
   }
 
   /** Map a protocol name to a specification type (defaults to ASYNC). */

@@ -38,6 +38,7 @@
  * Shown failing: returning empty response schemas for typed APIs in `getOperationInfo` left the
  * Response schemas tab without the exported operation's `id` property.
  * Shown failing: opening the historical caller by ID on `6215c8649` left the service tab active.
+ * Restoring the caller lookup from `8af69b08` left the service tab active after a folder rename.
  */
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
@@ -488,6 +489,40 @@ paths:
     await view.getByRole("menuitem", { name: "Call the current Payments API", exact: true }).click();
 
     await expect(vscode.activeTab).toContainText("fae10000-0000-4000-8000-000000000011.chain.qip.yaml");
+    await expect(new ChainGraphPage(vscode.webview).node("fae10000-0000-4000-8000-000000000012")).toContainText("Get customer");
+    await sentMessage("openChainInNewTab");
+  });
+
+  test("Used by opens its caller after a folder rename", async ({ vscode, sentMessage }) => {
+    await vscode.open();
+    await vscode.openFile(serviceFile(EXPORTED_API_SERVICE_ID));
+    const view = vscode.webview;
+    const table = new TableView(view);
+    await view.getByRole("tab", { name: "API Groups" }).click();
+    await table.row("Payments").getByText("Payments", { exact: true }).click();
+    const callerButton = table.row("1.1").getByRole("button", { name: "1 chain", exact: true });
+    await expect(callerButton).toBeVisible();
+
+    await vscode.runCommand("View: Show Explorer");
+    const explorer = vscode.page.getByRole("tree", { name: "Files Explorer" });
+    const chains = explorer.getByRole("treeitem", { name: "chains", exact: true });
+    if (await chains.getAttribute("aria-expanded") !== "true") {
+      await chains.click();
+    }
+    await expect(chains).toHaveAttribute("aria-expanded", "true");
+    const caller = "fae10000-0000-4000-8000-000000000011";
+    const folder = explorer.getByRole("treeitem", { name: caller, exact: true });
+    await folder.click();
+    await folder.press("F2");
+    const rename = vscode.page.getByRole("textbox", { name: /type file name/i });
+    await rename.fill("moved-payments-caller");
+    await rename.press("Enter");
+    await expect(vscode.page.getByRole("treeitem", { name: /^moved-payments-caller(?:,|$)/ })).toBeVisible();
+
+    await callerButton.click();
+    await view.getByRole("menuitem", { name: "Call the current Payments API", exact: true }).click();
+
+    await expect(vscode.activeTab).toContainText(`${caller}.chain.qip.yaml`);
     await expect(new ChainGraphPage(vscode.webview).node("fae10000-0000-4000-8000-000000000012")).toContainText("Get customer");
     await sentMessage("openChainInNewTab");
   });

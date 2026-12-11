@@ -65,10 +65,37 @@ export async function getMainChain(fileUri: Uri): Promise<ChainSchema> {
 
 export async function getChainFileUri(chainId: string, fileUri?: Uri): Promise<Uri> {
   if (fileUri) {
-    if (!isChainFile(fileUri) || (await fileApi.parseFile(fileUri))?.id !== chainId) {
-      throw new Error(`The selected file no longer contains chain "${chainId}". Refresh API Groups and retry.`);
+    if (isChainFile(fileUri)) {
+      try {
+        if ((await fileApi.parseFile(fileUri))?.id === chainId) {
+          return fileUri;
+        }
+      } catch {
+        // A displayed caller can move while the API Groups table is open.
+      }
+
+      const workspaceRoot = fileApi.getRootDirectory(fileUri);
+      const rootPrefix = workspaceRoot.path.replace(/\/$/, "") + "/";
+      if (fileUri.scheme === workspaceRoot.scheme && fileUri.authority === workspaceRoot.authority
+          && fileUri.path.startsWith(rootPrefix)) {
+        const chains = fileUri.path.indexOf("/chains/", rootPrefix.length - 1);
+        const root = chains >= 0
+          ? workspaceRoot.with({ path: fileUri.path.slice(0, chains + "/chains".length) })
+          : workspaceRoot;
+        const matches: Uri[] = [];
+        let complete = true;
+        await fileApi.findAndBuildChainsRecursively(
+          root,
+          (document, uri) => document?.id === chainId ? uri : undefined,
+          matches,
+          () => { complete = false; },
+        );
+        if (complete && matches.length === 1) {
+          return matches[0];
+        }
+      }
     }
-    return fileUri;
+    throw new Error(`Cannot find the selected caller "${chainId}" at its current location.`);
   }
 
   try {

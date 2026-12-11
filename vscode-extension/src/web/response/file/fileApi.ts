@@ -23,6 +23,11 @@ export interface FileApi {
     skipUnreadable?: boolean,
   ): Promise<Uri[]>;
 
+  /**
+   * Builds results from saved chains under the folder. Pass the discovered file URI to
+   * `chainBuilder` when available. With `onError`, report each unreadable file or folder
+   * and continue the scan. Without it, reject on the first failure.
+   */
   findAndBuildChainsRecursively<T>(
     folderUri: Uri,
     chainBuilder: (chainContent: any, fileUri?: Uri) => T | undefined,
@@ -76,7 +81,10 @@ export interface FileApi {
 
   readFileContent(fileUri: Uri): Promise<string>;
 
-  /** Reads the original file bytes. Deleting APIs with source files requires this method for rollback. */
+  /**
+   * Reads the original bytes for rollback when deleting APIs with source files.
+   * Fully historical group and service deletions can proceed directly when an adapter omits this method.
+   */
   readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
 
   deleteFile(fileUri: Uri): Promise<void>;

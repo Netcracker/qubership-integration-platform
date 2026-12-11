@@ -14,6 +14,12 @@ export function deepClone<T>(value: T): T {
 }
 
 export function resolveAsyncReference<T>(root: unknown, value: T, source?: string, path?: string): T | undefined {
+  return resolveAddressedAsyncReference(root, value, source, path)?.value;
+}
+
+export function resolveAddressedAsyncReference<T>(
+  root: unknown, value: T, source?: string, path?: string,
+): { value: T; path?: string } | undefined {
   const visited = new Set<string>();
   let current: unknown = value;
   while (isObject(current) && typeof current.$ref === "string") {
@@ -23,6 +29,7 @@ export function resolveAsyncReference<T>(root: unknown, value: T, source?: strin
     }
     visited.add(ref);
     let node: unknown = root;
+    const pointer: string[] = [];
     for (const raw of ref.slice(2).split("/")) {
       let segment: string;
       try {
@@ -32,14 +39,16 @@ export function resolveAsyncReference<T>(root: unknown, value: T, source?: strin
         const document = source ? ` in "${source}"` : "";
         throw new Error(`Invalid AsyncAPI reference${field}${document}. Correct the percent escape in the reference and retry.`);
       }
+      pointer.push(asyncPointerSegment(segment));
       if (!isObject(node) || !Object.prototype.hasOwnProperty.call(node, segment)) {
         return undefined;
       }
       node = node[segment];
     }
     current = node;
+    path = "/" + pointer.join("/");
   }
-  return isObject(current) ? current as T : undefined;
+  return isObject(current) ? { value: current as T, path } : undefined;
 }
 
 export function decodeAsyncPointerSegment(segment: string): string {

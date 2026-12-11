@@ -37,6 +37,22 @@ service Orders {
     await expect(ProtoSpecificationParser.parseProtoContent(source)).rejects.toThrow();
   });
 
+  it("names the RPC file when its response type cannot be resolved", async () => {
+    await expect(ProtoSpecificationParser.parseProtoContent(
+      protoWithImport('import "common.proto";').replace("returns (ReadResponse)", "returns (MissingResponse)"),
+      "billing.proto",
+      [{ path: "common.proto", text: 'syntax = "proto3"; message Other {}' }],
+    )).rejects.toThrow(/RPC "billing\.Orders\.Read" in "billing\.proto".*MissingResponse/);
+  });
+
+  it("names the companion file when a field type cannot be resolved", async () => {
+    await expect(ProtoSpecificationParser.parseProtoContent(
+      protoWithImport('import "types.proto";'),
+      "billing.proto",
+      [{ path: "types.proto", text: 'syntax = "proto3"; package billing; message Order { MissingType value = 1; }' }],
+    )).rejects.toThrow(/field "billing\.Order\.value" in "types\.proto".*MissingType/);
+  });
+
   it("rejects missing imports when requireImports is enabled", async () => {
     await expect(
       ProtoSpecificationParser.parseProtoContent(

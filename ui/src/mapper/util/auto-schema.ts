@@ -287,20 +287,9 @@ function sanitizeUnresolvedRefs(
 }
 
 function isRefResolvable(ref: string, root: Record<string, unknown>): boolean {
-  if (!ref.startsWith("#/")) return true; // external refs — let the importer decide
-  const segments = ref.substring(2).split("/");
-  let current: unknown = root;
-  for (const segment of segments) {
-    if (
-      current === null ||
-      current === undefined ||
-      typeof current !== "object"
-    ) {
-      return false;
-    }
-    current = (current as Record<string, unknown>)[segment];
-  }
-  return current !== undefined && current !== null;
+  return (
+    !ref.startsWith("#") || AttributeImporter.resolveSchema(ref, root) != null
+  );
 }
 
 /**

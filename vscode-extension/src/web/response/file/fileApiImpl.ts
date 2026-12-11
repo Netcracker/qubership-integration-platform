@@ -21,7 +21,7 @@ import {
   MCP_SERVICE_ROUTES,
   SERVICE_ROUTES,
 } from "../apiRouter";
-import { isFileNotFound, serviceDirectory, serviceSchema } from "./serviceFiles";
+import { apiFilenameMatches, ApiDocumentReadError, isFileNotFound, serviceDirectory, serviceSchema } from "./serviceFiles";
 import { type YamlUpdate, writeMainServiceChanges } from "./writeYamlChanges";
 import { extractEntityId } from "../navigationUtils";
 const RESOURCES_FOLDER = "resources";
@@ -207,7 +207,7 @@ export class VSCodeFileApi implements FileApi {
         const fileUri = vscode.Uri.joinPath(folderUri, name);
         let sourceRead = false;
         try {
-          const chainYaml = await this.parseFile(fileUri, () => { sourceRead = true; });
+          const chainYaml = await ContentParser.parseContentFromFile(fileUri, () => { sourceRead = true; });
           sourceRead = false;
           const chain = chainBuilder(chainYaml, fileUri);
           if (chain) {
@@ -238,17 +238,23 @@ export class VSCodeFileApi implements FileApi {
 
   async findFileById(id: string, extension?: string): Promise<Uri> {
     const cacheService = FileCacheService.getInstance();
+    const api = extension === FILE_EXTENSIONS.api || extension === FILE_EXTENSIONS.specification;
+    let failure: ApiDocumentReadError | undefined;
+    const rememberReadFailure = (uri: Uri, error: unknown) => {
+      if (api && !isFileNotFound(error)) {
+        failure ??= new ApiDocumentReadError(uri, error);
+      }
+    };
 
     const cachedUri = cacheService.getFileUri(id, extension);
     if (cachedUri) {
       try {
         await vscode.workspace.fs.stat(cachedUri);
-        const api = extension === FILE_EXTENSIONS.api || extension === FILE_EXTENSIONS.specification;
         if (!api || (await this.parseFile(cachedUri))?.id === id) {
           return cachedUri;
         }
-      } catch {
-        // Search the workspace when the cached document cannot be read.
+      } catch (error) {
+        rememberReadFailure(cachedUri, error);
       }
       cacheService.invalidateByUri(cachedUri);
     }
@@ -263,11 +269,23 @@ export class VSCodeFileApi implements FileApi {
           cacheService.setFileUri(id, extension, conventionUri);
           return conventionUri;
         }
-      } catch {}
+      } catch (error) {
+        rememberReadFailure(conventionUri, error);
+      }
 
-      const uri = await this.findFile(extension, (fileContent: any) => {
-        return fileContent?.id === id;
-      }, true);
+      const result: Uri[] = [];
+      await this.collectFiles(rootDir, {
+        extension, predicate: (document) => document?.id === id, findFirst: true, skipUnreadable: true,
+        onUnreadable: (uri, error) => {
+          if (apiFilenameMatches(uri, id)) {
+            rememberReadFailure(uri, error);
+          }
+        },
+      }, result);
+      const [uri] = result;
+      if (!uri) {
+        throw failure ?? new Error(`Unable to find file with extension: ${extension}`);
+      }
       cacheService.setFileUri(id, extension, uri);
       return uri;
     }
@@ -365,6 +383,7 @@ export class VSCodeFileApi implements FileApi {
             document = await this.parseFile(fileUri);
           } catch (error) {
             if (fileFilter.skipUnreadable) {
+              fileFilter.onUnreadable?.(fileUri, error);
               continue;
             }
             throw error;
@@ -441,7 +460,9 @@ export class VSCodeFileApi implements FileApi {
     try {
       return await ContentParser.parseContentFromFile(fileUri, onSource);
     } catch (e) {
-      console.error(`Unable to parse file: ${fileUri}`, e);
+      if (!isFileNotFound(e)) {
+        console.error(`Unable to parse file: ${fileUri}`, e);
+      }
       throw e;
     }
   }

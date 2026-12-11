@@ -114,14 +114,21 @@ export class ProtoSpecificationParser {
       return true;
     };
     const serviceOwners = new Map<protobuf.Service, ProtoFilePackage>();
+    const declarationSources = new Map<protobuf.Method | protobuf.Field, string>();
     let primary: { path: string; owner: ProtoFilePackage } | undefined;
 
     for (const [filename, text] of documents) {
       const fileRoot = new protobuf.Root();
       const { parsed, owner } = this.parseFile(text, fileRoot, filename);
       const basename = filename.slice(filename.lastIndexOf("/") + 1);
-      if (owner.packageName === "google.protobuf" && this.isBuiltinImport(`google/protobuf/${basename}`)) {
-        this.collectTypes(fileRoot, standardTypes);
+      const fileTypes = new Set<protobuf.Type>();
+      this.collectTypes(fileRoot, fileTypes);
+      const standard = owner.packageName === "google.protobuf" && this.isBuiltinImport(`google/protobuf/${basename}`);
+      for (const type of fileTypes) {
+        if (standard) {
+          standardTypes.add(type);
+        }
+        type.fieldsArray.forEach((field) => declarationSources.set(field, filename));
       }
       const directory = filename.slice(0, filename.lastIndexOf("/") + 1);
       const imports = [...(parsed.imports ?? []), ...(parsed.weakImports ?? [])];
@@ -141,6 +148,7 @@ export class ProtoSpecificationParser {
       this.mergeNamespace(root, fileRoot);
       for (const service of fileServices) {
         serviceOwners.set(service, owner);
+        service.methodsArray.forEach((method) => declarationSources.set(method, filename));
         if (service.methodsArray.length > 0 && (!primary || filename < primary.path)) {
           primary = { path: filename, owner };
         }
@@ -158,7 +166,7 @@ export class ProtoSpecificationParser {
       );
     }
 
-    root.resolveAll();
+    this.resolveDeclarations(root, declarationSources);
     const services = Array.from(serviceOwners, ([service, owner]) =>
       this.convertService(service, owner),
     );
@@ -173,6 +181,28 @@ export class ProtoSpecificationParser {
       services,
       typeDefinitions: ProtoTypeDefinitionBuilder.build(root, standardTypes),
     };
+  }
+
+  private static resolveDeclarations(
+    root: protobuf.Root,
+    sources: ReadonlyMap<protobuf.Method | protobuf.Field, string>,
+  ): void {
+    try {
+      root.resolveAll();
+    } catch (rootError) {
+      for (const [declaration, source] of sources) {
+        try {
+          declaration.resolve();
+        } catch (error) {
+          const kind = declaration instanceof protobuf.Method ? "RPC" : "field";
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `Cannot resolve Protobuf types for ${kind} "${normalizeFullName(declaration.fullName)}" in "${source}". ${detail}. Correct the type name or add the source that defines it.`,
+          );
+        }
+      }
+      throw rootError;
+    }
   }
 
   private static collectTypes(namespace: protobuf.NamespaceBase, types: Set<protobuf.Type>): void {

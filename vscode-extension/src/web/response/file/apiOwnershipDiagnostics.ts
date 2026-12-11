@@ -1,12 +1,13 @@
 import * as vscode from "vscode";
 import { FILE_EXTENSIONS, extractFilename, hasFileExtension } from "./fileExtensions";
-import { isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
+import { InvalidApiContentField, isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
 
 const ownershipExtensions = [
   FILE_EXTENSIONS.service,
   FILE_EXTENSIONS.api,
   FILE_EXTENSIONS.apiGroup,
   FILE_EXTENSIONS.specificationGroup,
+  FILE_EXTENSIONS.specification,
 ];
 
 const scanDelayMs = 50;
@@ -116,7 +117,12 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     }
     const versions = new Set(files.apis.map(({ document }) => document.id));
     for (const unreadable of files.unreadableApis) {
-      const access = readFailure(files.readErrors.get(unreadable.toString()));
+      const error = files.readErrors.get(unreadable.toString());
+      if (error instanceof InvalidApiContentField) {
+        problems.push([unreadable, error.message]);
+        continue;
+      }
+      const access = readFailure(error);
       problems.push([unreadable, `Cannot read API version document "${extractFilename(unreadable)}". ${access ?? "Fix the file to check its group ownership."}`]);
     }
     for (const group of files.groups) {

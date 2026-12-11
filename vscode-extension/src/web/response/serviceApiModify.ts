@@ -391,19 +391,25 @@ export async function deprecateModel(
 async function getSpecificationFilesByGroup(
   serviceFileUri: Uri,
   groupId: string,
+  groupUri?: Uri,
 ): Promise<{
   groupFile: string;
   groupInfo: any;
   specificationFiles: string[];
   files: Awaited<ReturnType<typeof readServiceFiles>>;
 }> {
-  if (!(await getMainService(serviceFileUri))) {
+  const service = await getMainService(serviceFileUri);
+  if (!service) {
     throw new Error("Service not found");
   }
   const files = await readServiceFiles(serviceFileUri);
-  const group = files.groups.find(({ document }) => document.id === groupId);
+  const group = files.groups.find(({ uri, document }) =>
+    document.id === groupId && (!groupUri || uri.toString() === groupUri.toString()));
   if (!group) {
     throw new Error(`API group with id ${groupId} not found`);
+  }
+  if (groupUri && (group.document.content.parentId ?? group.document.parentId) !== service.id) {
+    throw new Error(`API group "${groupId}" no longer belongs to service "${service.id}".`);
   }
   return {
     files,
@@ -411,7 +417,7 @@ async function getSpecificationFilesByGroup(
     groupInfo: group.document,
     specificationFiles: files.apis.filter((api) => {
       const owners = files.owners(api);
-      return owners.length === 1 && owners[0].document.id === groupId;
+      return owners.length === 1 && owners[0].uri.toString() === group.uri.toString();
     }).map(({ uri }) => extractFilename(uri)),
   };
 }
@@ -640,10 +646,11 @@ async function deleteSpecificationGroupInService(
   serviceFileUri: Uri,
   groupId: string,
   silent = false,
+  selectedGroupUri?: Uri,
 ): Promise<void> {
   try {
     const { groupFile, groupInfo, specificationFiles, files } =
-      await getSpecificationFilesByGroup(serviceFileUri, groupId);
+      await getSpecificationFilesByGroup(serviceFileUri, groupId, selectedGroupUri);
 
     const checkAllGroups = hasFileExtension(groupFile, FILE_EXTENSIONS.apiGroup) || files.apis.some(isApiFile);
     requireReadableOwnership(files, `delete API group "${groupInfo.name}"`, checkAllGroups);
@@ -700,7 +707,6 @@ export async function deleteSpecificationGroupByUri(
       );
     }
 
-    const extensions = FILE_EXTENSIONS;
     const serviceId = groupInfo?.content?.parentId ?? groupInfo?.parentId;
 
     if (!serviceId) {
@@ -709,11 +715,30 @@ export async function deleteSpecificationGroupByUri(
       );
     }
 
-    const serviceFileUri = await fileApi.findFileById(
-      serviceId,
-      extensions.service,
-    );
-    await deleteSpecificationGroup(serviceFileUri, groupInfo.id, true);
+    const directory = Uri.joinPath(specificationGroupFileUri, "..");
+    let serviceFileUri: Uri | undefined;
+    if (fileApi.findServiceFileInDirectory) {
+      serviceFileUri = await fileApi.findServiceFileInDirectory(directory, serviceId);
+    } else {
+      let lookupError: unknown;
+      try {
+        serviceFileUri = await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
+      } catch (error) {
+        lookupError = error;
+      }
+      if (!serviceFileUri || Uri.joinPath(serviceFileUri, "..").toString() !== directory.toString()) {
+        serviceFileUri = (await fileApi.findFiles(FILE_EXTENSIONS.service, (document) => document?.id === serviceId, true))
+          .find((uri) => Uri.joinPath(uri, "..").toString() === directory.toString());
+        if (!serviceFileUri && lookupError) {
+          throw lookupError;
+        }
+      }
+    }
+    if (!serviceFileUri || Uri.joinPath(serviceFileUri, "..").toString() !== directory.toString()) {
+      throw new Error(`Cannot find service "${serviceId}" beside API group "${extractFilename(specificationGroupFileUri)}".`);
+    }
+    const owner = serviceFileUri;
+    await withServiceChange(owner, () => deleteSpecificationGroupInService(owner, groupInfo.id, true, specificationGroupFileUri));
   } catch (error) {
     console.error("deleteSpecificationGroup: Error:", error);
     throw error;
@@ -819,34 +844,45 @@ async function deleteApiVersion(
     const writer = getAtomicFileWriter();
     for (const { uri } of owners) {
       let position = -1;
-      let restore: DeletedFile | undefined;
-      const writeFile = writer ?? (async (path, bytes) => {
-        const original = await fileApi.readFileBytes(path);
-        restore = { uri: path, restore: () => fileApi.writeFile(path, original) };
-        undo.push(restore);
-        await fileApi.writeFile(path, bytes);
-      });
-      const files = { readFileContent: fileApi.readFileContent, readFileBytes: fileApi.readFileBytes, writeFile };
-      if (await writeYamlChanges(uri, (group) => {
+      const replace = writer ?? fileApi.writeFile;
+      const restoreMembership = async () => {
+        await writeYamlChanges(uri, (group) => {
+          if (!group.content.apis.includes(document.id)) {
+            group.content.apis.splice(position, 0, document.id);
+          }
+        }, { readFileContent: fileApi.readFileContent, readFileBytes: fileApi.readFileBytes, writeFile: replace });
+      };
+      await writeYamlChanges(uri, (group) => {
         position = group.content.apis.indexOf(document.id);
         group.content.apis = group.content.apis.filter((id: string) => id !== document.id);
-      }, files)) {
-        const undoMembership = { uri, restore: async () => {
-          await writeYamlChanges(uri, (group) => {
-            if (!group.content.apis.includes(document.id)) {
-              group.content.apis.splice(position, 0, document.id);
+      }, {
+        readFileContent: fileApi.readFileContent,
+        readFileBytes: fileApi.readFileBytes,
+        writeFile: async (target, updated) => {
+          const original = await fileApi.readFileBytes(target);
+          let written = false;
+          undo.push({ uri, restore: async () => {
+            const current = await fileApi.readFileBytes(target);
+            if (sameBytes(current, original)) {
+              return;
             }
-          }, writer ? files : fileApi);
-        } };
-        if (restore) {
-          undo[undo.indexOf(restore)] = undoMembership;
-        } else {
-          undo.push(undoMembership);
-        }
-      }
+            if (sameBytes(current, updated) || (!writer && !written)) {
+              await replace(target, original);
+            } else {
+              await restoreMembership();
+            }
+          } });
+          await replace(target, updated);
+          written = true;
+        },
+      });
     }
   });
   await pruneSourceDirectories(api, sources);
+}
+
+function sameBytes(first: Uint8Array, second: Uint8Array): boolean {
+  return first.length === second.length && first.every((byte, index) => byte === second[index]);
 }
 
 type DeletedFile = { uri: Uri; restore: () => Promise<void> };

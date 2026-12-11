@@ -150,9 +150,17 @@ describe("ZIP specification import", () => {
     ],
   ])("rejects ambiguous multi-root GraphQL ZIP in both entry orders (%s)", async (_label, entries) => {
     const { result, before } = await importZip(entries, "multi-gql.zip");
-    expect(result.errorMessage).toContain("Multiple main GraphQL schema files");
-    expect(result.errorMessage).toContain("a.graphql");
-    expect(result.errorMessage).toContain("b.graphql");
+    expect(result.errorMessage).toContain('GraphQL root object type "Query" is defined in multiple files (a.graphql, b.graphql)');
+    expect(workspaceTree()).toEqual(before);
+  });
+
+  it("names the files with duplicate GraphQL schema declarations", async () => {
+    const { result, before } = await importZip({
+      "orders.graphql": "schema { query: Orders } type Orders { orders: [String] }",
+      "payments.graphql": "schema { query: Payments } type Payments { payments: [String] }",
+    }, "multi-gql.zip");
+
+    expect(result.errorMessage).toContain("more than one GraphQL schema definition (orders.graphql, payments.graphql)");
     expect(workspaceTree()).toEqual(before);
   });
 

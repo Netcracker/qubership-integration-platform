@@ -21,7 +21,7 @@ const HTTP_20_NS = "http://www.w3.org/ns/wsdl/http";
 const XML_SCHEMA_NS = "http://www.w3.org/2001/XMLSchema";
 
 export class WsdlParser {
-  parse(resources: WsdlResource[], mainUri: string): WsdlParseResult {
+  parse(resources: WsdlResource[], mainUri: string, qualifyBindings = false): WsdlParseResult {
     const registry = new WsdlDocumentRegistry(resources);
     const entries = registry.getAllEntries();
     if (entries.length === 0) {
@@ -93,7 +93,7 @@ export class WsdlParser {
     }
     const boundOperations = boundBindings.flatMap((binding) => {
       const name = binding.getAttribute("name")!;
-      const namespace = (bindingCounts.get(name) ?? 0) > 1
+      const namespace = qualifyBindings || (bindingCounts.get(name) ?? 0) > 1
         ? (binding.parentNode as Element).getAttribute("targetNamespace") ?? ""
         : undefined;
       return this.bindingOperations(binding, operationDetails, namespace);

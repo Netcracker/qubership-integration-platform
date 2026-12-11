@@ -350,6 +350,30 @@ describe("auto-schema", () => {
       });
     });
 
+    it("resolves escaped property keys in an OpenAPI definition", () => {
+      const dataType = tryBuildDataTypeFromSchema({
+        type: "object",
+        properties: {
+          length: {
+            $ref: "#/definitions/Container~1properties~1length%20in%20cm~0",
+          },
+        },
+        definitions: {
+          "Container/properties/length in cm~": { type: "number" },
+        },
+      });
+
+      expect(dataType).toMatchObject({
+        name: "object",
+        definitions: [
+          {
+            name: "Container/properties/length in cm~",
+            type: { name: "number" },
+          },
+        ],
+      });
+    });
+
     it("replaces unresolved $refs with a permissive object so the rest imports cleanly", () => {
       const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
       // Unresolved $ref (e.g. backend didn't bundle `Unknown`) should not

@@ -73,7 +73,8 @@ export async function extractOperationSchemas(
   const directory = separator >= 0 ? root.path.slice(0, separator + 1) : "";
   const prefix = sources.every(({ path }) => path.startsWith(directory)) ? directory : "";
   const openApiReadErrors = new Map<string, Error>();
-  async function readSource(source: typeof root, allowMissing = false, deferOpenApiError = false) {
+  const wsdlReadErrors = new Map<string, Error>();
+  async function readSource(source: typeof root, companionProtocol?: ApiSpecificationType) {
     try {
       const uri = resourceUri(api.uri, source.path);
       const xml = content.specificationType === "wsdl" || /\.(wsdl|xsd|xml)$/i.test(source.path);
@@ -84,17 +85,24 @@ export async function extractOperationSchemas(
       }
       return new File([await fileApi.readFileContent(uri)], name);
     } catch (error) {
-      if (allowMissing && isFileNotFound(error)) {
+      if (isFileNotFound(error) && (companionProtocol === ApiSpecificationType.HTTP
+          || companionProtocol === ApiSpecificationType.GRAPHQL || companionProtocol === ApiSpecificationType.SOAP)) {
         return undefined;
       }
       const failure = new Error(`Cannot read source "${source.path}" for operation ${operation.id}: ` +
         `${error instanceof Error ? error.message : String(error)}`);
-      if (deferOpenApiError) {
+      if (companionProtocol === ApiSpecificationType.HTTP) {
         const advice = error instanceof Error && "code" in error && error.code === "NoPermissions"
           ? "The workspace denied read access. Restore access and reopen the operation."
           : "Check that the file is available and reopen the operation.";
         openApiReadErrors.set(source.path.slice(prefix.length), new Error(
           `Cannot read OpenAPI source "${source.path}" for operation "${operation.id}". ${advice}`,
+        ));
+        return undefined;
+      }
+      if (companionProtocol === ApiSpecificationType.SOAP) {
+        wsdlReadErrors.set(source.path.slice(prefix.length), new Error(
+          `Cannot read WSDL dependency "${source.path}". Restore access to the file, then reopen the operation.`,
         ));
         return undefined;
       }
@@ -118,8 +126,7 @@ export async function extractOperationSchemas(
     }
     const files = (await Promise.all(sources.map((source) => source === root
       ? Promise.resolve(main)
-      : readSource(source, protocol === ApiSpecificationType.HTTP || protocol === ApiSpecificationType.GRAPHQL,
-        protocol === ApiSpecificationType.HTTP)))).filter((file) => file !== undefined);
+      : readSource(source, protocol)))).filter((file) => file !== undefined);
     const typed = isTypedOperation(operation) ? operation : undefined;
     const { method, path } = typed ? deriveMethodPath(typed) : {
       method: typeof operation.method === "string" ? operation.method : undefined,
@@ -143,7 +150,7 @@ export async function extractOperationSchemas(
       requireWsdlImports,
       openApiCache,
       strictWsdl,
-      { allowFlatWsdlSources: strictWsdl, asyncProtocol: serviceProtocol },
+      { allowFlatWsdlSources: strictWsdl, wsdlReadErrors, asyncProtocol: serviceProtocol },
     );
     const candidates = parsed.filter(
       (candidate) => candidate.method?.toLowerCase() === method?.toLowerCase(),
@@ -198,9 +205,13 @@ export async function extractOperationSchemas(
         .filter((candidate) => candidate.name === operation.name);
       const wsdl = typed?.type === "wsdl" ? typed : undefined;
       if (wsdl?.binding) {
-        match = nameMatches.find((candidate) => candidate.binding === wsdl.binding
+        const bindings = nameMatches.filter((candidate) => candidate.binding === wsdl.binding
           && (wsdl.bindingNamespace === undefined || candidate.bindingNamespace === wsdl.bindingNamespace)
           && (!wsdl.protocol || candidate.protocol === wsdl.protocol));
+        if (bindings.length > 1) {
+          throw new Error(`The WSDL binding "${wsdl.binding}" is ambiguous. Specify bindingNamespace in the API operation.`);
+        }
+        match = bindings[0];
       } else if (pathMatches.length === 1) {
         match = pathMatches[0];
       } else if (nameMatches.length === 1) {
@@ -216,7 +227,8 @@ export async function extractOperationSchemas(
         ? {
             protocol: match.protocol,
             binding: match.binding,
-            ...(match.bindingNamespace !== undefined && { bindingNamespace: match.bindingNamespace }),
+            ...(typed?.type === "wsdl" && typed.bindingNamespace !== undefined
+                && { bindingNamespace: match.bindingNamespace }),
           }
         : {};
       return {

@@ -44,11 +44,12 @@ jest.mock("../../../src/web/response/serviceApiRead", () => ({
 jest.mock(
   "vscode",
   () => {
+    const { join } = require("node:path").posix;
     const mockUri = {
       joinPath: jest.fn((uri: any, ...parts: string[]) => ({
-        path: `${uri.path}/${parts.join("/")}`,
-        fsPath: `${uri.fsPath}/${parts.join("/")}`,
-        toString: jest.fn(() => `${uri.path}/${parts.join("/")}`),
+        path: join(uri.path, ...parts),
+        fsPath: join(uri.fsPath, ...parts),
+        toString: jest.fn(() => join(uri.path, ...parts)),
       })),
     };
     const mockWindow = {
