@@ -26,6 +26,8 @@ import lombok.extern.slf4j.Slf4j;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static org.qubership.integration.platform.parsers.schemas.SchemasConstants.*;
 
@@ -39,7 +41,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
     protected static final String SCHEMAS_PREFIX = "#" + SCHEMAS_POINTER_PREFIX;
     protected static final String MESSAGES_PREFIX = "#" + MESSAGES_POINTER_PREFIX;
     protected static final String COMPONENTS_REF_PREFIX = "#/components/";
-    private static final String SCHEMA_ID_VALUE_DOMAIN = "http://system.catalog/schemas/";
+    protected static final String SCHEMA_ID_VALUE_DOMAIN = "http://system.catalog/schemas/";
     private static final String DEFAULT_SCHEMA_VALUE = "{\"$schema\": \"http://json-schema.org/draft-07/schema#\"}";
 
     protected static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -79,7 +81,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         schemaRefs.forEach(definitions::set);
         try {
             resolvedSchema.set(DEFINITIONS_NODE_NAME, OBJECT_MAPPER.readTree(OBJECT_MAPPER.writeValueAsString(definitions)));
-            resolvedSchema.set(SCHEMA_ID_NODE_NAME, new TextNode(SCHEMA_ID_VALUE_DOMAIN.concat(schemaRef.replace(MESSAGES_PREFIX, EMPTY_STRING_REPLACEMENT))));
+            resolvedSchema.set(SCHEMA_ID_NODE_NAME, new TextNode(schemaId(schemaRef)));
             resolvedSchema.set(SCHEMA_HEADER_NODE_NAME, SCHEMA_HEADER_VALUE);
                 return OBJECT_MAPPER.writeValueAsString(resolvedSchema);
         } catch (JsonProcessingException e) {
@@ -102,15 +104,29 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         componentNode.remove(HEADERS_FIELD_NAME);
     }
 
+    protected static String schemaId(String schemaRef) {
+        return SCHEMA_ID_VALUE_DOMAIN.concat(schemaRef.replace(MESSAGES_PREFIX, EMPTY_STRING_REPLACEMENT));
+    }
+
     protected Map<String, JsonNode> getNestedRefs(ObjectNode schemaNode, JsonNode componentsNode, String modelType, List<String> refList) {
+        return getNestedRefs(schemaNode, componentsNode, modelType, refList, null);
+    }
+
+    private record ScopedSchema(ObjectNode schema, boolean nestedResource) {}
+
+    protected Map<String, JsonNode> getNestedRefs(ObjectNode schemaNode, JsonNode componentsNode, String modelType,
+                                                  List<String> refList, Supplier<String> rootResource) {
         Map<String, JsonNode> result = new TreeMap<>();
         Set<String> visited = new HashSet<>(refList);
-        Deque<ObjectNode> pending = new ArrayDeque<>();
-        pending.add(schemaNode);
+        Deque<ScopedSchema> pending = new ArrayDeque<>();
+        pending.add(new ScopedSchema(schemaNode, false));
         boolean asyncApi = "asyncapi".equals(modelType);
         while (!pending.isEmpty()) {
-            ObjectNode schema = pending.removeFirst();
-            enqueueSubschemas(schema, pending, asyncApi);
+            ScopedSchema entry = pending.removeFirst();
+            ObjectNode schema = entry.schema();
+            boolean nested = entry.nestedResource()
+                    || schema != schemaNode && schema.path(SCHEMA_ID_NODE_NAME).isTextual();
+            enqueueSubschemas(schema, child -> pending.add(new ScopedSchema(child, nested)), asyncApi);
             String ref = schema.path(REF_FIELD_NAME).textValue();
             if (ref == null || !(ref.startsWith(SCHEMAS_PREFIX) || ref.startsWith(MESSAGES_PREFIX))) {
                 continue;
@@ -118,7 +134,7 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
 
             String definitionName = definitionKey(ref);
             String newRef = definitionRef(definitionName);
-            schema.put(REF_FIELD_NAME, newRef);
+            schema.put(REF_FIELD_NAME, nested && rootResource != null ? rootResource.get() + newRef : newRef);
             if (!visited.add(definitionName)) {
                 continue;
             }
@@ -134,12 +150,12 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
                 definition.remove(SCHEMA_ID_NODE_NAME);
             }
             result.put(definitionName, definition);
-            pending.add(definition);
+            pending.add(new ScopedSchema(definition, false));
         }
         return result;
     }
 
-    private static void enqueueSubschemas(ObjectNode schema, Deque<ObjectNode> pending, boolean asyncApi) {
+    private static void enqueueSubschemas(ObjectNode schema, Consumer<ObjectNode> pending, boolean asyncApi) {
         for (String keyword : SCHEMA_MAPS) {
             enqueueSchemaMap(schema.get(keyword), pending);
         }
@@ -157,21 +173,21 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         }
     }
 
-    private static void enqueueSchemaMap(JsonNode node, Deque<ObjectNode> pending) {
+    private static void enqueueSchemaMap(JsonNode node, Consumer<ObjectNode> pending) {
         if (node instanceof ObjectNode map) {
             map.forEach(child -> enqueueSchema(child, pending));
         }
     }
 
-    private static void enqueueSchemaArray(JsonNode node, Deque<ObjectNode> pending) {
+    private static void enqueueSchemaArray(JsonNode node, Consumer<ObjectNode> pending) {
         if (node != null && node.isArray()) {
             node.forEach(child -> enqueueSchema(child, pending));
         }
     }
 
-    private static void enqueueSchema(JsonNode node, Deque<ObjectNode> pending) {
+    private static void enqueueSchema(JsonNode node, Consumer<ObjectNode> pending) {
         if (node instanceof ObjectNode schema) {
-            pending.add(schema);
+            pending.accept(schema);
         }
     }
 

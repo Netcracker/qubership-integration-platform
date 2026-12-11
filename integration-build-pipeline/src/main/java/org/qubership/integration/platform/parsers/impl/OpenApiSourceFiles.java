@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.swagger.models.Swagger;
+import io.swagger.models.parameters.RefParameter;
+import io.swagger.parser.SwaggerParser;
+import io.swagger.parser.SwaggerResolver;
 import io.swagger.parser.util.DeserializationUtils;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -14,6 +18,7 @@ import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.parameters.RequestBody;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.parser.OpenAPIResolver;
+import io.swagger.v3.parser.converter.SwaggerConverter;
 import io.swagger.v3.parser.core.extensions.SwaggerParserExtension;
 import io.swagger.v3.parser.core.models.ParseOptions;
 import io.swagger.v3.parser.core.models.SwaggerParseResult;
@@ -209,8 +214,13 @@ final class OpenApiSourceFiles {
             } else {
                 String stagedRoot = location.toString().replace('\\', '/');
                 if (swagger) {
-                    options.setResolve(true);
-                    parsed = parser.readLocation(stagedRoot, null, options);
+                    var result = new SwaggerParser().readWithInfo(stagedRoot, List.of(), false);
+                    if (result.getSwagger() != null) {
+                        var settings = new SwaggerResolver.Settings().addParametersToEachOperation(false);
+                        Swagger resolved = new SwaggerResolver(result.getSwagger(), List.of(), stagedRoot, settings).resolve();
+                        inheritSwaggerParameters(resolved);
+                    }
+                    parsed = new SwaggerConverter().convert(result);
                 } else {
                     parsed = parser.readLocation(stagedRoot, null, options);
                     if (parsed.getOpenAPI() != null) {
@@ -229,6 +239,41 @@ final class OpenApiSourceFiles {
         } finally {
             FileUtils.deleteDirectory(directory.toFile());
         }
+    }
+
+    private static void inheritSwaggerParameters(Swagger swagger) {
+        if (swagger.getPaths() == null) {
+            return;
+        }
+        // Swagger conversion turns operation-level body and form parameters into request bodies.
+        swagger.getPaths().values().forEach(path -> {
+            var inherited = path.getParameters();
+            if (inherited == null || inherited.isEmpty()) {
+                return;
+            }
+            path.getOperationMap().values().forEach(operation -> {
+                var declared = operation.getParameters();
+                Set<ParameterIdentity> overrides = declared.stream().map(parameter -> swaggerParameterIdentity(swagger, parameter))
+                        .collect(Collectors.toSet());
+                var effective = new ArrayList<>(inherited);
+                effective.removeIf(parameter -> overrides.contains(swaggerParameterIdentity(swagger, parameter)));
+                effective.addAll(declared);
+                operation.setParameters(effective);
+            });
+            path.setParameters(null);
+        });
+    }
+
+    private static ParameterIdentity swaggerParameterIdentity(Swagger swagger, io.swagger.models.parameters.Parameter parameter) {
+        Set<String> visited = new HashSet<>();
+        while (parameter instanceof RefParameter reference) {
+            String name = reference.getSimpleRef();
+            if (!visited.add(name) || swagger.getParameters() == null || !swagger.getParameters().containsKey(name)) {
+                return new ParameterIdentity(reference.get$ref(), null);
+            }
+            parameter = swagger.getParameters().get(name);
+        }
+        return new ParameterIdentity(parameter.getName(), parameter.getIn());
     }
 
     private static Map<String, String> isolateInheritedParameters(

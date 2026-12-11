@@ -76,6 +76,78 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void preservesSwaggerParameterOverridesAcrossReadModes(boolean namedParameter) {
+        String limit = "in: query\nname: limit\ntype: integer\nminimum: 3";
+        var sources = List.of(new SpecificationSource("swagger.yaml", """
+                swagger: '2.0'
+                info: { title: Orders, version: '1.0' }
+                paths:
+                  /orders:
+                    parameters:
+                      - { $ref: '%s' }
+                      - { in: query, name: page, type: integer, minimum: 1 }
+                    get:
+                      operationId: findOrders
+                      parameters:
+                        - { in: query, name: limit, type: integer, minimum: 1 }
+                      responses:
+                        '200': { description: Orders }
+                    post:
+                      operationId: createOrder
+                      responses:
+                        '204': { description: Order created }
+                """.formatted(namedParameter ? "parameters.yaml#/Limit" : "parameters.yaml"), true),
+                new SpecificationSource("parameters.yaml", namedParameter ? "Limit:\n" + limit.indent(2) : limit));
+
+        List<SwaggerSpecificationParser.OperationLocation> both = List.of(
+                new SwaggerSpecificationParser.OperationLocation("/orders", "get"),
+                new SwaggerSpecificationParser.OperationLocation("/orders", "post"));
+        List<ParsedSystemModel> models = List.of(
+                parser.parseUploadedSpecification(sources, ignored -> { }),
+                parser.parseStoredSpecification(sources),
+                parser.parseOperations(sources, both, ignored -> { }),
+                parser.parseOperation(sources, "/orders", "get", ignored -> { }),
+                parser.parseOperation(sources, "/orders", "post", ignored -> { }));
+        for (ParsedSystemModel model : models) {
+            for (ParsedOperation operation : model.getOperations()) {
+                JsonNode parameters = operation.getRequestSchema().get("parameters");
+                assertEquals(2, parameters.size(), operation.getMethod());
+                parameters.forEach(parameter -> {
+                    String name = parameter.path("name").asText();
+                    int minimum = "POST".equals(operation.getMethod()) && "limit".equals(name) ? 3 : 1;
+                    assertEquals(minimum, parameter.at("/schema/minimum").asInt(), operation.getMethod() + " " + name);
+                });
+            }
+        }
+    }
+
+    @Test
+    void inheritsSwaggerRequestBodyFromPathItem() {
+        var sources = List.of(new SpecificationSource("swagger.yaml", """
+                swagger: '2.0'
+                info: { title: Orders, version: '1.0' }
+                consumes: [application/json]
+                paths:
+                  /orders:
+                    parameters:
+                      - name: order
+                        in: body
+                        schema: { $ref: 'types.yaml#/Order' }
+                    post:
+                      operationId: createOrder
+                      responses:
+                        '201': { description: Order created }
+                """, true), new SpecificationSource("types.yaml", """
+                Order: { type: object, properties: { amount: { type: integer, minimum: 1 } } }
+                """));
+
+        var operation = parser.parseUploadedSpecification(sources, ignored -> { }).getOperations().getFirst();
+
+        assertEquals(1, operation.getRequestSchema().get("application/json").at("/properties/amount/minimum").asInt());
+    }
+
     @Test
     void rejectsAnUnresolvedResponseReference() {
         String source = """

@@ -23,10 +23,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.qubership.integration.platform.parsers.schemas.SchemasConstants.DEFINITIONS_NODE_NAME;
+import static org.qubership.integration.platform.parsers.schemas.SchemasConstants.SCHEMA_ID_NODE_NAME;
 
 
 @Slf4j
@@ -42,7 +46,8 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
 
         ObjectNode schemaNode = getSchemaNode(schemaRef, currentComponentsNode);
 
-        Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, currentComponentsNode, "swagger", Collections.EMPTY_LIST);
+        Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, currentComponentsNode, "swagger",
+                Collections.emptyList(), () -> resourceUri(schemaId(schemaRef)));
 
         return getResolvedSchema(schemaRef, schemaNode, schemaRefs);
     }
@@ -54,7 +59,8 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
         }
         try {
             ObjectNode schemaNode = (ObjectNode) OBJECT_MAPPER.readTree(schemaAsString);
-            Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, componentsNode.deepCopy(), "swagger", Collections.emptyList());
+            Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, componentsNode.deepCopy(), "swagger",
+                    Collections.emptyList(), () -> inlineResourceUri(schemaNode, schemaAsString));
             if (schemaRefs.isEmpty()) {
                 return schemaAsString;
             }
@@ -64,5 +70,20 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
         } catch (JsonProcessingException e) {
             throw new SpecificationParserException(SCHEMA_RESOLVING_ERROR, e);
         }
+    }
+
+    private static String inlineResourceUri(ObjectNode schema, String text) {
+        String id = schema.path(SCHEMA_ID_NODE_NAME).asText("");
+        if (!URI.create(id).isAbsolute()) {
+            String synthetic = SCHEMA_ID_VALUE_DOMAIN + UUID.nameUUIDFromBytes(text.getBytes(StandardCharsets.UTF_8));
+            id = URI.create(synthetic).resolve(id).toASCIIString();
+            schema.put(SCHEMA_ID_NODE_NAME, id);
+        }
+        return resourceUri(id);
+    }
+
+    private static String resourceUri(String schemaId) {
+        int fragment = schemaId.indexOf('#');
+        return fragment < 0 ? schemaId : schemaId.substring(0, fragment);
     }
 }

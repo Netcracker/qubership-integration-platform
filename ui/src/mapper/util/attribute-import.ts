@@ -120,24 +120,26 @@ export class AttributeImporter {
     definitionMap: Map<string, TypeDefinition>,
   ): DataType {
     if (schema.$ref) {
-      if (!schema.$ref.startsWith("#/")) {
+      const rootId = (root as JSONSchema7 | undefined)?.$id?.split("#", 1)[0];
+      const ref =
+        rootId && schema.$ref.startsWith(`${rootId}#/`)
+          ? schema.$ref.slice(rootId.length)
+          : schema.$ref;
+      if (!ref.startsWith("#/")) {
         throw new Error(`Not supported schema reference kind: ${schema.$ref}`);
       }
-      if (definitionMap.has(schema.$ref)) {
-        const definitionId = definitionMap.get(schema.$ref)!.id;
+      if (definitionMap.has(ref)) {
+        const definitionId = definitionMap.get(ref)!.id;
         return DataTypes.referenceType(definitionId, [], schema.metadata);
       } else {
         const definitionId = MappingUtil.generateUUID();
-        const name = this.getDefinitionName(schema.$ref);
-        definitionMap.set(schema.$ref, {
+        const name = this.getDefinitionName(ref);
+        definitionMap.set(ref, {
           id: definitionId,
           name,
           type: DataTypes.nullType(),
         });
-        const definitionSchema = this.resolveSchema(
-          schema.$ref,
-          root ?? schema,
-        );
+        const definitionSchema = this.resolveSchema(ref, root ?? schema);
         if (!definitionSchema) {
           throw Error(`Schema not found: ${schema.$ref}`);
         }
@@ -146,7 +148,7 @@ export class AttributeImporter {
           root,
           definitionMap,
         );
-        definitionMap.set(schema.$ref, {
+        definitionMap.set(ref, {
           id: definitionId,
           name,
           type: definitionType,

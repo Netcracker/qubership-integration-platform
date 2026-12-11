@@ -7,9 +7,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationSimilarVersionException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
@@ -144,6 +147,23 @@ class SpecificationImportServiceTest {
                 .hasMessageContainingAll("orders.wsdl", "UTF-16LE byte order mark", "UTF-16BE");
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "Invalid GraphQL SDL, Invalid GraphQL SDL, Invalid GraphQL SDL",
+        "Cannot parse the API., Missing required source, Cannot parse the API. Missing required source"
+    })
+    void pollingReportsEachParserDiagnosticOnce(String message, String detail, String expected) {
+        givenGroup(OperationProtocol.HTTP);
+        givenUploadFails(new SpecificationImportException(message, new SpecificationParserException(detail)));
+
+        importService.importSpecification(GROUP_ID, specificationFiles());
+        givenStatus(storedStatus());
+
+        assertThatThrownBy(() -> importService.importSessionIsDone(IMPORT_ID))
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage(expected);
+    }
+
     @Test
     @DisplayName("a failed import reports the same cause on every poll")
     void aFailedImportReportsTheSameCauseOnEveryPoll() {
@@ -231,7 +251,7 @@ class SpecificationImportServiceTest {
         importService.importSpecification(GROUP_ID, specificationFiles(), true);
 
         verify(specificationGroupService).deleteEmptyImportGroup(GROUP_ID);
-        assertThat(storedStatus()).contains("Failed to compile code.. javac");
+        assertThat(storedStatus()).contains("Failed to compile code. javac");
     }
 
     @Test

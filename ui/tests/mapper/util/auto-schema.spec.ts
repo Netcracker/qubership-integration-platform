@@ -323,6 +323,33 @@ describe("auto-schema", () => {
       expect(dataType?.name).toBe("object");
     });
 
+    it("reads a recursive schema reference back to the root resource", () => {
+      const dataType = tryBuildDataTypeFromSchema({
+        $id: "http://system.catalog/schemas/#/components/schemas/Category",
+        type: "object",
+        properties: {
+          children: {
+            $id: "children.json",
+            type: "array",
+            items: {
+              $ref: "http://system.catalog/schemas/#/definitions/Category",
+            },
+          },
+        },
+        definitions: {
+          Category: {
+            type: "object",
+            properties: { name: { type: "string" } },
+          },
+        },
+      });
+
+      expect(dataType).toMatchObject({
+        name: "object",
+        definitions: [{ name: "Category", type: { name: "object" } }],
+      });
+    });
+
     it("replaces unresolved $refs with a permissive object so the rest imports cleanly", () => {
       const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
       // Unresolved $ref (e.g. backend didn't bundle `Unknown`) should not

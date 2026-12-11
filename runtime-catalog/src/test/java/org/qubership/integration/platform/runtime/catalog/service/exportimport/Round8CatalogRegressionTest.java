@@ -94,14 +94,25 @@ class Round8CatalogRegressionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"source.input.wsdl, hello.wsdl", "hello.wsdl, request.xsd"})
-    void identifiesTheMissingWsdlDependencyOnce(String rootFile, String dependency) throws Exception {
+    @CsvSource({
+        "source.input.wsdl, hello.wsdl, false",
+        "hello.wsdl, request.xsd, false",
+        "source.input.wsdl, hello.wsdl, true",
+        "hello.wsdl, request.xsd, true"
+    })
+    void identifiesTheMissingWsdlDependencyOnce(String rootFile, String dependency, boolean hasBinding) throws Exception {
         var rootUri = getClass().getResource("/conformance/wsdl-multifile-bindings/" + rootFile).toURI();
         var wsdl = new WsdlSpecificationParser(new WsdlVersionParser(SAXParserFactory.newDefaultInstance()));
         var serializer = buildSerializer(new OperationSchemaExtractor(List.of(wsdl)));
         var system = buildSoapSystemWithMissingBinding("orders", "orders-soap", "orders-soap-1.0");
-        var source = system.getSpecificationGroups().getFirst().getSystemModels().getFirst()
-                .getSpecificationSources().getFirst();
+        var model = system.getSpecificationGroups().getFirst().getSystemModels().getFirst();
+        if (hasBinding) {
+            model.setApi(true);
+            model.getOperations().getFirst().setSpecification(
+                    com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                            .put("binding", "HelloSOAP").put("protocol", "SOAP"));
+        }
+        var source = model.getSpecificationSources().getFirst();
         source.setName(rootFile);
         source.setSource(Files.readString(Path.of(rootUri)));
 

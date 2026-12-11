@@ -303,6 +303,12 @@ public class ServiceSerializer {
                 missing.add(operation);
             }
         });
+        List<ParsedOperation> candidates;
+        try {
+            candidates = schemaExtractor.readHistoricalWsdlOperations(sources);
+        } catch (SpecificationImportException | SpecificationParserException e) {
+            throw wsdlBindingFailure(model, sources, e);
+        }
         if (missing.isEmpty()) {
             return Map.of();
         }
@@ -310,14 +316,10 @@ public class ServiceSerializer {
         Map<String, JsonNode> byId = new HashMap<>();
         Map<String, List<ParsedOperation>> byName = new HashMap<>();
         Set<String> usedIds = new HashSet<>();
-        try {
-            for (ParsedOperation candidate : schemaExtractor.readHistoricalWsdlOperations(sources)) {
-                String id = OperationIds.allocate(modelId, candidate.getName(), usedIds, ignored -> { });
-                byId.put(id, candidate.getSpecification());
-                byName.computeIfAbsent(candidate.getName(), ignored -> new ArrayList<>()).add(candidate);
-            }
-        } catch (SpecificationImportException | SpecificationParserException e) {
-            throw wsdlBindingFailure(model, sources, e);
+        for (ParsedOperation candidate : candidates) {
+            String id = OperationIds.allocate(modelId, candidate.getName(), usedIds, ignored -> { });
+            byId.put(id, candidate.getSpecification());
+            byName.computeIfAbsent(candidate.getName(), ignored -> new ArrayList<>()).add(candidate);
         }
         Map<String, JsonNode> bindings = new HashMap<>();
         for (JsonNode operation : missing) {

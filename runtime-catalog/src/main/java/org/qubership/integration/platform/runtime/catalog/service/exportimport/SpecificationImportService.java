@@ -422,7 +422,11 @@ public class SpecificationImportService {
             errorMessage = cause.getMessage();
             if (cause instanceof CatalogRuntimeException catalogRuntimeException
                     && catalogRuntimeException.getOriginalException() != null) {
-                errorMessage += ". " + catalogRuntimeException.getOriginalException().getMessage();
+                String detail = catalogRuntimeException.getOriginalException().getMessage();
+                if (StringUtils.isNotBlank(detail) && !detail.equals(errorMessage)) {
+                    errorMessage = StringUtils.isBlank(errorMessage) ? detail
+                            : StringUtils.removeEnd(errorMessage, ".") + ". " + detail;
+                }
             }
             if (StringUtils.isNotBlank(additionalMessage)) {
                 errorMessage += " " + additionalMessage;

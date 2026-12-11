@@ -26,6 +26,7 @@ import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
+import java.net.URI;
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -75,6 +76,48 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
                 () -> assertEquals(3, schema.at(pointer + "/properties/name/minLength").asInt()),
                 () -> assertEquals(item, schema.at(pointer + "/properties/children/items")),
                 () -> assertEquals(schema, reopened.getOperations().getFirst().getResponseSchemas().get("200").get("application/json")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"array, items, false", "object, additionalProperties, false", "array, items, true"})
+    void restoresRecursiveReferencesAcrossNestedResourceIds(String type, String keyword, boolean useAnchor) {
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /categories:
+                    get:
+                      operationId: findCategories
+                      responses:
+                        '200':
+                          description: Categories
+                          content:
+                            application/json:
+                              schema: { $ref: category.yaml }
+                """, true), new SpecificationSource("category.yaml", """
+                $id: category.yaml
+                %s
+                type: object
+                required: [name]
+                properties:
+                  name: { type: string }
+                  children:
+                    $id: nested/children.json
+                    type: %s
+                    %s: { $ref: '../category.yaml%s' }
+                """.formatted(useAnchor ? "$anchor: category" : "", type, keyword, useAnchor ? "#category" : "")));
+        var uploaded = parser.parseUploadedSpecification(sources, ignored -> { });
+        var reopened = parser.parseOperation(sources, "/categories", "get", ignored -> { });
+        for (var model : List.of(uploaded, reopened)) {
+            JsonNode schema = model.getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
+            JsonNode rootDefinition = schema.path("definitions").elements().next();
+            JsonNode child = rootDefinition.at("/properties/children");
+            URI rootId = URI.create(schema.path("$id").asText());
+            URI base = rootId.resolve(child.path("$id").asText());
+            URI reference = base.resolve(child.path(keyword).path("$ref").asText());
+            assertEquals(rootId.resolve(reference.getFragment() == null ? "" : "#" + reference.getFragment()), reference);
+            assertEquals("name", schema.at(reference.getFragment()).path("required").path(0).asText());
+        }
     }
 
     @Test
