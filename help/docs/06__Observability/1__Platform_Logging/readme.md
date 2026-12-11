@@ -33,23 +33,23 @@ Message consists from two different parts:
 
 Following table contains list of CIP-specific parameters, that will be added **on top of** the standardized list.
 
-| Param                 | Availability                | Description                                                                                                     |
-|:----------------------|:----------------------------|:----------------------------------------------------------------------------------------------------------------|
-| session\_id           | All types of calls          | Session id.                                                                                                     |
-| chain\_id             | All types of calls          | Chain id, object id of the chain, available in chain list.                                                      |
-| correlation\_id       | All types of calls          | When correlation id is available it will be logged. Its purpose is to logically connect multiple session on UI. |
-| chain                 | All types of calls          | Chain name.                                                                                                     |
-| chain\_element\_id    | All types of calls          | Object id of the element within the chain, that produced the message.                                           |
-| chain\_element        | All types of calls          | Chain element name.                                                                                             |
-| element\_id           | JSON session step entries   | Identifier of the session step.                                                                                 |
-| parent\_element\_id   | JSON session step entries   | Identifier of the parent session step. It lets log consumers reconstruct the execution tree.                    |
-| element\_name         | JSON session step entries   | Name of the chain element or step.                                                                              |
-| session\_log\_details | JSON session detail entries | Selected detail mode: `SENDERS` or `FULL`.                                                                      |
-| log\_type             | Inbound and outbound calls  | Constant, always equals to "int". This parameter is being set only for inbound and outbound calls.              |
-| `url`                 | REST outbound calls         | URL, to where call has been passed.                                                                             |
-| responseCode          | REST outbound calls         | Response code, received from source. Blank if direction = request                                               |
-| responseTime          | REST outbound calls         | Response time, shows call processing time in **milliseconds**. Blank if direction = request                     |
-| direction             | REST outbound calls         | Shows the direction of the call. Possible values: <br/>- request<br>- response                                  |
+| Param (text format)     | Param (JSON format)     | Availability                    | Description                                                                                                                                                                |
+|:------------------------|:------------------------|:--------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| session\_id             | session\_id             | All types of calls              | Session id.                                                                                                                                                                |
+| chain\_id               | chain\_id               | All types of calls              | Chain id, object id of the chain, available in chain list.                                                                                                                 |
+| x\_channel\_request\_id | x\_channel\_request\_id | When available                  | Value of the `X-Channel-Request-Id` header from the request context, see [Technical Headers](../../07__Troubleshooting/1__Error_Reference/readme.md#technical-headers).    |
+| chain                   | chain                   | All types of calls              | Chain name.                                                                                                                                                                |
+| chain\_element\_id      | chain\_element\_id      | All types of calls              | Object id of the element within the chain, that produced the message.                                                                                                      |
+| chain\_element          | chain\_element          | All types of calls              | Chain element name.                                                                                                                                                        |
+| element\_id             | element\_id             | JSON session step entries       | Identifier of the session step.                                                                                                                                            |
+| parent\_element\_id     | parent\_element\_id     | JSON session step entries       | Identifier of the parent session step. It lets log consumers reconstruct the execution tree.                                                                               |
+| element\_name           | element\_name           | JSON session step entries       | Name of the chain element or step.                                                                                                                                         |
+| session\_log\_details   | session\_log\_details   | JSON session detail entries     | Selected detail mode: `SENDERS` or `FULL`.                                                                                                                                 |
+| log\_type               | log\_type               | All types of calls, audit       | `int` within a chain session, set together with `session_id` and `chain_id`. `audit` for Runtime Catalog audit records. Absent otherwise, such as in deployment logs.      |
+| `url`                   | `url`                   | REST inbound and outbound calls | URL, to where call has been passed. For the response of an HTTP trigger, the URL that the trigger received.                                                                |
+| responseCode            | response\_code          | REST inbound and outbound calls | Response code, received from source. `-` if direction = request                                                                                                            |
+| responseTime            | response\_time          | REST inbound and outbound calls | Response time, shows call processing time in **milliseconds**. `-` if direction = request                                                                                  |
+| direction               | direction               | REST inbound and outbound calls | Shows the direction of the call. Possible values: <br/>- request<br>- response                                                                                             |
 
 When **Session log details** is set to **Senders** or **Full** on the chain [Logging](../../01__Chains/5__Logging/readme.md) tab, the engine writes a session start entry and a session step entry after a step finishes. These entries are available only in JSON microservice logs.
 
@@ -70,6 +70,18 @@ Apart from these fields, the formats differ:
 
 The following example contains every field emitted by the JSON session-step logger. Parameters that apply to inbound or outbound HTTP calls are not included.
 
+If a value from the logging context, such as `tenant_id` or `session_id`, is absent:
+
+- the Classic Engine writes it as `-`;
+- the Micro-Engine omits the field.
+
+Two kinds of fields follow their own rules:
+
+- In the Classic Engine, `parent_element_id` of a root session step is `null`.
+- `response_code` and `response_time` are `-` when the value is unavailable, in both engines.
+
+The example shows Classic Engine output.
+
 **Session step entry:**
 ```json
 {
@@ -77,15 +89,16 @@ The following example contains every field emitted by the JSON session-step logg
   "level": "INFO",
   "message": "Session step finished with status COMPLETED_NORMALLY",
   "request_id": "f78bcac12c746f329dd2ed69f21795ed",
+  "x_channel_request_id": "channel-123",
   "tenant_id": "e393a7a6-1920-4082-87d2-69179fd8e6f0",
   "thread": "0.0-8080-exec-9",
   "class": "org.qubership.integration.platform.engine.service.debugger.sessions.JsonSessionStepLogger",
-  "traceId": "--",
-  "spanId": "--",
-  "originating_bi_id": "--",
-  "business_identifiers": "--",
+  "traceId": "-",
+  "spanId": "-",
+  "originating_bi_id": "-",
+  "business_identifiers": "-",
   "method": "logAfter",
-  "log_type": "--",
+  "log_type": "int",
   "session_id": "978ee143-8319-404d-a361-84a9b6d8701d",
   "chain_id": "3b0e487d-352f-4ed4-a0c2-8ff831be404d",
   "chain": "test-log-format",
@@ -98,67 +111,70 @@ The following example contains every field emitted by the JSON session-step logg
   "parent_element_id": "5dbdd863-1d6e-47d5-9e0c-7b2990d57477",
   "element_name": "Send order",
   "session_log_details": "FULL",
-  "exchange_body": "{\"orderId\":\"9001\",\"status\":\"accepted\"}",
+  "exchange_properties": "{\"orderStatus\":{\"type\":\"java.lang.String\",\"value\":\"accepted\"}}",
   "exchange_headers": "{\"CamelHttpResponseCode\":\"200\",\"x-request-id\":\"f78bcac12c746f329dd2ed69f21795ed\"}",
-  "exchange_properties": "{\"orderStatus\":{\"type\":\"java.lang.String\",\"value\":\"accepted\"}}"
+  "exchange_body": "{\"orderId\":\"9001\",\"status\":\"accepted\"}"
 }
 ```
 
 #### Text (stdout) format
 
+The samples below show the Classic Engine output, except the last one, which comes from Runtime Catalog.
+
+Both engines write an absent value as `-`. This covers the fields from the logging context and the `responseCode` and `responseTime` parameters.
 
 **Message sample for successful REST inbound call:**
 
 ```text
-2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:11:07.129] [INFO ] [request_id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger   ] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for successful REST inbound call (with exchange properties):**
 
 ```text
-2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {x-property-3={java.math.BigInteger, 10000}, x-property-1={java.lang.String, prop_value_1}, x-property-2={java.lang.String, prop_value_2}}
+[2026-08-17T10:11:07.129] [INFO ] [request_id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger   ] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42}, body: <body not logged>, exchange properties: {x-property-3={java.math.BigInteger, 10000}, x-property-1={java.lang.String, prop_value_1}, x-property-2={java.lang.String, prop_value_2}}
 ```
 
-**Message sample for successful REST inbound call (with body):**
+**Message sample for Service Call request (direction = request):**
 
 ```text
-[2023-10-03T12:09:05.644][INFO ] [request_id=d48034c009647366e83e6a75de64f256] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [traceId=- ] [spanId=- ] [correlation_id=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-1] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logHttpRequest ] [session_id=d9860fc9-8d90-4028-848b-decdbab6a08e] [chain_id=692c05ce-a1ef-414c-adfd-4168c4b7b24f] [chain=Test - Restart ] [chain_element_id=2fe802bd-44bf-4a9f-924b-a3f994674656] [chain_element=Service Call ] [log_type=int] [url=qubership-integration-platform-variables-management:8080/authPolicy] [responseCode=- ] [responseTime=- ] [direction=request ] Send HTTP request. Headers: {x-envoy-internal=true, content-length=65, cor-id=7777, x-forwarded-proto=https, postman-token=2dfdff0f-292d-41bc-9fe0-6f15ab8020c2, CamelHttpCharacterEncoding=UTF-8, x-forwarded-port=443, CamelHttpServletRequest=SecurityContextHolderAwareRequestWrapper[ org.springframework.security.web.header.HeaderWriterFilter$HeaderWriterRequest@1501884a], accept=*/*, x-envoy-original-path=/cip-routes/check, authorization=Bearer eyJhb...Jvc
+[2026-10-03T12:09:05.644] [INFO ] [request_id=d48034c009647366e83e6a75de64f256] [x_channel_request_id=-] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [thread=0.0-8080-exec-1] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=d9860fc9-8d90-4028-848b-decdbab6a08e] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=Test - Restart                ] [chain_element_id=2fe802bd-44bf-4a9f-924b-a3f994674656] [chain_element=Service Call   ] [url=qubership-integration-platform-variables-management:8080/authPolicy] [responseCode=-  ] [responseTime=-   ] [direction=request ] Send HTTP request. Headers: {x-envoy-internal=true, content-length=65, cor-id=7777, x-forwarded-proto=https, postman-token=2dfdff0f-292d-41bc-9fe0-6f15ab8020c2, CamelHttpCharacterEncoding=UTF-8, x-forwarded-port=443, CamelHttpServletRequest=SecurityContextHolderAwareRequestWrapper[ org.springframework.security.web.header.HeaderWriterFilter$HeaderWriterRequest@1501884a], accept=*/*, x-envoy-original-path=/cip-routes/check, authorization=Bearer eyJhb...Jvc
 ```
 
 **Message sample for successful REST outbound call (direction = request):**
 
 ```text
-2022-08-17T10:11:07.130189723Z [2022-08-17T10:11:07.130][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logHttpRequest ][session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://host.docker.internal:8080 ] [responseCode=- ] [responseTime=- ] [direction=request ] Send HTTP request. Headers: {X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:11:07.130] [INFO ] [request_id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender    ] [url=http://host.docker.internal:8080    ] [responseCode=-  ] [responseTime=-   ] [direction=request ] Send HTTP request. Headers: {X-Request-Id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
 ```
 
-**Message sample for successful REST inbound call (direction = response):**
+**Message sample for successful REST outbound call (direction = response):**
 
 ```text
-2022-08-17T10:11:07.147800591Z [2022-08-17T10:11:07.147][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logAfterProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://host.docker.internal:8080 ] [responseCode=200] [responseTime=17 ] [direction=response] HTTP request completed. Headers: {CamelHttpResponseCode=200, Server=nginx/1.11.4, X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:11:07.147] [INFO ] [request_id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender    ] [url=http://host.docker.internal:8080    ] [responseCode=200] [responseTime=17  ] [direction=response] HTTP request completed. Headers: {CamelHttpResponseCode=200, Server=nginx/1.11.4, X-Request-Id=3f6d0b1c7a9e4d2f8b5a6c1e0d9f7a42, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for inbound Kafka message:**
 
 ```text
-2022-08-17T10:19:19.207081433Z [2022-08-17T10:19:19.206][INFO ] [request_id=1660731559205.0.6961940234207552] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=Consumer[test1]] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=0d58aeb4-c32d-4b89-8c0a-6edbcbea16dd] [chain_element=Kafka Trigger ] [log_type=int] Get request from trigger. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=1660731559205.0.6961940234207552, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:19:19.206] [INFO ] [request_id=9c1e5a07b3d84f6e8a2d4c7b10e6f593] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=Consumer[test1]] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=0d58aeb4-c32d-4b89-8c0a-6edbcbea16dd] [chain_element=Kafka Trigger  ] Get request from trigger. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=9c1e5a07b3d84f6e8a2d4c7b10e6f593, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for outbound Kafka message:**
 
 ```text
-2022-08-17T10:19:19.208177816Z [2022-08-17T10:19:19.207][INFO ] [request_id=1660731559205.0.6961940234207552] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=Consumer[test1]] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=f993945b-8158-4a88-92c5-5ca3beae967d] [chain_element=Kafka Sender ] [log_type=int] Send request to queue. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=1660731559205.0.6961940234207552, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:19:19.207] [INFO ] [request_id=9c1e5a07b3d84f6e8a2d4c7b10e6f593] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=Consumer[test1]] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=f993945b-8158-4a88-92c5-5ca3beae967d] [chain_element=Kafka Sender   ] Send request to queue. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=9c1e5a07b3d84f6e8a2d4c7b10e6f593, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for outbound Kafka message (message has been placed to the queue):**
 
 ```text
-2022-08-17T10:19:19.210685374Z [2022-08-17T10:19:19.210][INFO ] [request_id=1660731559205.0.6961940234207552] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=Producer[test2]] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logAfterProcessByType ] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=f993945b-8158-4a88-92c5-5ca3beae967d] [chain_element=Kafka Sender ] [log_type=int] Sending message to queue completed. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=1660731559205.0.6961940234207552, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0, org.apache.kafka.clients.producer.RecordMetadata=[test2-0@1]}, body: <body not logged>, exchange properties: {}
+[2026-08-17T10:19:19.210] [INFO ] [request_id=9c1e5a07b3d84f6e8a2d4c7b10e6f593] [x_channel_request_id=-] [tenant_id=cloud-common                        ] [thread=Producer[test2]] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=2b071fa0-c54f-423c-8b5f-efe39bbd5770] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain                     ] [chain_element_id=f993945b-8158-4a88-92c5-5ca3beae967d] [chain_element=Kafka Sender   ] Sending message to queue completed. Headers: {kafka.TIMESTAMP=1660731557399, CamelMessageTimestamp=1660731557399, Tenant=cloud-common, kafka.HEADERS=RecordHeaders(headers = [], isReadOnly = false), X-Request-Id=9c1e5a07b3d84f6e8a2d4c7b10e6f593, kafka.OFFSET=1, kafka.TOPIC=test1, kafka.KEY=, kafka.PARTITION=0, org.apache.kafka.clients.producer.RecordMetadata=[test2-0@1]}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for import instructions file upload:**
 
 ```text
-2024-10-16T09:36:26.210685374Z [2024-10-16T09:36:26.725] [INFO ] [request_id=0173873bb8a872327b00e6c528118cbd] [tenant_id=e393a7a6-1920-4082-87d2-69179fd8e6f0] [thread=0.0-8080-exec-7] [class=o.q.i.p.r.c.rest.v1.controller.ImportInstructionsController ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers={} ] [method=uploadImportInstructionsConfig] [error_code=- ] [log_type=- ] - Request to upload import instructions config from file common-variables.yaml
+[2026-10-16T09:36:26.725] [INFO ] [request_id=0173873bb8a872327b00e6c528118cbd] [tenant_id=-                                   ] [thread=0.0-8080-exec-7] [class=o.q.i.p.r.c.rest.v1.controller.ImportInstructionsController ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=uploadImportInstructionsConfig] [error_code=-               ] [log_type=-  ] - Request to upload import instructions config from file common-variables.yaml
 ```
 
 #### Circuit Breaker
@@ -166,38 +182,40 @@ The following example contains every field emitted by the JSON session-step logg
 Cloud Integration Platform also logs events from Circuit Breaker element (if it is used in the chain). Available events and message format:
 
 - **Circuit Breaker registers a call:** "Circuit breaker recorded a successful call. Elapsed time: {} ms."
-- **Circuit Breaker registers an error:** "Circuit breaker recorded an error: '{}'. Elapsed time: {} ms.",
+- **Circuit Breaker registers an error:** "Circuit breaker recorded an error: '{}'. Elapsed time: {} ms."
 - **Circuit Breaker changes the status:** "Circuit breaker changed state from *%STATUS%* to *%STATUS%*."
+- **Circuit Breaker resets:** "Circuit breaker reset"
 - **Circuit Breaker registers ignored error:** "Circuit breaker recorded an error which has been ignored: '{}'. Elapsed time: {} ms."
 - **Circuit Breaker rejects a call due to OPEN status:** "Circuit breaker recorded a call which was not permitted. Circuit breaker state is {}."
-- **Circuit Breaker registers high failure rate:** "Circuit breaker exceeded failure rate threshold. Current failure rate: {}.",
-- **Circuit Breaker registers high failure rate (slow calls):** "Circuit breaker exceeded slow call rate threshold. Current slow call rate: {}.",
+- **Circuit Breaker registers high failure rate:** "Circuit breaker exceeded failure rate threshold. Current failure rate: {}."
+- **Circuit Breaker registers high failure rate (slow calls):** "Circuit breaker exceeded slow call rate threshold. Current slow call rate: {}."
 
-> ⚠️ Circuit Breaker events will be logged if logging level is **INFO**. When **WARNING** logging level is selected, only the events of switching status from CLOSED to OPEN will be logged with details about reason (slow calls or high failure rate).
+> ⚠️ Circuit Breaker events will be logged if logging level is **INFO**. When **WARNING** logging level is selected, only the events of switching status to OPEN and the events of exceeding the failure rate or slow call rate threshold will be logged.
 
 Please refer to the few samples below:
 
 **Circuit Breaker changes status from CLOSED to OPEN (slow calls):**
 
 ```text
-2023-07-12T13:38:49.615877978Z [2023-07-12T13:38:49.615][INFO ] [request_id=1689169126568.0.1875260801475448] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$1] [error_code=-               ] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] [log_type=int] Circuit breaker recorded a successful call. Elapsed time: 2104 ms.
-2023-07-12T13:38:49.627325745Z [2023-07-12T13:38:49.625][WARN ] [request_id=1689169126568.0.1875260801475448] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$7] [error_code=-               ] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] [log_type=int] Circuit breaker exceeded slow call rate threshold. Current slow call rate: 100.0.
-2023-07-12T13:38:49.640152742Z [2023-07-12T13:38:49.639][WARN ] [request_id=1689169126568.0.1875260801475448] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$0] [error_code=-               ] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] [log_type=int] Circuit breaker changed state from CLOSED to OPEN.
+[2026-07-12T13:38:49.615] [INFO ] [request_id=f4a1c3d27b9e4086a5d1e7c2b3f09a64] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$1] [log_type=int] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] Circuit breaker recorded a successful call. Elapsed time: 2104 ms.
+[2026-07-12T13:38:49.625] [WARN ] [request_id=f4a1c3d27b9e4086a5d1e7c2b3f09a64] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$7] [log_type=int] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] Circuit breaker exceeded slow call rate threshold. Current slow call rate: 100.0.
+[2026-07-12T13:38:49.639] [WARN ] [request_id=f4a1c3d27b9e4086a5d1e7c2b3f09a64] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-4] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$0] [log_type=int] [session_id=43bcfba5-d9ec-4280-9451-c7a03b851f08] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] Circuit breaker changed state from CLOSED to OPEN.
 ```
 
 **Circuit Breaker changes status from HALF-OPEN to OPEN:**
 
 ```text
-2023-07-12T13:41:41.503032125Z [2023-07-12T13:41:41.502][INFO ] [request_id=1689169126568.0.1875260801475450] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-7] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$0] [error_code=-               ] [session_id=44fa5d33-4f37-4e08-9e09-50e3774a5150] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] [log_type=int] Circuit breaker changed state from OPEN to HALF_OPEN.
-2023-07-12T13:41:43.508432860Z [2023-07-12T13:41:43.507][INFO ] [request_id=1689169126568.0.1875260801475450] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-7] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$1] [error_code=-               ] [session_id=44fa5d33-4f37-4e08-9e09-50e3774a5150] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] [log_type=int] Circuit breaker recorded a successful call. Elapsed time: 2005 ms.
+[2026-07-12T13:41:41.502] [INFO ] [request_id=2b8e6d90c5a14f37b1d4a8e3f7c60d95] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-7] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$0] [log_type=int] [session_id=44fa5d33-4f37-4e08-9e09-50e3774a5150] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] Circuit breaker changed state from OPEN to HALF_OPEN.
+[2026-07-12T13:41:43.507] [INFO ] [request_id=2b8e6d90c5a14f37b1d4a8e3f7c60d95] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-7] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$1] [log_type=int] [session_id=44fa5d33-4f37-4e08-9e09-50e3774a5150] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] Circuit breaker recorded a successful call. Elapsed time: 2005 ms.
+[2026-07-12T13:41:43.508] [WARN ] [request_id=2b8e6d90c5a14f37b1d4a8e3f7c60d95] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-7] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$0] [log_type=int] [session_id=44fa5d33-4f37-4e08-9e09-50e3774a5150] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=518f43b1-088b-4f89-9ab6-94876f041583] [chain_element=Circuit Breaker Configuration] Circuit breaker changed state from HALF_OPEN to OPEN.
 ```
 
 **Circuit Breaker instantly rejects calls due to OPEN status:**
 
 ```text
-2023-07-12T13:42:19.513088976Z [2023-07-12T13:42:19.511][INFO ] [request_id=1689169126568.0.1875260801475476] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-6] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$5] [error_code=-               ] [session_id=a78c4c3a-ea96-4c11-93b0-b0f395a60e28] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] [log_type=int] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
-2023-07-12T13:42:22.750370708Z [2023-07-12T13:42:22.748][INFO ] [request_id=1689169126568.0.1875260801475476] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$5] [error_code=-               ] [session_id=6991b7ec-a24f-4ef7-84ed-bfd8d65a0b95] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] [log_type=int] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
-2023-07-12T13:42:23.588069456Z [2023-07-12T13:42:23.587][INFO ] [request_id=1689169126568.0.1875260801475476] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [method=mbda$configureEventPublisher$5] [error_code=-               ] [session_id=7810e5bc-2b0f-4c0e-b4c1-03d0ee3f1b7b] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] [log_type=int] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
+[2026-07-12T13:42:19.511] [INFO ] [request_id=9d3f7a1c4e2b4085a6c1d8f0b7e35a12] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-6] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$5] [log_type=int] [session_id=a78c4c3a-ea96-4c11-93b0-b0f395a60e28] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
+[2026-07-12T13:42:22.748] [INFO ] [request_id=c61b8e4f2a9d47035e8b1f6d0a7c9e43] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$5] [log_type=int] [session_id=6991b7ec-a24f-4ef7-84ed-bfd8d65a0b95] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
+[2026-07-12T13:42:23.587] [INFO ] [request_id=47e0a9d5b3c8416f92d7a1e6c4b80f35] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.camel.CustomResilienceReifier         ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=mbda$configureEventPublisher$5] [log_type=int] [session_id=7810e5bc-2b0f-4c0e-b4c1-03d0ee3f1b7b] [chain_id=0e5a49de-15c9-4284-859f-b1a377b29d98] [chain=CLOUDCRM-201213               ] [chain_element_id=-                                   ] [chain_element=-              ] Circuit breaker recorded a call which was not permitted. Circuit breaker state is OPEN.
 ```
 
 #### Loop
@@ -209,106 +227,119 @@ Loop element produces error messages, when parameter "Maximum iteration count" i
 Sample:
 
 ```text
-[2024-01-16T15:56:14.688] [ERROR] [request_id=1705420574671.0.04277088906452009] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-1] [class=o.apache.camel.processor.errorhandler.DefaultErrorHandler   ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=log                           ] [error_code=CIP-0103] [log_type=int] - Failed delivery for (MessageId: DD975E4F7957628-0000000000000002 on ExchangeId: DD975E4F7957628-0000000000000002). Exhausted after delivery attempt: 1 caught: org.qubership.integration.platform.engine.camel.exceptions.IterationLimitException: Maximum number of iterations reached
- Message History (source location is disabled)
- ---------------------------------------------------------------------------------------------------------------------------------------
- Source                                   ID                             Processor                                          Elapsed (ms)
-                                          route1/route1                  from[servlet-custom:/loop?chunked=true&httpBinding     29409283
-                                          route1/7cae0fa0-5719-4cac-a925 ref:httpTriggerProcessor                                      1
- Stacktrace
- ---------------------------------------------------------------------------------------------------------------------------------------
- org.qubership.integration.platform.engine.camel.exceptions.IterationLimitException: Maximum number of iterations reached
-     at java.base/jdk.internal.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)
-     at java.base/jdk.internal.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:77)
+[2026-01-16T15:56:14.688] [ERROR] [request_id=5c2e7d4a91b84f3ea6d0b7f1c3a85e29] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-1] [class=o.apache.camel.processor.errorhandler.DefaultErrorHandler   ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=log                           ] [log_type=int] [session_id=e1b6a7c4-92d3-4f58-8a0b-1d7c35f9a2e6] [chain_id=b4e7c1a9-3d52-4f86-9a0e-6c18d5f27b43] [chain=loop-chain                    ] [chain_element_id=-                                   ] [chain_element=-              ] Failed delivery for (MessageId: DD975E4F7957628-0000000000000002 on ExchangeId: DD975E4F7957628-0000000000000002). Exhausted after delivery attempt: 1 caught: org.qubership.integration.platform.engine.camel.exceptions.IterationLimitException: Maximum number of iterations reached
+
+Message History (source location is disabled)
+---------------------------------------------------------------------------------------------------------------------------------------
+Source                                   ID                             Processor                                          Elapsed (ms)
+                                         route1/route1                  from[servlet-custom:///loop?chunked=true&httpBindi            7
+                                         route1/process5                ref:httpTriggerProcessor                                      1
+
+Stacktrace
+---------------------------------------------------------------------------------------------------------------------------------------
+org.qubership.integration.platform.engine.camel.exceptions.IterationLimitException: Maximum number of iterations reached
+	at java.base/jdk.internal.reflect.DirectConstructorHandleAccessor.newInstance(DirectConstructorHandleAccessor.java:62)
+	at java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:502)
+	at java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:486)
+	at org.apache.camel.processor.ThrowExceptionProcessor.process(ThrowExceptionProcessor.java:66)
+	at org.apache.camel.processor.errorhandler.RedeliveryErrorHandler$SimpleTask.handleFirst(RedeliveryErrorHandler.java:440)
 ```
 
 #### Bulk Remove Snapshots
 
 ```text
-[2023-10-26T09:45:22.920] [INFO ] [request_id=1698313522919.0.9383872714175358] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=0.0-8080-exec-2] [class=o.q.i.p.r.catalog.rest.v1.controller.MaintenanceController  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers={}                                  ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Request to clear snapshots older than 3 day(s) by 1000 snapshots
-[2023-10-26T09:45:23.362] [DEBUG] [request_id=-              ] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots chunk of 1000 removed, currently removed 1000
+[2026-10-26T09:45:22.920] [INFO ] [request_id=3c9d7e5a1b2f4a8c9e0d6f4b7a1c2e35] [tenant_id=-                                   ] [thread=0.0-8080-exec-2] [class=o.q.i.p.r.catalog.rest.v1.controller.MaintenanceController  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Request to clear snapshots older than 3 day(s) by 1000 snapshots
+[2026-10-26T09:45:23.362] [DEBUG] [request_id=3c9d7e5a1b2f4a8c9e0d6f4b7a1c2e35] [tenant_id=-                                   ] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots chunk of 1000 removed, currently removed 1000
 
 ...
 
-[2023-10-26T09:45:28.237] [DEBUG] [request_id=-              ] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots chunk of 732 removed, currently removed 12732
-[2023-10-26T09:45:28.242] [DEBUG] [request_id=-              ] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots chunk of 0 removed, currently removed 12732
-[2023-10-26T09:45:28.243] [INFO ] [request_id=-              ] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots removed successfully: 12732. Time elapsed: 6 seconds
+[2026-10-26T09:45:28.237] [DEBUG] [request_id=3c9d7e5a1b2f4a8c9e0d6f4b7a1c2e35] [tenant_id=-                                   ] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots chunk of 732 removed, currently removed 12732
+[2026-10-26T09:45:28.243] [INFO ] [request_id=3c9d7e5a1b2f4a8c9e0d6f4b7a1c2e35] [tenant_id=-                                   ] [thread=onPool-worker-1] [class=o.q.i.platform.runtime.catalog.service.SnapshotService      ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=pruneSnapshots                ] [error_code=-               ] [log_type=-  ] - Snapshots removed successfully: 12732. Time elapsed: 5 seconds
 ```
 
 #### Kafka and RabbitMQ
 
-Cloud Integration Platform will log respective global messages when Deployment fails with Kafka or RabbitMQ related issues.
+Cloud Integration Platform logs respective global messages when Deployment fails with Kafka or RabbitMQ related issues. The Classic Engine and the Micro-Engine word the topic, queue, and connection check messages differently, so these messages are listed per engine. The other messages are the same in both engines.
 
-Kafka:
+Kafka, both engines:
 
-- **Kafka topic, specified in the element is not found:** "Topic with classifier test.command.queue not found"
-- **Kafka authorization issue:** "Kafka predeploy check is failed with AuthorizationException. Exception not thrown"
-- **Unexpected Kafka connection error:** "Predeploy check is failed. Connection configuration is invalid, topics not found or broker is unavailable"
-- **Mandatory Topic parameter is not specified:** "Topic property can't be empty"
-- **Generic error (unable to identify exact scenario):** "Failed to check kafka topic(s) or connection for deployment: %*identifier%*, element: %*identifier%*"
-- **Unable to get Kafka topic from MaaS (Common MaaS error):** "Failed to get kafka topic from MaaS"
+- **Kafka topic, specified in the element, is not found in MaaS:** "Failed to get classifier %*classifier*% from MaaS."
 - **Unable to get proper response from MaaS:** "Failed to resolve MaaS parameters: servers for protocol %*protocol*% not found"
 
-RabbitMQ:
+Kafka, Classic Engine:
+
+- **Kafka topic, specified in the element for a manual connection, is not found:** "Kafka topics (%*topics*%) not found, check if this topics exists in kafka"
+- **Kafka authorization issue:** "Kafka predeploy check is failed with AuthorizationException. Exception not thrown"
+- **Unexpected Kafka connection error:** "Kafka predeploy check is failed. Connection configuration is invalid, topics not found or broker is unavailable"
+- **Retriable Kafka error:** "Kafka predeploy check is failed with retriable exception"
+- **Mandatory Topic parameter is not specified:** "Topic property can't be empty"
+- **Generic error (unable to identify exact scenario):** "Failed to check kafka topic(s) or connection for deployment: %*identifier%*, element: %*identifier%*"
+
+Kafka, Micro-Engine. The Micro-Engine logs these messages only when the predeployment check is enabled, which is the default. Set `CAMEL_KAFKA_PREDEPLOY_CHECK_ENABLED` to `false` to turn it off.
+
+- **Kafka topic, specified in the element, is not found:** "Kafka topics (%*topics*%) not found on brokers %*brokers*%. Create the topics or change the element."
+- **Unexpected Kafka connection error:** "Kafka predeploy check failed for brokers %*brokers*%: connection configuration is invalid or the broker is unavailable. Check the brokers and the security settings of the element."
+- **Kafka authorization issue (the check is skipped and the deployment continues):** "Kafka predeploy check skipped: brokers %*brokers*% refused to list topics"
+
+RabbitMQ, both engines:
+
+- **Unable to get RabbitMQ virtual host from MaaS (Common MaaS error):** "Failed to get rabbitmq vHost from MaaS"
+
+RabbitMQ, Classic Engine:
 
 - **Mandatory parameters are missing during configuration of RabbitMQ element:** "AMQP mandatory parameters are missing, check configuration"
 - **Address, specified on chain's RabbitMQ element is invalid:** "AMQP addresses has invalid format, check configuration"
-- **Exchange, specified during configuration of RabbitMQ element is not found:** "AMQP exchange %*exchange%* not found, check configuration"
-- **Queue, specified during configuration of RabbitMQ element is not found:** "AMQP queue %*queue*% not found, check configuration"
+- **Exchange, specified during configuration of RabbitMQ element is not found:** "AMQP exchange %*exchange%* not found, check configuration"
+- **Queue, specified during configuration of RabbitMQ element is not found:** "AMQP queue '%*queue*%' not found, check configuration"
 - **Unable to reach broker:** "Connection configuration is invalid or broker is unavailable"
-- **Generic error (unable to identify exact scenario):** "Failed to check amqp connection for deployment: %*identifier*%, element: %*identifier%*"
-- **Unable to get Kafka topic from MaaS (Common MaaS error):** "Failed to get rabbitmq vHost from MaaS"
+- **Unexpected RabbitMQ error:** "AMQP predeploy check is failed"
+- **Retriable RabbitMQ error:** "AMQP predeploy check is failed with retriable exception"
+- **Generic error (unable to identify exact scenario):** "Failed to check amqp connection for deployment: %*identifier*%, element: %*identifier*%"
 
-For each of the message related to Kafka or RabbitMQ, there will be a strack trace, that contains detailed information about the issue.
+RabbitMQ, Micro-Engine. The Micro-Engine logs these messages only when the predeployment check is enabled, which is the default. Set `CAMEL_AMQP_PREDEPLOY_CHECK_ENABLED` to `false` to turn it off.
+
+- **Exchange, specified during configuration of RabbitMQ element is not found:** "AMQP exchange '%*exchange*%' not found. Declare the exchange or change the element."
+- **Queue, specified during configuration of RabbitMQ element is not found:** "AMQP queue '%*queue*%' not found. Declare the queue or change the element."
+
+For each of the message related to Kafka or RabbitMQ, there will be a stack trace, that contains detailed information about the issue.
 
 Please refer to the few samples below:
 
 **Kafka topic not found:**
 
 ```text
-[2023-09-13T13:34:28.261][ERROR] [request_id=-              ] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers={snapshotId=010f425d-94be-4eff-8e26-41d51136a931, chainId=010f425d-94be-4eff-8e26-41d51136a931, deploymentId=7160787a-4eb7-4fd3-b8df-7a78e5678241}] [thread=ymentExecutor-3] [class=o.q.integration.platform.engine.cloudcore.maas.MaasService  ] [method=getKafkaTopic                 ] [error_code=-               ] [session_id=-                                   ] [chain_id=-                                   ] [chain=-                             ] [chain_element_id=-                                   ] [chain_element=-              ] [log_type=-  ] Failed to get kafka topic from MaaS
-org.qubership.integration.platform.engine.cloudcore.maas.TopicNotFoundException: Topic with classifier order.command.queue not found
-	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.lambda$getKafkaTopic$0(MaasService.java:185)
+[2026-09-13T13:34:28.261] [ERROR] [request_id=d9b2c4f1-0a7e-4c35-8f61-2e5a7b9c3d10] [x_channel_request_id=-] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [thread=ymentExecutor-3] [class=o.q.i.platform.engine.service.IntegrationRuntimeService     ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers={snapshotId=010f425d-94be-4eff-8e26-41d51136a931, chainId=010f425d-94be-4eff-8e26-41d51136a931, deploymentId=7160787a-4eb7-4fd3-b8df-7a78e5678241}] [method=error                         ] [log_type=-  ] [session_id=-                                   ] [chain_id=-                                   ] [chain=-                             ] [chain_element_id=-                                   ] [chain_element=-              ] [error_code=CIP-7103] Failed to deploy chain order-command-consumer with id 010f425d-94be-4eff-8e26-41d51136a931. Deployment: 7160787a-4eb7-4fd3-b8df-7a78e5678241
+org.qubership.integration.platform.engine.cloudcore.maas.MaasException: Failed to get classifier order.command.queue from MaaS. 
+	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.getKafkaTopic(MaasService.java:188)
+	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveKafkaMaasMainParameters(MaasService.java:145)
+	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveServiceKafkaMaasParameters(MaasService.java:244)
+	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveDeploymentMaasParameters(MaasService.java:79)
+	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.preprocessDeploymentConfigurationXml(IntegrationRuntimeService.java:485)
+Caused by: org.qubership.integration.platform.engine.cloudcore.maas.TopicNotFoundException: Failed to get classifier order.command.queue from MaaS. 
+	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.lambda$getKafkaTopic$1(MaasService.java:186)
 	at java.base/java.util.Optional.orElseThrow(Optional.java:403)
 	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.getKafkaTopic(MaasService.java:185)
 	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveKafkaMaasMainParameters(MaasService.java:145)
 	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveServiceKafkaMaasParameters(MaasService.java:244)
-	at org.qubership.integration.platform.engine.cloudcore.maas.MaasService.resolveDeploymentMaasParameters(MaasService.java:79)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.preprocessDeploymentConfigurationXml(IntegrationRuntimeService.java:470)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.processDeployment(IntegrationRuntimeService.java:422)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.processDeploymentUpdate(IntegrationRuntimeService.java:333)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.lambda$process$0(IntegrationRuntimeService.java:300)
-	at java.base/java.util.concurrent.CompletableFuture$AsyncRun.run(CompletableFuture.java:1804)
-	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
-	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
-	at java.base/java.lang.Thread.run(Thread.java:833)
 ```
 
 **AMQP addresses has invalid format:**
 
 ```text
-[2023-09-13T14:32:17.241][ERROR] [request_id=-              ] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers={snapshotId=a98d4615-4462-4a5f-b7bf-8b70b19ab6f0, chainId=a98d4615-4462-4a5f-b7bf-8b70b19ab6f0, deploymentId=398c4c35-16db-4367-87ec-e425a7d2cdac}] [thread=ymentExecutor-1] [class=o.q.i.p.e.s.d.p.a.context.before.AmpqConnectionCheckAction  ] [method=apply                         ] [error_code=-               ] [session_id=-                                   ] [chain_id=-                                   ] [chain=-                             ] [chain_element_id=faa0b211-4c6b-4616-9b1b-578bc240980a] [chain_element=-              ] [log_type=-  ] AMQP predeploy check is failed
+[2026-09-13T14:32:17.241] [ERROR] [request_id=b3c1f6a2-8d47-4e19-a0f5-6c7d2e9b1a34] [x_channel_request_id=-] [tenant_id=7379706c-ee6a-4487-a48a-03962958ea60] [thread=ymentExecutor-1] [class=o.q.i.p.e.s.d.p.a.context.before.AmpqConnectionCheckAction  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers={snapshotId=a98d4615-4462-4a5f-b7bf-8b70b19ab6f0, chainId=a98d4615-4462-4a5f-b7bf-8b70b19ab6f0, deploymentId=398c4c35-16db-4367-87ec-e425a7d2cdac}] [method=apply                         ] [log_type=-  ] [session_id=-                                   ] [chain_id=-                                   ] [chain=-                             ] [chain_element_id=faa0b211-4c6b-4616-9b1b-578bc240980a] [chain_element=-              ] AMQP predeploy check is failed
 java.lang.IllegalArgumentException: AMQP addresses has invalid format, check configuration
 	at org.qubership.integration.platform.engine.service.deployment.processing.actions.context.before.AmpqConnectionCheckAction.apply(AmpqConnectionCheckAction.java:116)
 	at org.qubership.integration.platform.engine.service.deployment.processing.ElementProcessingAction.processElement(ElementProcessingAction.java:54)
-	at org.qubership.integration.platform.engine.service.deployment.processing.ElementProcessingAction.execute(ElementProcessingAction.java:41)
-	at org.qubership.integration.platform.engine.service.deployment.processing.DeploymentProcessingService.executeAction(DeploymentProcessingService.java:95)
-	at org.qubership.integration.platform.engine.service.deployment.processing.DeploymentProcessingService.executeActions(DeploymentProcessingService.java:84)
-	at org.qubership.integration.platform.engine.service.deployment.processing.DeploymentProcessingService.processBeforeContextCreated(DeploymentProcessingService.java:55)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.processDeployment(IntegrationRuntimeService.java:424)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.processDeploymentUpdate(IntegrationRuntimeService.java:333)
-	at org.qubership.integration.platform.engine.service.IntegrationRuntimeService.lambda$process$0(IntegrationRuntimeService.java:300)
-	at java.base/java.util.concurrent.CompletableFuture$AsyncRun.run(CompletableFuture.java:1804)
-	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1136)
-	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:635)
-	at java.base/java.lang.Thread.run(Thread.java:833)
+	at org.qubership.integration.platform.engine.service.deployment.processing.ElementProcessingAction.lambda$execute$0(ElementProcessingAction.java:41)
+	at java.base/java.util.stream.ForEachOps$ForEachOp$OfRef.accept(ForEachOps.java:184)
+	at java.base/java.util.stream.ReferencePipeline$2$1.accept(ReferencePipeline.java:179)
 ```
 
 **Consumer is not able to process the batch:**
 
 ```text
 ...
-[Consumer clientId=XXX, groupId=<groupId>-XXX] consumer poll timeout has expired. This means the time between subsequent calls to poll() was longer than the configured max.poll.interval.ms, which typically implies that the poll loop is spending too much time processing messages. You can address this either by increasing max.poll.interval.ms or by reducing the maximum size of batches returned in poll() with max.poll.records.
+[2026-09-14T08:12:41.376] [WARN ] [request_id=-              ] [x_channel_request_id=-] [tenant_id=-                                   ] [thread= | order-events] [class=o.a.kafka.clients.consumer.internals.ConsumerCoordinator    ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=handlePollTimeoutExpiry       ] [log_type=-  ] [session_id=-                                   ] [chain_id=-                                   ] [chain=-                             ] [chain_element_id=-                                   ] [chain_element=-              ] [Consumer clientId=consumer-order-events-1, groupId=order-events] consumer poll timeout has expired. This means the time between subsequent calls to poll() was longer than the configured max.poll.interval.ms, which typically implies that the poll loop is spending too much time processing messages. You can address this either by increasing max.poll.interval.ms or by reducing the maximum size of batches returned in poll() with max.poll.records.
 ...
 ```
 
@@ -320,21 +351,6 @@ The assembled body contains `query`, `operationName`, and `variables`. The proce
 
 The same processor assembles the body for [session logging](#session-logs).
 
-#### Sub-Chains
-
-When chains, that are being deployed, are linked via [Chain Call](../../01__Chains/1__Graph/1__Elements_Library/1__Routing/6__Chain_Call/readme.md)/[Chain Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/2__Chain_Trigger/readme.md) the way it forms cyclic relationship, system registers an error:
-
-- Found cyclic dependency for chain with id {}. Sequential deployment of all related sub-chains is not available, hence it will be performed in common mode
-- Unable to find chain with trigger id {}. Sequential deployment of all related sub-chains is not available, hence it will be performed in common mode
-- Unexpected error during connecting list of dependency chains. Sequential deployment of all related sub-chains is not available, hence it will be performed in common mode
-- Chain trigger is not specified for Chain Call element with id: {}. Sequential deployment of all related sub-chains is not available, hence it will be performed in common mode
-
-Sample:
-
-```text
-[ERROR] [request_id=1721990941495.0.750924224149779] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=Thread-6       ] [class=o.q.i.p.r.c.service.deployment.DeploymentBuilderService     ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=fillAdjacencyLists            ] [error_code=-               ] [log_type=-  ] - Chain trigger is not specified for Chain Call element with id: 98369b29-fcf3-4033-8ec6-bbf32a02cac1. Sequential deployment of all related sub-chains is not available, hence it will be performed in common mode
-```
-
 #### Auto-Retry
 
 When [Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) fails and there are retries configured for it, system attempt to make these retries accordingly. All attempts are properly logged, when logging is on.
@@ -342,8 +358,8 @@ When [Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__
 Sample:
 
 ```text
-[2024-09-04T11:20:02.088][WARN ] [request_id=1725448801924.0.8564590952947392] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logRetryRequestAttempt        ] [error_code=-               ] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                  ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] [log_type=int] Request failed and will be retried after 5000ms delay (retries left: 2): HTTP operation failed invoking http://host.docker.internal:8092/system/74d903fa-a7f7-4c0d-acf5-42ddd3c76757/d73108b16614c919c6a03b3f87884e4ce4e19b5d/pet/findByTags with statusCode: 503
-[2024-09-04T11:20:02.089][INFO ] [request_id=1725448801924.0.8564590952947392] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logRequestAttempt             ] [error_code=-               ] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                  ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] [log_type=int] Request attempt: 2 (max 4).
+[2026-09-04T11:20:02.088] [WARN ] [request_id=a3e9c5b17d2f4608b4d1e7a0c6f3892b] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=warn                          ] [log_type=int] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                   ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] Request failed and will be retried after 5000ms delay (retries left: 2): HTTP operation failed invoking http://host.docker.internal:8092/system/74d903fa-a7f7-4c0d-acf5-42ddd3c76757/d73108b16614c919c6a03b3f87884e4ce4e19b5d/pet/findByTags with statusCode: 503
+[2026-09-04T11:20:02.089] [INFO ] [request_id=a3e9c5b17d2f4608b4d1e7a0c6f3892b] [x_channel_request_id=-] [tenant_id=00000000-0000-0000-0000-000000000000] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=info                          ] [log_type=int] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                   ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] Request attempt: 2 (max 4).
 ```
 
 ### Session Logs
@@ -356,12 +372,16 @@ This type of logs is being gathered during session processing and catered to Ope
 
 ****Message format:****
 
+The tables describe a session in the form that the Sessions API returns and the export file stores. In OpenSearch, the engine writes each session element as a separate flat document that repeats the session fields, and the Sessions service assembles the session from these documents.
+
+Datetime values are ISO-8601 local date-times of the engine, written without a time zone. The fraction of a second has up to nine digits (nanoseconds) and is written in groups of three, so `.095473000` is written as `.095473`.
+
 *Session object*
 
 | Parameter            | Data Type                                   | Description                                                                                                                                                                                        |
 |:---------------------|:--------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| started              | String                                      | Contains datetime of session start in a format of yyyy-mm-ddThh:mm:ss.ms(6). <br/> Example: 2022-08-18T12:10:40.095473                                                                             |
-| finished             | String                                      | Contains datetime of session finish in a format of yyyy-mm-ddThh:mm:ss.ms(6). <br/> Example: 2022-08-18T12:10:40.516770                                                                            |
+| started              | String                                      | Contains datetime of session start in a format of yyyy-mm-ddThh:mm:ss.nnnnnnnnn. <br/> Example: 2026-08-18T12:10:40.095473218                                                                      |
+| finished             | String                                      | Contains datetime of session finish in a format of yyyy-mm-ddThh:mm:ss.nnnnnnnnn. <br/> Example: 2026-08-18T12:10:40.516770905                                                                     |
 | duration             | Number                                      | Session duration in milliseconds.                                                                                                                                                                  |
 | syncDuration         | Number                                      | Synchronous session duration in milliseconds.                                                                                                                                                      |
 | importedSession      | Boolean                                     | Indicates that session has been imported.                                                                                                                                                          |
@@ -376,43 +396,43 @@ This type of logs is being gathered during session processing and catered to Ope
 | loggingLevel         | String                                      | Settled logging level.                                                                                                                                                                             |
 | snapshotName         | String                                      | Snapshot name.                                                                                                                                                                                     |
 | correlationId        | String                                      | Correlation id, utilized to logically connect multiple session on UI.                                                                                                                              |
-| parentSessionId      | String                                      | Id of the parent session, if current session was triggered from within another session.                                                                                                            |
+| parentSessionId      | String                                      | Id of the parent session. It is set when the current session was started by a retry from a checkpoint, and holds the id of the session that retry was started for.                                 |
 | sessionElements      | Array of Objects (*Session Element object)* | Contains list of exact elements within the session.                                                                                                                                                |
 
 *Session Element object*
 
-| Parameters           | Data type                                         | Description                                                                                                                     |
-|:---------------------|:--------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------|
-| started              | String                                            | Contains datetime of related session start in a format of yyyy-mm-ddThh:mm:ss.ms(6). <br/> Example: 2022-08-18T12:10:40.095473  |
-| finished             | String                                            | Contains datetime of related session finish in a format of yyyy-mm-ddThh:mm:ss.ms(6). <br/> Example: 2022-08-18T12:10:40.516770 |
-| duration             | Number                                            | Related session duration in milliseconds.                                                                                       |
-| syncDuration         | Number                                            | Synchronous related session duration in milliseconds.                                                                           |
-| executionStatus      | String                                            | Related session execution status. E.g. "COMPLETED\_NORMALLY".                                                                   |
-| elementId            | String                                            | Session element identifier in UUID format.                                                                                      |
-| sessionId            | String                                            | Related session identifier in UUID format.                                                                                      |
-| chainElementId       | String                                            | Chain element identifier in UUID format.                                                                                        |
-| actualElementChainId | String                                            | Id of the sub-chain element linked to session element, in case it is an element from a sub-chain.                               |
-| parentElement        | String                                            | Parent element identifier in UUID format. Relation "parentElement" → "elementId"                                                |
-| previousElement      | String                                            | Identifier of the element, that placed before the current one. Relation "previousElement" → "elementId"                         |
-| elementName          | String                                            | Current element name.                                                                                                           |
-| camelName            | String                                            | Camel name, that corresponds to the element. E.g. "try-catch-finally"                                                           |
-| bodyBefore           | JSON Object                                       | JSON object, that contains the body that element consumed.                                                                      |
-| bodyAfter            | JSON Object                                       | JSON object, that contains the body that element passes.                                                                        |
-| headersBefore        | JSON Object                                       | JSON object, that contains the headers that element consumed.                                                                   |
-| headersAfter         | JSON Object                                       | JSON object, that contains the headers that element passes.                                                                     |
-| propertiesBefore     | JSON Object                                       | JSON object, that contains set of properties that element consumed.                                                             |
-| propertiesAfter      | JSON Object                                       | JSON object, that contains set of properties that element passes.                                                               |
-| contextBefore        | JSON Object                                       | JSON object, that contains set of context properties that element consumed.                                                     |
-| contextAfter         | JSON Object                                       | JSON object, that contains set of context properties that element passes.                                                       |
-| children             | Array of Objects <br/> (*Session Element object)* | Array of child elements.                                                                                                        |
-| exceptionInfo        | Object <br/> (*Exception info)*                   | JSON object that contains exception information.                                                                                |
+| Parameters           | Data type                                         | Description                                                                                                                                                                                                   |
+|:---------------------|:--------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| started              | String                                            | Contains datetime of element start in a format of yyyy-mm-ddThh:mm:ss.nnnnnnnnn. <br/> Example: 2026-08-18T12:10:40.095473218                                                                                 |
+| finished             | String                                            | Contains datetime of element finish in a format of yyyy-mm-ddThh:mm:ss.nnnnnnnnn. <br/> Example: 2026-08-18T12:10:40.516770905                                                                                |
+| duration             | Number                                            | Element duration in milliseconds.                                                                                                                                                                             |
+| syncDuration         | Number                                            | Not set for session elements, so it is always 0.                                                                                                                                                              |
+| executionStatus      | String                                            | Element execution status. E.g. "COMPLETED\_NORMALLY".                                                                                                                                                         |
+| elementId            | String                                            | Session element identifier in UUID format.                                                                                                                                                                    |
+| sessionId            | String                                            | Related session identifier in UUID format.                                                                                                                                                                    |
+| chainElementId       | String                                            | Chain element identifier in UUID format.                                                                                                                                                                      |
+| actualElementChainId | String                                            | Id of the chain that the element belongs to. The Classic Engine sets it only for a chain call element and the elements of the chain it calls. The Micro-Engine sets it for every element.                     |
+| parentElement        | String                                            | Parent element identifier in UUID format. Relation "parentElement" → "elementId"                                                                                                                              |
+| previousElement      | String                                            | Identifier of the element, that placed before the current one. Relation "previousElement" → "elementId". The engine does not set it, so it is null in sessions that the engine records.                       |
+| elementName          | String                                            | Current element name.                                                                                                                                                                                         |
+| camelName            | String                                            | Camel name, that corresponds to the element. E.g. "try-catch-finally"                                                                                                                                         |
+| bodyBefore           | String                                            | Body that element consumed, as text. Null when the message has no body.                                                                                                                                       |
+| bodyAfter            | String                                            | Body that element passes, as text. Null when the message has no body.                                                                                                                                         |
+| headersBefore        | JSON Object                                       | JSON object, that contains the headers that element consumed.                                                                                                                                                 |
+| headersAfter         | JSON Object                                       | JSON object, that contains the headers that element passes.                                                                                                                                                   |
+| propertiesBefore     | JSON Object                                       | JSON object, that contains set of properties that element consumed.                                                                                                                                           |
+| propertiesAfter      | JSON Object                                       | JSON object, that contains set of properties that element passes.                                                                                                                                             |
+| contextBefore        | JSON Object                                       | JSON object, that contains set of context properties that element consumed.                                                                                                                                   |
+| contextAfter         | JSON Object                                       | JSON object, that contains set of context properties that element passes.                                                                                                                                     |
+| children             | Array of Objects <br/> (*Session Element object)* | Array of child elements.                                                                                                                                                                                      |
+| exceptionInfo        | Object <br/> (*Exception info)*                   | JSON object that contains exception information.                                                                                                                                                              |
 
 *Exception info*
 
-| Parameter   | Date type   | Description                                                                                               |
-|:------------|:------------|:----------------------------------------------------------------------------------------------------------|
-| message     | String      | usually, user-friendly message, highlighting the exception. <br/> E.g.: HTTP operation failed invoking %% |
-| stackTrace  | String      | Full stacktrace, received as the result of the exception.                                                 |
+| Parameter  | Data type | Description                                                                                               |
+|:-----------|:----------|:----------------------------------------------------------------------------------------------------------|
+| message    | String    | usually, user-friendly message, highlighting the exception. <br/> E.g.: HTTP operation failed invoking %% |
+| stackTrace | String    | Full stacktrace, received as the result of the exception.                                                 |
 
 Message sample:
 
@@ -422,12 +442,14 @@ Message sample:
 ```json
 [
     {
-        "started": "2022-08-18T09:36:35.859438",
-        "finished": "2022-08-18T09:36:37.083412",
+        "started": "2026-08-18T09:36:35.859438120",
+        "finished": "2026-08-18T09:36:37.083412907",
         "duration": 1223,
         "syncDuration": 1223,
         "executionStatus": "COMPLETED_NORMALLY",
         "id": "3f1eef68-58ea-4b43-bb9d-798e1b2fb1b3",
+        "importedSession": false,
+        "externalSessionCipId": "ext-session-1808",
         "chainId": "adab82d7-dcd1-43e0-b78b-8fae12a08391",
         "chainName": "chain 1",
         "domain": "default",
@@ -435,14 +457,14 @@ Message sample:
         "engineAddress": "10.128.14.178",
         "loggingLevel": "DEBUG",
         "snapshotName": "V1",
-        "correlationId": "null",
+        "correlationId": "cor",
         "parentSessionId": null,
         "sessionElements": [
             {
-                "started": "2022-08-18T09:36:36.923332",
-                "finished": "2022-08-18T09:36:36.924728",
+                "started": "2026-08-18T09:36:36.923332418",
+                "finished": "2026-08-18T09:36:36.924728051",
                 "duration": 1,
-                "syncDuration": 1,
+                "syncDuration": 0,
                 "executionStatus": "COMPLETED_NORMALLY",
                 "elementId": "8f55d498-354d-4196-a8f9-3dfb2f956d9b",
                 "sessionId": "3f1eef68-58ea-4b43-bb9d-798e1b2fb1b3",
@@ -459,7 +481,7 @@ Message sample:
                     "cor": "cor",
                     "x-forwarded-port": "80",
                     "x-envoy-original-path": "/cip-routes/demo1808",
-                    "authorization": "Bearer ...nGZn9lXQJHTQSlcw",
+                    "authorization": "Bearer ...uhnGZn9lXQJHTQSlcw",
                     "Tenant": "9e1b240a-7d5c-49b9-b025-79e12bec8140",
                     "x-forwarded-host": "public-gateway.example.com",
                     "CamelHttpMethod": "GET",
@@ -481,7 +503,8 @@ Message sample:
                     "CamelHttpUri": "/routes/demo1808",
                     "accept-encoding": "gzip, deflate, br",
                     "CamelHttpPath": "",
-                    "user-agent": "PostmanRuntime/7.29.2"
+                    "user-agent": "PostmanRuntime/7.29.2",
+                    "external-session-cip-id": "ext-session-1808"
                 },
                 "headersAfter": {
                     "x-envoy-internal": "true",
@@ -494,7 +517,7 @@ Message sample:
                     "CamelHttpServletRequest": "SecurityContextHolderAwareRequestWrapper[ org.springframework.security.web.header.HeaderWriterFilter$HeaderWriterRequest@8d26db]",
                     "accept": "*/*",
                     "x-envoy-original-path": "/cip-routes/demo1808",
-                    "authorization": "Bearer...uhnGZn9lXQJHTQSlcw",
+                    "authorization": "Bearer ...uhnGZn9lXQJHTQSlcw",
                     "x-real-ip": "10.236.151.139",
                     "CamelHttpServletResponse": "org.springframework.security.web.header.HeaderWriterFilter$HeaderWriterResponse@85f546",
                     "x-forwarded-scheme": "http",
@@ -507,7 +530,8 @@ Message sample:
                     "x-envoy-expected-rq-timeout-ms": "120000",
                     "x-scheme": "http",
                     "accept-encoding": "gzip, deflate, br",
-                    "user-agent": "PostmanRuntime/7.29.2"
+                    "user-agent": "PostmanRuntime/7.29.2",
+                    "external-session-cip-id": "ext-session-1808"
                 },
                 "propertiesBefore": {},
                 "propertiesAfter": {
@@ -577,7 +601,7 @@ Headers
 {
     "x-version": "v2",
     "x-version-name": "active",
-	"x-idempotency-key": "00000000-0000-0000-0000-000000000000"
+    "x-idempotency-key": "00000000-0000-0000-0000-000000000000"
 }
 ```
 Body
@@ -596,7 +620,7 @@ Body
     "snapshotId": "f993945b-8158-4a88-92c5-5ca3beae967d",
     "deploymentId": "fca94b81-2ecc-466c-af1e-432901e90661",
     "tenant": "Tenant Name",
-    "eventDate": 1623392004283,
+    "eventDate": 1787045795861,
     "enginesDomain": "default"
   }
 }
@@ -606,11 +630,10 @@ Body
 
 Headers
 ```json
-
 {
     "x-version": "v2",
     "x-version-name": "active",
-	"x-idempotency-key": "00000000-0000-0000-0000-000000000000"
+    "x-idempotency-key": "00000000-0000-0000-0000-000000000000"
 }
 ```
 
@@ -627,7 +650,7 @@ Body
     "chainName": "Test01",
     "snapshotId": "3325a60d-ea30-4795-aac1-ec3d3ed1bbb7",
     "deploymentId": "ad8a37cd-6e8c-4652-9f20-7b000ac4ef37",
-    "eventDate": 1764574458911,
+    "eventDate": 1787045796412,
     "enginesDomain": "default",
     "requestId": "20b7d2fb121a043992eb3508b1277c9c"
   }
@@ -638,11 +661,10 @@ Body
 
 Headers
 ```json
-
 {
     "x-version": "v3",
     "x-version-name": "candidate",
-	"x-idempotency-key": "00000000-0000-0000-0000-000000000000" 
+    "x-idempotency-key": "00000000-0000-0000-0000-000000000000"
 }
 ```
 Body
@@ -670,7 +692,7 @@ Body
         "extendedParameters": {
             "taskParams": {
                 "name": "task #199",
-                "dateStart": "1706015608"
+                "dateStart": "1787040908"
             },
             "order": {
                 "name": "order #1",
@@ -678,7 +700,7 @@ Body
                 "id": "8b861d20-fc38-4ad5-90e9-2087f458e7b5"
             }
         },
-        "eventDate": 1623392004283,
+        "eventDate": 1787045797085,
         "enginesDomain": "default"
     }
 }
@@ -693,7 +715,7 @@ Headers
 {
     "x-version": "v2",
     "x-version-name": "active",
-	"x-idempotency-key": "00000000-0000-0000-0000-000000000000" 
+    "x-idempotency-key": "00000000-0000-0000-0000-000000000000"
 }
 ```
 
@@ -706,9 +728,9 @@ Body
     },
     "op": "c",
     "after": {
-         "sessionId": "fca94b81-2ecc-466c-af1e-432901e90555",
-         "eventDate": 1623392004283,
-         "errorMessage": "Retry operation failed"
+        "sessionId": "fca94b81-2ecc-466c-af1e-432901e90555",
+        "eventDate": 1787047331730,
+        "errorMessage": "Retry operation failed"
     }
 }
 ```
@@ -719,41 +741,45 @@ Audit logs are being collected from Catalog and also being sent to Graylog. Logs
 
 **Message format (for CIP microservices storage):**
 
-| Parameter   | Description                                                                                                                              |
-|:------------|:-----------------------------------------------------------------------------------------------------------------------------------------|
-| Action time | Contains datetime of the action in a format of <br/> dd mmm yyyy hh:mm:ss.ms(3)Z <br/> Example: 18 Aug 2022 05:11:27.190 PM              |
-| Operation   | Type of the operation.                                                                                                                   |
-| Initiator   | Name of the user who performed the operation.                                                                                            |
-| Entity type | Type of entity (e.g. CHAIN, ELEMENT, FOLDER, etc.).                                                                                      |
-| Entity Id   | Object identifier in UUID format.                                                                                                        |
-| Entity name | Object name.                                                                                                                             |
-| Parent Id   | Parent object identifier in UUID format.                                                                                                 |
+| Parameter   | Description                                                                                                                                                                                                                                                                                                                                                |
+|:------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Action time | Datetime of the action. The **Audit** table shows it in the browser time zone in 24-hour format without seconds, for example `Aug 18, 2026, 17:11`. The Excel export writes it in the server time zone as `yyyy-MM-dd HH:mm:ss a z`, for example `2026-08-18 17:11:27 PM UTC`. The REST API returns it as epoch milliseconds, for example `1787073087190`. |
+| Operation   | Type of the operation.                                                                                                                                                                                                                                                                                                                                     |
+| Initiator   | Name of the user who performed the operation.                                                                                                                                                                                                                                                                                                              |
+| Entity type | Type of entity (e.g. CHAIN, ELEMENT, FOLDER, etc.).                                                                                                                                                                                                                                                                                                        |
+| Entity Id   | Object identifier in UUID format.                                                                                                                                                                                                                                                                                                                          |
+| Entity name | Object name.                                                                                                                                                                                                                                                                                                                                               |
+| Parent Id   | Parent object identifier in UUID format.                                                                                                                                                                                                                                                                                                                   |
+| Parent name | Parent object name.                                                                                                                                                                                                                                                                                                                                        |
+| Request Id  | Identifier of the request in which the action was performed. Actions of one bulk operation share it.                                                                                                                                                                                                                                                       |
 
 **Message format (for Graylog):**
 
-| Parameter   | Description                                                  |
-|:------------|:-------------------------------------------------------------|
-| ActionType  | Type of the operation (e.g. **CREATE, UPDATE, DELETE** etc.) |
-| EntityType  | Type of the entity (e.g. **CHAIN, ELEMENT, FOLDER,** etc.).  |
-| EntityName  | Name of the entity object.                                   |
-| UserName    | Name of the user who performed the operation.                |
-| UserID      | UUID of the user who performed the operation.                |
-| EntityID    | Object identifier in UUID format.                            |
-| ParentID    | Parent object identifier in UUID format.                     |
+| Parameter  | Description                                                  |
+|:-----------|:-------------------------------------------------------------|
+| ActionType | Type of the operation (e.g. **CREATE, UPDATE, DELETE** etc.) |
+| EntityType | Type of the entity (e.g. **CHAIN, ELEMENT, FOLDER,** etc.).  |
+| EntityName | Name of the entity object.                                   |
+| UserName   | Name of the user who performed the operation.                |
+| UserID     | UUID of the user who performed the operation.                |
+| EntityID   | Object identifier in UUID format.                            |
+| ParentType | Type of the parent entity (e.g. **CHAIN, FOLDER,** etc.).    |
+| ParentName | Name of the parent entity object.                            |
+| ParentID   | Parent object identifier in UUID format.                     |
 
 **Log structure (without parameters in square brackets):**
 
 ```text
-Action <ActionType (CREATE|UPDATE|DELETE etc.)> for <EntityType(CHAIN|ELEMENT etc.)> with name <EntityName> with id: <EntityID> under parent entity with id: <ParentID> performed by user <UserName> with id: <UserID>  
+Action <ActionType (CREATE|UPDATE|DELETE etc.)> for <EntityType(CHAIN|ELEMENT etc.)> with name <EntityName> with id: <EntityID> under parent entity <ParentType> with name <ParentName> with id: <ParentID> performed by user <UserName> with id: <UserID>
 ```
 
 **Message sample for Graylog:**
 
 ```text
-[2023-01-25T14:02:32.684][DEBUG] [request_id=0ae6b915cfa041f4bd2b6aa9870b8be3] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers={chainId=11fa17b7-3939-4264-b505-d437dc883b05}] [thread=0.0-8080-exec-6] [class=o.q.i.platform.runtime.catalog.service.ActionsLogService    ] [method=consoleLogAction ] [log_type=audit] - Action CREATE for ELEMENT with name File Write with id: b2ec50fe-a09a-11ed-a8fc-0242ac120002 under parent entity with id: cd2cabc6-a09a-11ed-a8fc-0242ac120002 performed by user cip-admin with id: 4c774d22-5e91-4356-9c51-baade82df512
+[2026-01-25T14:02:32.684] [DEBUG] [request_id=0ae6b915cfa041f4bd2b6aa9870b8be3] [tenant_id=-                                   ] [thread=0.0-8080-exec-6] [class=o.q.i.platform.runtime.catalog.service.ActionsLogService    ] [traceId=-               ] [spanId=-               ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [method=consoleLogAction              ] [error_code=-               ] [log_type=audit] - Action CREATE for ELEMENT with name File Write with id: 5a1c9e47-3b6d-4f82-9c0e-7d2b8a4f1e63 under parent entity CHAIN with name New Chain with id: 8f4d2b19-6c7a-4e35-b1f0-93a5c7e2d841 performed by user cip-admin with id: 4c774d22-5e91-4356-9c51-baade82df512
 ```
 
-> According to [Graylog Development guide for audit logs] the flag **`[log_type=audit]`**was configured (for quick search in Graylog).
+> According to [Graylog Development guide for audit logs] the flag **`[log_type=audit]`** was configured (for quick search in Graylog). The audit line is written at DEBUG level, so Runtime Catalog prints it only when its logging level is DEBUG.
 
 ### Tracing
 
@@ -761,13 +787,15 @@ Tracing is the specific instrument that allows tracking the whole tree of sequen
 
 **Message format:**
 
-| Parameter                        | Description                                                                                      |
-|:---------------------------------|:-------------------------------------------------------------------------------------------------|
-| SESSION\_ID                      | Unique identifier of the session.                                                                |
-| CHAIN\_ID                        | Unique identifier of the exact chain within Cloud Integration Platform.                          |
-| CHAIN\_NAME                      | Name of the exact chain within Cloud Integration Platform.                                       |
-| X\_REQUEST\_ID                   | Unique request identifier passed by client.                                                      |
-| %*Camel - generated parameters*% | Message might contain more parameters, generated by Camel itself, that is not controlled by CIP. |
+| Parameter                        | Description                                                                                                                                                                                                    |
+|:---------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `sessionId`                      | Unique identifier of the session.                                                                                                                                                                              |
+| `chainId`                        | Unique identifier of the exact chain within Cloud Integration Platform.                                                                                                                                        |
+| `chainName`                      | Name of the exact chain within Cloud Integration Platform.                                                                                                                                                     |
+| `X-Request-Id`                   | Request identifier: the value of the `X-Request-ID` header of the incoming request, or a UUID the service generates when the header is absent. The tag is left out when the logging context has no request id. |
+| `elementName`                    | Name of the chain element that the span belongs to.                                                                                                                                                            |
+| `elementType`                    | Type of the chain element that the span belongs to.                                                                                                                                                            |
+| %*Camel - generated parameters*% | Message might contain more parameters, generated by Camel itself, that is not controlled by CIP.                                                                                                               |
 
 ## Process Initialization
 
