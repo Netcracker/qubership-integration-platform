@@ -30,6 +30,7 @@ import org.qubership.integration.platform.engine.camel.components.kafka.configur
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -46,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -67,15 +69,19 @@ class KafkaCustomProducerTest {
 
     @Test
     void shouldApplyLegacyKeyAndTopicOverridesToSingleRecord() {
-        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC"));
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
         Exchange exchange = exchange("body");
         exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
         exchange.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "legacy-topic");
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
 
         ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
 
         assertEquals("legacy-topic", record.topic());
         assertEquals("legacy-key", record.key());
+        assertEquals(123456L, record.timestamp());
+        assertNull(exchange.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(exchange.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
     }
 
     @Test
@@ -92,10 +98,11 @@ class KafkaCustomProducerTest {
 
     @Test
     void shouldApplyLegacyOverridesToBatchRecords() {
-        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC"));
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
         Exchange item = exchange("batch-body");
         item.getMessage().setHeader("kafka.KEY", "batch-key");
         item.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "batch-topic");
+        item.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
         Exchange batch = exchange(List.of(item));
 
         Iterator<org.apache.camel.util.KeyValueHolder<Object, ProducerRecord<Object, Object>>> records =
@@ -105,7 +112,38 @@ class KafkaCustomProducerTest {
         assertEquals("batch-topic", record.topic());
         assertEquals("batch-key", record.key());
         assertEquals("batch-body", record.value());
+        assertEquals(123456L, record.timestamp());
+        assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(item.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
         assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
+    }
+
+    @Test
+    void shouldLeavePositionedByteBufferForByteArraySerializer() {
+        configuration.setValueSerializer("org.apache.kafka.common.serialization.ByteArraySerializer");
+        ByteBuffer body = ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xff}).position(1);
+        Exchange exchange = exchange(body);
+
+        ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
+
+        assertSame(body, record.value());
+    }
+
+    @Test
+    void shouldAcceptEmptySynchronousBatchWithoutSendingRecords() throws Exception {
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.TOPIC", "kafka.HEADERS", "kafka.PARTITION_KEY",
+                "kafka.PARTITION", "kafka.OVERRIDE_TOPIC", "kafka.OFFSET", "kafka.TIMESTAMP",
+                "kafka.OVERRIDE_TIMESTAMP"));
+        producer.setKafkaProducer(kafkaProducer);
+        producer.setWorkerPool(workerPool);
+        Exchange batch = exchange(List.of());
+        batch.getMessage().setHeader("kafka.PARTITION_KEY", 0);
+
+        producer.process(batch);
+
+        verifyNoInteractions(kafkaProducer);
+        assertEquals(List.of(), batch.getMessage().getHeader(KAFKA_RECORD_META));
+        assertEquals(List.of(), batch.getMessage().getBody());
     }
 
     @Test

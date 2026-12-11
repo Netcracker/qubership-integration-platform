@@ -18,6 +18,7 @@ public final class KafkaLegacyHeaderCompatibility {
         "kafka.OVERRIDE_TOPIC", KafkaConstants.OVERRIDE_TOPIC,
         "kafka.OFFSET", KafkaConstants.OFFSET,
         "kafka.TIMESTAMP", KafkaConstants.TIMESTAMP,
+        "kafka.OVERRIDE_TIMESTAMP", KafkaConstants.OVERRIDE_TIMESTAMP,
         "kafka.RECORD_META", KafkaConstants.KAFKA_RECORD_META
     );
 

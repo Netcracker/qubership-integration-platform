@@ -46,11 +46,13 @@ class KafkaLegacyHeaderCompatibilityTest {
         Exchange exchange = MockExchanges.defaultExchange();
         exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
         exchange.getMessage().setHeader("kafka.TOPIC", "legacy-topic");
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
 
-        compatibility("kafka.KEY", "kafka.TOPIC").applyLegacyOverrides(exchange.getMessage());
+        compatibility("kafka.KEY", "kafka.TOPIC", "kafka.OVERRIDE_TIMESTAMP").applyLegacyOverrides(exchange.getMessage());
 
         assertEquals("legacy-key", exchange.getMessage().getHeader(KafkaConstants.KEY));
         assertEquals("legacy-topic", exchange.getMessage().getHeader(KafkaConstants.TOPIC));
+        assertEquals(123456L, exchange.getMessage().getHeader(KafkaConstants.OVERRIDE_TIMESTAMP));
     }
 
     @Test
