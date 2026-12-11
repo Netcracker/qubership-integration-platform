@@ -119,7 +119,6 @@ public class DeploymentBuilderService {
                             .containsCheckpointElements(containsCheckpointsElements(config.getProperties()))
                             .containsSchedulerElements(containsSchedulerElements(config.getProperties()))
                             .build())
-                    // FIXME remove or leave empty?
                     .maskedFields(Collections.emptySet())
                     .configuration(config)
                     .build());

@@ -7774,9 +7774,11 @@ components:
           description: Information about particular deployment applied on engine pod
         maskedFields:
           type: array
+          deprecated: true
           description: List of masked fields
           items:
             type: string
+            deprecated: true
           uniqueItems: true
     DeploymentsUpdate:
       type: object
