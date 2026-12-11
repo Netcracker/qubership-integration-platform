@@ -900,13 +900,19 @@ public class SystemExportImportService {
 
             // spec id must be unique in a system
             newSpecGroup.getSystemModels().removeIf(spec -> {
-                if (oldModelsIdFlatMap.containsKey(spec.getId())) {
+                SystemModel existing = oldModelsIdFlatMap.get(spec.getId());
+                if (existing == null) {
+                    return false;
+                }
+                if (oldSystem.getProtocol() == OperationProtocol.SOAP
+                        && sameOldSpecGroup == existing.getSpecificationGroup() && restoreMissingWsdlSources(existing, spec)) {
+                    messageHandler.accept("Restored missing WSDL sources for API version '" + spec.getId() + "'. ");
+                } else {
                     messageHandler.accept(SPECIFICATION_EXISTS_BY_ID_ERROR_MESSAGE_START + spec.getId()
                                           + SPECIFICATION_EXISTS_ERROR_MESSAGE_END + "It already exists in this service. ");
-                    addUniqueSpecificationLabels(oldModelsIdFlatMap.get(spec.getId()), spec.getLabels());
-                    return true;
                 }
-                return false;
+                addUniqueSpecificationLabels(existing, spec.getLabels());
+                return true;
             });
 
             // if group already exists
@@ -941,6 +947,50 @@ public class SystemExportImportService {
         importedOperationIds.allocate(addedNewModels);
         modelsToAttach.forEach((model, group) -> group.addSystemModel(model));
         return addedNewModels;
+    }
+
+    private boolean restoreMissingWsdlSources(SystemModel existing, SystemModel incoming) {
+        List<SpecificationSource> originals = existing.getSpecificationSources();
+        List<SpecificationSource> supplied = incoming.getSpecificationSources();
+        if (!existing.isApi() || !incoming.isApi() || originals.size() != supplied.size()
+                || originals.stream().noneMatch(source -> source.getSource() == null)
+                || supplied.stream().anyMatch(source -> source.getSource() == null)) {
+            return false;
+        }
+        Map<String, SpecificationSource> byId = new HashMap<>();
+        for (SpecificationSource source : supplied) {
+            if (byId.putIfAbsent(source.getId(), source) != null) {
+                return false;
+            }
+        }
+        for (SpecificationSource original : originals) {
+            SpecificationSource replacement = byId.get(original.getId());
+            if (replacement == null || !Objects.equals(original.getName(), replacement.getName())
+                    || !Objects.equals(original.getArchiveFilePath(), replacement.getArchiveFilePath())
+                    || original.isMainSource() != replacement.isMainSource()
+                    || original.getSource() != null && !original.getSource().equals(replacement.getSource())) {
+                return false;
+            }
+        }
+        Map<String, Operation> operations = incoming.getOperations().stream()
+                .collect(Collectors.toMap(Operation::getId, Function.identity()));
+        if (existing.getOperations().size() != operations.size() || existing.getOperations().stream().anyMatch(operation -> {
+            Operation candidate = operations.get(operation.getId());
+            return candidate == null || !Objects.equals(operation.getName(), candidate.getName())
+                    || !Objects.equals(operation.getMethod(), candidate.getMethod())
+                    || !Objects.equals(operation.getPath(), candidate.getPath())
+                    || !Objects.equals(operation.getSpecification(), candidate.getSpecification());
+        })) {
+            return false;
+        }
+        for (SpecificationSource original : originals) {
+            if (original.getSource() == null) {
+                original.setSource(byId.get(original.getId()).getSource());
+                auditingHandler.markModified(original);
+            }
+        }
+        auditingHandler.markModified(existing);
+        return true;
     }
 
     private void addUniqueSpecificationLabels(SystemModel specification, Set<SystemModelLabel> newLabels) {

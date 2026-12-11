@@ -169,7 +169,7 @@ final class OpenApiSourceFiles {
         Path directory = Files.createTempDirectory("openapi-");
         try {
             OpenApiRecursiveSchemas recursive = OpenApiRecursiveSchemas.prepare(
-                    specification, mainPath, directory, scan.schemaEdges(), scan.reachable());
+                    specification, directory, scan.schemaEdges(), scan.reachable());
             Map<URI, JsonNode> resolutionSources = new LinkedHashMap<>();
             scan.scopedSourcePaths().entrySet().removeIf(entry -> !entry.getKey().has("$ref"));
             scan.scopedSourcePaths().forEach((node, source) ->

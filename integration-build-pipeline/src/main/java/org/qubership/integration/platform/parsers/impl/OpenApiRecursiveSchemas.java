@@ -38,9 +38,9 @@ record OpenApiRecursiveSchemas(String targetMarker, String referenceMarker) {
 
     record Edge(Address source, Address target, ObjectNode reference, ObjectNode schema) {}
 
-    static OpenApiRecursiveSchemas prepare(JsonNode root, Path mainPath, Path directory, List<Edge> edges,
+    static OpenApiRecursiveSchemas prepare(JsonNode root, Path directory, List<Edge> edges,
                                            Set<ObjectNode> reachable) throws IOException {
-        if (edges.isEmpty() || edges.stream().noneMatch(edge -> !edge.target().document().equals(mainPath))) {
+        if (edges.isEmpty()) {
             return new OpenApiRecursiveSchemas(null, null);
         }
         Map<Address, ObjectNode> targets = new LinkedHashMap<>();
@@ -56,7 +56,7 @@ record OpenApiRecursiveSchemas(String targetMarker, String referenceMarker) {
             graph.connect(owner, edge.target());
             owners.add(owner);
         }
-        Map<Address, Integer> cyclic = graph.companionCycles(mainPath);
+        Map<Address, Integer> cyclic = graph.cycles();
 
         String marker = "x-cip-" + UUID.randomUUID();
         String targetMarker = marker + "-target";
@@ -149,7 +149,7 @@ record OpenApiRecursiveSchemas(String targetMarker, String referenceMarker) {
             }
         }
 
-        Map<Address, Integer> companionCycles(Path mainPath) {
+        Map<Address, Integer> cycles() {
             List<Address> finished = new ArrayList<>();
             Set<Address> visited = new HashSet<>();
             for (Address address : forward.keySet()) {
@@ -174,7 +174,7 @@ record OpenApiRecursiveSchemas(String targetMarker, String referenceMarker) {
                     }
                 }
                 boolean cyclic = component.size() > 1 || forward.get(address).contains(address);
-                if (cyclic && component.stream().anyMatch(member -> !member.document().equals(mainPath))) {
+                if (cyclic) {
                     int componentNumber = ++number;
                     component.forEach(member -> cycles.put(member, componentNumber));
                 }

@@ -63,6 +63,7 @@ import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -166,7 +167,11 @@ public class WsdlSpecificationParser implements SpecificationParser {
         return parseSources(sources, false, true, Output.SCHEMAS);
     }
 
-    /** Reads qualified operation identities without generating message schemas. */
+    /**
+     * Reads operation identities without generating message schemas.
+     * Returned metadata includes {@code bindingNamespace} when a binding name is repeated.
+     * Use {@link #findUniqueBinding} to match a saved namespace even when the name is unique.
+     */
     public Map<String, List<ParsedOperation>> readStoredOperationLocators(Collection<SpecificationSource> sources) {
         return parseSources(sources, false, true, Output.LOCATORS).getOperations().stream()
                 .collect(Collectors.groupingBy(ParsedOperation::getName));
@@ -284,6 +289,9 @@ public class WsdlSpecificationParser implements SpecificationParser {
             var output = new StringWriter();
             TransformerFactory.newDefaultInstance().newTransformer().transform(new DOMSource(document), new StreamResult(output));
             return output.toString();
+        } catch (SAXParseException error) {
+            throw new SpecificationParserException("Cannot parse WSDL source '" + name + "' at line " + error.getLineNumber()
+                    + ", column " + error.getColumnNumber() + ". " + error.getMessage(), error);
         } catch (ParserConfigurationException | SAXException | IOException | TransformerException | IllegalArgumentException error) {
             throw new SpecificationParserException("Cannot read WSDL source '" + name + "'", error);
         }

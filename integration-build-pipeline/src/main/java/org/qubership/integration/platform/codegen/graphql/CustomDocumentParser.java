@@ -285,19 +285,22 @@ public abstract class CustomDocumentParser extends DocumentParser {
         Map<String, String> roots = GraphqlSpecificationParser.operationRootTypes(sourceDocuments);
         List<Definition<?>> definitions = new ArrayList<>();
         sourceDocuments.forEach(document -> document.getDefinitions().forEach(definitions::add));
+        // Resolve directives from every source before reading the types that use them.
         definitions.stream().filter(n -> (n instanceof DirectiveDefinition))
                 .forEach(node -> directives.add(readDirectiveDefinition((DirectiveDefinition) node)));
+        var enumExtensions = definitions.stream().filter(EnumTypeExtensionDefinition.class::isInstance)
+                .map(EnumTypeExtensionDefinition.class::cast).collect(Collectors.groupingBy(EnumTypeDefinition::getName));
+        var unionExtensions = definitions.stream().filter(UnionTypeExtensionDefinition.class::isInstance)
+                .map(UnionTypeExtensionDefinition.class::cast).collect(Collectors.groupingBy(UnionTypeDefinition::getName));
 
         logger.debug("Reading node definitions");
         for (Definition<?> node : definitions) {
-            // directive
-            if (node instanceof DirectiveDefinition) {
-                // Directives are read latter
+            if (node instanceof DirectiveDefinition || node instanceof EnumTypeExtensionDefinition) {
+                continue;
+            }
+            if (node instanceof EnumTypeDefinition definition) {
+                enumTypes.add(readEnumType(extendEnum(definition, enumExtensions.getOrDefault(definition.getName(), List.of()))));
             } else
-                // enum
-                if (node instanceof EnumTypeDefinition) {
-                    enumTypes.add(readEnumType((EnumTypeDefinition) node));
-                } else
                     // input object
                     if (node instanceof InputObjectTypeDefinition) {
                         objectTypes.add(readInputObjectType((InputObjectTypeDefinition) node));
@@ -383,8 +386,37 @@ public abstract class CustomDocumentParser extends DocumentParser {
 
         // Once all Types have been properly read, we can read the union types
         logger.debug("Reading union definitions");
-        definitions.stream().filter(n -> (n instanceof UnionTypeDefinition))
-                .forEach(n -> unionTypes.add(readUnionType((UnionTypeDefinition) n)));
+        definitions.stream().filter(UnionTypeDefinition.class::isInstance)
+                .filter(definition -> !(definition instanceof UnionTypeExtensionDefinition))
+                .map(UnionTypeDefinition.class::cast)
+                .map(definition -> extendUnion(definition, unionExtensions.getOrDefault(definition.getName(), List.of())))
+                .forEach(definition -> unionTypes.add(readUnionType(definition)));
+    }
+
+    private static EnumTypeDefinition extendEnum(EnumTypeDefinition base, List<EnumTypeExtensionDefinition> extensions) {
+        if (extensions.isEmpty()) {
+            return base;
+        }
+        var values = new ArrayList<>(base.getEnumValueDefinitions());
+        var directives = new ArrayList<>(base.getDirectives());
+        for (EnumTypeExtensionDefinition extension : extensions) {
+            values.addAll(extension.getEnumValueDefinitions());
+            directives.addAll(extension.getDirectives());
+        }
+        return base.transform(builder -> builder.enumValueDefinitions(values).directives(directives));
+    }
+
+    private static UnionTypeDefinition extendUnion(UnionTypeDefinition base, List<UnionTypeExtensionDefinition> extensions) {
+        if (extensions.isEmpty()) {
+            return base;
+        }
+        var members = new ArrayList<>(base.getMemberTypes());
+        var directives = new ArrayList<>(base.getDirectives());
+        for (UnionTypeExtensionDefinition extension : extensions) {
+            members.addAll(extension.getMemberTypes());
+            directives.addAll(extension.getDirectives());
+        }
+        return base.transform(builder -> builder.memberTypes(members).directives(directives));
     }
 
     /**

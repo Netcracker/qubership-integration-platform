@@ -713,6 +713,57 @@ components:
     });
   }
 
+  for (const [mode, field] of [["service", "operationList"], ["project", "specificationList"]] as const) {
+    test(`${mode} import continues past a bad ${field} field`, async ({ catalog, run }) => {
+      const badId = randomUUID();
+      const goodId = randomUUID();
+      const bad = project(badId, tokenized(run, "api-bad-field"), run);
+      const good = project(goodId, tokenized(run, "api-healthy-sibling"), run);
+      const badFiles = bad.api("1.1");
+      const document = yaml.load(badFiles[0][1]) as { content: Record<string, unknown> };
+      const correctField = field === "operationList" ? "operations" : "specifications";
+      document.content[field] = document.content[correctField];
+      delete document.content[correctField];
+      badFiles[0][1] = yaml.dump(document);
+      const archive = await zipOf([
+        bad.service, bad.group(bad.groupId, ["1.1"], "api-group"), ...badFiles,
+        good.service, good.group(good.groupId, ["1.1"], "api-group"), ...good.api("1.1"),
+      ]);
+      try {
+        let rows: Array<{ id: string; status: string; message?: string }>;
+        if (mode === "project") {
+          const started = await catalog.importV3(archive);
+          expect(started.status(), await started.text()).toBe(202);
+          const { importId } = await started.json();
+          await expect.poll(async () => {
+            const session = await catalog.importSessionV3(importId);
+            return ((await session.json()) as ImportSessionV3).done;
+          }).toBe(true);
+          const session = await catalog.importSessionV3(importId);
+          expect(session.status()).toBe(207);
+          const data = await session.json() as { result: { systems: typeof rows } };
+          rows = data.result.systems;
+        } else {
+          const response = await catalog.importArchive("/v1/import/system", archive);
+          expect(response.status(), await response.text()).toBe(207);
+          rows = await response.json();
+        }
+        expect(rows).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: goodId, status: "CREATED" }),
+          expect.objectContaining({ id: badId, status: "ERROR", message: expect.stringContaining(`content.${field}`) }),
+        ]));
+        expect(await catalog.holds(`/v1/systems/${badId}`)).toBe(false);
+        expect(await catalog.operationInfo(good.operationId("1.1"))).toMatchObject({
+          id: good.operationId("1.1"),
+        });
+      } finally {
+        for (const id of [badId, goodId]) {
+          if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+        }
+      }
+    });
+  }
+
   test("a failed first import leaves the service protocol unset", async ({ catalog, run }) => {
     const service = await catalog.createSystem(tokenized(run, "failed-first-import"), "EXTERNAL");
     const name = tokenized(run, "retry-group");
@@ -1375,6 +1426,31 @@ components:
       expect(await response.text()).toContain(`Operation ${operation.id}`);
       expect(await catalog.holds(`/v1/systems/${id}`)).toBe(false);
       await expectImportedServices(await catalog.importArchive("/v1/import/system", originalArchive), [{ id }]);
+      expect(await catalog.operationInfo(operation.id)).toEqual(original);
+    } finally {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+    }
+  });
+
+  test("rejects a SOAP API until its WSDL is restored", async ({ catalog, run }) => {
+    const { id } = await catalog.createSystem(tokenized(run, "missing-soap-source"), "EXTERNAL");
+    try {
+      const { operations: [operation] } = await catalog.awaitSpecificationImport(
+        await catalog.importSpecificationGroup(id, "Hello", readSpecificationFixture("hello.wsdl")),
+      );
+      const original = await catalog.operationInfo(operation.id);
+      const complete = await catalog.exportSystems([id]);
+      const incomplete = await JSZip.loadAsync(complete);
+      const source = Object.keys(incomplete.files).find((path) => path.endsWith("/hello.wsdl"))!;
+      incomplete.remove(source);
+
+      await catalog.deleteSystem(id);
+      const rejected = await catalog.importArchive("/v1/import/system", await incomplete.generateAsync({ type: "nodebuffer" }));
+      expect(rejected.status(), await rejected.text()).toBe(207);
+      expect(await rejected.text()).toContain("hello.wsdl");
+      expect(await catalog.holds(`/v1/systems/${id}`)).toBe(false);
+
+      await expectImportedServices(await catalog.importArchive("/v1/import/system", complete), [{ id }]);
       expect(await catalog.operationInfo(operation.id)).toEqual(original);
     } finally {
       if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);

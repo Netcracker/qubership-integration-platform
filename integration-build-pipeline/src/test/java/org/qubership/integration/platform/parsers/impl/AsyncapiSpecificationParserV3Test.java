@@ -472,6 +472,52 @@ class AsyncapiSpecificationParserV3Test {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"", "servers: { monitoring: { host: 'monitoring.example.test:5672', protocol: amqp } }"})
+    void selectsTheReferencedComponentBroker(String servers) {
+        var parser = parserWith(new KafkaSpecificationResolver(new AsyncApiSchemaResolver()));
+        var source = new SpecificationSource("orders.yaml", """
+                asyncapi: '3.0.0'
+                info: { title: Orders, version: '1.0' }
+                %s
+                channels:
+                  orders: { $ref: '#/components/channels/orders' }
+                components:
+                  channels:
+                    orders: { address: orders.created, servers: [{ $ref: '#/components/servers/broker' }] }
+                  servers:
+                    broker: { host: 'orders.example.test:9092', protocol: kafka }
+                operations:
+                  sendOrder: { action: send, channel: { $ref: '#/channels/orders' } }
+                """.formatted(servers), true);
+
+        var model = parser.parseSpecification(List.of(source), null);
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals(1, model.getEnvironments().size());
+        assertEquals("orders.example.test:9092", model.getEnvironments().getFirst().getAddress());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "%xy"})
+    void identifiesAnInvalidServerReference(String suffix) {
+        String definition = """
+                asyncapi: '3.0.0'
+                info: { title: Orders, version: '1.0' }
+                servers: { main: { host: 'orders.example.test:9092', protocol: kafka } }
+                channels:
+                  orders: { address: orders.created, servers: [{ $ref: '#/servers/main%s' }] }
+                operations:
+                  sendOrder: { action: send, channel: { $ref: '#/channels/orders' } }
+                """.formatted(suffix);
+        var parser = parserWith(new KafkaSpecificationResolver(new AsyncApiSchemaResolver()));
+        var source = new SpecificationSource("orders.yaml", definition, true);
+        var error = assertThrows(SpecificationParserException.class, () -> parser.parseSpecification(List.of(source), null));
+
+        assertTrue(error.getMessage().contains("orders.yaml"));
+        assertTrue(error.getMessage().contains("channels.orders.servers[0].$ref"));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"", ", servers: []"})
     void includesStagingForAnUnrestrictedChannelBesideAProductionOnlyChannel(String serverField) {
         var schemaResolver = new AsyncApiSchemaResolver();

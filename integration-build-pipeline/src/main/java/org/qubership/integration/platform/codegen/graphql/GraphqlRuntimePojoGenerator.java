@@ -94,22 +94,21 @@ public class GraphqlRuntimePojoGenerator {
 
         List<CodegenSpecificationSource> roots = sources.stream().filter(CodegenSpecificationSource::isMainSource).toList();
         if (roots.size() > 1) {
-            String source = model.getSpecificationSources().getFirst().getSource();
-            return generateCode(List.of(source == null ? "" : source));
+            return generateCode(List.of(model.getSpecificationSources().getFirst()));
         }
         CodegenSpecificationSource root = roots.isEmpty() ? sources.getFirst() : roots.getFirst();
-        List<String> orderedSources = new ArrayList<>(sources.size());
-        orderedSources.add(root.getSource() == null ? "" : root.getSource());
+        List<CodegenSpecificationSource> orderedSources = new ArrayList<>(sources.size());
+        orderedSources.add(root);
         for (CodegenSpecificationSource source : sources) {
             if (source != null && source != root) {
-                orderedSources.add(source.getSource() == null ? "" : source.getSource());
+                orderedSources.add(source);
             }
         }
         return generateCode(orderedSources);
     }
 
-    private Map<String, String> generateCode(List<String> specificationSources) throws Exception {
-        parser.parseSchemas(specificationSources);
+    private Map<String, String> generateCode(List<CodegenSpecificationSource> specificationSources) throws Exception {
+        parser.parseSourceSchemas(specificationSources);
 
         Map<String, String> result = new HashMap<>();
 

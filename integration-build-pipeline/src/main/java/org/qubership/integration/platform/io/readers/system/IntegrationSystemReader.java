@@ -370,7 +370,7 @@ public class IntegrationSystemReader {
     private List<ImportSpecificationGroup> readSeparateGroupsAndModels(
             File systemFile, ObjectNode systemNode, String migrations, UnaryOperator<String> schemaNormalizer)
             throws IOException, MigrationException {
-        ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations, schemaNormalizer);
+        ServiceDocuments documents = readServiceDocuments(systemFile, systemNode, migrations, schemaNormalizer, true);
         V103ServiceFileMigration.readOwners(documents);
         V103ServiceFileMigration.validateApiTypes(documents);
         Map<String, ImportSpecificationGroup> groups = new LinkedHashMap<>();
@@ -401,7 +401,7 @@ public class IntegrationSystemReader {
         try {
             ObjectNode service = readObjectNode(systemFile);
             return V103ServiceFileMigration.readApiOwners(
-                    readServiceDocuments(systemFile, service, migrationsOf(service, systemFile.getName()), schemaNormalizer));
+                    readServiceDocuments(systemFile, service, migrationsOf(service, systemFile.getName()), schemaNormalizer, false));
         } catch (IOException | MigrationException e) {
             throw new UnreadableServiceDocumentException("Cannot read service " + systemId + " from "
                     + systemFile.getName() + ". " + (e instanceof MigrationException
@@ -416,7 +416,7 @@ public class IntegrationSystemReader {
     }
 
     private ServiceDocuments readServiceDocuments(
-            File systemFile, ObjectNode service, String migrations, UnaryOperator<String> schemaNormalizer)
+            File systemFile, ObjectNode service, String migrations, UnaryOperator<String> schemaNormalizer, boolean validateContent)
             throws IOException, MigrationException {
         List<ObjectNode> groups = new ArrayList<>();
         List<ObjectNode> versions = new ArrayList<>();
@@ -424,7 +424,9 @@ public class IntegrationSystemReader {
             ObjectNode document = file.document();
             if (file.kind() == DocumentKind.MODEL || file.kind() == DocumentKind.API) {
                 if (file.kind() == DocumentKind.API) {
-                    V103ServiceFileMigration.validateApiContentFields(document.path(CONTENT), file.name());
+                    if (validateContent) {
+                        V103ServiceFileMigration.validateApiContentFields(document.path(CONTENT), file.name());
+                    }
                     document.put(ServiceDocument.SCHEMA, ServiceDocument.schema(ServiceDocument.API));
                 }
                 versions.add(migrate(document, migrations));

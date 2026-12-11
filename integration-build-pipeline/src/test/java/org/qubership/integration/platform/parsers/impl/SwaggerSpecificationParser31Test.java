@@ -119,6 +119,47 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
     }
 
     @ParameterizedTest
+    @CsvSource({"tree.json, '#/components/schemas/Tree'", "'https://example.test/tree.json', 'https://example.test/tree.json'"})
+    void reopensRecursionInAnEmbeddedResource(String identity, String reference) {
+        var sources = List.of(new SpecificationSource("orders.yaml", """
+                openapi: 3.1.0
+                info: { title: Orders, version: '1' }
+                paths:
+                  /orders:
+                    get:
+                      responses:
+                        '200':
+                          description: Orders
+                          content:
+                            application/json:
+                              schema: { $ref: '%s' }
+                components:
+                  schemas:
+                    Tree:
+                      $id: '%s'
+                      type: object
+                      required: [name]
+                      properties:
+                        name: { type: string }
+                        children:
+                          type: array
+                          items: { $ref: '#' }
+                """.formatted(reference, identity), true));
+
+        var uploaded = parser.parseUploadedSpecification(sources, ignored -> { });
+        var reopened = parser.parseOperation(sources, "/orders", "get", ignored -> { });
+        JsonNode schema = uploaded.getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
+        JsonNode tree = schema.has("$ref") ? schema.at(schema.path("$ref").asText().substring(1)) : schema;
+        String target = tree.at("/properties/children/items/$ref").asText();
+
+        assertTrue(target.startsWith("#/definitions/"), schema::toString);
+        assertAll(
+                () -> assertEquals("name", schema.at(target.substring(1) + "/required/0").asText()),
+                () -> assertEquals(target, schema.at(target.substring(1) + "/properties/children/items/$ref").asText()),
+                () -> assertEquals(schema, reopened.getOperations().getFirst().getResponseSchemas().get("200").get("application/json")));
+    }
+
+    @ParameterizedTest
     @CsvSource({"array, items, false", "object, additionalProperties, false", "array, items, true"})
     void restoresRecursiveReferencesAcrossNestedResourceIds(String type, String keyword, boolean useAnchor) {
         var sources = List.of(new SpecificationSource("orders.yaml", """

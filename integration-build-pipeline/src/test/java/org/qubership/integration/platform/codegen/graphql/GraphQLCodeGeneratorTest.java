@@ -8,6 +8,7 @@ import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLC
 import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GraphQLCodeGeneratorTest {
@@ -40,6 +42,42 @@ class GraphQLCodeGeneratorTest {
 
         assertEquals(generator.generateCode(model(List.of(source("api.graphql", root + declaration, true)))),
                 generator.generateCode(model(List.of(source("api.graphql", root, true), source("directives.graphql", declaration, false)))));
+    }
+
+    @Test
+    void mergesEnumAndUnionExtensionsFromCompanions() throws Exception {
+        var root = source("root.graphql", """
+                type Query { results: [Result] }
+                type Book { title: String status: Status }
+                enum Status { READY }
+                union Result = Book
+                """, true);
+        var companion = source("more.graphql", """
+                type Movie { title: String }
+                extend enum Status { REFUNDED }
+                extend union Result = Movie
+                """, false);
+
+        var generated = generator.generateCode(model(List.of(root, companion)));
+
+        assertTrue(generated.entrySet().stream().anyMatch(entry -> entry.getKey().endsWith(".Status")
+                && entry.getValue().contains("READY") && entry.getValue().contains("REFUNDED")));
+        for (String member : List.of("Book", "Movie")) {
+            assertTrue(generated.entrySet().stream().anyMatch(entry -> entry.getKey().endsWith("." + member)
+                    && entry.getValue().contains("implements Result")));
+        }
+    }
+
+    @Test
+    void identifiesTheCompanionWithInvalidSdl() {
+        var root = source("root.graphql", "type Query { book: Book }", true);
+        var companion = source("inventory.graphql", "type Book { title: String", false);
+
+        var error = assertThrows(SpecificationParserException.class,
+                () -> generator.generateCode(model(List.of(root, companion))));
+
+        assertTrue(error.getMessage().contains("inventory.graphql"));
+        assertTrue(error.getMessage().contains("line 1, column"));
     }
 
     @Test

@@ -304,7 +304,7 @@ public class ServiceSerializer {
                 ParsedOperation match = WsdlSpecificationParser.findUniqueBinding(
                         locators.getOrDefault(operation.path("name").asText(), List.of()), locator);
                 if (match == null) {
-                    String recovery = "Correct the operation name, binding, or binding namespace in the API document or WSDL, then retry.";
+                    String recovery = "Check the operation name, binding, binding namespace, and protocol against the WSDL, then retry.";
                     if (!model.isApi()) {
                         recovery += " " + RETRY_IN_LEGACY_FORMAT;
                     }

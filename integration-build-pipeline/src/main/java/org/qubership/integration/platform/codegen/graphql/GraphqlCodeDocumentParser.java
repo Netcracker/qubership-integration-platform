@@ -33,6 +33,7 @@ import com.graphql_java_generator.plugin.language.impl.*;
 import graphql.language.Document;
 import graphql.language.ObjectTypeDefinition;
 import graphql.language.ObjectTypeExtensionDefinition;
+import graphql.parser.InvalidSyntaxException;
 import graphql.parser.Parser;
 import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
@@ -42,6 +43,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -137,13 +140,32 @@ public class GraphqlCodeDocumentParser extends CustomDocumentParser {
     }
 
     public void parseSchemas(List<String> schemas) throws IOException {
-        List<Document> parsed = schemas.stream()
-                .map(schema -> ParserEnvironment.newParserEnvironment()
-                        .document(schema)
-                        .parserOptions(parserOptions)
-                        .build())
-                .map(parser::parseDocument)
-                .toList();
+        readDocuments(schemas.stream().map(schema -> parseDocument(schema, null)).toList());
+    }
+
+    void parseSourceSchemas(List<CodegenSpecificationSource> sources) throws IOException {
+        readDocuments(sources.stream().map(source -> parseDocument(source.getSource(), source.getName())).toList());
+    }
+
+    private Document parseDocument(String schema, String name) {
+        ParserEnvironment environment = ParserEnvironment.newParserEnvironment()
+                .document(schema == null ? "" : schema)
+                .parserOptions(parserOptions)
+                .build();
+        try {
+            return parser.parseDocument(environment);
+        } catch (InvalidSyntaxException e) {
+            if (name == null) {
+                throw e;
+            }
+            var location = e.getLocation();
+            String position = location == null ? "" : " at line " + location.getLine() + ", column " + location.getColumn();
+            throw new SpecificationParserException("Invalid GraphQL SDL in \"" + name + "\"" + position
+                    + ". " + e.getMessage(), e);
+        }
+    }
+
+    private void readDocuments(List<Document> parsed) throws IOException {
         super.documents = filterCompatibleCompanions(parsed);
         super.parseDocuments();
     }
