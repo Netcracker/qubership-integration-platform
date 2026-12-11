@@ -175,6 +175,7 @@ class McpToolRegistrarTest {
         verify(toolDefinition).setDescription("tool-description");
         verify(toolDefinition).setTitle("tool-title");
         verify(toolDefinition).setInputSchema(registrar.objectMapper.readTree(INPUT_SCHEMA));
+        verify(toolDefinition).setInputGuardrails(List.of(McpInputSchemaValidationGuardrail.class));
         verify(toolDefinition).setOutputSchema(registrar.objectMapper.readTree(OUTPUT_SCHEMA));
         verify(toolDefinition).setMetadata(Map.of(MetaKey.of(DEPLOYMENT_ID), DEPLOYMENT_INFO_ID));
         verify(toolDefinition).register();

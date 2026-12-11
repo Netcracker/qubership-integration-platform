@@ -23,6 +23,7 @@ import org.qubership.integration.platform.engine.metadata.McpTriggerInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.StreamSupport;
@@ -68,6 +69,7 @@ public class McpToolRegistrar implements EventProcessingAction<CamelEvent.RouteA
     public void registerMcpTool(Route route, DeploymentInfo deploymentInfo, ElementInfo elementInfo, McpTriggerInfo mcpTriggerInfo) {
         CamelContext context = route.getCamelContext();
         try {
+            String inputSchema = mcpTriggerInfo.getInputSchema();
             ToolManager.ToolDefinition toolDefinition = toolManager.newTool(mcpTriggerInfo.getName());
             toolDefinition
                     .setDescription(mcpTriggerInfo.getDescription())
@@ -79,7 +81,8 @@ public class McpToolRegistrar implements EventProcessingAction<CamelEvent.RouteA
                             mcpTriggerInfo.getIdempotent(),
                             mcpTriggerInfo.getOpenWorld()))
                     .setMetadata(Map.of(MetaKey.of(DEPLOYMENT_ID), deploymentInfo.getId()))
-                    .setInputSchema(objectMapper.readTree(mcpTriggerInfo.getInputSchema()));
+                    .setInputSchema(objectMapper.readTree(inputSchema))
+                    .setInputGuardrails(List.of(McpInputSchemaValidationGuardrail.class));
             String outputSchema = mcpTriggerInfo.getOutputSchema();
             boolean hasOutputSchema = StringUtils.isNotBlank(outputSchema);
             if (hasOutputSchema) {

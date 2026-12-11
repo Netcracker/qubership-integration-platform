@@ -180,7 +180,6 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
             .configProperty("tenant.default.id", "default-tenant")
             .configProperty("quarkus.mcp.server.server-info.name", "snapshot-mcp-server")
             .configProperty("quarkus.mcp.server.server-info.version", "1")
-            .configProperty("quarkus.mcp.server.\"<default>\".tools.input-validation-error", "protocol")
             .configProperty("quarkus.mcp.server.connection-idle-timeout", "0s")
             .build();
 

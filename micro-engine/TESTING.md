@@ -1255,11 +1255,10 @@ MCP interaction controls under `response.properties` include:
 Idempotency cases reuse `idempotency-postgres`, its actual repository and isolated
 PostgreSQL database. Two tools with different contexts share one store, so context
 isolation is not inferred from separate databases. The `idempotent` annotation is
-independent of generated idempotency settings. Quarkiverse MCP server 2.0.4 validates
-dynamic arguments and results against the advertised JSON schemas.
-The snapshot test runtime sets `quarkus.mcp.server."<default>".tools.input-validation-error=protocol`
-so schema validation failures use a JSON-RPC error with code `-32602`; the library's
-default is `tool`, which returns a tool result with `isError: true`.
+independent of generated idempotency settings. `McpToolRegistrar` attaches an input
+guardrail that validates dynamic tool arguments against the advertised schema before
+invoking the generated chain.
+Invalid arguments produce a JSON-RPC error with code `-32602`.
 
 The fixture supplies real default-allow initialization and visibility policies;
 authentication and authorization are outside this boundary. Its protocol mapper
