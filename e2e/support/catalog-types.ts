@@ -781,10 +781,16 @@ export interface ActionLogPage {
   recordsAfterRange: number;
 }
 
-/** A masked field, as the create, the update, and the listing all report it. */
-export interface MaskedFieldView extends Named {
-  createdWhen?: number;
-  modifiedWhen?: number;
+export type MaskedFieldView = Named;
+
+export type ChainRuntimeConfiguration = Partial<Omit<LoggingProperties, "logPayloadEnabled">> & {
+  maskedFields?: { name: string }[];
+};
+
+export interface ChainRuntimeConfigurations {
+  fallbackDefault: ChainRuntimeConfiguration;
+  consulDefault?: ChainRuntimeConfiguration;
+  custom?: ChainRuntimeConfiguration;
 }
 
 /** The seven knobs a chain's logging carries. `sessionsLoggingLevel` is the one the seed raises. */

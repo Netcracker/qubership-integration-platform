@@ -6,11 +6,6 @@
  * leaks customer data into OpenSearch, so it is asserted where it happens: in the trace of a real
  * call.
  *
- * Two things had to be true before this could be asserted, and both live in the seed. Masked fields
- * travel to the engine **inside the deployment**, so the field is created between the import and
- * the deploy; and `maskingEnabled` has to be on in the chain's runtime properties, which is a
- * per-corpus setting rather than a per-chain one.
- *
  * The marker was measured rather than assumed: `CamelConstants.MASKING_TEMPLATE` is `******`, and a
  * call carrying `cardNumber` comes back from the session with exactly that in its place while its
  * neighbors are untouched.

@@ -26,7 +26,11 @@ import styles from "./Chain.module.css";
 import { LoggingSettingsSourceTag } from "../components/logging/LoggingSettingsSourceTag.tsx";
 import { hasPermissions } from "../permissions/funcs.ts";
 import { usePermissions } from "../permissions/usePermissions.tsx";
-import { MaskedFields } from "./MaskedFields.tsx";
+import {
+  createMaskedFieldRow,
+  type MaskedFieldRow,
+  MaskedFields,
+} from "./MaskedFields.tsx";
 import { ApplyFormButton } from "../components/ApplyFormButton.tsx";
 import { Require } from "../permissions/Require.tsx";
 import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
@@ -34,7 +38,11 @@ import { pickChainRuntimeConfiguration } from "../misc/logging-utils.ts";
 
 const { useForm } = Form;
 
-type ChainRuntimeConfigurationFormState = ChainRuntimeConfiguration & {
+type ChainRuntimeConfigurationFormState = Omit<
+  ChainRuntimeConfiguration,
+  "maskedFields"
+> & {
+  maskedFields?: MaskedFieldRow[];
   custom: boolean;
 };
 
@@ -75,6 +83,7 @@ export const LoggingSettings: React.FC = () => {
   const updateChainRuntimeConfiguration = useCallback(
     async ({
       custom,
+      maskedFields,
       ...configuration
     }: ChainRuntimeConfigurationFormState) => {
       if (!chainId) {
@@ -84,7 +93,12 @@ export const LoggingSettings: React.FC = () => {
       try {
         await api.updateRuntimeConfiguration(
           chainId,
-          custom ? configuration : {},
+          custom
+            ? {
+                ...configuration,
+                maskedFields: maskedFields?.map(({ name }) => ({ name })),
+              }
+            : {},
         );
         if (!custom) {
           setConfigurations((previous) => ({ ...previous, custom: undefined }));
@@ -105,7 +119,11 @@ export const LoggingSettings: React.FC = () => {
     (configurations: ChainRuntimeConfigurations | null) => {
       const configuration = pickChainRuntimeConfiguration(configurations);
       const custom = !!configurations?.custom;
-      const newState = { ...configuration, custom };
+      const newState = {
+        ...configuration,
+        custom,
+        maskedFields: configuration?.maskedFields?.map(createMaskedFieldRow),
+      };
       setIsCustom(custom);
       form.resetFields();
       form.setFieldsValue(newState);

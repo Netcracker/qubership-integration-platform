@@ -207,12 +207,6 @@ async function triggeredChain(
 }
 
 async function writeLoggingAndNote(catalog: Catalog, seeded: SeedChain, logging: Partial<LoggingProperties>): Promise<void> {
-  // Before the deploy, and that ordering is convenience rather than a constraint. Measured against
-  // the code: `DeploymentBuilderService` carries `maskedFields` and no runtime properties, and the
-  // engine resolves the level per exchange from the live Consul-backed `AtomicReference` in
-  // `CamelDebuggerPropertiesService` — so a level raised on a running route takes effect on the
-  // next call. Written here anyway, because a chain already serving at OFF would otherwise need
-  // the cache refresh polled before the first call could be trusted.
   await catalog.saveLoggingProperties(seeded.id, logging);
   noteChain({ id: seeded.id, name: seeded.name, contextPath: seeded.contextPath });
 }

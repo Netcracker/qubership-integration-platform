@@ -11,7 +11,7 @@ import { tableScroll } from "../components/table/tableScroll.ts";
 import { InlineEdit } from "../components/InlineEdit.tsx";
 import { TableProps } from "antd/lib/table";
 import { TablePageLayout } from "../components/TablePageLayout.tsx";
-import { toStringIds } from "../misc/selection-utils.ts";
+import { v4 as uuidv4 } from "uuid";
 import { Require } from "../permissions/Require.tsx";
 import { useColumnSettingsBasedOnColumnsType } from "../components/table/useColumnSettingsButton.tsx";
 import {
@@ -28,11 +28,17 @@ function maskedFieldMatchesSearch(field: MaskedFieldV3, term: string): boolean {
   return matchesByFields(term, [field.name]);
 }
 
+export type MaskedFieldRow = MaskedFieldV3 & { key: string };
+
+export function createMaskedFieldRow(field: MaskedFieldV3): MaskedFieldRow {
+  return { ...field, key: uuidv4() };
+}
+
 export type MaskedFieldsProps = {
   disabled: boolean;
   loading: boolean;
-  value?: MaskedFieldV3[];
-  onChange?: (value: MaskedFieldV3[]) => void;
+  value?: MaskedFieldRow[];
+  onChange?: (value: MaskedFieldRow[]) => void;
 };
 
 export const MaskedFields: React.FC<MaskedFieldsProps> = ({
@@ -51,10 +57,10 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
   );
 
   const updateMaskedField = useCallback(
-    (name: string, changes: Partial<MaskedFieldV3>) => {
+    (key: string, name: string) => {
       onChange?.(
         value?.map((field) =>
-          field.name === name ? { ...field, ...changes } : field,
+          field.key === key ? { ...field, name } : field,
         ) ?? [],
       );
     },
@@ -62,15 +68,17 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
   );
 
   const createMaskedField = useCallback(() => {
-    onChange?.([{ name: "" }, ...(value ?? [])]);
+    onChange?.([createMaskedFieldRow({ name: "" }), ...(value ?? [])]);
   }, [onChange, value]);
 
   const deleteSelectedMaskedFields = useCallback(() => {
-    const names = toStringIds(selectedRowKeys);
-    onChange?.((value ?? []).filter((item) => !names.includes(item.name)));
+    onChange?.(
+      (value ?? []).filter((field) => !selectedRowKeys.includes(field.key)),
+    );
+    setSelectedRowKeys([]);
   }, [onChange, selectedRowKeys, value]);
 
-  const columns: TableProps<MaskedFieldV3>["columns"] = [
+  const columns: TableProps<MaskedFieldRow>["columns"] = [
     {
       title: "Field",
       dataIndex: "name",
@@ -91,7 +99,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
               editor={<TextValueEdit name={"name"} />}
               viewer={field.name}
               onSubmit={({ name }) => {
-                updateMaskedField(field.name, { name });
+                updateMaskedField(field.key, name);
               }}
             />
           )}
@@ -101,7 +109,10 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
   ];
 
   const { orderedColumns, columnSettingsButton } =
-    useColumnSettingsBasedOnColumnsType<MaskedFieldV3>("maskingTable", columns);
+    useColumnSettingsBasedOnColumnsType<MaskedFieldRow>(
+      "maskingTable",
+      columns,
+    );
 
   const {
     columnsWithResize,
@@ -134,7 +145,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
     deleteSelectedMaskedFields();
   }, [deleteSelectedMaskedFields, selectedRowKeys]);
 
-  const rowSelection: TableRowSelection<MaskedFieldV3> = useMemo(
+  const rowSelection: TableRowSelection<MaskedFieldRow> = useMemo(
     () => ({
       type: "checkbox",
       selectedRowKeys,
@@ -181,6 +192,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
       />
     ),
     [
+      disabled,
       searchTerm,
       columnSettingsButton,
       selectedRowKeys.length,
@@ -192,14 +204,14 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
   return (
     <TablePageLayout>
       <ChainHeaderActions>{chainTabToolbar}</ChainHeaderActions>
-      <Table<MaskedFieldV3>
+      <Table<MaskedFieldRow>
         size="small"
         columns={columnsWithResize}
         rowSelection={rowSelection}
         dataSource={filteredMaskedFields}
         pagination={false}
         loading={loading}
-        rowKey="name"
+        rowKey="key"
         className="flex-table"
         style={{ flex: 1, minHeight: 0 }}
         locale={{ emptyText: tableEmpty("No masked fields") }}

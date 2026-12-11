@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
@@ -55,6 +56,23 @@ class ChainRuntimePropertiesUpdateParserTest {
 
         assertTrue(result.containsKey("malformed"));
         assertNull(result.get("malformed"));
+    }
+
+    @Test
+    void shouldInheritDefaultMaskedFieldsUnlessTheChainSuppliesItsOwnList() {
+        ChainRuntimePropertiesService service = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
+        service.updateRuntimeProperties(parser.apply(List.of(
+                entry(PREFIX + "default-settings", "{\"maskedFields\":[{\"name\":\"customerToken\"}]}"),
+                entry(PREFIX + "inherited", "{\"maskingEnabled\":true}"),
+                entry(PREFIX + "cleared", "{\"maskedFields\":[]}"),
+                entry(PREFIX + "replaced", "{\"maskedFields\":[{\"name\":\"accountNumber\"}]}")
+        )));
+
+        assertEquals(List.of(new MaskedField("customerToken")),
+                List.copyOf(service.getActualProperties("inherited").getMaskedFields()));
+        assertTrue(service.getActualProperties("cleared").getMaskedFields().isEmpty());
+        assertEquals(List.of(new MaskedField("accountNumber")),
+                List.copyOf(service.getActualProperties("replaced").getMaskedFields()));
     }
 
     @Test

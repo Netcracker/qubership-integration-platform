@@ -3,6 +3,7 @@ package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -15,6 +16,7 @@ import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKe
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 
@@ -25,6 +27,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,6 +68,25 @@ class ChainRuntimeConfigurationServiceTest {
 
         assertTrue(service.getRuntimeConfiguration(CHAIN_ID).isEmpty());
         assertEquals(sharedLevel, objectMapper.readValue(json, ChainRuntimeConfigurationImpl.class).getSessionsLoggingLevel());
+    }
+
+    @Test
+    void storesAnExplicitlyEmptyMaskedFieldList() {
+        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        var configuration = ChainRuntimeConfigurationImpl.builder().maskedFields(List.of()).build();
+
+        service.updateRuntimeConfiguration(CHAIN_ID, configuration);
+
+        verify(consulClient).createOrUpdateKV(SETTINGS_KEY + "/" + CHAIN_ID, configuration);
+    }
+
+    @Test
+    void deletesTheOverrideWhenTheChainInheritsEverySetting() {
+        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+
+        service.updateRuntimeConfiguration(CHAIN_ID, new ChainRuntimeConfigurationImpl());
+
+        verify(consulClient).deleteKey(SETTINGS_KEY + "/" + CHAIN_ID);
     }
 
     @ParameterizedTest

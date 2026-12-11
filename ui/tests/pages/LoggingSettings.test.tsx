@@ -104,6 +104,10 @@ describe("LoggingSettings", () => {
     await screen.findByText("Custom");
     expect(mockGetRuntimeConfigurations).toHaveBeenCalledWith("chain-1");
     expect(screen.getByTestId("masking-delete")).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText("Search masked fields..."), {
+      target: { value: "pass" },
+    });
+    expect(screen.queryByText("token")).not.toBeInTheDocument();
     const row = screen.getByRole("row", { name: /password/ });
     fireEvent.click(within(row).getByRole("checkbox"));
     fireEvent.click(screen.getByTestId("masking-delete"));
@@ -141,6 +145,33 @@ describe("LoggingSettings", () => {
       expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
         maskingEnabled: true,
         maskedFields: [{ name: "authorization" }],
+      }),
+    );
+  });
+
+  it("should rename only the edited row when two new masked fields are blank", async () => {
+    mockGetRuntimeConfigurations.mockResolvedValue({
+      custom: { maskingEnabled: true },
+    });
+    renderSettings();
+    await screen.findByText("Custom");
+    const add = screen.getByTestId("masking-create");
+    fireEvent.click(add);
+    fireEvent.click(add);
+    const table = within(screen.getByRole("table"));
+    const blankRows = table.getAllByRole("button", { name: "" });
+    expect(blankRows).toHaveLength(2);
+    fireEvent.click(blankRows[1]);
+    const editor = table.getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "authorization" } });
+    fireEvent.blur(editor);
+    await waitFor(() => expect(table.queryByRole("textbox")).toBeNull());
+
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        maskingEnabled: true,
+        maskedFields: [{ name: "" }, { name: "authorization" }],
       }),
     );
   });

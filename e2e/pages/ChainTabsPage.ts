@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { waitForDialogReady } from "../support/dialog-ready.js";
 import { pickOption } from "../support/pick-option.js";
 
-export type ChainTab = "snapshots" | "deployments" | "sessions" | "logging-settings" | "masking" | "properties";
+export type ChainTab = "snapshots" | "deployments" | "sessions" | "logging-settings" | "properties";
 
 /** The chain page's tabs at `/chains/:chainId/<tab>`, and the header they share. */
 export class ChainTabsPage {

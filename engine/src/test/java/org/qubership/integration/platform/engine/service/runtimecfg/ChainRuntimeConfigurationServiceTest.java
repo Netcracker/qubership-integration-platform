@@ -61,6 +61,26 @@ class ChainRuntimeConfigurationServiceTest {
     }
 
     @Test
+    void inheritsDefaultMaskedFieldsUnlessTheChainSuppliesItsOwnList() {
+        KeyResponse defaults = settings("default-settings", """
+            {"maskedFields":[{"name":"customerToken"}]}
+            """);
+        KeyResponse chain = settings(CHAIN_ID, "{\"maskingEnabled\":true}");
+        KeyResponse cleared = settings("cleared", "{\"maskedFields\":[]}");
+        KeyResponse replaced = settings("replaced", "{\"maskedFields\":[{\"name\":\"accountNumber\"}]}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(defaults, chain, cleared, replaced)));
+
+        service.updateRuntimeConfigurationCache();
+
+        assertEquals(List.of(new MaskedField("customerToken")),
+            List.copyOf(service.getEffectiveRuntimeConfiguration(CHAIN_ID).getMaskedFields()));
+        assertTrue(service.getEffectiveRuntimeConfiguration("cleared").getMaskedFields().isEmpty());
+        assertEquals(List.of(new MaskedField("accountNumber")),
+            List.copyOf(service.getEffectiveRuntimeConfiguration("replaced").getMaskedFields()));
+    }
+
+    @Test
     void fallsBackToConsulDefaultsWhenChainSettingsBecomeMalformed() {
         KeyResponse defaults = settings("default-settings", "{\"sessionsLoggingLevel\":\"INFO\"}");
         KeyResponse chain = settings(CHAIN_ID, """
