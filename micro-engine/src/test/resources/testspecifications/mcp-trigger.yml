@@ -641,7 +641,7 @@ scenarios:
           text: Triggered
         isError: false
   - id: reports-top-level-null-before-chain-entry
-    expectedBehavior: Reject a top-level null argument map before entering the business chain.
+    expectedBehavior: Return a JSON-RPC validation error for a null argument value without entering the business chain.
     body:
       message: null
     interactions:
@@ -654,8 +654,9 @@ scenarios:
           expectedCapturedArguments: []
     expectedBody:
       error:
-        code: -32603
-        message: Internal error
+        code: -32602
+        message:
+          $match: non-empty
   - id: recovers-after-a-null-argument-rejection
     expectedBehavior: Execute a valid argument map successfully after the null-argument rejection.
     body:
