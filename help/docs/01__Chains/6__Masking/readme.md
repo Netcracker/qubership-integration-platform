@@ -56,6 +56,7 @@ To delete masking field(s) select the items by checkbox and click ![delete](img/
 - In the CIP VSCode extension: masked fields are stored locally within chain resources.
 
 ## Configuration
-All configurations are performed via user interface (Web UI or VSCode extension UI).
+
+By default, Runtime Catalog applies `content.maskedFields` from the archive after the chain import commits. The list replaces the chain's masked fields in Consul. An empty list clears them. Omitting the field preserves them. To preserve the chain's masked fields on every import, set `cip.import.update-masked-fields-in-consul` to `false`.
 
 ---

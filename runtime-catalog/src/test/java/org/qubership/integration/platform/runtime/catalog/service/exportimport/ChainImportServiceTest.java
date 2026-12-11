@@ -4,12 +4,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.chain.impl.ChainImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalContentEntity;
@@ -48,13 +54,16 @@ import org.qubership.integration.platform.runtime.catalog.service.SnapshotServic
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain.ChainExternalEntityMapper;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.ChainUtils;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -65,7 +74,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -116,6 +127,8 @@ class ChainImportServiceTest {
     private ImportSessionService importSessionService;
     @Mock
     private BulkDeploymentService bulkDeploymentService;
+    @Mock
+    private ChainRuntimeConfigurationService runtimeConfigurationService;
     @Mock
     private ImportInstructionsService importInstructionsService;
 
@@ -284,6 +297,56 @@ class ChainImportServiceTest {
 
         verify(elementService).replaceImportedChainElements(mapped.getElements());
         verify(elementService, never()).setActualizedChainElements(any(), any());
+    }
+
+    private void importMaskedFields(String content, boolean enabled, boolean rollback) throws Exception {
+        ChainExternalEntity external = externalChain(null);
+        external.setContent(new MapperAutoConfiguration().yamlExportImportMapper(true)
+                .readValue(content, ChainExternalContentEntity.class));
+        ReflectionTestUtils.setField(service, "updateMaskedFieldsInConsul", enabled);
+        when(chainExternalEntityMapper.toInternalEntity(any())).thenReturn(Chain.builder().id("c1").build());
+        DataSource dataSource = mock(DataSource.class);
+        when(dataSource.getConnection()).thenReturn(mock(Connection.class));
+        new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
+            service.saveImportedChain(external, null, Set.of());
+            verifyNoInteractions(runtimeConfigurationService);
+            if (rollback) {
+                status.setRollbackOnly();
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[]", "[{name: password}]"})
+    void replacesMaskedFieldsAfterCommit(String fields) throws Exception {
+        importMaskedFields("maskedFields: " + fields, true, false);
+
+        ArgumentCaptor<UnaryOperator<ChainRuntimeConfiguration>> modifier = ArgumentCaptor.captor();
+        verify(runtimeConfigurationService).checkAndSet(eq("c1"), modifier.capture());
+        var existing = ChainRuntimeConfigurationImpl.builder().maskingEnabled(true)
+                .maskedFields(List.of(MaskedFieldImpl.builder().name("old").build())).build();
+        var updated = modifier.getValue().apply(existing);
+        assertEquals(existing.getMaskingEnabled(), updated.getMaskingEnabled());
+        assertEquals(fields.equals("[]") ? List.of() : List.of("password"),
+                updated.getMaskedFields().stream().map(MaskedField::getName).toList());
+    }
+
+    @Test
+    void preservesMaskedFieldsWhenArchiveOmitsThem() throws Exception {
+        importMaskedFields("{}", true, false);
+        verifyNoInteractions(runtimeConfigurationService);
+    }
+
+    @Test
+    void preservesMaskedFieldsWhenImportRollsBack() throws Exception {
+        importMaskedFields("maskedFields: []", true, true);
+        verifyNoInteractions(runtimeConfigurationService);
+    }
+
+    @Test
+    void preservesMaskedFieldsWhenUpdatesAreDisabled() throws Exception {
+        importMaskedFields("maskedFields: []", false, false);
+        verifyNoInteractions(runtimeConfigurationService);
     }
 
     // makeDeployActions builds a snapshot for every imported chain whose commit request asks for one,
@@ -621,7 +684,7 @@ class ChainImportServiceTest {
                 new MapperAutoConfiguration().yamlExportImportMapper(true), null, chainService, chainFinderService,
                 folderService, snapshotService, chainExternalEntityMapper, importSessionService, actionsLogService,
                 dependencyService, elementService, null, null, fileMigrationService,
-                List.of(), chainModelMapper, chainReader, bulkDeploymentService);
+                List.of(), chainModelMapper, chainReader, bulkDeploymentService, runtimeConfigurationService);
 
         List<ImportChainPreviewDTO> previews = previewService.getChainsImportPreview(
                 importDirectory.toFile(), ChainImportInstructionsConfig.builder().build());
@@ -653,7 +716,7 @@ class ChainImportServiceTest {
                 chainFinderService, folderService, snapshotService, chainExternalEntityMapper, importSessionService,
                 actionsLogService, dependencyService, elementService, null,
                 importInstructionsService, fileMigrationService, List.of(), chainModelMapper, chainReader,
-                bulkDeploymentService);
+                bulkDeploymentService, runtimeConfigurationService);
         ReflectionTestUtils.setField(archiveService, "artifactDescriptorVersion", "test");
         ChainImportService spied = spy(archiveService);
         lenient().doAnswer(invocation -> {

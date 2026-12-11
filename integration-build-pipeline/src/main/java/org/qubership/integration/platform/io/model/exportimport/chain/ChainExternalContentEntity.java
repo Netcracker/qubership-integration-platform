@@ -10,6 +10,7 @@ import lombok.extern.jackson.Jacksonized;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Getter
 @Setter
@@ -28,6 +29,9 @@ public class ChainExternalContentEntity {
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     private List<String> labels;
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Set<MaskedFieldExternalEntity> maskedFields;
 
     @JsonProperty
     @JsonAlias({ "default-swimlane-id" })
