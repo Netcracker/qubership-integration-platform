@@ -115,6 +115,23 @@ func TestMixedManualPRDoesNotCertifyCanonicalDocumentation(t *testing.T) {
 	wantReviewHold(t, err, "related-documentation-unverified", []int{10}, []int{3})
 }
 
+func TestParentHoldExplainsAmbiguousChildReference(t *testing.T) {
+	c, a := relatedReviewFixture(t)
+	a.children = []int{10}
+	a.completeManualDocumentation(t)
+	a.ambiguousChildReference = true
+	_, err := Prepare(t.Context(), c, 1, 12)
+	h := AsReviewHold(err)
+	if h == nil || h.Reason != "related-documentation-unverified" {
+		t.Fatalf("Prepare() error = %v, want a related documentation hold", err)
+	}
+	for _, want := range []string{"Implementation PR #2", "Documentation PR #3", "Check whether PR #7 implements issue #10"} {
+		if !strings.Contains(h.Message(""), want) {
+			t.Errorf("hold %q omits %q", h.Message(""), want)
+		}
+	}
+}
+
 func TestManualDocumentationDoesNotCertifyLaterImplementation(t *testing.T) {
 	c, a := relatedReviewFixture(t)
 	a.reason = "DUPLICATE"
@@ -336,6 +353,7 @@ type relatedReviewAPI struct {
 	rootScopedImplementation   bool
 	scopedSharedImplementation bool
 	manualDocumentation        bool
+	ambiguousChildReference    bool
 	descendantComments         []issueComment
 	descendantPR               *pullRequest
 	descendantBaseComparison   string
@@ -582,6 +600,9 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 					pr["closingIssuesReferences"] = map[string]any{"nodes": []map[string]string{{"id": "ISSUE"}, {"id": "ISSUE-10"}}}
 				}
 				nodes = append(nodes, map[string]any{"closer": pr})
+			}
+			if request.Variables.Number == 10 && a.ambiguousChildReference {
+				nodes = append(nodes, map[string]any{"source": a.implementationPR(7)})
 			}
 			if request.Variables.Number == 10 && a.manualDocumentation {
 				nodes = append(nodes, map[string]any{"closer": a.implementationPR(3)})

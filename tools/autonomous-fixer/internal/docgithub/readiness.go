@@ -11,9 +11,11 @@ import (
 
 // ReviewHold explains what an operator must resolve before documentation work can start.
 type ReviewHold struct {
-	Reason       string `json:"reason"`
-	Issues       []int  `json:"issues,omitempty"`
-	PullRequests []int  `json:"pull_requests,omitempty"`
+	Reason            string `json:"reason"`
+	Issues            []int  `json:"issues,omitempty"`
+	PullRequests      []int  `json:"pull_requests,omitempty"`
+	ImplementationPRs []int  `json:"implementation_prs,omitempty"`
+	AmbiguousPRs      []int  `json:"ambiguous_prs,omitempty"`
 }
 
 func (h ReviewHold) Error() string {
@@ -27,6 +29,20 @@ func (h ReviewHold) Message(repository string) string {
 			return fmt.Sprintf("#%d", n)
 		}
 		return fmt.Sprintf("[#%d](https://github.com/%s/%s/%d)", n, repository, kind, n)
+	}
+	if h.Reason == "related-documentation-unverified" && len(h.AmbiguousPRs) > 0 && len(h.Issues) == 1 {
+		issue := link("issues", h.Issues[0])
+		parts = []string{"Documentation review is on hold for issue " + issue + "."}
+		for _, n := range h.ImplementationPRs {
+			parts = append(parts, "Implementation PR "+link("pull", n)+".")
+		}
+		for _, n := range h.PullRequests {
+			parts = append(parts, "Documentation PR "+link("pull", n)+".")
+		}
+		for _, n := range h.AmbiguousPRs {
+			parts = append(parts, "Check whether PR "+link("pull", n)+" implements issue "+issue+" or only mentions it.")
+		}
+		return strings.Join(parts, " ")
 	}
 	for _, n := range h.Issues {
 		parts = append(parts, "Issue "+link("issues", n)+".")
