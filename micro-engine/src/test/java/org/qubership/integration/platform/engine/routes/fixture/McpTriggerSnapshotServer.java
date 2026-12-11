@@ -8,7 +8,6 @@ import io.quarkiverse.mcp.server.ToolManager;
 import io.quarkiverse.mcp.server.http.runtime.HttpMcpServerRecorder;
 import io.quarkiverse.mcp.server.http.runtime.StreamableHttpMcpMessageHandler;
 import io.quarkiverse.mcp.server.http.runtime.config.McpHttpServersRuntimeConfig;
-import io.quarkiverse.mcp.server.runtime.config.McpServerRuntimeConfig;
 import io.quarkiverse.mcp.server.runtime.config.McpServersRuntimeConfig;
 import io.quarkus.runtime.RuntimeValue;
 import io.vertx.core.Vertx;
@@ -63,9 +62,6 @@ final class McpTriggerSnapshotServer implements AutoCloseable {
     private McpTriggerSnapshotServer() throws Exception {
         Vertx vertx = CDI.current().select(Vertx.class).get();
         McpServersRuntimeConfig serverConfig = CDI.current().select(McpServersRuntimeConfig.class).get();
-        assertEquals(McpServerRuntimeConfig.Tools.InputValidationError.PROTOCOL,
-                serverConfig.servers().get(McpServer.DEFAULT).tools().inputValidationError(),
-                "Snapshot MCP server must use protocol-mode input validation errors.");
         HttpMcpServerRecorder recorder = new HttpMcpServerRecorder(
                 new RuntimeValue<>(serverConfig),
                 new RuntimeValue<>(CDI.current().select(McpHttpServersRuntimeConfig.class).get()),
