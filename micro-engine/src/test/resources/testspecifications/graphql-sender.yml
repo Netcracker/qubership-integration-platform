@@ -1350,9 +1350,7 @@ scenarios:
     expectedHeaders:
       CamelHttpResponseCode: 200
       Content-Type: application/json
-      X-Correlation-Id:
-      - outgoing-restores-context-after-success
-      - response-restores-context-after-success
+      X-Correlation-Id: response-restores-context-after-success
     interactions:
     - fixture: graphql-sender-context-service
       response:
