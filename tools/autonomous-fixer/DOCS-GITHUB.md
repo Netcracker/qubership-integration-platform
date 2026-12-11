@@ -61,7 +61,13 @@ variable unset.
 
 The queue uses the same repository and project permissions as manual documentation work. The GitHub Actions actor and triggering actor must both be in `AGENT_ALLOWED_ACTORS`. For a cron run, GitHub chooses the actor associated with the schedule. Check that login in a scheduled preview before enabling application.
 
-Manual runs, commands, and the queue check the implementation links before starting model work. For an ambiguous link or an existing documentation PR, the run lists the relevant PRs. The queue also skips active documentation runs and items outside **In doc review**. A past
+Manual runs, commands, and the queue check implementation links before starting model work. An issue mention in a PR
+that changes only agent instructions, skills, or their configuration does not establish a product implementation.
+A closing link or a verified issue-specific commit still counts. For a mixed PR with an ambiguous link, check the PR
+listed in the run summary. The summary identifies the closing relationship and quotes the mention when it appears in the
+PR title or description.
+
+The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
 scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled runs
 share a queue for each issue. Actions runs one applied publication job at a time across the repository.

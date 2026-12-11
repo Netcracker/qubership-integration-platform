@@ -11,11 +11,12 @@ import (
 
 // ReviewHold explains what an operator must resolve before documentation work can start.
 type ReviewHold struct {
-	Reason            string `json:"reason"`
-	Issues            []int  `json:"issues,omitempty"`
-	PullRequests      []int  `json:"pull_requests,omitempty"`
-	ImplementationPRs []int  `json:"implementation_prs,omitempty"`
-	AmbiguousPRs      []int  `json:"ambiguous_prs,omitempty"`
+	Reason            string                 `json:"reason"`
+	Issues            []int                  `json:"issues,omitempty"`
+	PullRequests      []int                  `json:"pull_requests,omitempty"`
+	ImplementationPRs []int                  `json:"implementation_prs,omitempty"`
+	AmbiguousPRs      []int                  `json:"ambiguous_prs,omitempty"`
+	References        []pullRequestReference `json:"pull_request_references,omitempty"`
 }
 
 func (h ReviewHold) Error() string {
@@ -24,6 +25,10 @@ func (h ReviewHold) Error() string {
 
 func (h ReviewHold) Message(repository string) string {
 	parts := []string{documentationSkipMessage(h.Reason)}
+	references := make(map[int]pullRequestReference, len(h.References))
+	for _, ref := range h.References {
+		references[ref.Number] = ref
+	}
 	link := func(kind string, n int) string {
 		if repository == "" {
 			return fmt.Sprintf("#%d", n)
@@ -40,7 +45,15 @@ func (h ReviewHold) Message(repository string) string {
 			parts = append(parts, "Documentation PR "+link("pull", n)+".")
 		}
 		for _, n := range h.AmbiguousPRs {
-			parts = append(parts, "Check whether PR "+link("pull", n)+" implements issue "+issue+" or only mentions it.")
+			ref, found := references[n]
+			if ref.ClosesIssue {
+				parts = append(parts, "Check the scope of PR "+link("pull", n)+" for issue "+issue+".")
+			} else {
+				parts = append(parts, "Check whether PR "+link("pull", n)+" implements issue "+issue+" or only mentions it.")
+			}
+			if found {
+				parts = append(parts, ref.message(link("issues", ref.Issue)))
+			}
 		}
 		return strings.Join(parts, " ")
 	}
@@ -49,6 +62,9 @@ func (h ReviewHold) Message(repository string) string {
 	}
 	for _, n := range h.PullRequests {
 		parts = append(parts, "PR "+link("pull", n)+".")
+		if ref, found := references[n]; found {
+			parts = append(parts, ref.message(link("issues", ref.Issue)))
+		}
 	}
 	return strings.Join(parts, " ")
 }
@@ -95,14 +111,16 @@ func prepareReview(ctx context.Context, c *Client, issue, project int, actions *
 			return p, &ReviewHold{Reason: "existing-docs-pr", PullRequests: numbers}
 		}
 		if len(p.Excluded) > 0 {
-			return p, &ReviewHold{Reason: "missing-implementation", PullRequests: p.Excluded}
+			hold := &ReviewHold{Reason: "missing-implementation", PullRequests: p.Excluded}
+			return p, hold.withReferences(p.references)
 		}
 	}
 	if err != nil {
 		return p, err
 	}
 	if len(p.Ambiguous) > 0 {
-		return p, &ReviewHold{Reason: "ambiguous-implementations", PullRequests: p.Ambiguous}
+		hold := &ReviewHold{Reason: "ambiguous-implementations", PullRequests: p.Ambiguous}
+		return p, hold.withReferences(p.references)
 	}
 	hold, _, err := scheduleIssueBlock(ctx, c, actions, p.Plan, publisherID, ScheduledAttempt{})
 	if hold != nil {

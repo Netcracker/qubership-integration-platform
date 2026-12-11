@@ -117,9 +117,7 @@ func (c *Client) relatedIssue(ctx context.Context, ref relatedIssue) (issueInfo,
 type relationshipEvidence struct {
 	Resolution *IntakeResolution
 	Children   []docpacket.RelatedDocumentation
-	PRs        []docpacket.PR
-	Excluded   []int
-	Ambiguous  []int
+	implementationLinks
 }
 
 func (c *Client) reviewRelationships(ctx context.Context, issue issueInfo, project Project, sha string) (relationshipEvidence, error) {
@@ -139,13 +137,14 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 	}
 	switch {
 	case relations.StateReason == "NOT_PLANNED":
-		prs, _, ambiguous, err := c.linked(ctx, issue.Number, nil)
+		links, err := c.linked(ctx, issue.Number, nil)
 		if err != nil {
 			return evidence, err
 		}
-		implementation := implementationNumbers(prs, ambiguous)
+		implementation := implementationNumbers(links.PRs, links.Ambiguous)
 		if len(implementation) > 0 || relations.DuplicateOf != nil || len(relations.SubIssues.Nodes) > 0 || issue.State != "closed" {
-			return evidence, &ReviewHold{Reason: "not-planned-conflicting-evidence", PullRequests: implementation}
+			hold := &ReviewHold{Reason: "not-planned-conflicting-evidence", PullRequests: implementation}
+			return evidence, hold.withReferences(links.References)
 		}
 		evidence.Resolution = &IntakeResolution{Kind: resolveNotPlanned}
 		return evidence, nil
@@ -164,13 +163,14 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 		if canonical == nil {
 			return evidence, &ReviewHold{Reason: "duplicate-awaiting-canonical", Issues: []int{ref.Number}, PullRequests: openPRs}
 		}
-		prs, _, ambiguous, err := c.linked(ctx, issue.Number, []docpacket.RelatedDocumentation{*canonical})
+		links, err := c.linked(ctx, issue.Number, []docpacket.RelatedDocumentation{*canonical})
 		if err != nil {
 			return evidence, err
 		}
-		prs, ambiguous = residualImplementation(prs, ambiguous, []docpacket.RelatedDocumentation{*canonical})
+		prs, ambiguous := residualImplementation(links.PRs, links.Ambiguous, []docpacket.RelatedDocumentation{*canonical})
 		if implementation := implementationNumbers(prs, ambiguous); len(implementation) > 0 {
-			return evidence, &ReviewHold{Reason: "duplicate-conflicting-evidence", Issues: []int{ref.Number}, PullRequests: implementation}
+			hold := &ReviewHold{Reason: "duplicate-conflicting-evidence", Issues: []int{ref.Number}, PullRequests: implementation}
+			return evidence, hold.withReferences(links.References)
 		}
 		evidence.Resolution = &IntakeResolution{Kind: resolveDuplicate, Canonical: canonical}
 		return evidence, nil
@@ -199,7 +199,7 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 			return evidence, hold
 		}
 	}
-	evidence.PRs, evidence.Excluded, evidence.Ambiguous, err = c.linked(ctx, issue.Number, evidence.Children)
+	evidence.implementationLinks, err = c.linked(ctx, issue.Number, evidence.Children)
 	if err != nil {
 		return evidence, err
 	}

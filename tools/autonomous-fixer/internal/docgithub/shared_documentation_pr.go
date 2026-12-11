@@ -99,11 +99,11 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 			if issue.Repository.NameWithOwner != p.plan.Repository || issue.Number == p.plan.IssueNumber {
 				continue
 			}
-			implementing, _, _, err := p.client.linked(ctx, issue.Number, nil)
+			links, err := p.client.linked(ctx, issue.Number, nil)
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(implementing, isShared) {
+			if slices.ContainsFunc(links.PRs, isShared) {
 				blocking = append(blocking, pr.Number)
 				break
 			}

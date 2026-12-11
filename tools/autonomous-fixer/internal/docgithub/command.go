@@ -53,7 +53,7 @@ func documentationSkipMessage(reason string) string {
 	case "missing-implementation":
 		return "The issue needs an unambiguous merged implementing pull request."
 	case "ambiguous-implementations":
-		return "The linked implementing pull requests need manual review."
+		return "The linked pull requests need manual review."
 	case "existing-docs-pr":
 		return "A documentation pull request already exists for this issue."
 	case OverlappingDocsPR:

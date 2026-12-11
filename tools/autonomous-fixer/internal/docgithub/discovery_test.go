@@ -22,13 +22,17 @@ type referencedPR struct {
 }
 
 type scheduleAPI struct {
-	filesStatus int
+	referenceFiles     []map[string]string
+	referenceFileCount int
+	filesStatus        int
 	publicationAPI
 	activeRuns         []fixer.WorkflowRun
 	attempts           map[string]fixer.WorkflowRun
 	jobs               map[string][]any
 	enabled, apply     bool
 	reference          *referencedPR
+	referenceTitle     string
+	referenceBody      string
 	implementationFile string
 	secondEligible     bool
 	nextHead           string
@@ -109,6 +113,10 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 		if a.reference != nil && strings.Contains(query.Query, "timelineItems") {
 			implementation := map[string]any{"number": 2, "merged": true, "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}, "mergeCommit": map[string]string{"oid": a.plan.BaseSHA}}
 			existing := map[string]any{"number": 3, "state": a.reference.state, "merged": a.reference.state == "MERGED", "baseRefName": "main", "repository": map[string]string{"nameWithOwner": "org/repo"}}
+			existing["changedFiles"] = a.referenceFileCount
+			existing["title"] = a.referenceTitle
+			existing["bodyText"] = a.referenceBody
+			existing["mergeCommit"] = map[string]string{"oid": a.plan.BaseSHA}
 			if a.reference.closes != "" {
 				existing["closingIssuesReferences"] = map[string]any{"nodes": []any{map[string]any{"id": a.reference.closes, "number": 1}}}
 			}
@@ -163,7 +171,11 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/pulls/2/files" && a.implementationFile != "":
 		write([]map[string]string{{"filename": a.implementationFile}})
 	case path == "/pulls/3/files" && a.reference != nil:
-		write([]map[string]string{{"filename": a.reference.file}})
+		if a.referenceFiles != nil {
+			write(a.referenceFiles)
+		} else {
+			write([]map[string]string{{"filename": a.reference.file}})
+		}
 	default:
 		a.publicationAPI.serve(w, r)
 	}
@@ -230,6 +242,9 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 				if tc.reason == "ambiguous-implementations" || tc.reason == "existing-docs-pr" {
 					skip.Related = &ReviewHold{Reason: tc.reason, PullRequests: []int{3}}
 				}
+				if tc.reason == "ambiguous-implementations" {
+					skip.Related.References = []pullRequestReference{{Number: 3, Issue: 1}}
+				}
 				wantSkipped = slices.Insert(wantSkipped, 1, skip)
 			}
 			if !reflect.DeepEqual(report, ScheduleReport{Eligible: wantEligible, Skipped: wantSkipped}) {
@@ -257,6 +272,34 @@ func TestManualPrepareReportsTheBlockingPRBeforeWork(t *testing.T) {
 	}
 }
 
+func TestWeakMergedReferenceExplainsWhatThePRSays(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceTitle = "Retire the defect register"
+	api.referenceBody = "## Summary\n\nUpdates other/repo#1 and issue #10.\n\n" + strings.Repeat("Long introduction. ", 20) +
+		"Migrates archived references including #1 to the issue tracker.\n\nUnrelated changes."
+
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil || hold.Reason != "ambiguous-implementations" {
+		t.Fatalf("PrepareReview() error = %v, want an ambiguous implementations hold", err)
+	}
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Skipped) != 1 || !reflect.DeepEqual(report.Skipped[0].Related, hold) {
+		t.Fatalf("Discover() = %+v, %v, want the same hold as manual preparation", report, err)
+	}
+	message := hold.Message(c.Repository)
+	for _, want := range []string{"https://github.com/org/repo/pull/3", "Retire the defect register", "archived references including #1 to the issue tracker",
+		"GitHub has no closing link from this PR to issue [#1](https://github.com/org/repo/issues/1)."} {
+		if !strings.Contains(message, want) {
+			t.Errorf("hold %q omits %q", message, want)
+		}
+	}
+	if strings.Contains(message, "other/repo#1") || strings.Contains(message, "Unrelated changes") {
+		t.Errorf("hold %q quotes an unrelated part of the PR", message)
+	}
+}
+
 func TestManualPrepareListsMergedDocumentationWhenNoProductChangeIsLinked(t *testing.T) {
 	c, api, _ := scheduleFixture(t)
 	api.implementationFile = "help/docs/README.md"
@@ -264,6 +307,61 @@ func TestManualPrepareListsMergedDocumentationWhenNoProductChangeIsLinked(t *tes
 	hold := AsReviewHold(err)
 	if hold == nil || hold.Reason != "missing-implementation" || !slices.Equal(hold.PullRequests, []int{2}) {
 		t.Fatalf("got %v, want the merged PR for manual inspection", err)
+	}
+	if !strings.Contains(hold.Message(c.Repository), "GitHub lists this PR as a closing PR for issue [#1](https://github.com/org/repo/issues/1).") {
+		t.Errorf("hold %q omits the merged PR's closing link", hold.Message(c.Repository))
+	}
+}
+
+func TestWeakMergedReferenceSurvivesWorkflowOutputAsLiteralText(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceTitle = "@team\n::set-output name=claimed::true\r\n##[error]"
+	api.referenceBody = "Reference #1 ``` <img src=x> ${{ env.ACTION }} [link](https://example.com) " + strings.Repeat("Long description. ", 8192)
+
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil {
+		t.Fatalf("PrepareReview() error = %v, want a review hold", err)
+	}
+	encoded, err := json.Marshal(hold)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded ReviewHold
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	message := decoded.Message(c.Repository)
+	for _, out := range []string{string(encoded), message} {
+		for _, unsafe := range []string{"@team", "::", "##[", "${{", "\r", "\n"} {
+			if strings.Contains(out, unsafe) {
+				t.Errorf("diagnostic contains %q in %q", unsafe, out)
+			}
+		}
+		if len(out) > 1024 {
+			t.Errorf("diagnostic contains %d bytes, want at most 1024", len(out))
+		}
+	}
+	if !strings.Contains(message, "Description excerpt ```` Reference #1 ``` <img src=x>") ||
+		!strings.Contains(message, "… ````. GitHub") {
+		t.Errorf("hold %q does not render the PR excerpt as literal text", message)
+	}
+}
+
+func TestWeakMergedReferenceWithNoMatchingTextReportsTimelineEvidence(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceBody = "The existing body discusses issue #10 and owner/other#1."
+
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil {
+		t.Fatalf("PrepareReview() error = %v, want a review hold", err)
+	}
+	message := hold.Message(c.Repository)
+	if !strings.Contains(message, "The reference comes from the GitHub timeline.") || strings.Contains(message, "The existing body") {
+		t.Errorf("hold %q does not distinguish the timeline reference from the unrelated body", message)
 	}
 }
 
@@ -538,5 +636,48 @@ func TestScheduleHistoryCountsPublicationWithoutModelWork(t *testing.T) {
 		if err != nil || got != tc.want {
 			t.Errorf("%s (%s): got %q, %v; want %q", tc.job, tc.conclusion, got, err, tc.want)
 		}
+	}
+}
+
+func TestAgentOnlyReferenceRequiresTheWholeDiff(t *testing.T) {
+	agentFile := map[string]string{"filename": ".cursor/rules/ci-fix.mdc"}
+	config := map[string]string{"filename": "apm.lock.yaml"}
+	for _, tc := range []struct {
+		name, closes string
+		files        []map[string]string
+		total        int
+		hold         bool
+	}{
+		{"weak tooling reference", "OTHER", []map[string]string{agentFile, config}, 2, false},
+		{"incomplete listing", "OTHER", []map[string]string{agentFile}, 2, true},
+		{"missing product path after agent markdown", "OTHER", []map[string]string{{"filename": "runtime-catalog/AGENTS.md"}}, 2, true},
+		{"linked agent instructions", "ISSUE", []map[string]string{{"filename": ".apm/skills/review/SKILL.md"}}, 1, false},
+		{"mixed with tests", "OTHER", []map[string]string{agentFile, {"filename": "e2e/specs/ui/foo.spec.ts"}}, 2, true},
+		{"mixed with product", "OTHER", []map[string]string{agentFile, {"filename": "engine/main.go"}}, 2, true},
+		{"moved product code", "OTHER", []map[string]string{{"filename": ".agents/skills/run.sh", "previous_filename": "scripts/run.sh", "status": "renamed"}}, 1, true},
+		{"agent PR closes issue", "ISSUE", []map[string]string{agentFile, config}, 2, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, api, _ := scheduleFixture(t)
+			api.reference = &referencedPR{"MERGED", tc.closes, ""}
+			api.referenceFiles, api.referenceFileCount = tc.files, tc.total
+			prepared, err := Prepare(t.Context(), c, 1, 12)
+			if tc.hold {
+				if !slices.Contains(prepared.Ambiguous, 3) {
+					t.Fatalf("ambiguous PRs = %v, error = %v, want PR #3", prepared.Ambiguous, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.closes == "ISSUE" {
+				if len(prepared.Plan.ImplementingPRs) != 2 || prepared.Plan.ImplementingPRs[1].Number != 3 {
+					t.Fatalf("implementing PRs = %v, want PRs #2 and #3", prepared.Plan.ImplementingPRs)
+				}
+			} else if !slices.Contains(prepared.Excluded, 3) {
+				t.Fatalf("excluded PRs = %v, want PR #3", prepared.Excluded)
+			}
+		})
 	}
 }
