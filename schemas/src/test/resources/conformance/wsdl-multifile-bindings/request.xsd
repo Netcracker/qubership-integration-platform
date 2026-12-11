@@ -1,0 +1,18 @@
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <xsd:simpleType name="RegionCode">
+    <xsd:restriction base="xsd:string">
+      <xsd:enumeration value="EU"/>
+      <xsd:enumeration value="US"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+  <xsd:complexType name="SharedRequest">
+    <xsd:sequence>
+      <xsd:element name="customerId" type="xsd:int"/>
+      <xsd:choice>
+        <xsd:element name="accountId" type="xsd:int"/>
+        <xsd:element name="cardId" type="xsd:int"/>
+      </xsd:choice>
+      <xsd:element name="region" type="RegionCode"/>
+    </xsd:sequence>
+  </xsd:complexType>
+</xsd:schema>

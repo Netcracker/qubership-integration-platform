@@ -45,6 +45,56 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       ]);
     });
 
+    it("preserves 1.8.0 AMQP operation IDs by default for explicit and unnamed operations", async () => {
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Billing", version: "1.0.0", "x-protocol": "amqp" },
+        channels: {
+          orders: {
+            publish: { operationId: "published", message: { payload: { type: "string" } } },
+            subscribe: { operationId: "received", message: { payload: { type: "string" } } },
+          },
+          invoices: {
+            publish: { message: { payload: { type: "string" } } },
+            subscribe: { message: { payload: { type: "string" } } },
+          },
+        },
+      }));
+      const defaultOps = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "billing");
+      expect(defaultOps.map(({ id, name, method }) => [id, name, method])).toEqual([
+        ["billing-published", "orders", "subscribe"],
+        ["billing-received", "orders", "publish"],
+        ["billing-subscribe-invoices", "invoices", "subscribe"],
+        ["billing-publish-invoices", "invoices", "publish"],
+      ]);
+
+      const typedOps = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "billing", {
+        allocateAmqpChannelIds: true,
+      });
+      expect(typedOps.map(({ id }) => id)).toEqual([
+        "billing-orders",
+        "billing-orders-1",
+        "billing-invoices",
+        "billing-invoices-1",
+      ]);
+    });
+
+    it("allocates AMQP IDs across channels after stripping brackets", async () => {
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Orders", version: "1.0.0", "x-protocol": "amqp" },
+        channels: { "orders-1": {}, "[orders]": { publish: {}, subscribe: {} } },
+      }));
+      const operations = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "api", {
+        allocateAmqpChannelIds: true,
+      });
+      expect(operations.map(({ name, id }) => [name, id])).toEqual([
+        ["orders-1", "api-orders-1"],
+        ["[orders]", "api-orders"],
+        ["[orders]", "api-orders-2"],
+      ]);
+    });
+
     it("AMQP: inverts publish/subscribe, emits binding specification, resolves $ref/oneOf messages", async () => {
       const operations = await operationsFor("v2/amqp-v2-with-messages.yaml");
 
@@ -57,6 +107,10 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
         true,
       );
       // AMQP inverts: the channel's `publish` op is mapped to method "subscribe".
+      expect(notificationOps.map(({ method, id }) => [method, id])).toEqual([
+        ["subscribe", "spec-1-sendNotification"],
+        ["publish", "spec-1-consumeNotification"],
+      ]);
       const methods = notificationOps.map((o) => o.method).sort();
       expect(methods).toEqual(["publish", "subscribe"]);
 
@@ -163,6 +217,10 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       const email = operations.find(
         (o) => o.path === "notifications.email" && o.method === "send",
       );
+      expect(operations.filter((op) => op.path === "notifications.email").map(({ method, id }) => [method, id])).toEqual([
+        ["send", "spec-1-sendEmail"],
+        ["receive", "spec-1-consumeEmail"],
+      ]);
       expect(email).toBeDefined();
       expect(email.specification).toEqual({
         username: "notification-svc",
@@ -656,5 +714,80 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
     expect(() =>
       AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "spec-1"),
     ).toThrow(/Unsupported AsyncAPI protocol/);
+  });
+
+  it("uses channel-referenced AMQP server after v3 normalization even when an unused Kafka server appears first", async () => {
+    const v3Spec = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        unusedKafka: { host: "kafka:9092", protocol: "kafka" },
+        broker: { host: "rabbit:5672", protocol: "amqp" },
+      },
+      channels: {
+        orders: {
+          address: "orders.exchange",
+          servers: [{ $ref: "#/servers/broker" }],
+          messages: {
+            OrderCreated: { payload: { type: "object", properties: { id: { type: "string" } } } },
+          },
+        },
+      },
+      operations: {
+        publishOrder: {
+          action: "send",
+          channel: { $ref: "#/channels/orders" },
+        },
+      },
+    };
+    const normalized = await AsyncApiSpecificationParser.parseAsyncApiContent(
+      JSON.stringify(v3Spec),
+    );
+    const ops = AsyncApiSpecificationParser.createOperationsFromAsyncApi(normalized, "spec-1");
+    expect(ops).toHaveLength(1);
+    expect(ops[0].name).toBe("orders.exchange");
+    expect(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(normalized)).toBe("rabbit:5672");
+  });
+
+  it("parses AsyncAPI 3.0 operations using $ref-defined AMQP and amqps servers (F332, F333)", async () => {
+    const v3Spec = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        unusedKafka: { host: "kafka:9092", protocol: "kafka" },
+        brokerTls: { $ref: "#/components/servers/amqpTls" },
+        brokerPlain: { host: "rabbit:5672", protocol: "amqp" },
+      },
+      components: {
+        servers: {
+          amqpTls: { host: "rabbit-tls:5671", protocol: "amqps" },
+        },
+      },
+      channels: {
+        orders: {
+          address: "orders.created",
+          bindings: { amqp: { queue: { name: "orders.created" } } },
+          servers: [{ $ref: "#/servers/brokerTls" }, { $ref: "#/servers/brokerPlain" }],
+          messages: {
+            OrderCreated: { payload: { type: "object", properties: { id: { type: "string" } } } },
+          },
+        },
+      },
+      operations: {
+        publishOrder: {
+          action: "send",
+          channel: { $ref: "#/channels/orders" },
+        },
+      },
+    };
+    const normalized = await AsyncApiSpecificationParser.parseAsyncApiContent(
+      JSON.stringify(v3Spec),
+    );
+    const ops = AsyncApiSpecificationParser.createOperationsFromAsyncApi(normalized, "spec-1");
+    expect(ops).toHaveLength(1);
+    expect(ops[0].specification).toMatchObject({ queue: "orders.created" });
+    expect(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(normalized)).toBe(
+      "rabbit-tls:5671",
+    );
   });
 });

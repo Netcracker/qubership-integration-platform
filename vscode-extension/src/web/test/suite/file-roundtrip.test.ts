@@ -216,7 +216,8 @@ suite("Explorer tree", function () {
   });
 
   test("Services lists every service file, however deep", async () => {
-    const services = await category("Services");
+    const groups = await category("Services");
+    const services = (await Promise.all(groups.map((group) => explorer.getChildren(group)))).flat();
     assert.deepStrictEqual(
       services.map((item) => relative(item.fileUri)).sort(),
       await filesEndingWith(".service.cip.yaml", ".context-service.cip.yaml", ".mcp-service.cip.yaml"),

@@ -1,0 +1,48 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "RepeatedChoiceBinding"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "repeatedChoice",
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "RepeatedChoiceRequest": {
+          "code": "A"
+        }
+      },
+      {
+        "RepeatedChoiceRequest": {
+          "amount": 2
+        }
+      },
+      {
+        "RepeatedChoiceRequest": {
+          "code": "A",
+          "amount": 2
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "RepeatedChoiceRequest": {
+          "code": 3,
+          "amount": 2
+        }
+      },
+      {
+        "RepeatedChoiceRequest": {
+          "code": "A",
+          "amount": "2"
+        }
+      },
+      {
+        "RepeatedChoiceRequest": {}
+      }
+    ]
+  }
+}

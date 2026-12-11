@@ -25,6 +25,7 @@ import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.compiler.CompilationError;
 import org.qubership.integration.platform.compiler.CompilerService;
 import org.qubership.integration.platform.compiler.JarBuilder;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.adapters.SystemModelCodegenAdapter;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -34,12 +35,14 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.*;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelLabelsRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -96,9 +99,31 @@ public class SystemModelBaseService {
                     .filter(SpecificationSource::isMainSource)
                     .findFirst()
                     .map(SpecificationSource::getSource)
+                    .map(XmlSourceEncoding::sourceText)
                     .orElse(EMPTY_STRING);
         }
         return EMPTY_STRING;
+    }
+
+    public String getComposedSystemModelSource(String modelId) {
+        SystemModel systemModel = getSystemModel(modelId);
+        List<SpecificationSource> sources = systemModel.getSpecificationSources();
+        if (sources == null || sources.isEmpty()) {
+            return EMPTY_STRING;
+        }
+        if (systemModel.protocol() == OperationProtocol.GRAPHQL && sources.size() > 1) {
+            var parserSources = sources.stream()
+                    .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
+                            source.getName(), source.getSource(), source.isMainSource()))
+                    .toList();
+            return GraphqlSpecificationParser.composeSources(parserSources);
+        }
+        return sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .findFirst()
+                .map(SpecificationSource::getSource)
+                .map(XmlSourceEncoding::sourceText)
+                .orElse(EMPTY_STRING);
     }
 
     public @Nullable SpecificationSource getMainSystemModelSpecSource(String modelId) {
@@ -162,7 +187,36 @@ public class SystemModelBaseService {
         if (isNull(model)) {
             return;
         }
-        byte[] data = generateJar(model);
+        attachCompiledLibrary(model, generateJar(model));
+    }
+
+    public byte[] compileGrpcLibrary(Collection<SpecificationSource> sources) {
+        return compileGrpcLibraryForUpload(null, sources);
+    }
+
+    public byte[] compileGrpcLibrary(String modelId, Collection<SpecificationSource> sources) {
+        IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
+        var group = SpecificationGroup.builder().system(system).build();
+        SystemModel model = SystemModel.builder()
+                .id(modelId)
+                .specificationGroup(group)
+                .specificationSources(List.copyOf(sources))
+                .build();
+        return generateJar(model, describeCompilationTarget(model, null, sources));
+    }
+
+    public byte[] compileGrpcLibraryForUpload(String specificationGroupId, Collection<SpecificationSource> sources) {
+        IntegrationSystem system = IntegrationSystem.builder().protocol(OperationProtocol.GRPC).build();
+        var group = SpecificationGroup.builder().id(specificationGroupId).system(system).build();
+        SystemModel model = SystemModel.builder()
+                .id(null)
+                .specificationGroup(group)
+                .specificationSources(List.copyOf(sources))
+                .build();
+        return generateJar(model, describeCompilationTarget(model, specificationGroupId, sources));
+    }
+
+    public void attachCompiledLibrary(SystemModel model, byte[] data) {
         CompiledLibrary compiledLibrary = model.getCompiledLibrary();
         if (isNull(compiledLibrary)) {
             compiledLibrary = new CompiledLibrary();
@@ -196,19 +250,26 @@ public class SystemModelBaseService {
 
 
     private byte[] generateJar(SystemModel model) {
+        String groupId = model == null || model.getSpecificationGroup() == null
+                ? null : model.getSpecificationGroup().getId();
+        return generateJar(model, describeCompilationTarget(model, groupId,
+                model == null ? null : model.getSpecificationSources()));
+    }
+
+    private byte[] generateJar(SystemModel model, String targetLabel) {
         try {
             SystemModelCodeGenerator codeGenerator = getCodeGenerator(model);
             if (isNull(codeGenerator)) {
                 return null;
             }
-            log.debug("Generating library source code for system model with id {}", model.getId());
+            log.debug("Generating library source code for {}", targetLabel);
             CodegenSystemModel codegenModel = new SystemModelCodegenAdapter(model);
             Map<String, String> code = codeGenerator.generateCode(codegenModel);
             if (code.isEmpty()) {
-                log.debug("System model has no DTO classes: {}", model.getId());
+                log.debug("No DTO classes generated for {}", targetLabel);
             }
             Manifest manifest = codeGenerator.generateManifest(codegenModel);
-            log.debug("Compiling library for system model with id {}", model.getId());
+            log.debug("Compiling library for {}", targetLabel);
             Map<String, byte[]> compiledCode = code.isEmpty() ? Collections.emptyMap() : compilerService.compile(code);
             JarBuilder jarBuilder = new JarBuilder();
             try (ByteArrayOutputStream outputStream = new ByteArrayOutputStream()) {
@@ -223,6 +284,34 @@ public class SystemModelBaseService {
         } catch (Exception exception) {
             throw new SystemModelLibraryGenerationException("Failed to generate source code.", exception);
         }
+    }
+
+    private static String describeCompilationTarget(
+            SystemModel model, String specificationGroupId, Collection<SpecificationSource> sources
+    ) {
+        if (model != null && StringUtils.isNotBlank(model.getId())) {
+            return "system model with id " + model.getId();
+        }
+        String sourceName = sources == null ? null : sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .map(SpecificationSource::getName)
+                .filter(StringUtils::isNotBlank)
+                .findFirst()
+                .orElseGet(() -> sources.stream()
+                        .map(SpecificationSource::getName)
+                        .filter(StringUtils::isNotBlank)
+                        .findFirst()
+                        .orElse(null));
+        if (StringUtils.isNotBlank(specificationGroupId) && sourceName != null) {
+            return "API group '" + specificationGroupId + "' from '" + sourceName + "'";
+        }
+        if (StringUtils.isNotBlank(specificationGroupId)) {
+            return "API group '" + specificationGroupId + "'";
+        }
+        if (sourceName != null) {
+            return "source '" + sourceName + "'";
+        }
+        return "uploaded specification";
     }
 
     private SystemModelCodeGenerator getCodeGenerator(SystemModel model) {

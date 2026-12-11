@@ -1,6 +1,10 @@
+import { DOMParser } from "@xmldom/xmldom";
+import { resolveElementXmlBase, resolveWorkspaceRelativePath } from "./xmlBase";
+
 export interface WsdlResource {
   uri: string;
   content: string;
+  sourceError?: Error;
 }
 
 export type WsdlResolver = (
@@ -9,7 +13,7 @@ export type WsdlResolver = (
 ) => Promise<WsdlResource | null>;
 
 export class WsdlLoader {
-  constructor(private readonly resolver: WsdlResolver) {}
+  constructor(private readonly resolver: WsdlResolver, private readonly requireImports = false) {}
 
   async load(mainUri: string, content: string): Promise<WsdlResource[]> {
     const visited = new Map<string, WsdlResource>();
@@ -29,18 +33,25 @@ export class WsdlLoader {
     const resource: WsdlResource = { uri, content };
     visited.set(uri, resource);
 
-    const imports = this.extractImports(content);
+    const imports = this.extractImports(content, uri);
 
-    for (const importUri of imports) {
-      if (visited.has(importUri)) {
-        continue;
-      }
-
-      const resolved = await this.resolver(importUri, uri);
+    for (const { location: importUri, baseUri } of imports) {
+      const resolved = baseUri !== null
+        ? await this.resolver(importUri, baseUri)
+        : null;
       if (!resolved) {
+        const missing = baseUri === null ? null : resolveWorkspaceRelativePath(baseUri, importUri);
+        if (this.requireImports) {
+          if (missing === null) {
+            throw new Error(
+              `"${uri}" refers to a WSDL dependency outside the source set. Include the file and use a relative reference and XML base within the source set.`,
+            );
+          }
+          throw new Error(`Missing WSDL source "${missing}" referenced by "${uri}". Add the file at that path or correct the reference.`);
+        }
         console.warn(
           "[WsdlLoader] Unable to resolve import",
-          importUri,
+          missing ?? "outside the source set",
           "from",
           uri,
         );
@@ -51,19 +62,28 @@ export class WsdlLoader {
     }
   }
 
-  private extractImports(content: string): string[] {
-    const regex =
-      /<(?:[a-zA-Z0-9_]+:)?(?:import|include)[^>]*(?:schemaLocation|location)\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/gi;
-    const imports: string[] = [];
-    let match: RegExpExecArray | null;
-
-    while ((match = regex.exec(content)) !== null) {
-      const location = match[1] ?? match[2];
+  private extractImports(
+    content: string,
+    documentUri: string,
+  ): Array<{ location: string; baseUri: string | null }> {
+    const document = new DOMParser().parseFromString(content, "text/xml");
+    const imports: Array<{ location: string; baseUri: string | null }> = [];
+    for (const element of Array.from(document.getElementsByTagName("*"))) {
+      let location: string | null = null;
+      if (element.namespaceURI === "http://www.w3.org/2001/XMLSchema" &&
+          ["import", "include", "redefine"].includes(element.localName)) {
+        location = element.getAttribute("schemaLocation");
+      } else if (["http://schemas.xmlsoap.org/wsdl/", "http://www.w3.org/ns/wsdl"].includes(element.namespaceURI ?? "") &&
+          ["import", "include"].includes(element.localName)) {
+        location = element.getAttribute("location");
+      }
       if (location) {
-        imports.push(location);
+        imports.push({
+          location,
+          baseUri: resolveElementXmlBase(element, documentUri),
+        });
       }
     }
-
     return imports;
   }
 }

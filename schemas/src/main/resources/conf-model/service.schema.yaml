@@ -46,15 +46,21 @@ definitions:
       - GRAPHQL
       - METAMODEL
       - GRPC
-  SourceType:
-    enum:
-      - MANUAL
-      - MAAS_BY_CLASSIFIER
   Environment:
     type: object
     allOf:
       - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/description-property"
       - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/labels-property"
+      - if:
+          required:
+            - sourceType
+          properties:
+            sourceType:
+              const: MANUAL
+        then:
+          required:
+            - address
+    title: Environment
     properties:
       id:
         type: string
@@ -68,15 +74,12 @@ definitions:
         $ref: "#/definitions/SourceType"
       properties:
         type: object
-      additionalProperties: true
+    additionalProperties: true
     required:
       - id
       - name
       - sourceType
-    if:
-      properties:
-        sourceType:
-          const: MANUAL
-    then:
-      required:
-        - address
+  SourceType:
+    enum:
+      - MANUAL
+      - MAAS_BY_CLASSIFIER

@@ -406,9 +406,20 @@ export interface Api {
 
   getService(id: string): Promise<IntegrationSystem>;
 
+  /**
+   * Update the edited fields of a service.
+   *
+   * The REST client merges `changes` over `current` before sending the catalog PUT request.
+   * VS Code applies edits to `name`, `description`, `labels`, `type`, `extendedProtocol`,
+   * `specification`, and `activeEnvironmentId`. Specification import writes `protocol`.
+   *
+   * @param changes - Edited values. These values override any matching fields in `current`.
+   * @param current - Existing values for other fields required by the catalog PUT. VS Code ignores `current`.
+   */
   updateService(
     id: string,
-    data: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
+    current?: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem>;
 
   getContextServices(): Promise<ContextSystem[]>;

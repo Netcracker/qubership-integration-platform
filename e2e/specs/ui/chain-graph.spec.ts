@@ -166,7 +166,7 @@ test.describe("chain editor", () => {
       const serviceField = form.getByRole("combobox", { name: "Service" });
       await serviceField.fill(service.name);
       await serviceField.press("Enter");
-      const specificationField = form.getByRole("combobox", { name: "API Specification" });
+      const specificationField = form.getByRole("combobox", { name: "API Version" });
       await specificationField.click();
       await expect(page.getByRole("option", { name: "1.0.0" })).toBeAttached();
       await specificationField.press("Enter");

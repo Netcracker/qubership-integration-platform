@@ -74,21 +74,27 @@ public class GrpcCodeGenerator implements SystemModelCodeGenerator {
         try {
             Path sourceDirectory = rootDirectory.resolve("src");
             Path outputDirectory = rootDirectory.resolve("out");
-            Files.createDirectories(rootDirectory);
-            Files.createDirectories(sourceDirectory);
-            Files.createDirectories(outputDirectory);
-
-            Collection<Path> inputFiles = new ArrayList<>();
+            List<Map.Entry<Path, CodegenSpecificationSource>> inputs = new ArrayList<>();
             for (CodegenSpecificationSource source : model.getSpecificationSources()) {
                 String fileName = source.getName();
                 if (!isProtobufFile(fileName)) {
                     continue;
                 }
-                Path path = sourceDirectory.resolve(fileName);
-                Files.createDirectories(path.getParent());
-                Files.writeString(path, source.getSource(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                inputFiles.add(path);
+                Path path = sourceDirectory.resolve(fileName).normalize();
+                if (Path.of(fileName).isAbsolute() || fileName.indexOf('\\') >= 0
+                        || fileName.chars().anyMatch(Character::isISOControl) || !path.startsWith(sourceDirectory)) {
+                    throw new IllegalArgumentException("Invalid Protobuf source path. Use a relative path inside the API source directory.");
+                }
+                inputs.add(Map.entry(path, source));
             }
+            Files.createDirectories(sourceDirectory);
+            Files.createDirectories(outputDirectory);
+            for (var input : inputs) {
+                Path path = input.getKey();
+                Files.createDirectories(path.getParent());
+                Files.writeString(path, input.getValue().getSource());
+            }
+            List<Path> inputFiles = inputs.stream().map(Map.Entry::getKey).toList();
             Path outputFile = outputDirectory.resolve("out.jar");
 
             compileProtobufFiles(rootDirectory, inputFiles, sourceDirectory, outputFile);
@@ -172,7 +178,7 @@ public class GrpcCodeGenerator implements SystemModelCodeGenerator {
     }
 
     private static boolean isProtobufFile(String fileName) {
-        return fileName.endsWith(".proto");
+        return fileName.toLowerCase(Locale.ROOT).endsWith(".proto");
     }
 
     private static String getClassName(String fileName) {

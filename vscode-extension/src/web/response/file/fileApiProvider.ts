@@ -2,6 +2,9 @@ import { Chain, LibraryData } from "@netcracker/qip-ui";
 import { FileApi } from "./fileApi";
 import { Uri } from "vscode";
 import { Chain as ChainSchema } from "@netcracker/qip-schemas";
+import { copyYamlValue, createWriteQueue, type YamlUpdate } from "./writeYamlChanges";
+
+const queueServiceWrite = createWriteQueue();
 
 let current: FileApi = {
   getRootDirectory: () => {
@@ -97,7 +100,18 @@ export function setFileApi(api: FileApi) {
 }
 
 // Delegating facade so existing imports can keep using `fileApi`
-export const fileApi: FileApi = {
+export function getFileByteReader(): FileApi["readFileBytes"] {
+  return current.readFileBytes?.bind(current);
+}
+
+type AtomicFileWriter = (uri: Uri, bytes: Uint8Array, overwrite?: boolean) => Promise<void>;
+
+export function getAtomicFileWriter(): AtomicFileWriter | undefined {
+  const adapter = current as FileApi & { writeFileAtomically?: AtomicFileWriter };
+  return adapter.writeFileAtomically?.bind(adapter);
+}
+
+export const fileApi = {
   getRootDirectory: (uri?: Uri) => current.getRootDirectory(uri),
   getMainChain: async (parameters: any): Promise<ChainSchema> =>
     current.getMainChain(parameters),
@@ -112,18 +126,21 @@ export const fileApi: FileApi = {
   findFiles: async (
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
-  ): Promise<Uri[]> => current.findFiles(extension, filterPredicate),
+    skipUnreadable?: boolean,
+  ): Promise<Uri[]> => current.findFiles(extension, filterPredicate, skipUnreadable),
   findAndBuildChainsRecursively: async <T>(
     folderUri: Uri,
-    chainBuilder: (chainContent: any) => T | undefined,
+    chainBuilder: (chainContent: any, fileUri?: Uri) => T | undefined,
     result: T[],
+    onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void> =>
-    current.findAndBuildChainsRecursively(folderUri, chainBuilder, result),
+    current.findAndBuildChainsRecursively(folderUri, chainBuilder, result, onError),
   readFile: async (
     parameters: any,
     propertyFilename: string,
   ): Promise<string> => current.readFile(parameters, propertyFilename),
-  parseFile: async (fileUri: Uri): Promise<any> => current.parseFile(fileUri),
+  parseFile: async (...args: Parameters<FileApi["parseFile"]>): Promise<any> =>
+    current.parseFile(...args),
   getLibrary: async (): Promise<LibraryData> => current.getLibrary(),
   writePropertyFile: async (
     parameters: any,
@@ -136,6 +153,12 @@ export const fileApi: FileApi = {
   removeFile: async (mainFolderUri, propertyFilename: string): Promise<void> =>
     current.removeFile(mainFolderUri, propertyFilename),
   // Service-related methods
+  get findServiceFileInDirectory() {
+    return current.findServiceFileInDirectory?.bind(current);
+  },
+  get findServiceFileInProject() {
+    return current.findServiceFileInProject?.bind(current);
+  },
   getMainService: async (serviceFileUri: Uri): Promise<any> =>
     current.getMainService(serviceFileUri),
   getService: async (serviceFileUri: Uri, serviceId: string): Promise<any> =>
@@ -148,21 +171,43 @@ export const fileApi: FileApi = {
     current.getMcpService(serviceFileUri, serviceId),
   writeMainService: async (
     serviceFileUri: Uri,
-    serviceData: any,
-  ): Promise<void> => current.writeMainService(serviceFileUri, serviceData),
+    update: YamlUpdate,
+  ): Promise<void> => {
+    const adapter = current;
+    await queueServiceWrite(serviceFileUri, async () => {
+      let document = update;
+      if (typeof update === "function") {
+        document = copyYamlValue(await adapter.parseFile(serviceFileUri));
+        update(document);
+      }
+      await adapter.writeMainService(serviceFileUri, document);
+    });
+  },
   writeServiceFile: async (fileUri: Uri, serviceData: any): Promise<void> =>
     current.writeServiceFile(fileUri, serviceData),
   getSpecificationGroupFiles: async (serviceFileUri: Uri): Promise<string[]> =>
     current.getSpecificationGroupFiles(serviceFileUri),
   getSpecificationFiles: async (serviceFileUri: Uri): Promise<string[]> =>
     current.getSpecificationFiles(serviceFileUri),
+  get getServiceSpecificationFiles() {
+    return current.getServiceSpecificationFiles?.bind(current);
+  },
   // File operations
   writeFile: async (fileUri: Uri, data: Uint8Array): Promise<void> =>
     current.writeFile(fileUri, data),
   readFileContent: async (fileUri: Uri): Promise<string> =>
     current.readFileContent(fileUri),
+  readFileBytes: async (fileUri: Uri): Promise<Uint8Array> => {
+    const adapter = current;
+    return adapter.readFileBytes
+      ? await adapter.readFileBytes(fileUri)
+      : new TextEncoder().encode(await adapter.readFileContent(fileUri));
+  },
   deleteFile: async (fileUri: Uri): Promise<void> =>
     current.deleteFile(fileUri),
+  get validateServiceResource() {
+    return current.validateServiceResource?.bind(current);
+  },
   getFileType: async (fileUri: Uri): Promise<string> =>
     current.getFileType(fileUri),
   getFileCreatedWhen: async (fileUri: Uri): Promise<number> =>
@@ -170,4 +215,4 @@ export const fileApi: FileApi = {
   getSpecApiFiles: async () => current.getSpecApiFiles(),
   getDirectoriesToRemove: async (fileUri: Uri): Promise<Uri[]> =>
     current.getDirectoriesToRemove(fileUri),
-};
+} satisfies FileApi;

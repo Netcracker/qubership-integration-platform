@@ -7,6 +7,7 @@ import React, {
   useState,
 } from "react";
 import { Button } from "antd";
+import { getErrorMessage } from "../../misc/error-utils";
 import { confirmAndRun } from "../../misc/confirm-utils.ts";
 import type {
   FilterDropdownProps,
@@ -200,6 +201,8 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
     OperationInfo | undefined
   >(undefined);
   const [loading, setLoading] = React.useState(false);
+  const [operationError, setOperationError] = React.useState<string>();
+  const operationRequest = React.useRef(0);
 
   const { operationId } = useParams<{
     operationId?: string;
@@ -208,15 +211,26 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
   const handleClick = useCallback(() => {
     if (isSystemOperation(record)) {
       const fetchOperationInfo = async () => {
+        const request = ++operationRequest.current;
         setLoading(true);
+        setOperationInfo(undefined);
+        setOperationError(undefined);
         setModalOpen(true);
         try {
           const info = await api.getOperationInfo(record.id);
-          setOperationInfo(info);
-        } catch {
-          setOperationInfo(undefined);
+          if (request === operationRequest.current) {
+            setOperationInfo(info);
+          }
+        } catch (error) {
+          if (request === operationRequest.current) {
+            setOperationError(
+              getErrorMessage(error, "Unable to read the operation"),
+            );
+          }
         } finally {
-          setLoading(false);
+          if (request === operationRequest.current) {
+            setLoading(false);
+          }
         }
       };
       void fetchOperationInfo();
@@ -248,9 +262,13 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
       {modalOpen && isSystemOperation(record) && (
         <OperationInfoModal
           visible={modalOpen}
-          onClose={() => setModalOpen(false)}
+          onClose={() => {
+            operationRequest.current++;
+            setModalOpen(false);
+          }}
           operationInfo={operationInfo}
           loading={loading}
+          error={operationError}
         />
       )}
     </>
@@ -340,7 +358,7 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
       render: (value: unknown) => (typeof value === "string" ? value : ""),
     },
     {
-      title: "Specification",
+      title: "API Format",
       dataIndex: "specification",
       key: "specification",
       width: 150,
@@ -394,7 +412,12 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
               height: "100%",
             }}
           >
-            <ChainColumn chains={chains} />
+            <ChainColumn
+              chains={chains}
+              incomplete={
+                "chainsIncomplete" in record && record.chainsIncomplete
+              }
+            />
           </div>
         );
       },
@@ -645,9 +668,7 @@ export function useServicesTreeTable<T extends ServiceEntity = ServiceEntity>({
       selectionColumnWidth: enableSelection
         ? SELECTION_COLUMN_WIDTH
         : undefined,
-      expandColumnWidth: expandable
-        ? EXPAND_COLUMN_WIDTH
-        : undefined,
+      expandColumnWidth: expandable ? EXPAND_COLUMN_WIDTH : undefined,
       applyDisableResizeBeforeActions: false,
     },
     storageKey,

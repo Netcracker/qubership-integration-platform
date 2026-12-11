@@ -1,0 +1,73 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "HelloBinding",
+    "bindingNamespace": "http://example.com/team"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "sayHello",
+  "requestSchema": {
+    "application/xml": {
+      "type": "object",
+      "properties": {
+        "SayHelloRequest": {
+          "$ref": "#/definitions/Element_http_example_com_team_SayHelloRequest"
+        }
+      },
+      "required": [
+        "SayHelloRequest"
+      ],
+      "definitions": {
+        "Element_http_example_com_team_SayHelloRequest": {
+          "type": "object",
+          "properties": {
+            "lastName": {
+              "type": "string"
+            },
+            "organization": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "organization"
+          ]
+        }
+      }
+    }
+  },
+  "specification": {
+    "protocol": "SOAP",
+    "binding": "HelloBinding",
+    "bindingNamespace": "http://example.com/team"
+  },
+  "responseSchemas": {
+    "200": {
+      "application/xml": {
+        "type": "object",
+        "properties": {
+          "SayHelloResponse": {
+            "$ref": "#/definitions/Element_http_example_com_team_SayHelloResponse"
+          }
+        },
+        "required": [
+          "SayHelloResponse"
+        ],
+        "definitions": {
+          "Element_http_example_com_team_SayHelloResponse": {
+            "type": "object",
+            "properties": {
+              "greeting": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "greeting"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

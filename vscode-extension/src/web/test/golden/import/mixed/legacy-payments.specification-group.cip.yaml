@@ -1,0 +1,9 @@
+---
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group
+id: payments
+name: "Payments"
+content:
+  parentId: fae10000-0000-4000-8000-000000000000
+  synchronization: false
+  apis:
+    - fae10000-0000-4000-8000-000000000000-Payments-1.1

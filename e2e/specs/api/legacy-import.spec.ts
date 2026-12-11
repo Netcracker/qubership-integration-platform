@@ -240,8 +240,6 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
       ]);
 
       const exported = await exportedDocument(await catalog.exportSystems([id]));
-      // Against the **service** list, `[100, 101, 102]`. Reading a service floor against the chain
-      // list would call this document three versions out of date.
       expect(declaredFloor(exported)).toEqual(currentMigrationVersions("service"));
       expect(floorKey(declaredFloor(exported))).not.toBe(floorKey(entry.floor));
     } finally {

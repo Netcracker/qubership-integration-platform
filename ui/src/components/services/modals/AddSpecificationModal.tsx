@@ -16,7 +16,6 @@ import {
 } from "antd";
 import type { TabsProps } from "antd";
 import { message } from "../../../misc/antd-app.ts";
-import type { RcFile } from "antd/es/upload";
 import { useModalContext } from "../../../ModalContextProvider";
 import { api } from "../../../api/api";
 import { getErrorMessage } from "../../../misc/error-utils";
@@ -50,18 +49,10 @@ const SUPPORTED_EXTENSIONS = [
   ".xsd",
   ".graphql",
   ".graphqls",
+  ".gql",
   ".proto",
   ".zip",
 ];
-
-// The catalog unpacks an archive server side; the extension does not, and a zip that reaches its
-// import is refused as a format whose protocol cannot be detected. So the offline editor offers one
-// file less, and `validateFiles` names what it does support. The branch lives here rather than in
-// the component, which is already over the cognitive-complexity limit.
-const importableExtensions = (isVsCodeContext: boolean): string[] =>
-  isVsCodeContext
-    ? SUPPORTED_EXTENSIONS.filter((extension) => extension !== ".zip")
-    : SUPPORTED_EXTENSIONS;
 
 interface Props {
   systemId?: string;
@@ -70,6 +61,8 @@ interface Props {
   onSuccess?: () => void;
   isImplementedService?: boolean;
 }
+
+type SelectedFile = File & { uid: string };
 
 const AddSpecificationModal: React.FC<Props> = ({
   systemId,
@@ -80,7 +73,7 @@ const AddSpecificationModal: React.FC<Props> = ({
 }) => {
   const { closeContainingModal } = useModalContext();
   const notify = useNotificationService();
-  const [files, setFiles] = useState<RcFile[]>([]);
+  const [files, setFiles] = useState<SelectedFile[]>([]);
   const [loading, setLoading] = useState(false);
   const [polling, setPolling] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
@@ -103,7 +96,6 @@ const AddSpecificationModal: React.FC<Props> = ({
 
   const isGroupMode = groupMode ?? (!!systemId && !specificationGroupId);
   const isVsCodeContext = api instanceof VSCodeExtensionApi;
-  const supportedExtensions = importableExtensions(isVsCodeContext);
   const hasApiTab = isVsCodeContext && isGroupMode;
   const defaultTabKey = hasApiTab ? "api" : "file";
   const [activeTabKey, setActiveTabKey] = useState<string>(defaultTabKey);
@@ -113,7 +105,7 @@ const AddSpecificationModal: React.FC<Props> = ({
   };
 
   const handleImport = async () => {
-    const validation = validateFiles(files, supportedExtensions);
+    const validation = validateFiles(files, SUPPORTED_EXTENSIONS);
     if (!validation.valid) {
       message.warning(validation.message);
       return;
@@ -148,22 +140,20 @@ const AddSpecificationModal: React.FC<Props> = ({
 
   const pollStatus = async (importId: string) => {
     while (true) {
-      try {
-        const result = await api.getImportSpecificationResult(importId);
-        if (result.done) {
-          setProgressText("Import complete");
-          return result;
-        }
-      } catch (e: unknown) {
-        handleError(e, "Failed to get import status");
-        throw e;
+      const result = await api.getImportSpecificationResult(importId);
+      if (result.errorMessage) {
+        throw new Error(result.errorMessage);
+      }
+      if (result.done) {
+        setProgressText("Import complete");
+        return result;
       }
       await new Promise((res) => setTimeout(res, POLLING_INTERVAL));
     }
   };
 
-  const handleFilesChange = (fileList: RcFile[]) => {
-    const validation = validateFiles(fileList, supportedExtensions);
+  const handleFilesChange = (fileList: SelectedFile[]) => {
+    const validation = validateFiles(fileList, SUPPORTED_EXTENSIONS);
     if (!validation.valid) {
       message.warning(validation.message);
       return;
@@ -264,7 +254,7 @@ const AddSpecificationModal: React.FC<Props> = ({
       return;
     }
     setLoading(true);
-    setProgressText("Reading specification file...");
+    setProgressText("Reading API definition...");
     try {
       const fileContent = await api.readSpecificationFileContent(
         selectedSpecApiFile.fileUri,
@@ -278,7 +268,7 @@ const AddSpecificationModal: React.FC<Props> = ({
         type: "text/yaml",
         lastModified: Date.now(),
       });
-      const fileList: RcFile[] = [file as RcFile];
+      const fileList = [file];
       setProgressText("Uploading...");
       let res;
       if (isGroupMode) {
@@ -356,7 +346,7 @@ const AddSpecificationModal: React.FC<Props> = ({
       return;
     }
     setLoading(true);
-    setProgressText("Generating API specification...");
+    setProgressText("Generating API definition...");
     try {
       const selectedElements = elements.filter((e) =>
         selectedChainIds.includes(e.chainId),
@@ -371,7 +361,7 @@ const AddSpecificationModal: React.FC<Props> = ({
         ApiSpecificationType.OpenAPI,
         ApiSpecificationFormat.YAML,
       );
-      setProgressText("Importing generated specification...");
+      setProgressText("Importing generated API definition...");
       if (!systemId) {
         resetLoadingState();
         handleError(
@@ -493,7 +483,7 @@ const AddSpecificationModal: React.FC<Props> = ({
       )}
       <div style={{ marginBottom: 16 }}>
         <Typography.Text type="secondary">
-          Supported file types: {supportedExtensions.join(", ")}
+          Supported file types: {SUPPORTED_EXTENSIONS.join(", ")}
         </Typography.Text>
         <br />
         <Typography.Text type="secondary">
@@ -504,7 +494,7 @@ const AddSpecificationModal: React.FC<Props> = ({
         className={uploadStyles.scrollableUpload}
         name="files"
         multiple
-        accept={supportedExtensions.join(",")}
+        accept={SUPPORTED_EXTENSIONS.join(",")}
         beforeUpload={(_file, fileList) => {
           handleFilesChange(fileList);
           return false;
@@ -514,13 +504,13 @@ const AddSpecificationModal: React.FC<Props> = ({
           setFiles((prev) => prev.filter((f) => f.uid !== file.uid));
           return true;
         }}
-        fileList={files}
+        fileList={files.map(({ uid, name }) => ({ uid, name }))}
       >
         <p className="ant-upload-drag-icon">
           <OverridableIcon name="inbox" />
         </p>
         <p className="ant-upload-text">
-          Drag one or more specification files or click to choose
+          Drag one or more API definition files or click to choose
         </p>
       </Upload.Dragger>
       {(loading || polling) && (
@@ -625,7 +615,7 @@ const AddSpecificationModal: React.FC<Props> = ({
   return (
     <Modal
       centered
-      title={isGroupMode ? "Add Specification Group" : "Add Specification"}
+      title={isGroupMode ? "Add API Group" : "Add API Version"}
       open={true}
       onCancel={handleCancel}
       footer={null}

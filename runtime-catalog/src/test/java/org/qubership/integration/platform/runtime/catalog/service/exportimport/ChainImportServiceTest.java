@@ -121,6 +121,8 @@ class ChainImportServiceTest {
     private BulkDeploymentService bulkDeploymentService;
     @Mock
     private ImportInstructionsService importInstructionsService;
+    @Mock
+    private ImportedOperationIds importedOperationIds;
 
     @InjectMocks
     private ChainImportService service;
@@ -624,7 +626,7 @@ class ChainImportServiceTest {
                 new MapperAutoConfiguration().yamlExportImportMapper(true), null, chainService, chainFinderService,
                 folderService, snapshotService, chainExternalEntityMapper, importSessionService, actionsLogService,
                 dependencyService, elementService, maskedFieldsService, null, null, fileMigrationService,
-                List.of(), chainModelMapper, chainReader, bulkDeploymentService);
+                List.of(), chainModelMapper, chainReader, bulkDeploymentService, importedOperationIds);
 
         List<ImportChainPreviewDTO> previews = previewService.getChainsImportPreview(
                 importDirectory.toFile(), ChainImportInstructionsConfig.builder().build());
@@ -656,7 +658,7 @@ class ChainImportServiceTest {
                 chainFinderService, folderService, snapshotService, chainExternalEntityMapper, importSessionService,
                 actionsLogService, dependencyService, elementService, maskedFieldsService, null,
                 importInstructionsService, fileMigrationService, List.of(), chainModelMapper, chainReader,
-                bulkDeploymentService);
+                bulkDeploymentService, importedOperationIds);
         ReflectionTestUtils.setField(archiveService, "artifactDescriptorVersion", "test");
         ChainImportService spied = spy(archiveService);
         lenient().doAnswer(invocation -> {

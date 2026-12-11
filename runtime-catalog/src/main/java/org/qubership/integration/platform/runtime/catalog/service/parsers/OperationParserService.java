@@ -16,15 +16,19 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.parsers;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.parsers.Parser;
+import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.parsers.SpecificationParser;
-import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.runtime.catalog.context.RequestIdContext;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationSimilarIdException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationSimilarVersionException;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.model.system.SystemModelSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.ActionLog;
@@ -36,14 +40,14 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.EnvironmentBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelBaseService;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.ImportedOperationIds;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.services.SystemEntitySeam;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -51,7 +55,8 @@ import org.springframework.stereotype.Service;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @Slf4j
@@ -60,71 +65,37 @@ public class OperationParserService {
     private static final String SWAGGER_PARSER = "swagger";
     private static final String SOAP_PARSER = "soap";
     private static final String ASYNCAPI_PARSER = "asyncapi";
+    private static final Pattern VERSION_IN_FILENAME = Pattern.compile("(?:^|\\D)(\\d++\\.\\d++\\.\\d++)");
 
-    private final Map<String, org.qubership.integration.platform.parsers.SpecificationParser> libraryParsers =
-            new HashMap<>();
-    private final OperationRepository operationRepository;
+    private final OperationSchemaExtractor schemaExtractor;
+    private final EntityManager entityManager;
     private final SystemModelRepository systemModelRepository;
+    private final ImportedOperationIds importedOperationIds;
     private final SpecificationGroupRepository specificationGroupRepository;
-    private final SpecificationSourceRepository specificationSourceRepository;
     private final SystemModelBaseService systemModelBaseService;
     private final ActionsLogService actionLogger;
     private final TransactionHandler transactionHandler;
     private final EnvironmentBaseService environmentBaseService;
 
     @Autowired
-    public OperationParserService(List<org.qubership.integration.platform.parsers.SpecificationParser> libraryParsers,
-                                  OperationRepository operationRepository,
+    public OperationParserService(OperationSchemaExtractor schemaExtractor,
+                                  EntityManager entityManager,
                                   SystemModelRepository systemModelRepository,
+                                  ImportedOperationIds importedOperationIds,
                                   SpecificationGroupRepository specificationGroupRepository,
-                                  SpecificationSourceRepository specificationSourceRepository,
                                   SystemModelBaseService systemModelBaseService,
                                   ActionsLogService actionLogger,
                                   TransactionHandler transactionHandler,
                                   @Lazy EnvironmentBaseService environmentBaseService) {
-        this.operationRepository = operationRepository;
+        this.schemaExtractor = schemaExtractor;
+        this.entityManager = entityManager;
         this.systemModelRepository = systemModelRepository;
+        this.importedOperationIds = importedOperationIds;
         this.specificationGroupRepository = specificationGroupRepository;
-        this.specificationSourceRepository = specificationSourceRepository;
         this.systemModelBaseService = systemModelBaseService;
         this.actionLogger = actionLogger;
         this.transactionHandler = transactionHandler;
         this.environmentBaseService = environmentBaseService;
-        for (SpecificationParser parser : libraryParsers) {
-            Parser parserAnnotation = parser.getClass().getAnnotation(Parser.class);
-            if (parserAnnotation != null) {
-                this.libraryParsers.put(parserAnnotation.value(), parser);
-            }
-        }
-    }
-
-    /**
-     * Parses the sources with the library parser registered under {@code parserName}. The parser
-     * receives the group id and the source name and text; its {@link SpecificationParserException}
-     * is translated into a {@link SpecificationImportException} so callers see one import-facing
-     * exception type. Parsing produces the model only; the caller reconciles environments.
-     */
-    private ParsedSystemModel parseSpecification(String parserName,
-                                                 SpecificationGroup specificationGroup,
-                                                 Collection<SpecificationSource> specificationSources,
-                                                 Consumer<String> messageHandler) {
-        SpecificationParser libraryParser =
-                libraryParsers.get(parserName);
-        if (libraryParser == null) {
-            throw new SpecificationImportException(
-                    "No specification parser is registered for protocol '" + parserName + "'");
-        }
-
-        List<org.qubership.integration.platform.parsers.SpecificationSource> librarySources =
-                specificationSources.stream()
-                        .map(source -> new org.qubership.integration.platform.parsers.SpecificationSource(
-                                source.getName(), source.getSource(), source.isMainSource()))
-                        .collect(Collectors.toList());
-        try {
-            return libraryParser.parseSpecification(specificationGroup.getId(), librarySources, messageHandler);
-        } catch (SpecificationParserException e) {
-            throw new SpecificationImportException(e.getMessage(), e.getCause());
-        }
     }
 
     /**
@@ -158,32 +129,60 @@ public class OperationParserService {
         }
     }
 
+    /**
+     * Imports a specification asynchronously. A supplied protocol identifies a native upload, whose
+     * protocol assignment, API, and compiled library commit together. With a null protocol,
+     * the caller compiles the library after this method saves the API.
+     */
     public CompletableFuture<SystemModel> parse(String parserName,
                                                 String specificationGroupId,
                                                 Collection<SpecificationSource> specificationSources,
-                                                boolean isDiscovered,
+                                                OperationProtocol protocol,
                                                 Set<String> oldSystemModelsIds,
                                                 Consumer<String> messageHandler) {
         String requestId = RequestIdContext.get();
         return CompletableFuture.supplyAsync(() -> {
             RequestIdContext.set(requestId);
-            return transactionHandler.supplyInNewTransaction(() -> {
-                SpecificationGroup specificationGroup = specificationGroupRepository.getReferenceById(specificationGroupId);
+            ParsedSystemModel parsedSystemModel =
+                    schemaExtractor.parse(parserName, specificationGroupId, specificationSources, messageHandler);
+            String rootSourceName = parsedSystemModel.getRootSourceName();
+            if (rootSourceName != null) {
+                specificationSources.forEach(source -> source.setMainSource(rootSourceName.equals(source.getName())));
+            }
+            String declaredVersion = StringUtils.isNotBlank(parsedSystemModel.getVersion())
+                    ? parsedSystemModel.getVersion() : protocol == null ? null : sourceVersion(specificationSources);
+            if (protocol == OperationProtocol.GRPC && declaredVersion != null) {
+                checkSimilarVersions(systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId), declaredVersion);
+            }
+            byte[] grpcLibrary = protocol == OperationProtocol.GRPC
+                    ? systemModelBaseService.compileGrpcLibraryForUpload(specificationGroupId, specificationSources) : null;
 
-                ParsedSystemModel parsedSystemModel =
-                        parseSpecification(parserName, specificationGroup, specificationSources, messageHandler);
+            return transactionHandler.supplyInNewTransaction(() -> {
+                SpecificationGroup specificationGroup = specificationGroupRepository.findByIdForUpdate(specificationGroupId)
+                        .orElseThrow(() -> new EntityNotFoundException("Cannot find specification group '" + specificationGroupId + "'"));
+                if (protocol != null) {
+                    assignUploadProtocol(specificationGroup.getSystem(), protocol);
+                }
+                List<SystemModel> existingModels =
+                        systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId);
+                String version = declaredVersion == null ? generateVersion(existingModels) : declaredVersion;
+                SystemModel systemModel = buildSystemModel(
+                        parsedSystemModel, specificationGroup, existingModels, version, oldSystemModelsIds, messageHandler);
 
                 resolveEnvironments(parserName, parsedSystemModel, specificationGroup, messageHandler);
 
-                SystemModel systemModel = buildSystemModel(
-                        parsedSystemModel, specificationGroup, oldSystemModelsIds, messageHandler);
-
-                List<SpecificationSource> specSources = specificationSourceRepository.saveAll(specificationSources);
-                specSources.forEach(systemModel::addProvidedSpecificationSource);
-
-                systemModel = systemModelRepository.save(systemModel);
-                operationRepository.saveAll(systemModel.getOperations());
-                specificationSourceRepository.saveAll(specSources);
+                specificationSources.forEach(systemModel::addProvidedSpecificationSource);
+                if (protocol != null) {
+                    systemModel.setSpecificationGroup(specificationGroup);
+                    if (protocol == OperationProtocol.GRPC) {
+                        systemModelBaseService.attachCompiledLibrary(systemModel, grpcLibrary);
+                    } else {
+                        systemModelBaseService.patchModelWithCompiledLibrary(systemModel);
+                    }
+                }
+                specificationGroup.addSystemModel(systemModel);
+                // Insert the new model and its children so an ID collision cannot update an existing API.
+                entityManager.persist(systemModel);
 
                 logSystemModelAction(systemModel, specificationGroup, LogOperation.CREATE);
                 return systemModel;
@@ -191,56 +190,98 @@ public class OperationParserService {
         });
     }
 
-    /**
-     * Turns a parsed model into a persistable system model attached to its group. Resolves the
-     * version name, rejects a duplicate version or id, maps the parsed operations onto entities, and
-     * assigns their ids. The version name doubles as the model name.
-     */
+    private void assignUploadProtocol(IntegrationSystem system, OperationProtocol protocol) {
+        // Lock and refresh the service before checking or assigning its protocol so concurrent
+        // uploads and archive imports share the same transactional decision boundary.
+        entityManager.lock(system, LockModeType.PESSIMISTIC_WRITE);
+        entityManager.refresh(system);
+        OperationProtocol current = system.getProtocol();
+        if (current == null) {
+            system.setProtocol(protocol);
+        } else if (current != protocol) {
+            throw new SpecificationImportException(
+                    "Service " + system.getId() + " uses " + current + ". These files use " + protocol
+                            + ". Upload " + indefiniteArticle(current) + " " + current
+                            + " definition or select a service that uses " + protocol + ".");
+        }
+    }
+
+    private static String indefiniteArticle(OperationProtocol protocol) {
+        return protocol == OperationProtocol.HTTP || protocol == OperationProtocol.AMQP ? "an" : "a";
+    }
+
     private SystemModel buildSystemModel(ParsedSystemModel parsedSystemModel,
                                          SpecificationGroup specificationGroup,
+                                         List<SystemModel> existingModels,
+                                         String version,
                                          Set<String> oldSystemModelsIds,
                                          Consumer<String> messageHandler) {
         String groupId = specificationGroup.getId();
-        String declaredVersion = parsedSystemModel.getVersion();
-        String version = declaredVersion != null ? declaredVersion : generateVersion(groupId);
-        checkSimilarVersions(groupId, version);
+        checkSimilarVersions(existingModels, version);
 
-        String systemModelId = buildId(groupId, version);
-        checkSpecId(oldSystemModelsIds, systemModelId);
+        String preferredId = buildId(groupId, version);
+        checkSpecId(oldSystemModelsIds, preferredId);
+        String systemModelId = preferredId;
+        for (int suffix = 2; ; suffix++) {
+            systemModelRepository.lockSourceImportId(systemModelId);
+            if (!systemModelRepository.existsById(systemModelId)) {
+                break;
+            }
+            systemModelId = buildId(preferredId, String.valueOf(suffix));
+        }
 
         SystemModel systemModel = SystemModel.builder().id(systemModelId).build();
-        // Save the model before wiring it into the group. SystemModel has an assigned id, so
-        // SystemModelRepository.save() routes to EntityManager.merge(), which returns a separate
-        // managed copy. Adding the model to the group before saving would leave the group's cascade
-        // collection pointing at the pre-merge instance while the managed copy holds the same id;
-        // the flush cascade then associates two objects with one id and throws NonUniqueObjectException.
-        systemModel = systemModelRepository.save(systemModel);
         systemModel.setName(version);
         systemModel.setVersion(version);
         systemModel.setDescription(parsedSystemModel.getDescription());
         systemModel.setSource(SystemModelSource.MANUAL);
+        systemModel.setApi(true);
 
-        List<Operation> operations = parsedSystemModel.getOperations().stream()
-                .map(SystemEntitySeam::toPersistenceOperation)
-                .collect(Collectors.toList());
-        setOperationIds(systemModelId, operations, messageHandler.andThen(log::warn));
-
-        operations.forEach(systemModel::addProvidedOperation);
-        specificationGroup.addSystemModel(systemModel);
-
+        Set<String> operationIds = new HashSet<>();
+        Consumer<String> onDuplicate = messageHandler.andThen(log::warn);
+        parsedSystemModel.getOperations().forEach(parsedOperation -> {
+            Operation operation = SystemEntitySeam.toPersistenceOperation(parsedOperation);
+            operation.setId(OperationIds.allocate(systemModel.getId(), operation.getName(), operationIds, onDuplicate));
+            operation.setRequestSchema(null);
+            operation.setResponseSchemas(null);
+            systemModel.addProvidedOperation(operation);
+        });
+        importedOperationIds.allocate(List.of(systemModel));
         return systemModel;
     }
 
-    private String generateVersion(String specificationGroupId) {
-        int count = systemModelBaseService.getSystemModelsBySpecificationGroupId(specificationGroupId).size() + 1;
-        return count + ".0.0";
+    private static String sourceVersion(Collection<SpecificationSource> sources) {
+        String fileName = sources.stream()
+                .filter(SpecificationSource::isMainSource).findFirst()
+                .or(() -> sources.stream().findFirst())
+                .map(SpecificationSource::getName)
+                .map(FilenameUtils::getName)
+                .orElse("");
+        Matcher version = VERSION_IN_FILENAME.matcher(fileName);
+        return version.find() ? version.group(1) : null;
     }
 
-    private void checkSimilarVersions(String specificationGroupId, String version) {
-        long count = systemModelBaseService.countBySpecificationGroupIdAndVersion(specificationGroupId, version);
-        if (count > 0) {
+    private String generateVersion(List<SystemModel> models) {
+        Set<String> existing = new HashSet<>();
+        models.forEach(model -> existing.add(effectiveVersion(model)));
+        int sequence = models.size() + 1;
+        while (existing.contains(sequence + ".0.0")) {
+            sequence++;
+        }
+        return sequence + ".0.0";
+    }
+
+    private void checkSimilarVersions(List<SystemModel> existingModels, String version) {
+        boolean duplicate = existingModels.stream()
+                .map(OperationParserService::effectiveVersion)
+                .anyMatch(version::equals);
+        if (duplicate) {
             throw new SpecificationSimilarVersionException(version);
         }
+    }
+
+    private static String effectiveVersion(SystemModel model) {
+        return StringUtils.isNotBlank(model.getVersion()) ? model.getVersion() : model.getName();
     }
 
     private String buildId(String parentId, String entityName) {
@@ -251,30 +292,6 @@ public class OperationParserService {
         // skip spec if one already exists (by id) in a system
         if (oldSystemModelsIds.contains(systemModelId)) {
             throw new SpecificationSimilarIdException(systemModelId);
-        }
-    }
-
-    private String buildOperationId(String systemModelId, String operationName) {
-        String operationId = systemModelId + SpecificationParser.ID_SEPARATOR + operationName;
-        return operationId.replaceAll("[\\[\\]]", "");
-    }
-
-    private void setOperationIds(String systemModelId, Collection<Operation> operations, Consumer<String> messageHandler) {
-        Set<String> ids = new HashSet<>();
-        for (Operation operation : operations) {
-            String idPrefix = buildOperationId(systemModelId, operation.getName());
-            String id = idPrefix;
-            int index = 0;
-            while (ids.contains(id)) {
-                if (index == 0) {
-                    String message = String.format("Duplicated operation identifier: %s. ", operation.getName());
-                    messageHandler.accept(message);
-                }
-                ++index;
-                id = idPrefix + "-" + index;
-            }
-            operation.setId(id);
-            ids.add(id);
         }
     }
 

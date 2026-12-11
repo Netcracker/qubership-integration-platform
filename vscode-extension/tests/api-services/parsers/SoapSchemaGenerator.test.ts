@@ -463,6 +463,7 @@ describe("SoapSchemaGenerator", () => {
           type: "object",
           properties: { card: { type: "string" } },
           required: ["card"],
+          not: { anyOf: [{ required: ["voucher"] }, { required: ["codes"] }, { required: ["note"] }] },
         },
         {
           type: "object",
@@ -470,16 +471,22 @@ describe("SoapSchemaGenerator", () => {
             voucher: { $ref: "#/definitions/Element_urn_test_voucher" },
           },
           required: ["voucher"],
+          not: { anyOf: [{ required: ["card"] }, { required: ["codes"] }, { required: ["note"] }] },
         },
         {
           type: "object",
           properties: {
-            codes: { type: "array", items: { type: "string" } },
+            codes: { type: "array", items: { type: "string" }, minItems: 1 },
           },
           required: ["codes"],
+          not: { anyOf: [{ required: ["card"] }, { required: ["voucher"] }, { required: ["note"] }] },
         },
         // `minOccurs="0"` leaves the option's own element optional inside it.
-        { type: "object", properties: { note: { type: "string" } } },
+        {
+          type: "object",
+          properties: { note: { type: "string" } },
+          not: { anyOf: [{ required: ["card"] }, { required: ["voucher"] }, { required: ["codes"] }] },
+        },
       ],
     });
   });
@@ -539,11 +546,13 @@ describe("SoapSchemaGenerator", () => {
           type: "object",
           properties: { left: { type: "string" } },
           required: ["left"],
+          not: { anyOf: [{ required: ["right"] }] },
         },
         {
           type: "object",
           properties: { right: { type: "integer" } },
           required: ["right"],
+          not: { anyOf: [{ required: ["left"] }] },
         },
       ],
     });
@@ -603,11 +612,13 @@ describe("SoapSchemaGenerator", () => {
         type: "object",
         properties: { baseA: { type: "string" } },
         required: ["baseA"],
+        not: { anyOf: [{ required: ["baseB"] }] },
       },
       {
         type: "object",
         properties: { baseB: { type: "integer" } },
         required: ["baseB"],
+        not: { anyOf: [{ required: ["baseA"] }] },
       },
     ];
 
@@ -616,11 +627,13 @@ describe("SoapSchemaGenerator", () => {
         type: "object",
         properties: { childA: { type: "string" } },
         required: ["childA"],
+        not: { anyOf: [{ required: ["childB"] }] },
       },
       {
         type: "object",
         properties: { childB: { type: "string" } },
         required: ["childB"],
+        not: { anyOf: [{ required: ["childA"] }] },
       },
     ];
 
@@ -642,6 +655,121 @@ describe("SoapSchemaGenerator", () => {
       properties: { leaf: { type: "string" } },
       required: ["leaf"],
       allOf: [{ anyOf: baseOptions }, { anyOf: childOptions }],
+    });
+  });
+
+  it("resolves named XSD model groups with reference occurrence constraints", () => {
+    const schema = requestSchema(
+      operationBody(
+        `    <wsdl:part name="payment" element="tns:Payment"/>
+    <wsdl:part name="optionalPayment" element="tns:OptionalPayment"/>`,
+        `  <wsdl:types>
+    <xsd:schema targetNamespace="${TNS}">
+      <xsd:group name="PaymentFields">
+        <xsd:sequence>
+          <xsd:element name="amount" type="xsd:integer"/>
+        </xsd:sequence>
+      </xsd:group>
+      <xsd:element name="Payment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="OptionalPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" minOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </wsdl:types>`,
+      ),
+    );
+
+    expect(schema.definitions.Element_urn_test_Payment).toEqual({
+      type: "object",
+      properties: { amount: { type: "integer" } },
+      required: ["amount"],
+    });
+    expect(schema.definitions.Element_urn_test_OptionalPayment).toEqual({
+      type: "object",
+      properties: { amount: { type: "integer" } },
+      anyOf: [
+        { required: ["amount"] },
+        { not: { anyOf: [{ required: ["amount"] }] } },
+      ],
+    });
+  });
+
+  it("projects repeated named groups and inline sequences as array fields", () => {
+    const schema = requestSchema(
+      operationBody(
+        `    <wsdl:part name="namedGroup" element="tns:NamedGroupPayment"/>
+    <wsdl:part name="inlineSequence" element="tns:InlineSequencePayment"/>
+    <wsdl:part name="elementRepeat" element="tns:ElementRepeatPayment"/>
+    <wsdl:part name="disabledGroup" element="tns:DisabledGroupPayment"/>`,
+        `  <wsdl:types>
+    <xsd:schema targetNamespace="${TNS}">
+      <xsd:group name="PaymentFields">
+        <xsd:sequence>
+          <xsd:element name="amount" type="xsd:int"/>
+        </xsd:sequence>
+      </xsd:group>
+      <xsd:element name="NamedGroupPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" maxOccurs="2"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="InlineSequencePayment">
+        <xsd:complexType>
+          <xsd:sequence maxOccurs="2">
+            <xsd:element name="amount" type="xsd:int"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="ElementRepeatPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="amount" type="xsd:int" maxOccurs="2"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="DisabledGroupPayment">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:group ref="tns:PaymentFields" maxOccurs="0"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </wsdl:types>`,
+      ),
+    );
+
+    const repeatedAmount = {
+      type: "object",
+      properties: {
+        amount: {
+          type: "array",
+          items: { type: "integer" },
+          minItems: 1,
+          maxItems: 2,
+        },
+      },
+      required: ["amount"],
+    };
+
+    expect(schema.definitions.Element_urn_test_NamedGroupPayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_InlineSequencePayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_ElementRepeatPayment).toEqual(repeatedAmount);
+    expect(schema.definitions.Element_urn_test_DisabledGroupPayment).toEqual({
+      type: "object",
+      properties: {},
     });
   });
 });

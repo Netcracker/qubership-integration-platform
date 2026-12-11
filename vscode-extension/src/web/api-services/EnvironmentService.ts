@@ -72,22 +72,14 @@ export class EnvironmentService {
         labels: LabelUtils.toEntityLabels([]),
       };
 
-      // Initialize environments array if it doesn't exist
-      if (!system.content) {
-        system.content = {} as any;
-      }
-      if (!system.content.environments) {
-        system.content.environments = [];
-      }
-
-      system.content.environments.push(environment);
-
-      // If this is the first environment or marked as active, set it as active
-      if (request.isActive || system.content.environments.length === 1) {
-        system.content.activeEnvironmentId = environment.id;
-      }
-
-      await this.saveSystem(system);
+      await this.updateSystem(systemId, (current) => {
+        current.content ??= {};
+        const environments = current.content.environments ??= [];
+        environments.push(environment);
+        if (request.isActive || environments.length === 1) {
+          current.content.activeEnvironmentId = environment.id;
+        }
+      });
       return environment;
     } catch (error) {
       throw new Error(
@@ -110,28 +102,19 @@ export class EnvironmentService {
         return null;
       }
 
-      const environmentIndex =
-        system.content.environments?.findIndex(
-          (env: Environment) => env.id === environmentId,
-        ) || -1;
-      if (environmentIndex === -1) {
-        return null;
-      }
-
-      const environment = system.content.environments[environmentIndex];
-      const updatedEnvironment: Environment = {
-        ...environment,
-        ...updates,
-      };
-
-      system.content.environments[environmentIndex] = updatedEnvironment;
-
-      // If this environment is marked as active, update the system's active environment
-      if (updates.isActive) {
-        system.content.activeEnvironmentId = environmentId;
-      }
-
-      await this.saveSystem(system);
+      let updatedEnvironment: Environment | null = null;
+      await this.updateSystem(systemId, (current) => {
+        const environments: Environment[] = current.content?.environments ?? [];
+        const index = environments.findIndex(({ id }) => id === environmentId);
+        if (index !== -1) {
+          const environment = { ...environments[index], ...updates } as Environment;
+          environments[index] = environment;
+          updatedEnvironment = environment;
+          if (updates.isActive) {
+            current.content.activeEnvironmentId = environmentId;
+          }
+        }
+      });
 
       return updatedEnvironment;
     } catch (error) {
@@ -154,28 +137,20 @@ export class EnvironmentService {
         return false;
       }
 
-      const environmentIndex =
-        system.content.environments?.findIndex(
-          (env: Environment) => env.id === environmentId,
-        ) || -1;
-      if (environmentIndex === -1) {
-        return false;
-      }
+      let deleted = false;
+      await this.updateSystem(systemId, (current) => {
+        const environments: Environment[] = current.content?.environments ?? [];
+        const index = environments.findIndex(({ id }) => id === environmentId);
+        if (index !== -1) {
+          environments.splice(index, 1);
+          if (current.content.activeEnvironmentId === environmentId) {
+            current.content.activeEnvironmentId = environments[0]?.id ?? "";
+          }
+          deleted = true;
+        }
+      });
 
-      const environment = system.content.environments[environmentIndex];
-      system.content.environments.splice(environmentIndex, 1);
-
-      // If the deleted environment was active, set another environment as active
-      if (system.content.activeEnvironmentId === environmentId) {
-        system.content.activeEnvironmentId =
-          system.content.environments.length > 0
-            ? system.content.environments[0].id
-            : "";
-      }
-
-      await this.saveSystem(system);
-
-      return true;
+      return deleted;
     } catch (error) {
       throw new Error(
         `Failed to delete environment: ${error instanceof Error ? error.message : "Unknown error"}`,
@@ -183,16 +158,8 @@ export class EnvironmentService {
     }
   }
 
-  /**
-   * Save system data
-   */
-  private async saveSystem(system: any): Promise<void> {
-    try {
-      const ext = FILE_EXTENSIONS;
-      const serviceFileUri = await fileApi.findFileById(system.id, ext.service);
-      await fileApi.writeMainService(serviceFileUri, system);
-    } catch (error) {
-      throw error;
-    }
+  private async updateSystem(systemId: string, update: (service: any) => void): Promise<void> {
+    const uri = await fileApi.findFileById(systemId, FILE_EXTENSIONS.service);
+    await fileApi.writeMainService(uri, update);
   }
 }

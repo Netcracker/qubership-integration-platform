@@ -20,17 +20,25 @@ export interface FileApi {
   findFiles(
     extension: string,
     filterPredicate?: (fileContent: any) => boolean,
+    skipUnreadable?: boolean,
   ): Promise<Uri[]>;
 
+  /**
+   * Builds results from saved chains under the folder. Pass the discovered file URI to
+   * `chainBuilder` when available. With `onError`, report each unreadable file or folder
+   * and continue the scan. Without it, reject on the first failure.
+   */
   findAndBuildChainsRecursively<T>(
     folderUri: Uri,
-    chainBuilder: (chainContent: any) => T | undefined,
+    chainBuilder: (chainContent: any, fileUri?: Uri) => T | undefined,
     result: T[],
+    onError?: (fileUri: Uri, error: unknown) => void,
   ): Promise<void>;
 
   readFile(parameters: any, propertyFilename: string): Promise<string>;
 
-  parseFile(fileUri: Uri): Promise<any>;
+  /** Parse a file. Adapters can pass the text used for parsing to `onSource`. */
+  parseFile(fileUri: Uri, onSource?: (source: string) => void, logErrors?: boolean): Promise<any>;
 
   getLibrary(): Promise<LibraryData>;
 
@@ -45,6 +53,15 @@ export interface FileApi {
   removeFile(mainFolderUri: Uri, propertyFilename: string): Promise<void>;
 
   // Service-related methods
+  /**
+   * Finds a service document directly in the requested directory.
+   * Returns undefined when no file in that directory has the requested ID.
+   */
+  findServiceFileInDirectory?(directory: Uri, id: string): Promise<Uri | undefined>;
+
+  /** Finds a service document in the project directory and its descendants. */
+  findServiceFileInProject?(project: Uri, id: string): Promise<Uri | undefined>;
+
   getMainService(serviceFileUri: Uri): Promise<any>;
 
   getService(serviceFileUri: Uri, serviceId: string): Promise<any>;
@@ -61,12 +78,26 @@ export interface FileApi {
 
   getSpecificationFiles(serviceFileUri: Uri): Promise<string[]>;
 
+  getServiceSpecificationFiles?(serviceFileUri: Uri): Promise<{
+    groups: string[];
+    apis: string[];
+    services?: string[];
+  }>;
+
   // File operations
   writeFile(fileUri: Uri, data: Uint8Array): Promise<void>;
 
   readFileContent(fileUri: Uri): Promise<string>;
 
+  /**
+   * Reads the original bytes for rollback when deleting APIs with source files.
+   * Fully historical group and service deletions can proceed directly when an adapter omits this method.
+   */
+  readFileBytes?(fileUri: Uri): Promise<Uint8Array>;
+
   deleteFile(fileUri: Uri): Promise<void>;
+
+  validateServiceResource?(serviceFile: Uri, resource: Uri, kind: "file" | "directory"): Promise<void>;
 
   getFileType(fileUri: Uri): Promise<string>;
 

@@ -38,6 +38,7 @@ export class AsyncApiSpecificationParser {
   static createOperationsFromAsyncApi(
     asyncApiData: AsyncApiData,
     specificationId: string,
+    options?: { allocateAmqpChannelIds?: boolean; protocol?: string },
   ): any[] {
     const operations: any[] = [];
 
@@ -46,7 +47,7 @@ export class AsyncApiSpecificationParser {
       return operations;
     }
 
-    const protocol = this.resolveProtocol(asyncApiData);
+    const protocol = options?.protocol ?? this.resolveProtocol(asyncApiData);
     const resolver = selectAsyncResolver(protocol);
     if (!resolver) {
       throw new Error(
@@ -54,34 +55,33 @@ export class AsyncApiSpecificationParser {
       );
     }
 
-    const isAmqp = this.isAmqpProtocol(protocol);
     const components = asyncApiData.components;
+    const isAmqp = this.isAmqpProtocol(protocol);
+    const usedAmqpIds =
+      isAmqp && options?.allocateAmqpChannelIds ? new Set<string>() : undefined;
 
     Object.entries(channels).forEach(([channelName, channel]) => {
       const operationObjects = resolver.getOperationObjects(channel);
       for (const operationObject of operationObjects) {
-        // AMQP renames the operation after its channel (backend parity), which
-        // can repeat across a channel's send+receive. Keep the original
-        // operationId for the unique id so the two directions don't collide.
-        const operationKey = operationObject.operationId;
-        if (isAmqp) {
-          operationObject.operationId = channelName;
-        }
-        operations.push(
-          this.buildOperation(
-            resolver,
-            specificationId,
-            channelName,
-            channel,
-            operationObject,
-            components,
-            operationKey,
-          ),
-        );
+        operations.push(this.buildOperation(
+          resolver, specificationId, channelName, channel, operationObject, components, isAmqp, usedAmqpIds,
+        ));
       }
     });
 
     return operations;
+  }
+
+  private static allocateAmqpId(modelId: string, channel: string, used: Set<string>): string {
+    const prefix = `${modelId}-${channel}`.replace(/[[\]]/g, "");
+    let id = prefix;
+    let suffix = 1;
+    while (used.has(id)) {
+      id = `${prefix}-${suffix}`;
+      suffix++;
+    }
+    used.add(id);
+    return id;
   }
 
   private static buildOperation(
@@ -93,26 +93,26 @@ export class AsyncApiSpecificationParser {
       AsyncApiData["channels"][string]["publish"]
     >,
     components: AsyncApiData["components"],
-    operationKey?: string,
+    isAmqp: boolean,
+    usedAmqpIds?: Set<string>,
   ): any {
     const specification = resolver.getSpecificationJsonNode(
       channelName,
       channel,
       operationObject,
     );
-    const method = resolver.getMethod(channel, operationObject);
     const { requestSchema, responseSchemas } = resolver.setUpOperationMessages(
       operationObject,
       components,
     );
-    const name = operationObject.operationId ?? channelName;
-    // Use the original operationId for the id so the display name (which AMQP
-    // sets to the channel) can repeat without producing duplicate ids; fall
-    // back to method+channel when no operationId was declared.
-    const idKey = operationKey ?? `${method}-${channelName}`;
-
+    const method = resolver.getMethod(channel, operationObject);
+    const name = isAmqp ? channelName : operationObject.operationId ?? channelName;
+    const operationSuffix = operationObject.operationId ?? `${method}-${channelName}`;
+    const id = usedAmqpIds
+      ? this.allocateAmqpId(specificationId, channelName, usedAmqpIds)
+      : `${specificationId}-${operationSuffix}`;
     return {
-      id: `${specificationId}-${idKey}`,
+      id,
       name,
       method,
       path: channelName,
@@ -145,26 +145,8 @@ export class AsyncApiSpecificationParser {
       return protocolUrls[protocol.toLowerCase()] || `${protocol}://localhost`;
     }
 
-    // Check servers if no x-protocol
-    const servers = asyncApiData.servers;
-    if (servers) {
-      const mainServer = (servers as Record<string, { url?: string }>).main;
-      if (mainServer?.url) {
-        return mainServer.url;
-      }
-
-      const serverEntries = Object.entries(
-        servers as Record<string, { url?: string }>,
-      );
-      if (serverEntries.length > 0) {
-        const [, firstServer] = serverEntries[0];
-        if (firstServer?.url) {
-          return firstServer.url;
-        }
-      }
-    }
-
-    return null;
+    const { servers } = SpecificationTypeDetector.extractAsyncEnvironmentServers(asyncApiData);
+    return servers.find(({ url }) => url)?.url ?? null;
   }
 
   private static resolveProtocol(asyncApiData: AsyncApiData): string {
@@ -178,6 +160,7 @@ export class AsyncApiSpecificationParser {
     const normalized = protocol.toLowerCase();
     return (
       normalized === "amqp" ||
+      normalized === "amqps" ||
       normalized === "rabbit" ||
       normalized === "rabbitmq"
     );

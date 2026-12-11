@@ -1,0 +1,27 @@
+{
+  "operationId": "normalLabels",
+  "method": "subscribe",
+  "path": "normal-labels",
+  "typed": {
+    "name": "normalLabels",
+    "type": "asyncapi",
+    "method": "subscribe",
+    "channel": "normal-labels"
+  },
+  "requestSchema": {},
+  "responseSchemas": {
+    "payload": {
+      "type": "string",
+      "not": {
+        "$ref": "#/definitions/Priority"
+      },
+      "definitions": {
+        "Priority": {
+          "const": "priority"
+        }
+      },
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

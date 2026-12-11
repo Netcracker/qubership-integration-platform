@@ -1,3 +1,5 @@
+import type { WsdlResource } from "./parsers/soap/WsdlLoader";
+import type { APIOperation } from "@netcracker/qip-schemas";
 import type { Specification, SpecificationGroup } from "@netcracker/qip-ui";
 import { ApiSpecificationType } from "./importApiTypes";
 import {
@@ -8,8 +10,15 @@ import {
   AsyncApiSpecificationParser,
 } from "./parsers";
 import { ContentParser } from "./parsers/ContentParser";
+import type { ProtoData } from "./parsers/proto/ProtoTypes";
+import {
+  createOpenApiSourceCache,
+  openApiRootPaths,
+  type OpenApiSourceCache,
+} from "./parsers/bundleOpenApiSources";
+import type { OpenApiOperationLocation } from "./parsers/parserTypes";
 import { normalizePath } from "./pathUtils";
-import { SpecificationTypeDetector } from "../services/SpecificationTypeDetector";
+import { SpecificationTypeDetector, type SourceProtocol } from "../services/SpecificationTypeDetector";
 
 export interface EnvironmentCandidate {
   name?: string;
@@ -30,19 +39,181 @@ export class SpecificationProcessorService {
     systemId?: string,
     contentCache?: Map<string, Promise<string>>,
   ): Promise<string[]> {
+    const { warnings } = await this.processSpecificationFilesWithSources(specificationGroup, files, systemId, contentCache);
+    return warnings;
+  }
+
+  async processSpecificationFilesWithSources(
+    specificationGroup: SpecificationGroup,
+    files: File[],
+    systemId?: string,
+    contentCache?: Map<string, Promise<string>>,
+    resolveApiId = (_version: string, candidate: string) => candidate,
+    options?: {
+      archiveUpload?: boolean;
+      nextAutomaticVersion?: () => string;
+      asyncProtocol?: string;
+      classifications?: ReadonlyMap<File, SourceProtocol | null>;
+    },
+  ): Promise<{ warnings: string[]; sourcesByApi: Map<string, File[]>; firstSelectedApi?: Specification }> {
     const cache = contentCache ?? new Map<string, Promise<string>>();
     const warnings: string[] = [];
-    for (const file of files) {
-      await this.processSpecificationFile(
+    const sourcesByApi = new Map<string, File[]>();
+    const archiveUpload = options?.archiveUpload ?? false;
+    const versionFallback = options?.nextAutomaticVersion;
+    const initialProtoFiles = files.filter((file) => this.isProtoFile(file));
+    if (archiveUpload && initialProtoFiles.length > 0) {
+      const normalizedProtoFiles = await this.normalizeProtoArchiveFiles(initialProtoFiles, cache);
+      if (normalizedProtoFiles !== initialProtoFiles) {
+        const byOriginal = new Map(
+          initialProtoFiles.map((file, index) => [file, normalizedProtoFiles[index]]),
+        );
+        files = files.map((file) => byOriginal.get(file) ?? file);
+      }
+    }
+    const protoFiles = files.filter((file) => this.isProtoFile(file));
+    const protoImports = protoFiles.length > 1
+      ? await this.groupProtoSources(protoFiles, cache, archiveUpload)
+      : undefined;
+    const classified = await Promise.all(files.map(async (file) => ({
+      file,
+      type: (options?.classifications?.has(file)
+        ? options.classifications.get(file)
+        : await SpecificationTypeDetector.detectSource(file, cache, options?.asyncProtocol).catch(() => null))?.format,
+    })));
+    const wsdlFiles = classified.filter(({ type }) => type === ApiSpecificationType.SOAP).map(({ file }) => file);
+    const wsdlDependencies = !archiveUpload && wsdlFiles.length > 1
+      ? SoapSpecificationParser.importedWsdlPaths(await Promise.all(wsdlFiles.map(async (file) => ({
+        uri: normalizePath(file.name),
+        content: await this.getFileContentWithCache(file, cache) ?? "",
+      }))))
+      : undefined;
+    const candidates = classified.filter(({ file }) => !wsdlDependencies?.has(normalizePath(file.name)) &&
+      (!protoImports || !this.isProtoFile(file) || protoImports.has(file)));
+    const openApiFiles = candidates.filter(({ type }) => type === ApiSpecificationType.HTTP).map(({ file }) => file);
+    const openApiDocuments = openApiFiles.length > 0
+      ? await Promise.all(files.map(async (file) => ({
+        path: normalizePath(file.name),
+        text: await this.getFileContentWithCache(file, cache) ?? "",
+      })))
+      : undefined;
+    const openApiCache = openApiDocuments
+      ? createOpenApiSourceCache(openApiDocuments)
+      : undefined;
+    const openApiRoots = openApiFiles.length > 1 && openApiDocuments
+      ? openApiRootPaths(
+        openApiDocuments,
+        openApiFiles.map((file) => normalizePath(file.name)),
+        openApiCache,
+        archiveUpload ? "archive" : "loose",
+      )
+      : undefined;
+    let roots = candidates;
+    if (archiveUpload) {
+      roots = candidates.filter(({ file, type }) => type && (!openApiRoots || openApiRoots.has(normalizePath(file.name))));
+      if (roots.length > 1 && roots.every(({ type }) => type === ApiSpecificationType.GRAPHQL)) {
+        const documents = await Promise.all(roots.map(async ({ file }) => ({
+          path: normalizePath(file.name),
+          content: await SpecificationTypeDetector.readSource(file, cache),
+        })));
+        const rootPath = GraphQLSpecificationParser.selectArchiveRoot(documents);
+        roots = roots.filter(({ file }) => normalizePath(file.name) === rootPath);
+      } else if (roots.length > 1 && roots.every(({ type }) => type === ApiSpecificationType.SOAP)) {
+        const documents = await Promise.all(wsdlFiles.map(async (file) => ({
+          uri: file.name,
+          content: await SpecificationTypeDetector.readSource(file, cache),
+        })));
+        const root = SoapSpecificationParser.archiveRoot(
+          documents,
+          wsdlFiles.map((file) => file.name),
+        );
+        roots = roots.filter(({ file }) => file.name === root);
+      } else if (roots.length > 1) {
+        const names = roots.map(({ file }) => file.name).join(", ");
+        throw new Error(
+          `The ZIP archive contains more than one API definition: ${names}. Upload each definition and its dependencies in a separate ZIP archive.`,
+        );
+      }
+    }
+    const selectedRoots: Array<{
+      file: File;
+      specificationType: ApiSpecificationType;
+      sources: File[];
+      explicitVersion?: string;
+    }> = [];
+    for (const { file, type: specificationType } of roots) {
+      if (!specificationType) {
+        const extension = SpecificationTypeDetector.fileExtension(file.name);
+        if (extension === ".xsd" ||
+            openApiFiles.length > 0 && [".yaml", ".yml", ".json"].includes(extension)) {
+          continue;
+        }
+        throw new Error(`Unsupported specification format: ${file.name}`);
+      }
+      if (specificationType === ApiSpecificationType.HTTP && openApiRoots && !openApiRoots.has(normalizePath(file.name))) {
+        continue;
+      }
+      let sources: File[];
+      if (archiveUpload) {
+        sources = files;
+      } else if (specificationType === ApiSpecificationType.GRAPHQL) {
+        sources = [file];
+      } else {
+        sources = protoImports?.get(file) ?? files;
+      }
+      const explicitVersion = await this.extractExplicitVersionFromFile(file, cache);
+      selectedRoots.push({ file, specificationType, sources, explicitVersion });
+    }
+    const allocatedVersions = new Set<string>(
+      selectedRoots
+        .map(({ explicitVersion }) => explicitVersion)
+        .filter((version): version is string => version !== undefined),
+    );
+    const orderedRoots = [
+      ...selectedRoots.filter(({ explicitVersion }) => explicitVersion !== undefined),
+      ...selectedRoots.filter(({ explicitVersion }) => explicitVersion === undefined),
+    ];
+    const allocateAutomaticVersion = () => {
+      const candidate = versionFallback?.();
+      if (candidate && !allocatedVersions.has(candidate)) {
+        allocatedVersions.add(candidate);
+        return candidate;
+      }
+      let sequence = 1;
+      while (allocatedVersions.has(`${sequence}.0.0`)) {
+        sequence++;
+      }
+      const version = `${sequence}.0.0`;
+      allocatedVersions.add(version);
+      return version;
+    };
+    let firstSelectedApi: Specification | undefined;
+    for (const { file, specificationType, sources } of orderedRoots) {
+      const specification = await this.processSpecificationFile(
         file,
+        specificationType,
         specificationGroup,
         systemId,
-        files,
+        sources,
         cache,
         warnings,
+        resolveApiId,
+        allocateAutomaticVersion,
+        openApiCache,
+        archiveUpload,
+        options?.asyncProtocol,
       );
+      if (specification) {
+        sourcesByApi.set(specification.id, sources);
+        if (file === selectedRoots[0]?.file) {
+          firstSelectedApi = specification;
+        }
+      }
     }
-    return warnings;
+    if (!specificationGroup.specifications.length) {
+      throw new Error("No API specification was found in the selected files");
+    }
+    return { warnings, sourcesByApi, firstSelectedApi };
   }
 
   /**
@@ -50,36 +221,21 @@ export class SpecificationProcessorService {
    */
   private async processSpecificationFile(
     file: File,
+    specificationType: ApiSpecificationType,
     specificationGroup: SpecificationGroup,
-    systemId?: string,
-    allFiles?: File[],
-    contentCache?: Map<string, Promise<string>>,
-    warnings?: string[],
-  ): Promise<void> {
-    const fileExtension = this.getFileExtension(file.name);
-    const specificationType = await this.detectSpecificationType(
-      file,
-      fileExtension,
-      contentCache,
-    );
-
-    if (!specificationType) {
-      if (this.isWsdlDependencyExtension(fileExtension)) {
-        console.log(
-          "[SpecificationProcessorService] Skipping WSDL dependency file",
-          file.name,
-        );
-        return;
-      }
-      throw new Error(`Unsupported specification format: ${file.name}`);
-    }
-
-    const version = await this.extractVersionFromFile(file);
-    const specificationId = this.buildSpecificationId(
-      systemId,
-      specificationGroup.name,
-      version,
-    );
+    systemId: string | undefined,
+    allFiles: File[],
+    contentCache: Map<string, Promise<string>>,
+    warnings: string[],
+    resolveApiId: (version: string, candidate: string) => string,
+    versionFallback?: () => string,
+    openApiCache?: OpenApiSourceCache,
+    strictWsdlPaths = false,
+    asyncProtocol?: string,
+  ): Promise<Specification | undefined> {
+    const version = await this.extractVersionFromFile(file, contentCache, versionFallback);
+    const candidateId = this.buildSpecificationId(systemId, specificationGroup.name, version);
+    const specificationId = resolveApiId(version, candidateId);
     const operations = await this.createOperationsFromFile(
       file,
       specificationType,
@@ -87,6 +243,11 @@ export class SpecificationProcessorService {
       allFiles,
       contentCache,
       warnings,
+      undefined,
+      true,
+      openApiCache,
+      strictWsdlPaths,
+      { asyncProtocol },
     );
     if (
       specificationType === ApiSpecificationType.GRPC &&
@@ -111,48 +272,7 @@ export class SpecificationProcessorService {
     );
 
     specificationGroup.specifications.push(specification);
-  }
-
-  /**
-   * Detect specification type from file
-   */
-  private async detectSpecificationType(
-    file: File,
-    fileExtension: string,
-    contentCache?: Map<string, Promise<string>>,
-  ): Promise<ApiSpecificationType | null> {
-    if (this.isWsdlDependencyExtension(fileExtension)) {
-      return null;
-    }
-
-    const typeByExtension = this.detectTypeByExtension(fileExtension);
-    if (typeByExtension) {
-      return typeByExtension;
-    }
-
-    const content = await this.getFileContentWithCache(file, contentCache);
-    if (!content) {
-      return null;
-    }
-
-    if (this.isLikelyWsdlContent(fileExtension, content)) {
-      return ApiSpecificationType.SOAP;
-    }
-
-    const parsedContent = this.tryParseStructuredContent(content);
-    if (!parsedContent) {
-      return null;
-    }
-
-    return SpecificationTypeDetector.detectStructuredType(parsedContent);
-  }
-
-  /**
-   * Get file extension
-   */
-  private getFileExtension(fileName: string): string {
-    const lastDotIndex = fileName.lastIndexOf(".");
-    return lastDotIndex !== -1 ? fileName.substring(lastDotIndex) : "";
+    return specification;
   }
 
   private buildSpecificationId(
@@ -217,7 +337,7 @@ export class SpecificationProcessorService {
   /**
    * Extract address from specification data
    */
-  extractEnvironmentCandidates(specData: any): EnvironmentCandidate[] {
+  extractEnvironmentCandidates(specData: any, serviceProtocol?: string, sourceName?: string): EnvironmentCandidate[] {
     if (!specData) {
       return [];
     }
@@ -245,40 +365,21 @@ export class SpecificationProcessorService {
     }
 
     if (specData.asyncapi) {
+      const selection = SpecificationTypeDetector.extractAsyncEnvironmentServers(specData, serviceProtocol, sourceName);
+      const protocol = this.resolveProtocolName(selection.protocol);
       const initialCandidateCount = candidates.length;
-      if (specData.servers && typeof specData.servers === "object") {
-        Object.entries(specData.servers).forEach(
-          ([key, value]: [string, any]) => {
-            const normalizedAddress = this.normalizeEnvironmentAddress(
-              value?.url,
-            );
-            if (normalizedAddress) {
-              candidates.push({
-                name: key,
-                address: normalizedAddress,
-                protocol:
-                  (
-                    value?.protocol ||
-                    specData.info?.["x-protocol"] ||
-                    ""
-                  ).toUpperCase() || undefined,
-              });
-            }
-          },
-        );
+      for (const { name, url } of selection.servers) {
+        const address = this.normalizeEnvironmentAddress(url);
+        if (address) {
+          candidates.push({ name, address, protocol });
+        }
       }
 
-      if (candidates.length === initialCandidateCount) {
-        const fallbackAddress =
-          AsyncApiSpecificationParser.extractAddressFromAsyncApiData(specData);
-        const normalizedAddress = this.normalizeEnvironmentAddress(
-          fallbackAddress || undefined,
-        );
-        if (normalizedAddress) {
-          candidates.push({
-            address: normalizedAddress,
-            protocol: this.resolveProtocolName(specData.info?.["x-protocol"]),
-          });
+      if (candidates.length === initialCandidateCount && selection.protocol ===
+          SpecificationTypeDetector.extractAsyncProtocolName({ info: specData.info })) {
+        const address = this.normalizeEnvironmentAddress(AsyncApiSpecificationParser.extractAddressFromAsyncApiData(specData));
+        if (address) {
+          candidates.push({ address, protocol });
         }
       }
     }
@@ -286,32 +387,12 @@ export class SpecificationProcessorService {
     return this.deduplicateEnvironmentCandidates(candidates);
   }
 
-  /**
-   * Read file content
-   */
-  private async readFileContent(file: File): Promise<string | null> {
-    try {
-      return await file.text();
-    } catch (error) {
-      return null;
-    }
-  }
-
   private async getFileContentWithCache(
     file: File,
     cache?: Map<string, Promise<string>>,
   ): Promise<string | null> {
-    if (!cache) {
-      return this.readFileContent(file);
-    }
-
-    const key = normalizePath(file.name);
-    if (!cache.has(key)) {
-      cache.set(key, file.text());
-    }
-
     try {
-      return await cache.get(key)!;
+      return await SpecificationTypeDetector.readSource(file, cache);
     } catch {
       return null;
     }
@@ -321,13 +402,13 @@ export class SpecificationProcessorService {
     mainFile: File,
     allFiles?: File[],
     cache?: Map<string, Promise<string>>,
-  ): Promise<Array<{ uri: string; content: string }>> {
+  ): Promise<WsdlResource[]> {
     if (!allFiles || allFiles.length === 0) {
       return [];
     }
 
     const mainPath = normalizePath(mainFile.name);
-    const documents: Array<{ uri: string; content: string }> = [];
+    const documents: WsdlResource[] = [];
 
     for (const candidate of allFiles) {
       const candidatePath = normalizePath(candidate.name);
@@ -335,16 +416,21 @@ export class SpecificationProcessorService {
         continue;
       }
 
-      const extension = this.getFileExtension(candidate.name).toLowerCase();
-      if (![".wsdl", ".xsd"].includes(extension)) {
+      const extension = SpecificationTypeDetector.fileExtension(candidate.name);
+      if (![".wsdl", ".xsd", ".xml"].includes(extension)) {
         continue;
       }
 
-      const content = await this.getFileContentWithCache(candidate, cache);
-      if (content !== null) {
+      try {
+        const content = await SpecificationTypeDetector.readSource(candidate, cache);
+        documents.push({ uri: candidatePath, content });
+      } catch {
         documents.push({
           uri: candidatePath,
-          content,
+          content: "",
+          sourceError: new Error(
+            `Cannot decode WSDL source "${candidatePath}". Save it in its declared XML encoding and retry.`,
+          ),
         });
       }
     }
@@ -469,44 +555,50 @@ export class SpecificationProcessorService {
     return trimmed ? trimmed.toUpperCase() : undefined;
   }
 
+  private async extractExplicitVersionFromFile(
+    file: File,
+    contentCache?: Map<string, Promise<string>>,
+  ): Promise<string | undefined> {
+    const content = await this.getFileContentWithCache(file, contentCache);
+    const parsed = content ? SpecificationTypeDetector.parse(content) : undefined;
+    const declaredVersion = SpecificationTypeDetector.extractSpecVersion(parsed, "", content);
+    if (declaredVersion) {
+      return declaredVersion;
+    }
+    const filename = normalizePath(file.name).split("/").pop() ?? "";
+    return /(?:^|\D)(\d+\.\d+\.\d+)/.exec(filename)?.[1];
+  }
+
   /**
    * Extract version from file name or content
    */
-  private async extractVersionFromFile(file: File): Promise<string> {
-    try {
-      // First try to extract from file name
-      const fileName = file.name;
-      const versionMatch = fileName.match(/v?(\d+\.\d+\.\d+)/);
-      if (versionMatch) {
-        return versionMatch[1];
-      }
-
-      // If not found in filename, try to extract from content
-      if (file.text) {
-        const content = await file.text();
-        const parsed = SpecificationTypeDetector.parse(content);
-        if (parsed) {
-          return SpecificationTypeDetector.extractSpecVersion(parsed);
-        }
-      }
-    } catch (error) {
-      console.log("Error reading file content for version extraction:", error);
-    }
-
-    // Fallback to default version
-    return "1.0.0";
+  private async extractVersionFromFile(
+    file: File,
+    contentCache?: Map<string, Promise<string>>,
+    fallback: () => string = () => "1.0.0",
+  ): Promise<string> {
+    return (await this.extractExplicitVersionFromFile(file, contentCache)) ?? fallback();
   }
 
   /**
    * Create operations from file based on specification type
    */
-  private async createOperationsFromFile(
+  async createOperationsFromFile(
     file: File,
     specificationType: ApiSpecificationType,
     specificationId: string,
     allFiles?: File[],
     contentCache?: Map<string, Promise<string>>,
     warnings?: string[],
+    openApiOperation?: OpenApiOperationLocation,
+    requireWsdlImports = false,
+    openApiCache?: OpenApiSourceCache,
+    strictWsdlPaths = false,
+    storedSourceOptions?: {
+      allowFlatWsdlSources?: boolean;
+      wsdlReadErrors?: ReadonlyMap<string, Error>;
+      asyncProtocol?: string;
+    },
   ): Promise<any[]> {
     try {
       const content = await this.getFileContentWithCache(file, contentCache);
@@ -538,39 +630,83 @@ export class SpecificationProcessorService {
       }
 
       switch (actualSpecificationType) {
-        case ApiSpecificationType.SOAP:
+        case ApiSpecificationType.SOAP: {
           const additionalDocuments = await this.buildWsdlAdditionalDocuments(
             file,
             allFiles,
             contentCache,
           );
+          for (const [uri, sourceError] of storedSourceOptions?.wsdlReadErrors ?? []) {
+            additionalDocuments.push({ uri, content: "", sourceError });
+          }
           const wsdlData = await SoapSpecificationParser.parseWsdlContent(
             content,
             {
               fileName: file.name,
               additionalDocuments,
+              requireImports: requireWsdlImports,
+              strictRelativePaths: strictWsdlPaths,
+              allowFlatSources: storedSourceOptions?.allowFlatWsdlSources,
+              qualifyBindings: strictWsdlPaths,
             },
           );
           return SoapSpecificationParser.createOperationsFromWsdl(
             wsdlData,
             specificationId,
+            { distinctBindings: true },
           );
+        }
 
-        case ApiSpecificationType.GRPC:
-          const protoData =
-            await ProtoSpecificationParser.parseProtoContent(content);
+        case ApiSpecificationType.GRPC: {
+          const protoData = await this.parseProtobuf(
+            file,
+            allFiles,
+            contentCache,
+            content,
+            requireWsdlImports,
+          );
           return ProtoSpecificationParser.createOperationsFromProto(
             protoData,
             specificationId,
           );
+        }
 
-        case ApiSpecificationType.GRAPHQL:
-          const graphqlData =
-            await GraphQLSpecificationParser.parseGraphQLContent(content);
+        case ApiSpecificationType.GRAPHQL: {
+          const graphqlFiles = (allFiles ?? []).filter(
+            (candidate) =>
+              SpecificationTypeDetector.detectByExtension(
+                SpecificationTypeDetector.fileExtension(candidate.name),
+              ) === ApiSpecificationType.GRAPHQL,
+          );
+          let graphqlData;
+          if (graphqlFiles.length > 1) {
+            const sorted = [...graphqlFiles].sort((a, b) =>
+              normalizePath(a.name).localeCompare(normalizePath(b.name)),
+            );
+            const documents = await Promise.all(
+              sorted.map(async (candidate) => ({
+                path: normalizePath(candidate.name),
+                content:
+                  candidate === file
+                    ? content
+                    : (await this.getFileContentWithCache(candidate, contentCache)) ?? "",
+              })),
+            );
+            graphqlData =
+              await GraphQLSpecificationParser.parseGraphQLDocuments(documents);
+          } else {
+            graphqlData =
+              await GraphQLSpecificationParser.parseGraphQLContent(
+                content,
+                normalizePath(file.name),
+              );
+          }
           return GraphQLSpecificationParser.createOperationsFromGraphQL(
             graphqlData,
             specificationId,
+            { uniqueOperationIds: true },
           );
+        }
 
         case ApiSpecificationType.HTTP: {
           // For OpenAPI, use OpenApiSpecificationParser directly
@@ -578,10 +714,15 @@ export class SpecificationProcessorService {
             await OpenApiSpecificationParser.parseOpenApiContent(
               content,
               warnings,
+              normalizePath(file.name),
+              openApiCache ? [] : await this.loadAdditionalDocuments(file, allFiles, contentCache),
+              openApiOperation,
+              openApiCache,
             );
           return OpenApiSpecificationParser.createOperationsFromOpenApi(
             openApiData,
             specificationId,
+            openApiOperation,
           );
         }
 
@@ -591,6 +732,7 @@ export class SpecificationProcessorService {
           return AsyncApiSpecificationParser.createOperationsFromAsyncApi(
             asyncApiData,
             specificationId,
+            { allocateAmqpChannelIds: true, protocol: storedSourceOptions?.asyncProtocol },
           );
         }
 
@@ -610,40 +752,182 @@ export class SpecificationProcessorService {
     }
   }
 
-  private detectTypeByExtension(
-    extension: string,
-  ): ApiSpecificationType | null {
-    switch (extension.toLowerCase()) {
-      case ".wsdl":
-        return ApiSpecificationType.SOAP;
-      case ".graphql":
-      case ".graphqls":
-      case ".gql":
-        return ApiSpecificationType.GRAPHQL;
-      case ".proto":
-        return ApiSpecificationType.GRPC;
-      default:
-        return null;
-    }
-  }
-
-  private isLikelyWsdlContent(extension: string, content: string): boolean {
-    if (extension.toLowerCase() === ".wsdl") {
-      return true;
-    }
-    const snippet = content.slice(0, 512).toLowerCase();
+  private isProtoFile(file: File): boolean {
     return (
-      snippet.includes("http://schemas.xmlsoap.org/wsdl") ||
-      snippet.includes("http://www.w3.org/ns/wsdl")
+      SpecificationTypeDetector.detectByExtension(SpecificationTypeDetector.fileExtension(file.name)) === ApiSpecificationType.GRPC
     );
   }
 
-  private isWsdlDependencyExtension(extension: string): boolean {
-    const normalized = extension.toLowerCase();
-    return normalized === ".xsd";
+  private async normalizeProtoArchiveFiles(
+    files: File[],
+    cache: Map<string, Promise<string>>,
+  ): Promise<File[]> {
+    const entries = await Promise.all(
+      files.map(async (file) => {
+        const text = (await this.getFileContentWithCache(file, cache)) ?? "";
+        const path = normalizePath(file.name);
+        const { imports } = ProtoSpecificationParser.describeSource(text, path);
+        return { file, path, text, imports };
+      }),
+    );
+
+    const allImportsResolveFromRoot = (paths: Set<string>) =>
+      entries.every(({ imports }) =>
+        imports.every(
+          (imported) =>
+            paths.has(normalizePath(imported)) ||
+            ProtoSpecificationParser.isBuiltinImport(imported),
+        ),
+      );
+
+    const currentPaths = new Set(entries.map(({ path }) => path));
+    if (allImportsResolveFromRoot(currentPaths)) {
+      return files;
+    }
+
+    const splitPaths = entries.map(({ path }) => path.split("/"));
+    const minSegments = Math.min(...splitPaths.map((segments) => segments.length));
+    let commonPrefixLength = 0;
+    while (commonPrefixLength < minSegments - 1) {
+      const segment = splitPaths[0][commonPrefixLength];
+      if (!splitPaths.every((segments) => segments[commonPrefixLength] === segment)) {
+        break;
+      }
+      commonPrefixLength++;
+      const strippedPaths = new Set(
+        splitPaths.map((segments) => segments.slice(commonPrefixLength).join("/")),
+      );
+      if (allImportsResolveFromRoot(strippedPaths)) {
+        const prefix = splitPaths[0].slice(0, commonPrefixLength).join("/") + "/";
+        return await Promise.all(
+          entries.map(async ({ file, path, text }) => {
+            const strippedName = path.slice(prefix.length);
+            const renamed = new File([await file.arrayBuffer()], strippedName, {
+              type: file.type,
+            });
+            cache.set(normalizePath(strippedName), Promise.resolve(text));
+            return renamed;
+          }),
+        );
+      }
+    }
+
+    return files;
   }
 
-  private tryParseStructuredContent(content: string): any | null {
-    return SpecificationTypeDetector.parse(content);
+  private async groupProtoSources(files: File[], cache: Map<string, Promise<string>>, archiveUpload: boolean): Promise<Map<File, File[]>> {
+    const filesByPath = new Map(files.map((file) => [normalizePath(file.name), file]));
+    const dependencies = new Map<File, File[]>();
+    const rpcFiles: File[] = [];
+    for (const file of files) {
+      const text = await this.getFileContentWithCache(file, cache) ?? "";
+      const { imports, hasRpc } = ProtoSpecificationParser.describeSource(text, normalizePath(file.name));
+      if (hasRpc) {
+        rpcFiles.push(file);
+      }
+      dependencies.set(file, imports.flatMap((name) => {
+        const target = filesByPath.get(normalizePath(name));
+        return target ? [target] : [];
+      }));
+    }
+    if (!rpcFiles.length) {
+      const names = files.map((file) => file.name).join(", ");
+      throw new Error(
+        `Proto specification (${names}) declares no RPC method. Add a service with at least one rpc method and retry.`,
+      );
+    }
+
+    const imported = new Set<File>();
+    const sourcesByRoot = new Map<File, Set<File>>();
+    for (const root of rpcFiles) {
+      const sources = new Set([root]);
+      for (const source of sources) {
+        dependencies.get(source)?.forEach((dependency) => sources.add(dependency));
+        if (source !== root) {
+          imported.add(source);
+        }
+      }
+      sourcesByRoot.set(root, sources);
+    }
+    const independentRoots = rpcFiles.filter((file) => !imported.has(file));
+    const roots = independentRoots.length ? independentRoots : rpcFiles;
+    if (archiveUpload) {
+      const primary = roots.reduce(
+        (first, file) => normalizePath(file.name) < normalizePath(first.name) ? file : first,
+        roots[0],
+      );
+      return new Map([[primary, files]]);
+    }
+    const explicitVersions = new Map<string, [File, ...File[]]>();
+    const unversionedRoots: File[] = [];
+    for (const root of roots) {
+      const version = await this.extractExplicitVersionFromFile(root, cache);
+      if (version === undefined) {
+        unversionedRoots.push(root);
+        continue;
+      }
+      const entry = explicitVersions.get(version);
+      if (entry) {
+        entry.push(root);
+      } else {
+        explicitVersions.set(version, [root]);
+      }
+    }
+
+    const importsByRoot = new Map<File, File[]>();
+    for (const versionRoots of explicitVersions.values()) {
+      const primary = versionRoots.reduce((first, file) =>
+        normalizePath(file.name) < normalizePath(first.name) ? file : first, versionRoots[0]);
+      const sources = files.filter((file) => versionRoots.some((root) => sourcesByRoot.get(root)?.has(file)));
+      importsByRoot.set(primary, sources);
+    }
+    for (const root of unversionedRoots) {
+      const sources = files.filter((file) => sourcesByRoot.get(root)?.has(file));
+      importsByRoot.set(root, sources);
+    }
+    return importsByRoot;
   }
+
+  private async parseProtobuf(
+    main: File,
+    files?: File[],
+    cache?: Map<string, Promise<string>>,
+    content?: string,
+    requireRootRelativeImports = false,
+  ): Promise<ProtoData> {
+    const source = content ?? await this.getFileContentWithCache(main, cache);
+    if (!source) {
+      throw new Error(`Unable to read specification content from ${main.name}`);
+    }
+    const protoFiles = files?.filter((file) => this.isProtoFile(file));
+    return await ProtoSpecificationParser.parseProtoContent(
+      source,
+      normalizePath(main.name),
+      await this.loadAdditionalDocuments(main, protoFiles, cache),
+      { requireRootRelativeImports, requireImports: requireRootRelativeImports },
+    );
+  }
+
+  getSpecificationFormat(file: File, content: string, parsed: any): APIOperation["type"] {
+    if (SpecificationTypeDetector.isWsdlContent(content)) {
+      return "wsdl";
+    }
+    switch (SpecificationTypeDetector.detectByExtension(SpecificationTypeDetector.fileExtension(file.name))) {
+      case ApiSpecificationType.SOAP: return "wsdl";
+      case ApiSpecificationType.GRAPHQL: return "graphql";
+      case ApiSpecificationType.GRPC: return "protobuf";
+    }
+    if (SpecificationTypeDetector.isAsyncApi(parsed)) {
+      return "asyncapi";
+    }
+    return "openapi";
+  }
+
+  private async loadAdditionalDocuments(main: File, files?: File[], cache?: Map<string, Promise<string>>) {
+    return await Promise.all((files ?? []).filter((file) => file !== main).map(async (file) => ({
+      path: normalizePath(file.name),
+      text: await this.getFileContentWithCache(file, cache) ?? "",
+    })));
+  }
+
 }

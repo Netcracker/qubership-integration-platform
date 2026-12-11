@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
-import { FILE_EXTENSIONS } from "./response/file/fileExtensions";
+import { FILE_EXTENSIONS, hasFileExtension } from "./response/file/fileExtensions";
+import { getServiceType, type ServiceType } from "./response/file/serviceFiles";
 import { readDirectory } from "./response/file/fileApiImpl";
 import { ContentParser } from "./api-services/parsers/ContentParser";
 
@@ -11,6 +12,7 @@ export interface CipExplorerItem {
   contextValue: string;
   collapsibleState: vscode.TreeItemCollapsibleState;
   children?: CipExplorerItem[];
+  serviceType?: ServiceType;
   fileUri?: vscode.Uri;
   type: "category" | "service" | "chain" | "element";
 }
@@ -37,6 +39,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       element.collapsibleState,
     );
 
+    treeItem.id = element.fileUri ? element.fileUri.toString() : element.id;
     treeItem.description = element.description;
     treeItem.iconPath = element.iconPath;
     treeItem.contextValue = element.contextValue;
@@ -60,6 +63,9 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
 
     switch (element.type) {
       case "category":
+        if (element.children) {
+          return element.children;
+        }
         if (element.label === "Chains") {
           return this.getChains();
         } else if (element.label === "Services") {
@@ -120,7 +126,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     }
 
     console.log(`CIP Explorer: Total chains found: ${chains.length}`);
-    return chains.sort((a, b) => a.label.localeCompare(b.label));
+    return this.uniqueFiles(chains).sort((a, b) => a.label.localeCompare(b.label));
   }
 
   private async findChainFilesRecursively(
@@ -198,7 +204,30 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     }
 
     console.log(`CIP Explorer: Total services found: ${services.length}`);
-    return services.sort((a, b) => a.label.localeCompare(b.label));
+    const categories: ReadonlyArray<readonly [ServiceType, string]> = [
+      ["EXTERNAL", "External"],
+      ["INTERNAL", "Internal"],
+      ["IMPLEMENTED", "Implemented"],
+      ["CONTEXT", "Context"],
+      ["MCP", "MCP"],
+      ["", "Unspecified"],
+    ];
+    const uniqueServices = this.uniqueFiles(services);
+    return categories.flatMap(([type, label]) => {
+      const children = uniqueServices.filter((service) =>
+        type === "" ? !service.serviceType : service.serviceType === type,
+      );
+      children.sort((a, b) => a.label.localeCompare(b.label));
+      return children.length ? [{
+        id: `services-category-${type}`,
+        label,
+        iconPath: new vscode.ThemeIcon("folder"),
+        contextValue: "cip-services-type",
+        collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
+        type: "category" as const,
+        children,
+      }] : [];
+    });
   }
 
   private async findServiceFilesRecursively(
@@ -212,9 +241,9 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
       for (const [name, type] of entries) {
         if (
           (type & vscode.FileType.File) !== 0 &&
-          (name.endsWith(ext.service) ||
-            name.endsWith(ext.contextService) ||
-            name.endsWith(ext.mcpService))
+          (hasFileExtension(name, ext.service) ||
+            hasFileExtension(name, ext.contextService) ||
+            hasFileExtension(name, ext.mcpService))
         ) {
           try {
             const fileUri = vscode.Uri.joinPath(folderUri, name);
@@ -226,13 +255,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
               // Format: ${name}-${protocol}-${uuid}
               const displayName = serviceData.name || serviceData.id;
               const protocol = serviceData.content?.protocol || "Unknown";
-              const serviceType =
-                serviceData.content?.integrationSystemType ||
-                (name.endsWith(ext.contextService)
-                  ? "CONTEXT"
-                  : name.endsWith(ext.mcpService)
-                    ? "MCP"
-                    : "Unknown");
+              const serviceType = getServiceType(serviceData, fileUri);
               const label = `${displayName}${
                 serviceType === "CONTEXT" || serviceType === "MCP"
                   ? ""
@@ -267,6 +290,7 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
                 contextValue: "cip-service",
                 collapsibleState: vscode.TreeItemCollapsibleState.None,
                 type: "service",
+                serviceType,
                 fileUri: fileUri,
               };
               services.push(serviceItem);
@@ -286,42 +310,35 @@ export class CipExplorerProvider implements vscode.TreeDataProvider<CipExplorerI
     }
   }
 
+  private uniqueFiles(items: CipExplorerItem[]): CipExplorerItem[] {
+    return [...new Map(items.map((item) => [item.fileUri?.toString() ?? item.id, item])).values()];
+  }
+
   private async getChainChildren(
     chainElement: CipExplorerItem,
   ): Promise<CipExplorerItem[]> {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders || workspaceFolders.length === 0) {
+    const { fileUri } = chainElement;
+    if (!fileUri || !vscode.workspace.workspaceFolders?.length) {
       return [];
     }
 
     const children: CipExplorerItem[] = [];
-
-    for (const folder of workspaceFolders) {
-      try {
-        const fileUri = chainElement.fileUri;
-        if (!fileUri) {
-          continue;
-        }
-
-        const chainData = await ContentParser.parseContentFromFile(fileUri);
-
-        if (chainData && chainData.content && chainData.content.elements) {
-          for (const element of chainData.content.elements) {
-            const elementItem: CipExplorerItem = {
-              id: element.id,
-              label: element.name || element.id,
-              description: `${element.type} element`,
-              iconPath: new vscode.ThemeIcon("symbol-class"),
-              contextValue: "cip-element",
-              collapsibleState: vscode.TreeItemCollapsibleState.None,
-              type: "element",
-            };
-            children.push(elementItem);
-          }
-        }
-      } catch (error) {
-        console.error("Failed to read chain file:", error);
+    try {
+      const chainData = await ContentParser.parseContentFromFile(fileUri);
+      const chainUri = fileUri.toString();
+      for (const element of chainData?.content?.elements ?? []) {
+        children.push({
+          id: `${chainUri}#${encodeURIComponent(element.id)}`,
+          label: element.name || element.id,
+          description: `${element.type} element`,
+          iconPath: new vscode.ThemeIcon("symbol-class"),
+          contextValue: "cip-element",
+          collapsibleState: vscode.TreeItemCollapsibleState.None,
+          type: "element",
+        });
       }
+    } catch (error) {
+      console.error("Failed to read chain file:", error);
     }
 
     return children.sort((a, b) => a.label.localeCompare(b.label));

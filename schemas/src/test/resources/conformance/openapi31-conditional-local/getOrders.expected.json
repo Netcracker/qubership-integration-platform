@@ -1,0 +1,40 @@
+{
+  "operationId": "getOrders",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "getOrders",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "requestSchema": {},
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {},
+      {
+        "kind": "check",
+        "foo": "one"
+      },
+      {
+        "kind": "other",
+        "foo": 1
+      }
+    ],
+    "rejected": [
+      {
+        "kind": "check",
+        "foo": 1
+      },
+      {
+        "kind": "check"
+      },
+      {
+        "kind": "other",
+        "foo": "one"
+      }
+    ]
+  }
+}

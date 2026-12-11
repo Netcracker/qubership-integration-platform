@@ -8,6 +8,12 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.chain.impl.ElementBuilder;
 import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ApiSpecificationExportException;
+import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationFormat;
+import org.qubership.integration.platform.runtime.catalog.model.apispec.ApiSpecificationType;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ElementRepository;
+import org.qubership.integration.platform.runtime.catalog.service.OperationService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
 
 import java.lang.reflect.InvocationTargetException;
@@ -19,6 +25,11 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.qubership.integration.platform.library.constants.CamelOptions.HTTP_METHOD_RESTRICT;
+import static org.qubership.integration.platform.library.constants.CamelOptions.MODEL_ID;
+import static org.qubership.integration.platform.library.constants.CamelOptions.OPERATION_ID;
+import static org.qubership.integration.platform.library.constants.CamelOptions.OPERATION_PATH;
+import static org.qubership.integration.platform.util.TriggerUtils.getHttpTriggerTypeName;
 
 class ApiSpecificationExportServiceMergeTest {
 
@@ -213,6 +224,28 @@ class ApiSpecificationExportServiceMergeTest {
     }
 
     @Test
+    void exportReportsAnImplementedOperationWithoutADefinition() {
+        String operationId = "get-order";
+        String triggerType = getHttpTriggerTypeName();
+        ChainElement trigger = ChainElement.builder()
+                .chain(Chain.builder().name("Orders").build())
+                .type(triggerType)
+                .properties(Map.of(HTTP_METHOD_RESTRICT, "GET", MODEL_ID, "orders",
+                        OPERATION_ID, operationId, OPERATION_PATH, "/orders"))
+                .build();
+        ElementRepository elements = mock(ElementRepository.class);
+        when(elements.findAllDeployedElementsByTypes(List.of(triggerType))).thenReturn(List.of(trigger));
+        OperationService operations = mock(OperationService.class);
+        when(operations.getSpecification(operationId)).thenReturn(null);
+        var exportService = new ApiSpecificationExportService("/cip-routes", elements, operations, systemModelService);
+
+        var error = assertThrows(ApiSpecificationExportException.class, () -> exportService.exportApiSpecification(
+                List.of(), List.of(), List.of(), List.of(), false, ApiSpecificationType.OpenAPI, ApiSpecificationFormat.YAML
+        ));
+        assertTrue(error.getMessage().contains(operationId));
+    }
+
+    @Test
     void guessFormatDetectsJsonAndYaml() throws Exception {
         Method guessFormat = ApiSpecificationExportService.class
                 .getDeclaredMethod("guessFormat", String.class);
@@ -312,5 +345,36 @@ class ApiSpecificationExportServiceMergeTest {
 
         JsonNode result = (JsonNode) buildAsyncApiSpecification.invoke(service, params);
         assertNotNull(result);
+    }
+
+    @Test
+    void missingOperationDefinitionErrorIdentifiesTriggerAndOperation() throws Exception {
+        OperationService operationService = mock(OperationService.class);
+        when(operationService.getSpecification("pay-v1-create")).thenReturn(null);
+        ApiSpecificationExportService exportService = new ApiSpecificationExportService(
+                "/cip-routes", null, operationService, systemModelService);
+        Method buildImplementedTrigger = ApiSpecificationExportService.class
+                .getDeclaredMethod("buildOperationForImplementedServiceTrigger", Element.class);
+        buildImplementedTrigger.setAccessible(true);
+
+        Element trigger = ElementBuilder.createNew()
+                .id("trigger-42")
+                .name("Receive payment")
+                .properties(Map.of(
+                        MODEL_ID, "pay-v1",
+                        OPERATION_ID, "pay-v1-create",
+                        OPERATION_PATH, "/payments"))
+                .build();
+
+        InvocationTargetException thrown = assertThrows(InvocationTargetException.class,
+                () -> buildImplementedTrigger.invoke(exportService, trigger));
+
+        assertInstanceOf(ApiSpecificationExportException.class, thrown.getCause());
+        String message = thrown.getCause().getMessage();
+        assertEquals(
+                "HTTP trigger 'Receive payment' (ID trigger-42) uses operation 'pay-v1-create', "
+                        + "whose API definition is missing. In the chain editor, select an operation "
+                        + "with an API definition for that trigger and retry.",
+                message);
     }
 }

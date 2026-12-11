@@ -1,0 +1,192 @@
+---
+$id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-operation
+$schema: http://json-schema.org/draft-07/schema
+type: object
+title: API Operation
+metaInfo:
+  application: Cloud Integration Platform
+  labels:
+    - CIP
+properties:
+  id:
+    type: string
+    title: ID
+    description: API Operation Unique identifier
+  name:
+    type: string
+    title: Name
+    description: API Operation Name
+  description:
+    type: string
+    title: Description
+    description: API Operation Detailed Description
+discriminator:
+  propertyName: type
+oneOf:
+  - $ref: "#/definitions/openapiOperation"
+  - $ref: "#/definitions/asyncapiOperation"
+  - $ref: "#/definitions/wsdlOperation"
+  - $ref: "#/definitions/graphqlOperation"
+  - $ref: "#/definitions/protobufOperation"
+required:
+  - id
+definitions:
+  openapiOperation:
+    type: object
+    title: OpenAPI Operation
+    description: Defines an operation in the context of OpenAPI
+    properties:
+      type:
+        const: openapi
+        title: Type
+        description: Specifies that this operation is an OpenAPI Operation
+      summary:
+        type: string
+        title: Summary
+        description: OpenAPI Operation Short Summary
+      path:
+        type: string
+        title: Path
+        description: OpenAPI Operation Endpoint Path
+      method:
+        type: string
+        title: Method
+        description: HTTP method used for the OpenAPI Operation
+        enum:
+          - get
+          - put
+          - post
+          - delete
+          - options
+          - head
+          - patch
+          - trace
+      isDeprecated:
+        type: boolean
+        title: Is Deprecated
+        description: Indicates whether the OpenAPI Operation is deprecated
+        default: false
+    required:
+      - type
+      - path
+      - method
+  asyncapiOperation:
+    type: object
+    title: AsyncAPI API Operation
+    description: Defines an operation in the context of AsyncAPI
+    properties:
+      type:
+        const: asyncapi
+        title: Type
+        description: Specifies that this operation is an AsyncAPI Operation
+      summary:
+        type: string
+        title: Summary
+        description: AsyncAPI Operation Short Summary
+      channel:
+        type: string
+        title: Channel
+        description: Channel address, or the channel key when no address is set.
+      method:
+        type: string
+        title: Method
+        description: Message action. Publish or subscribe in AsyncAPI 2.x, or send or receive in AsyncAPI 3.x.
+        enum:
+          - subscribe
+          - publish
+          - send
+          - receive
+    required:
+      - type
+      - channel
+      - method
+  wsdlOperation:
+    type: object
+    title: WSDL Operation
+    description: Defines an operation in the context of WSDL
+    properties:
+      type:
+        const: wsdl
+        title: Type
+        description: Specifies that this operation is a WSDL Operation
+      name:
+        type: string
+        pattern: "\\S"
+      protocol:
+        type: string
+        title: Protocol
+        description: Binding protocol determined by binding extension
+        enum:
+          - SOAP
+          - HTTP
+      binding:
+        type: string
+        title: Binding
+        description: Binding component name that defines protocol and message format
+      bindingNamespace:
+        type: string
+        title: Binding namespace
+        description: Namespace that identifies the binding when multiple bindings share a name
+    required:
+      - type
+      - name
+      - protocol
+      - binding
+  graphqlOperation:
+    type: object
+    title: GraphQL Operation
+    description: Defines an operation in the context of GraphQL
+    properties:
+      type:
+        const: graphql
+        title: Type
+        description: Specifies that this operation is a GraphQL Operation
+      name:
+        type: string
+        pattern: "\\S"
+      operationType:
+        type: string
+        title: Operation type
+        description: GraphQL operation kind.
+        enum:
+          - query
+          - mutation
+          - subscription
+      sdl:
+        type: string
+        title: Field SDL
+        description: GraphQL field declaration. When omitted, the operation name and kind identify the field in the source.
+    required:
+      - type
+      - name
+      - operationType
+  protobufOperation:
+    type: object
+    title: Protobuf Operation
+    description: Defines an operation in the context of Protobuf
+    properties:
+      type:
+        const: protobuf
+        title: Type
+        description: Specifies that this operation is a Protobuf Operation
+      package:
+        type: string
+        title: Package
+        description: Package name
+      javaPackage:
+        type: string
+        title: Java package
+        description: Java package hint for the generated service. When omitted, the reader uses the source declaration or falls back to the Protobuf package.
+      service:
+        type: string
+        title: Protobuf Service
+        description: Service name that groups RPC methods
+      rpcMethod:
+        type: string
+        title: RPC Method Name
+        description: Method name
+    required:
+      - type
+      - rpcMethod
+      - package
+      - service

@@ -1,0 +1,14 @@
+---
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api"
+id: "orders"
+name: "Orders API"
+content:
+  specificationType: "openapi"
+  specifications:
+    - filePath: "orders.yaml"
+  operation:
+    - id: "list-orders"
+      type: "openapi"
+      name: "List orders"
+      path: "/orders"
+      method: "get"

@@ -28,7 +28,9 @@ public class ExportImportConstants {
     public static final String YAML_EXTENSION = "yaml";
     public static final String GROOVY_EXTENSION = "groovy";
     public static final String JSON_EXTENSION = "json";
-    public static final String RESOURCES_FOLDER_PREFIX = "resources" + File.separator;
+    public static final String RESOURCES_FOLDER = "resources";
+    public static final String ARCHIVE_RESOURCES_PREFIX = RESOURCES_FOLDER + "/";
+    public static final String RESOURCES_FOLDER_PREFIX = RESOURCES_FOLDER + File.separator;
     @Deprecated
     public static final String CHAIN_YAML_NAME_PREFIX = "chain-";
     public static final String CHAIN_YAML_NAME_POSTFIX = ".chain.";
@@ -43,12 +45,15 @@ public class ExportImportConstants {
     public static final String MCP_SERVICE_YAML_NAME_POSTFIX = ".mcp-service.";
     public static final String SOURCE_YAML_NAME_PREFIX =  "source-";
     public static final String EXPORT_FILE_NAME_PREFIX = "export-";
+    public static final String EXPORT_FILE_APP_NAME = "cip";
     @Deprecated
     public static final String SPECIFICATION_GROUP_FILE_PREFIX = "specGroup-";
     public static final String SPECIFICATION_GROUP_FILE_POSTFIX = ".specification-group.";
     @Deprecated
     public static final String SPECIFICATION_FILE_PREFIX = "specification-";
     public static final String SPECIFICATION_FILE_POSTFIX = ".specification.";
+    public static final String API_GROUP_FILE_POSTFIX = ".api-group.";
+    public static final String API_FILE_POSTFIX = ".api.";
     public static final String YAML_FILE_NAME_POSTFIX = ".yaml";
     public static final String JSON_FILE_NAME_POSTFIX = ".json";
     public static final String API_SPECIFICATION_SUFFIX = "-specification-";

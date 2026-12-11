@@ -3577,7 +3577,9 @@ paths:
           type: array
           items:
             type: string
-      - description: "If specified, only these specifications will be exported"
+      - description: "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true\
+          \ (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions\
+          \ of the selected services are exported regardless of this parameter."
         in: query
         name: usedSystemModelIds
         required: false
@@ -3592,6 +3594,13 @@ paths:
               schema:
                 type: object
           description: OK
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDTO"
+          description: A selected service or API version cannot be represented in
+            the requested export format
       tags:
       - system-export-import-controller
     post:
@@ -3606,7 +3615,9 @@ paths:
           type: array
           items:
             type: string
-      - description: "If specified, only these specifications will be exported"
+      - description: "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true\
+          \ (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions\
+          \ of the selected services are exported regardless of this parameter."
         in: query
         name: usedSystemModelIds
         required: false
@@ -3621,6 +3632,13 @@ paths:
               schema:
                 type: object
           description: OK
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExceptionDTO"
+          description: A selected service or API version cannot be represented in
+            the requested export format
       tags:
       - system-export-import-controller
   /v1/folders:
@@ -4327,7 +4345,7 @@ paths:
       - compiled-library-controller
   /v1/models/{modelId}/source:
     get:
-      description: Get raw contents of specification source
+      description: Get specification source text
       operationId: getSystemModelSource
       parameters:
       - description: Specification id
@@ -4336,6 +4354,15 @@ paths:
         required: true
         schema:
           type: string
+      - description: "Returns the main source by default. When true, composes multi-file\
+          \ GraphQL SDL with zero or one marked root. Uses the first stored source\
+          \ when several GraphQL roots are marked. Other formats return the main source."
+        in: query
+        name: composed
+        required: false
+        schema:
+          type: boolean
+          default: false
       responses:
         "200":
           content:
@@ -8584,6 +8611,18 @@ components:
         lastEventId:
           type: string
           description: Last event id sent in this bulk
+    ExceptionDTO:
+      type: object
+      properties:
+        details:
+          type: object
+          additionalProperties: {}
+        errorDate:
+          type: string
+        errorMessage:
+          type: string
+        serviceName:
+          type: string
     FilterRequestDTO:
       type: object
       description: Filter request object

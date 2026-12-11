@@ -124,19 +124,11 @@ public class SystemController {
     public ResponseEntity<SystemDTO> updateSystem(@PathVariable @Parameter(description = "Service id") String systemId,
                                                   @RequestBody @Parameter(description = "Service modifying request object") SystemRequestDTO systemDto) {
         log.info("Request to update system {}", systemId);
-        IntegrationSystem system = systemService.getByIdOrNull(systemId);
-        if (system != null) {
-            String name = system.getName();
+        var updated = systemService.updateMetadata(systemId, system -> {
             systemMapper.mergeWithoutLabels(systemDto, system);
             systemService.replaceLabels(system, systemMapper.asLabelRequests(systemDto.getLabels()));
-            system = systemService.save(system);
-            if (!system.getName().equals(name)) {
-                systemService.updateSystemModelCompiledLibraryAsync(system);
-            }
-            return ResponseEntity.ok(systemMapper.toDTO(system));
-        } else {
-            return createSystem(systemDto);
-        }
+        });
+        return updated == null ? createSystem(systemDto) : metadataResponse(updated);
     }
 
     @PatchMapping(value = "/{systemId}", produces = "application/json")
@@ -144,19 +136,18 @@ public class SystemController {
     public ResponseEntity<SystemDTO> updateSyncStatus(@PathVariable @Parameter(description = "Service id") String systemId,
                                                       @RequestBody @Parameter(description = "Service modifying request object") SystemRequestDTO systemDto) {
         log.info("Request to update system sync status {}", systemId);
-        IntegrationSystem system = systemService.getByIdOrNull(systemId);
-        if (system != null) {
-            String name = system.getName();
+        var updated = systemService.updateMetadata(systemId, system -> {
             systemMapper.patchMergeWithoutLabels(systemDto, system);
             systemService.replaceLabels(system, systemMapper.asLabelRequests(systemDto.getLabels()));
-            system = systemService.save(system);
-            if (!system.getName().equals(name)) {
-                systemService.updateSystemModelCompiledLibraryAsync(system);
-            }
-            return ResponseEntity.ok(systemMapper.toDTO(system));
-        } else {
-            return ResponseEntity.badRequest().build();
+        });
+        return updated == null ? ResponseEntity.badRequest().build() : metadataResponse(updated);
+    }
+
+    private ResponseEntity<SystemDTO> metadataResponse(SystemService.SystemMetadataUpdate updated) {
+        if (updated.renamed()) {
+            systemService.updateSystemModelCompiledLibraryAsync(updated.system());
         }
+        return ResponseEntity.ok(systemMapper.toDTO(updated.system()));
     }
 
     @DeleteMapping(value = "/{systemId}")

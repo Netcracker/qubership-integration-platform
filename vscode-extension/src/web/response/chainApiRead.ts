@@ -13,14 +13,14 @@ import {
   Chain as ChainSchema,
   Element as ElementSchema,
 } from "@netcracker/qip-schemas";
-import { Uri } from "vscode";
+import { Uri, workspace } from "vscode";
 import {
   ChainCommitRequestAction,
   findElementById,
   getParsedElementChildren,
 } from "./chainApiUtils";
 import { fileApi } from "./file";
-import { FILE_EXTENSIONS } from "./file/fileExtensions";
+import { FILE_EXTENSIONS, isChainFile } from "./file/fileExtensions";
 import { sanitizeExportOutputName } from "../exportImageUtils";
 
 export async function listChainExportTargets(): Promise<ExportImagesTarget[]> {
@@ -63,11 +63,59 @@ export async function getMainChain(fileUri: Uri): Promise<ChainSchema> {
   return await fileApi.getMainChain(fileUri);
 }
 
-export async function getChainFileUri(
-  chainId: string,
-): Promise<Uri> {
-  const extensions = FILE_EXTENSIONS;
-  return await fileApi.findFileById(chainId, extensions.chain);
+export async function getChainFileUri(chainId: string, fileUri?: Uri): Promise<Uri> {
+  if (fileUri) {
+    if (isChainFile(fileUri)) {
+      try {
+        if ((await fileApi.parseFile(fileUri))?.id === chainId) {
+          return fileUri;
+        }
+      } catch {
+        // A displayed caller can move while the API Groups table is open.
+      }
+
+      const workspaceRoot = fileApi.getRootDirectory(fileUri);
+      const rootPrefix = workspaceRoot.path.replace(/\/$/, "") + "/";
+      if (fileUri.scheme === workspaceRoot.scheme && fileUri.authority === workspaceRoot.authority
+          && fileUri.path.startsWith(rootPrefix)) {
+        const chains = fileUri.path.indexOf("/chains/", rootPrefix.length - 1);
+        const root = chains >= 0
+          ? workspaceRoot.with({ path: fileUri.path.slice(0, chains + "/chains".length) })
+          : workspaceRoot;
+        const matches: Uri[] = [];
+        let complete = true;
+        await fileApi.findAndBuildChainsRecursively(
+          root,
+          (document, uri) => document?.id === chainId ? uri : undefined,
+          matches,
+          () => { complete = false; },
+        );
+        if (complete && matches.length === 1) {
+          return matches[0];
+        }
+      }
+    }
+    throw new Error(`Cannot find the selected caller "${chainId}" at its current location.`);
+  }
+
+  try {
+    return await fileApi.findFileById(chainId, FILE_EXTENSIONS.chain);
+  } catch (error) {
+    const roots = workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
+    for (const root of roots) {
+      const matches: Uri[] = [];
+      await fileApi.findAndBuildChainsRecursively(
+        root,
+        (chain, uri) => chain?.id === chainId ? uri : undefined,
+        matches,
+        () => { },
+      );
+      if (matches.length > 0) {
+        return matches[0];
+      }
+    }
+    throw error;
+  }
 }
 
 export async function getLibrary(): Promise<LibraryData> {

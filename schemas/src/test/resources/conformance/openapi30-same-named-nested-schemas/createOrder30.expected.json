@@ -1,0 +1,44 @@
+{
+  "operationId": "createOrder30",
+  "path": "/orders/30",
+  "method": "POST",
+  "typed": {
+    "name": "createOrder30",
+    "type": "openapi",
+    "method": "post",
+    "path": "/orders/30"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [
+      {
+        "quantity30": 10
+      }
+    ],
+    "rejected": [
+      {
+        "quantity30": 9
+      },
+      {
+        "quantity30": "10"
+      }
+    ]
+  },
+  "responseSchemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "201",
+    "accepted": [
+      {
+        "confirmation30": "ready"
+      }
+    ],
+    "rejected": [
+      {
+        "confirmation30": 10
+      },
+      {
+        "confirmation30": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ]
+  }
+}

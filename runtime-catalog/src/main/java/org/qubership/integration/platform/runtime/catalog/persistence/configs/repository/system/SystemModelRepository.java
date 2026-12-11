@@ -46,5 +46,12 @@ public interface SystemModelRepository extends JpaRepository<SystemModel, String
     @Query(nativeQuery = true, value = "SELECT model.version from catalog.models model where model.id=:id")
     String findVersionById(String id);
 
-    SystemModel findByIdInAndSpecificationGroupIdNot(Collection<String> ids, String specificationGroupId);
+    @Query(nativeQuery = true, value = "select 1 from pg_advisory_xact_lock(hashtextextended(:id, 0))")
+    int lockSourceImportId(String id);
+
+    SystemModel findFirstByIdInAndSpecificationGroupIdNot(Collection<String> ids, String specificationGroupId);
+
+    @Query("select model from SystemModel model join fetch model.specificationGroup groupOwner "
+            + "join fetch groupOwner.system where model.id in :ids")
+    List<SystemModel> findAllWithOwnersByIdIn(Collection<String> ids);
 }

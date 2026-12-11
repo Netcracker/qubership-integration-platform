@@ -1,0 +1,9 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+    $ref: "#/components/pathItems/Orders"
+components:
+  pathItems:
+    Orders:
+      $ref: "./overlay.yaml#/Orders"

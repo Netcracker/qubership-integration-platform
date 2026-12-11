@@ -1,3 +1,4 @@
+import Ajv from "ajv";
 import { AsyncApiSchemaResolver } from "./AsyncApiSchemaResolver";
 
 const components = {
@@ -85,6 +86,37 @@ describe("AsyncApiSchemaResolver", () => {
     expect(schema.type).toBe("array");
     expect(schema.items.$ref).toBe("#/definitions/Item");
     expect(schema.definitions.Item).toBeDefined();
+  });
+
+  it.each([
+    ["contains", ["priority"], ["normal"]],
+    ["not", "normal", "priority"],
+  ] as const)("validates a payload with a component reference in %s", (keyword, accepted, rejected) => {
+    const { schema } = resolver.resolveSchema(
+      "payload",
+      { [keyword]: { $ref: "#/components/schemas/Priority" } },
+      { schemas: { Priority: { const: "priority" } } },
+    );
+    const validate = new Ajv({ strict: false }).compile(schema);
+
+    expect([validate(accepted), validate(rejected)]).toEqual([true, false]);
+  });
+
+  it("resolves draft-07 tuple items and additional items", () => {
+    const { schema } = resolver.resolveSchema(
+      "payload",
+      {
+        type: "array",
+        items: [{ $ref: "#/components/schemas/Label" }],
+        additionalItems: { $ref: "#/components/schemas/Count" },
+      },
+      { schemas: { Label: { type: "string" }, Count: { type: "integer" } } },
+    );
+    const validate = new Ajv({ strict: false }).compile(schema);
+
+    expect([validate(["label", 2]), validate([2]), validate(["label", "two"])]).toEqual([
+      true, false, false,
+    ]);
   });
 
   it("resolves a nested ref by its component section, not by definition name", () => {

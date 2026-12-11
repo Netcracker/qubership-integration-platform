@@ -275,7 +275,7 @@ export function currentMigrationVersions(
 ): number[] {
   return fs
     .readdirSync(path.join(dir, MIGRATION_PACKAGES[family]))
-    .map((name) => /^V(\d+)\w*ImportFileMigration\.java$/.exec(name)?.[1])
+    .map((name) => /^V(\d+)(?:\w*Import|Service)FileMigration\.java$/.exec(name)?.[1])
     .filter((version): version is string => version !== undefined)
     .map(Number)
     .sort((a, b) => a - b);

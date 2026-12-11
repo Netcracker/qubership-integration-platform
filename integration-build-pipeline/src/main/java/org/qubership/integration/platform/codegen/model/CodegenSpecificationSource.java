@@ -28,4 +28,8 @@ public interface CodegenSpecificationSource {
     String getName();
 
     String getSource();
+
+    default boolean isMainSource() {
+        return false;
+    }
 }

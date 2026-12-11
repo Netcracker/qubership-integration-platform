@@ -8,7 +8,6 @@ jest.mock(
   },
   { virtual: true },
 );
-jest.mock("yaml", () => ({ stringify: (o: unknown) => JSON.stringify(o) }));
 jest.mock("../../src/web/response/file/fileApiProvider", () =>
   stubFileApi({
     getMainService: jest.fn(),
@@ -37,6 +36,7 @@ import {
 import { SystemService } from "../../src/web/api-services/SystemService";
 import { SpecificationGroupService } from "../../src/web/api-services/SpecificationGroupService";
 import { fileApi } from "../../src/web/response/file/fileApiProvider";
+import { parse } from "yaml";
 import { ContentParser } from "../../src/web/api-services/parsers/ContentParser";
 
 const serviceFileUri = { path: "/ws/svc-1.service.cip.yaml" } as any;
@@ -86,11 +86,14 @@ function storedService() {
 beforeEach(() => {
   jest.clearAllMocks();
   const read = async (uri: { path: string }) =>
-    structuredClone(files[uri.path.split("/").pop() as string]);
+    uri.path.endsWith(".service.cip.yaml")
+      ? storedService()
+      : structuredClone(files[uri.path.split("/").pop() as string]);
   (fileApi.getMainService as jest.Mock).mockImplementation(async () =>
     storedService(),
   );
   (fileApi.parseFile as jest.Mock).mockImplementation(read);
+  (fileApi.readFileContent as jest.Mock).mockImplementation(async (uri) => JSON.stringify(await read(uri)));
   (ContentParser.parseContentFromFile as jest.Mock).mockImplementation(read);
   (fileApi.getSpecificationGroupFiles as jest.Mock).mockResolvedValue([
     "grp-1.qip-group.yaml",
@@ -185,7 +188,7 @@ test("a label edit adds no format or content to a specification that stores none
   });
 
   const bytes = (fileApi.writeFile as jest.Mock).mock.calls[0][1];
-  const written = JSON.parse(new TextDecoder().decode(bytes));
+  const written = parse(new TextDecoder().decode(bytes));
   expect(written.content).not.toHaveProperty("format");
   expect(written.content).not.toHaveProperty("content");
 });
@@ -208,11 +211,12 @@ test.each([
 ])(
   "SpecificationGroupService takes the service id from %s",
   async (_case, stored) => {
-    (ContentParser.parseContentFromFile as jest.Mock).mockResolvedValue({
-      id: "grp-1",
-      name: "Group",
-      ...stored,
-    });
+    (fileApi.findFileById as jest.Mock).mockResolvedValue(serviceFileUri);
+    (fileApi.parseFile as jest.Mock).mockImplementation(async (uri) =>
+      uri.path.endsWith("grp-1.qip-group.yaml")
+        ? { id: "grp-1", name: "Group", ...stored }
+        : undefined,
+    );
 
     const group =
       await new SpecificationGroupService().getSpecificationGroupById(
@@ -270,8 +274,8 @@ describe("chains that use a specification", () => {
       ["op-3", []],
     ]);
     expect((spec.chains ?? []).map((c) => c.id)).toEqual(["c-1"]);
-    // One scan each for the group, the specification and its operations, not one per operation.
-    expect(fileApi.findAndBuildChainsRecursively).toHaveBeenCalledTimes(3);
+    // One chain scan for the entire request covers groups, specifications, and operations.
+    expect(fileApi.findAndBuildChainsRecursively).toHaveBeenCalledTimes(1);
   });
 
 });

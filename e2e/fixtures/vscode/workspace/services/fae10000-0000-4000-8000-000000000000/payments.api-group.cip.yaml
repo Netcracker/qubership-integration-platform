@@ -1,0 +1,10 @@
+---
+id: "payments"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group"
+name: "Payments"
+content:
+  synchronization: false
+  parentId: "fae10000-0000-4000-8000-000000000000"
+  apis:
+  - "fae10000-0000-4000-8000-000000000000-Payments-1.1"
+  - "payments-v1"

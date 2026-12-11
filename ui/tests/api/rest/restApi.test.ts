@@ -6,11 +6,13 @@ import { describe, it, expect, beforeEach } from "@jest/globals";
 
 const mockPost = jest.fn();
 const mockGet = jest.fn();
+const mockPut = jest.fn();
 
 jest.mock("axios", () => {
   const mockInstance = {
     post: (...args: unknown[]) => mockPost(...args),
     get: (...args: unknown[]) => mockGet(...args),
+    put: (...args: unknown[]) => mockPut(...args),
     defaults: { baseURL: "" },
     interceptors: {
       request: { use: jest.fn() },
@@ -45,6 +47,39 @@ describe("RestApi - filterServices and searchServices", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     restApi = new RestApi();
+  });
+
+  it.each(["Orders%3A public", "Orders%3F public"])(
+    "fetches the composed source using the literal API ID %s",
+    async (modelId) => {
+      mockGet.mockResolvedValue({ data: "type Query { status: String }" });
+
+      const source = await restApi.getSpecificationModelSource(modelId);
+
+      expect(mockGet).toHaveBeenCalledWith(
+        expect.stringContaining(`/systems-catalog/models/${modelId.replace("%", "%25").replace(" ", "%20")}/source`),
+        { params: { composed: true } },
+      );
+      expect(source).toBe("type Query { status: String }");
+    },
+  );
+
+  it("merges service changes into the REST update body", async () => {
+    const labels = [{ name: "reviewed", technical: false }];
+    mockPut.mockResolvedValue({
+      data: { id: "service", name: "Orders", labels },
+    });
+
+    await restApi.updateService(
+      "service",
+      { labels },
+      { name: "Orders", labels: [] },
+    );
+
+    expect(mockPut).toHaveBeenCalledWith(
+      expect.stringContaining("/systems-catalog/systems/service"),
+      { name: "Orders", labels },
+    );
   });
 
   it("getServices sends GET without chain usage by default", async () => {

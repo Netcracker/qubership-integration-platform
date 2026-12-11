@@ -27,11 +27,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.system.V100ServiceImportFileMigration;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader;
+import org.qubership.integration.platform.parsers.impl.GraphqlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
@@ -86,10 +88,13 @@ class ServiceDeserializerArchiveLayoutTest {
         when(fileMigrationService.migrate(any(ObjectNode.class), anyCollection())).thenAnswer(invocation -> invocation.getArgument(0));
 
         IntegrationSystemReader reader = new IntegrationSystemReader(
-                yamlMapper, fileMigrationService, versionsGetterService, migrations);
+                yamlMapper, fileMigrationService, versionsGetterService, migrations,
+                new GraphqlSpecificationParser(GraphQLCodegenConfiguration.graphqlParser(),
+                        GraphQLCodegenConfiguration.graphqlOperationParserOptions(), yamlMapper));
 
         deserializer = new ServiceDeserializer(
                 reader,
+                new ApplicationJsonSchemaProperties(),
                 new IntegrationSystemDtoMapper(new ApplicationJsonSchemaProperties(), migrations),
                 new SpecificationGroupDtoMapper(new ApplicationJsonSchemaProperties()),
                 new SystemModelDtoMapper(new ApplicationJsonSchemaProperties())

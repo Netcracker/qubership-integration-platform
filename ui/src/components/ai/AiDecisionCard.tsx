@@ -38,7 +38,7 @@ const ACTION_LABELS: Record<string, string> = {
   "approve-and-create": "Approve and create chain",
   "apply-chain-patch": "Apply",
   "create-chain": "Create chain",
-  "import-specification": "Import specification",
+  "import-specification": "Import API definition",
   "import-specification-internal": "Import as internal",
   "import-specification-external": "Import as external",
   "continue-to-planning": "Continue to planning",

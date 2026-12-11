@@ -32,6 +32,7 @@ export type ServiceSeed = {
   // `Specification type is not allowed for … system`. The two others refuse nothing: `EXTERNAL`
   // carries every protocol, and `CONTEXT` is absent from the map.
   integrationSystemType?:
+    | IntegrationSystemType.EXTERNAL
     | IntegrationSystemType.INTERNAL
     | IntegrationSystemType.IMPLEMENTED;
 };

@@ -16,46 +16,61 @@
 
 package org.qubership.integration.platform.runtime.catalog.service.parsers;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.parsers.Parser;
 import org.qubership.integration.platform.parsers.SpecificationParser;
 import org.qubership.integration.platform.parsers.SpecificationParserException;
 import org.qubership.integration.platform.parsers.SpecificationSource;
+import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser;
 import org.qubership.integration.platform.parsers.model.ParsedEnvironmentImpl;
 import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationImportException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationSimilarVersionException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SystemModelLibraryGenerationException;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.CompiledLibrary;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.operations.OperationRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationGroupRepository;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SpecificationSourceRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system.SystemModelRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.EnvironmentBaseService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelBaseService;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.ImportedOperationIds;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -63,7 +78,7 @@ import static org.mockito.Mockito.when;
 /**
  * Covers {@link OperationParserService#parse} branches that the identity test does not: the missing
  * parser and parser-error translation, the per-protocol environment dispatch, generated versioning,
- * and operation-id de-duplication. The identity test owns the merge invariant and the two duplicate
+ * and operation-id de-duplication. The identity test owns the persistence invariant and the two duplicate
  * checks.
  */
 @ExtendWith(MockitoExtension.class)
@@ -73,13 +88,13 @@ class OperationParserServiceTest {
     private static final String DECLARED_VERSION = "1.0.0";
 
     @Mock
-    private OperationRepository operationRepository;
+    private EntityManager entityManager;
     @Mock
     private SystemModelRepository systemModelRepository;
     @Mock
-    private SpecificationGroupRepository specificationGroupRepository;
+    private OperationRepository operationRepository;
     @Mock
-    private SpecificationSourceRepository specificationSourceRepository;
+    private SpecificationGroupRepository specificationGroupRepository;
     @Mock
     private SystemModelBaseService systemModelBaseService;
     @Mock
@@ -103,36 +118,35 @@ class OperationParserServiceTest {
 
     private OperationParserService serviceWith(SpecificationParser... parsers) {
         return new OperationParserService(
-                List.of(parsers),
-                operationRepository,
+                new OperationSchemaExtractor(List.of(parsers)),
+                entityManager,
                 systemModelRepository,
+                new ImportedOperationIds(operationRepository),
                 specificationGroupRepository,
-                specificationSourceRepository,
                 systemModelBaseService,
                 actionLogger,
                 transactionHandler,
                 environmentBaseService);
     }
 
-    /** Lets the parse flow reach the end: the group is resolvable, no version clashes, saves echo. */
     private void stubHappyPersistence() {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
-        when(systemModelBaseService.countBySpecificationGroupIdAndVersion(eq(GROUP_ID), any())).thenReturn(0L);
-        when(systemModelRepository.save(any(SystemModel.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(specificationSourceRepository.saveAll(anyIterable())).thenReturn(Collections.emptyList());
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID)).thenReturn(List.of());
     }
 
     private SystemModel parse(SpecificationParser parser, String parserName) throws Exception {
-        return serviceWith(parser).parse(parserName, GROUP_ID, List.of(), false, Set.of(), messages::add).get();
+        return serviceWith(parser).parse(parserName, GROUP_ID, List.of(), null, Set.of(), messages::add).get();
     }
 
     @Test
     void parseFailsWhenNoParserIsRegisteredForTheProtocol() {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
         OperationParserService service = serviceWith(new SwaggerParser(ParsedSystemModelImpl.builder().build()));
 
-        assertThatThrownBy(() ->
-                service.parse("unknown", GROUP_ID, List.of(), false, Set.of(), messages::add).get())
+        CompletableFuture<SystemModel> result =
+                service.parse("unknown", GROUP_ID, List.of(), null, Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(SpecificationImportException.class)
                 .hasMessageContaining("No specification parser is registered for protocol 'unknown'");
@@ -141,12 +155,14 @@ class OperationParserServiceTest {
 
     @Test
     void parseTranslatesLibraryParserExceptionToImportException() {
-        when(specificationGroupRepository.getReferenceById(GROUP_ID)).thenReturn(specificationGroup);
         OperationParserService service =
                 serviceWith(new SwaggerParser(new SpecificationParserException("malformed schema")));
 
-        assertThatThrownBy(() ->
-                service.parse("swagger", GROUP_ID, List.of(), false, Set.of(), messages::add).get())
+        CompletableFuture<SystemModel> result =
+                service.parse("swagger", GROUP_ID, List.of(), null, Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
                 .cause()
                 .isInstanceOf(SpecificationImportException.class)
                 .hasMessageContaining("malformed schema");
@@ -204,6 +220,100 @@ class OperationParserServiceTest {
         assertThat(result.getName()).isEqualTo("3.0.0");
     }
 
+    @ParameterizedTest
+    @CsvSource({"2.0.0, 3.0.0", "1.0.0 3.0.0, 4.0.0"})
+    void parseSkipsAnOccupiedAutomaticVersion(String existing, String expectedVersion) throws Exception {
+        stubHappyPersistence();
+        List<SystemModel> models = Arrays.stream(existing.split(" "))
+                .<SystemModel>map(version -> SystemModel.builder().version(version).build()).toList();
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID)).thenReturn(models);
+
+        SystemModel result = parse(new SchemaParser(ParsedSystemModelImpl.builder().build()), "graphqlschema");
+
+        assertThat(result.getVersion()).isEqualTo(expectedVersion);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"catalog.graphql, 1.0.0", "catalog-v2.4.1.graphql, 2.4.1"})
+    void sourceUploadUsesTheFileVersionOrTheDefault(String fileName, String expectedVersion) throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(OperationProtocol.GRAPHQL);
+        List<org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource> sources =
+                List.of(org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource
+                        .builder().name(fileName).isMainSource(true).build());
+        OperationParserService service = serviceWith(new SchemaParser(ParsedSystemModelImpl.builder().build()));
+
+        SystemModel result = service.parse("graphqlschema", GROUP_ID, sources, OperationProtocol.GRAPHQL, Set.of(), messages::add).get();
+
+        assertThat(result.getVersion()).isEqualTo(expectedVersion);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void protobufUploadGetsItsVersionFromTheRpcSource(boolean dependencyFirst) throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(OperationProtocol.GRPC);
+        var messagesSource = protoSource("messages-v9.0.0.proto", """
+                syntax = "proto3";
+                package orders;
+                message PlaceRequest { string id = 1; }
+                message PlaceResponse { bool accepted = 1; }
+                """);
+        var serviceSource = protoSource("orders-v2.3.4.proto", """
+                syntax = "proto3";
+                package orders;
+                import "messages-v9.0.0.proto";
+                service Orders { rpc Place (PlaceRequest) returns (PlaceResponse); }
+                """);
+        var sources = dependencyFirst ? List.of(messagesSource, serviceSource) : List.of(serviceSource, messagesSource);
+
+        OperationParserService service = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
+        SystemModel result = service.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC, Set.of(), messages::add).get();
+
+        assertThat(result.getVersion()).isEqualTo("2.3.4");
+        assertThat(result.getOperations()).extracting(Operation::getName).containsExactly("Orders.Place");
+        assertThat(serviceSource.isMainSource()).isTrue();
+        assertThat(messagesSource.isMainSource()).isFalse();
+        assertThat(result.getSpecificationSources()).containsExactlyElementsOf(sources);
+    }
+
+    @Test
+    void protobufUploadRetainsOperationsFromEveryServiceSource() throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(OperationProtocol.GRPC);
+        var ordersSource = protoSource("orders-v2.0.0.proto", """
+                syntax = "proto3";
+                package orders;
+                message Order {}
+                service Orders { rpc Get (Order) returns (Order); }
+                """);
+        var stocksSource = protoSource("stocks-v6.0.0.proto", """
+                syntax = "proto3";
+                package stocks;
+                message Stock {}
+                service Stocks { rpc Get (Stock) returns (Stock); }
+                """);
+        ordersSource.setMainSource(false);
+        stocksSource.setMainSource(false);
+        var sources = List.of(stocksSource, ordersSource);
+
+        OperationParserService service = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
+        SystemModel result = service.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC, Set.of(), messages::add).get();
+
+        assertThat(result.getVersion()).isEqualTo("2.0.0");
+        assertThat(result.getOperations()).extracting(Operation::getName)
+                .containsExactlyInAnyOrder("Orders.Get", "Stocks.Get");
+        assertThat(ordersSource.isMainSource()).isTrue();
+        assertThat(stocksSource.isMainSource()).isFalse();
+        assertThat(result.getSpecificationSources()).containsExactlyElementsOf(sources);
+    }
+
+    private static org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource
+            protoSource(String name, String content) {
+        return org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource.builder()
+                .name(name).source(content).isMainSource(true).build();
+    }
+
     @Test
     void parseGivesDuplicateOperationNamesDistinctIdsAndReportsThem() throws Exception {
         stubHappyPersistence();
@@ -220,6 +330,155 @@ class OperationParserServiceTest {
         String base = GROUP_ID + "-" + DECLARED_VERSION + "-getPet";
         assertThat(operationIds).containsExactly(base, base + "-1");
         assertThat(messages).anyMatch(message -> message.contains("Duplicated operation identifier: getPet"));
+    }
+
+    @Test
+    void firstNativeUploadStoresItsProtocolWithTheCompiledLibrary() throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        doAnswer(invocation -> {
+            SystemModel model = invocation.getArgument(0);
+            assertThat(model.getSpecificationGroup().getSystem().getProtocol()).isEqualTo(OperationProtocol.GRAPHQL);
+            CompiledLibrary library = new CompiledLibrary();
+            library.setName("orders.jar");
+            model.setCompiledLibrary(library);
+            return null;
+        }).when(systemModelBaseService).patchModelWithCompiledLibrary(any());
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        SystemModel result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add).get();
+
+        assertThat(system.getProtocol()).isEqualTo(OperationProtocol.GRAPHQL);
+        assertThat(result.getCompiledLibrary()).extracting(CompiledLibrary::getName).isEqualTo("orders.jar");
+        verify(entityManager).persist(result);
+    }
+
+    @Test
+    void compilesGrpcLibraryBeforeLockingTheGroup() throws Exception {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        var library = new byte[] {1, 2, 3};
+        var sources = List.of(protoSource("orders-v2.3.4.proto", """
+                syntax = "proto3";
+                message Order { string id = 1; }
+                service Orders { rpc Read (Order) returns (Order); }
+                """));
+        when(systemModelBaseService.compileGrpcLibraryForUpload(GROUP_ID, sources)).thenReturn(library);
+        OperationParserService service = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
+
+        SystemModel result = service.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC,
+                Set.of(), messages::add).get();
+
+        var order = inOrder(systemModelBaseService, specificationGroupRepository, entityManager);
+        order.verify(systemModelBaseService).compileGrpcLibraryForUpload(GROUP_ID, sources);
+        order.verify(specificationGroupRepository).findByIdForUpdate(GROUP_ID);
+        order.verify(systemModelBaseService).attachCompiledLibrary(result, library);
+        order.verify(entityManager).persist(result);
+    }
+
+    @Test
+    void rejectsAnExplicitDuplicateGrpcVersionBeforeCompiling() {
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(SystemModel.builder().version("2.3.4").build()));
+        var sources = List.of(protoSource("orders-v2.3.4.proto", """
+                syntax = "proto3";
+                message Order { string id = 1; }
+                service Orders { rpc Read (Order) returns (Order); }
+                """));
+        OperationParserService parser = serviceWith(new ProtobufSpecificationParser(new ObjectMapper()));
+
+        var upload = parser.parse("protobuf", GROUP_ID, sources, OperationProtocol.GRPC, Set.of(), messages::add);
+
+        assertThatThrownBy(upload::get).hasCauseInstanceOf(SpecificationSimilarVersionException.class);
+        verify(systemModelBaseService, never()).compileGrpcLibraryForUpload(any(), any());
+        verify(entityManager, never()).persist(any());
+    }
+
+    @Test
+    void nativeUploadWithACompilationFailureDoesNotInsertTheApi() {
+        stubHappyPersistence();
+        system.setProtocol(null);
+        doThrow(new SystemModelLibraryGenerationException("Failed to compile code.", new IllegalStateException("javac")))
+                .when(systemModelBaseService).patchModelWithCompiledLibrary(any());
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        CompletableFuture<SystemModel> result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SystemModelLibraryGenerationException.class)
+                .hasMessage("Failed to compile code.");
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+        verify(entityManager, never()).persist(any(SystemModel.class));
+    }
+
+    @Test
+    void nativeUploadRejectsAProtocolSetByAnotherImport() {
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        system.setProtocol(null);
+        doAnswer(invocation -> {
+            system.setProtocol(OperationProtocol.HTTP);
+            return null;
+        }).when(entityManager).refresh(system);
+        OperationParserService service = serviceWith(new SchemaParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        CompletableFuture<SystemModel> result = service.parse("graphqlschema", GROUP_ID, List.of(), OperationProtocol.GRAPHQL,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage("Service system-1 uses HTTP. These files use GRAPHQL. "
+                        + "Upload an HTTP definition or select a service that uses GRAPHQL.");
+        assertThat(system.getProtocol()).isEqualTo(OperationProtocol.HTTP);
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+    }
+
+    @Test
+    void nativeUploadLocksAndRefreshesPreconfiguredProtocol() {
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        system.setProtocol(OperationProtocol.HTTP);
+        doAnswer(invocation -> {
+            system.setProtocol(OperationProtocol.SOAP);
+            return null;
+        }).when(entityManager).refresh(system);
+        OperationParserService service = serviceWith(new SwaggerParser(
+                ParsedSystemModelImpl.builder().version(DECLARED_VERSION).build()));
+
+        CompletableFuture<SystemModel> result = service.parse("swagger", GROUP_ID, List.of(), OperationProtocol.HTTP,
+                Set.of(), messages::add);
+
+        assertThatThrownBy(result::get)
+                .isInstanceOf(ExecutionException.class)
+                .cause()
+                .isInstanceOf(SpecificationImportException.class)
+                .hasMessage("Service system-1 uses SOAP. These files use HTTP. "
+                        + "Upload a SOAP definition or select a service that uses HTTP.");
+        verify(entityManager).lock(system, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        verify(entityManager).refresh(system);
+        assertThat(specificationGroup.getSystemModels()).isEmpty();
+    }
+
+    @Test
+    void parseAutoVersionSkipsHistoricalModelNameWhenVersionIsBlank() throws Exception {
+        SystemModel existing = SystemModel.builder().id("legacy-1").version("1.0.0").build();
+        SystemModel historical = SystemModel.builder().id("legacy-2").version("   ").build();
+        historical.setName("2.0.0");
+        when(specificationGroupRepository.findByIdForUpdate(GROUP_ID)).thenReturn(Optional.of(specificationGroup));
+        when(systemModelBaseService.getSystemModelsBySpecificationGroupId(GROUP_ID))
+                .thenReturn(List.of(existing, historical));
+
+        SystemModel created = parse(new SwaggerParser(ParsedSystemModelImpl.builder().build()), "swagger");
+
+        assertThat(created.getVersion()).isEqualTo("3.0.0");
+        assertThat(created.getName()).isEqualTo("3.0.0");
     }
 
     private static ParsedSystemModel modelWithOneEnvironment() {

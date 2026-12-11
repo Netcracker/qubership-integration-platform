@@ -9,6 +9,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportChainsAndInstructionsResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportContextServiceAndInstructionsResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportSystemsAndInstructionsResult;
@@ -20,6 +21,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.EntityType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.ImportRequest;
+import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.exportimport.system.SystemsCommitRequest;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.variables.CommonVariablesService;
@@ -43,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -214,6 +217,28 @@ class GeneralImportServiceTest {
             verify(systemExportImportService).importSystems(eq(unpackedDir), any(), eq(importId), eq(Set.of("tech-label")));
             verify(chainImportService).importChains(eq(unpackedDir), any(), eq(importId), eq(Set.of("tech-label")), eq(true));
         }
+    }
+
+    @Test
+    void invalidApiOwnershipAbortsBeforeArchiveChanges(@TempDir Path tempDir) throws Exception {
+        File directory = importDirectoryWithOneChain(tempDir, "invalid-api-archive");
+        ImportRequest request = mock(ImportRequest.class);
+        SystemsCommitRequest systems = new SystemsCommitRequest();
+        when(request.getSystemsCommitRequest()).thenReturn(systems);
+        when(importInstructionsService.getInstructionsFileName()).thenReturn("import-instructions.yaml");
+        File instructions = new File(directory, "import-instructions.yaml");
+        Files.writeString(instructions.toPath(), "services: {}");
+        doThrow(new ApiOwnershipException("API payments-v2 has no group in service payments"))
+                .when(systemExportImportService).verifyArchiveApiOwnership(directory, systems, instructions);
+        CountDownLatch latch = latchForSave();
+
+        createService().importDirectoryAsync(directory, request, Set.of(), false);
+
+        awaitLatch(latch);
+        verify(importSessionService).saveImportSession(importSessionCaptor.capture());
+        assertThat(importSessionCaptor.getValue().getError()).contains("payments-v2", "payments");
+        verify(importInstructionsService, never()).uploadImportInstructionsConfig(any(File.class), any());
+        verifyNoInteractions(commonVariablesService, chainImportService, contextExportImportService, mcpSystemImportExportService);
     }
 
     @DisplayName("importDirectoryAsync 4-arg generates UUID and initiates session")

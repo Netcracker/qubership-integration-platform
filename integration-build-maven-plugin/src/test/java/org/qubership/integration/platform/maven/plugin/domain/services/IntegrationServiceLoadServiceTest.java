@@ -37,7 +37,9 @@ class IntegrationServiceLoadServiceTest {
         "service-payments.yaml",
         "service-payments.yml",
         "payments.service.yaml",
-        "payments.service.yml"})
+        "payments.service.yml",
+        "chain-payments.service.cip.yaml",
+        "specification-payments.service.cip.yaml"})
     void addsAServiceFileOfEitherNamingFormToTheCatalog(String fileName) throws IOException {
         serviceFile(sourceRoot, fileName, "system-1");
 
@@ -53,6 +55,16 @@ class IntegrationServiceLoadServiceTest {
         loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
 
         assertTrue(catalog.findById("system-1").isPresent());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"payments.api.cip", "payments.specification.qip"})
+    void loadsLegacyServiceWithAnApiDocumentSuffixInItsId(String id) throws IOException {
+        serviceFile(sourceRoot.resolve("services").resolve(id), "service-" + id + ".yaml", id);
+
+        loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
+
+        assertEquals(id, catalog.findById(id).orElseThrow().getId());
     }
 
     @Test
@@ -72,10 +84,26 @@ class IntegrationServiceLoadServiceTest {
         Files.writeString(sourceRoot.resolve("service-payments.txt"), "");
         Files.writeString(sourceRoot.resolve("services.yaml"), "");
         Files.writeString(sourceRoot.resolve("README.md"), "");
+        Files.writeString(sourceRoot.resolve("service-payments-checkout.api-group.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("service-payments-v1.api.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("uuid-checkout.service.eu.api-group.cip.yaml"), "");
+        Files.writeString(sourceRoot.resolve("specGroup-uuid-checkout.service.eu.yaml"), "");
 
         loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
 
         verifyNoInteractions(integrationSystemReader);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"resources.service.cip.yaml", "service-resources.yaml"})
+    void loadsAServiceNamedResourcesAndSkipsItsResourceFiles(String fileName) throws IOException {
+        Path serviceDirectory = sourceRoot.resolve("services/resources");
+        serviceFile(serviceDirectory, fileName, "resources");
+        serviceFile(serviceDirectory.resolve("resources"), "sample.service.cip.yaml", "sample");
+
+        loadService.loadServices(List.of(sourceRoot.toString()), outputDirectory().toString(), true);
+
+        assertEquals(List.of("resources"), catalog.findAll().stream().map(service -> service.getId()).toList());
     }
 
     /** A rebuild reads its own output back in otherwise, because the output directory sits under the source root. */

@@ -123,10 +123,7 @@ const SpecificationField: React.FC<
       } catch (error) {
         setSpecIdToGroupIdMap(new Map());
         setOptions([]);
-        notificationService.requestFailed(
-          "Failed to load specification groups",
-          error,
-        );
+        notificationService.requestFailed("Failed to load API groups", error);
       } finally {
         setIsLoading(false);
       }
@@ -153,7 +150,7 @@ const SpecificationField: React.FC<
       selectOnChange={handleChange}
       selectDisabled={isLoading}
       selectOptionLabelProp="selectedLabel"
-      buttonTitle="Go to specification"
+      buttonTitle="Go to API version"
       buttonDisabled={!(specificationGroupId && specificationId)}
       buttonOnClick={navigationPath}
     />

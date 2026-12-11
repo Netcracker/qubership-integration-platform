@@ -6,24 +6,35 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.TextNode;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.readers.migrations.common.MigrationUtil;
 import org.qubership.integration.platform.io.readers.migrations.system.ServiceImportFileMigration;
+import org.qubership.integration.platform.io.readers.migrations.system.V103ServiceFileMigration;
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import java.util.stream.StreamSupport;
 
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER_PREFIX;
+import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SCHEMA;
+import static org.qubership.integration.platform.io.model.exportimport.system.ServiceDocument.SPECIFICATIONS;
 import static org.qubership.integration.platform.io.readers.migrations.ImportFileMigration.IMPORT_MIGRATIONS_FIELD;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.archiveNameForId;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateApiFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateApiGroupFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateMainSystemFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateSpecificationFileExportName;
+import static org.qubership.integration.platform.io.readers.system.ServiceFileUtil.generateSpecificationGroupFileExportName;
 import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainContextServiceFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateMainSystemFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationFileExportName;
-import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.generateSpecificationGroupFileExportName;
+import static org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils.resolveServiceArchivePath;
 
 @Slf4j
 @Component
@@ -32,13 +43,16 @@ public class ServiceConfigurationsToFilesConverter {
     private static final String SPECIFICATION_FILE_NAME_FIELD_KEY = "fileName";
 
     private final ObjectMapper objectMapper;
+    private final ApplicationJsonSchemaProperties schemas;
     private final List<ServiceImportFileMigration> serviceImportFileMigrations;
 
     public ServiceConfigurationsToFilesConverter(
             @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
-            List<ServiceImportFileMigration> serviceImportFileMigrations
+            List<ServiceImportFileMigration> serviceImportFileMigrations,
+            ApplicationJsonSchemaProperties schemas
     ) {
         this.objectMapper = objectMapper;
+        this.schemas = schemas;
         this.serviceImportFileMigrations = serviceImportFileMigrations;
     }
 
@@ -47,7 +61,7 @@ public class ServiceConfigurationsToFilesConverter {
             Map<String, RolloutImportConfigurationItem> specificationConfigs,
             Map<String, RolloutImportConfigurationItem> specGroupConfigs,
             Map<String, RolloutImportConfigurationItem> contextServiceConfigs,
-            Map<String, String> resources
+            Map<String, byte[]> resources
     ) throws JsonProcessingException {
         Map<Path, byte[]> files = new HashMap<>();
         convertServices(files, serviceConfigs, id -> generateMainSystemFileExportName(id, false));
@@ -72,9 +86,18 @@ public class ServiceConfigurationsToFilesConverter {
             }
 
             String serviceId = serviceConfig.getKey();
-            Path serviceDirectory = Path.of(serviceId);
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
             String serviceFileName = fileNameBuilder.apply(serviceId);
-            putYaml(files, serviceDirectory.resolve(serviceFileName), serviceConfig.getValue());
+            RolloutImportConfigurationItem item = serviceConfig.getValue();
+            Path serviceFile = serviceDirectory.resolve(serviceFileName);
+            String canonicalSchema = schemas.canonicalTypedServiceSchema(item.getSchema());
+            if (canonicalSchema == null || canonicalSchema.equals(item.getSchema())) {
+                putYaml(files, serviceFile, item);
+            } else {
+                ObjectNode document = objectMapper.valueToTree(item);
+                document.put(SCHEMA, canonicalSchema);
+                files.put(serviceFile, objectMapper.writeValueAsBytes(document));
+            }
         }
     }
 
@@ -96,8 +119,10 @@ public class ServiceConfigurationsToFilesConverter {
                 continue;
             }
 
-            Path serviceDirectory = Path.of(serviceId);
-            String specGroupFileName = generateSpecificationGroupFileExportName(specGroupId, false);
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
+            String specGroupFileName = schemas.isApiGroup(specGroupConfig.getValue().getSchema())
+                    ? generateApiGroupFileExportName(specGroupId)
+                    : generateSpecificationGroupFileExportName(specGroupId, false);
             putYaml(files, serviceDirectory.resolve(specGroupFileName), specGroupConfig.getValue());
         }
     }
@@ -107,13 +132,19 @@ public class ServiceConfigurationsToFilesConverter {
             Map<String, RolloutImportConfigurationItem> serviceConfigs,
             Map<String, RolloutImportConfigurationItem> specGroupConfigs,
             Map<String, RolloutImportConfigurationItem> specificationConfigs,
-            Map<String, String> resources
+            Map<String, byte[]> resources
     ) throws JsonProcessingException {
+        Map<String, String> apiOwners = readApiOwners(specGroupConfigs);
         for (Map.Entry<String, RolloutImportConfigurationItem> specificationConfig : specificationConfigs.entrySet()) {
             String specificationId = specificationConfig.getKey();
-            String specGroupId = getParentId(specificationConfig.getValue().getContent());
+            RolloutImportConfigurationItem item = specificationConfig.getValue();
+            boolean isApi = schemas.isApi(item.getSchema());
+            String specGroupId = isApi ? apiOwners.get(specificationId) : getParentId(item.getContent());
 
             if (specGroupId == null) {
+                if (isApi) {
+                    throw new ApiOwnershipException("API " + specificationId + " has no group in the package");
+                }
                 log.error("Specification {} is missing /content/parentId", specificationId);
                 continue;
             }
@@ -135,23 +166,36 @@ public class ServiceConfigurationsToFilesConverter {
                 continue;
             }
 
-            Path serviceDirectory = Path.of(serviceId);
-            String specificationFileName = generateSpecificationFileExportName(specificationId, false);
-            putYaml(files, serviceDirectory.resolve(specificationFileName), specificationConfig.getValue());
+            Path serviceDirectory = Path.of(archiveNameForId(serviceId));
+            String specificationFileName = isApi ? generateApiFileExportName(specificationId)
+                    : generateSpecificationFileExportName(specificationId, false);
+            putYaml(files, serviceDirectory.resolve(specificationFileName), item);
 
-            List<Path> specPaths = specificationConfig.getValue().getContent().findValuesAsText(SPECIFICATION_FILE_NAME_FIELD_KEY)
-                    .stream()
-                    .map(Paths::get)
-                    .toList();
-            for (Path specPath : specPaths) {
-                String specFileName = specPath.getFileName().toString();
-                if (resources.containsKey(specFileName)) {
-                    files.put(serviceDirectory.resolve(specPath), resources.get(specFileName).getBytes());
+            List<String> specPaths = isApi
+                    ? StreamSupport.stream(item.getContent().path(SPECIFICATIONS).spliterator(), false)
+                            .map(resource -> resource.path("filePath").asText()).toList()
+                    : item.getContent().findValuesAsText(SPECIFICATION_FILE_NAME_FIELD_KEY);
+            for (String specPath : specPaths) {
+                Path target = isApi
+                        ? resolveServiceArchivePath(serviceDirectory.resolve("resources"),
+                                StringUtils.removeStart(specPath, RESOURCES_FOLDER_PREFIX))
+                        : resolveServiceArchivePath(serviceDirectory, specPath);
+                String specFileName = target.getFileName().toString();
+                byte[] resource = resources.getOrDefault(specPath, resources.get(specFileName));
+                if (resource != null) {
+                    files.put(target, resource);
                 } else {
                     log.error("Specification file name {} does not exist in package resources", specFileName);
                 }
             }
         }
+    }
+
+    private static Map<String, String> readApiOwners(Map<String, RolloutImportConfigurationItem> groups) {
+        Map<String, String> owners = new HashMap<>();
+        groups.forEach((groupId, group) ->
+                V103ServiceFileMigration.collectGroupApiOwners(owners, groupId, group.getContent()));
+        return owners;
     }
 
     private static String getParentId(JsonNode node) {

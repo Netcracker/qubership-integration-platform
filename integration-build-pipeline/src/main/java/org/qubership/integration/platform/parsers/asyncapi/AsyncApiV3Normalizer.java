@@ -24,6 +24,7 @@ import org.qubership.integration.platform.parsers.model.asyncapi.*;
 import org.qubership.integration.platform.parsers.model.asyncapi.components.Components;
 import org.qubership.integration.platform.parsers.model.asyncapi.v3.*;
 
+import java.net.URI;
 import java.util.*;
 
 /**
@@ -260,11 +261,7 @@ public class AsyncApiV3Normalizer {
         if (v3Op.getChannel() == null || v3Op.getChannel().getRef() == null) {
             return null;
         }
-        String ref = v3Op.getChannel().getRef();
-        if (ref.startsWith(CHANNELS_REF_PREFIX)) {
-            return ref.substring(CHANNELS_REF_PREFIX.length());
-        }
-        return ref;
+        return resolveRefToKey(v3Op.getChannel().getRef());
     }
 
     private OperationObject convertOperation(String operationKey, V3Operation v3Op,
@@ -371,8 +368,8 @@ public class AsyncApiV3Normalizer {
         if (msgIdx < 0) {
             return null;
         }
-        String channelKey = withoutPrefix.substring(0, msgIdx);
-        String messageName = withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length());
+        String channelKey = decodePointerToken(withoutPrefix.substring(0, msgIdx));
+        String messageName = decodePointerToken(withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length()));
 
         V3Channel channel = v3Channels.get(channelKey);
         if (channel == null || channel.getMessages() == null) {
@@ -494,9 +491,17 @@ public class AsyncApiV3Normalizer {
 
     private String resolveRefToKey(String ref) {
         if (ref.startsWith(CHANNELS_REF_PREFIX)) {
-            return ref.substring(CHANNELS_REF_PREFIX.length());
+            return decodePointerToken(ref.substring(CHANNELS_REF_PREFIX.length()));
         }
         return ref;
+    }
+
+    private static String decodePointerToken(String token) {
+        try {
+            return URI.create("#" + token).getFragment().replace("~1", "/").replace("~0", "~");
+        } catch (IllegalArgumentException e) {
+            return token;
+        }
     }
 
     // Safe cast: Jackson deserializes JSON objects as Map<String, Object>

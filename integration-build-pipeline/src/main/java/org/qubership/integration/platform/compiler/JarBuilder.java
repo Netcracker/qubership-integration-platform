@@ -49,7 +49,10 @@ public class JarBuilder {
     private void addDirectoryEntries(ZipOutputStream zipOutputStream, String pathToFile, Set<String> directories)
             throws IOException {
         Path path = Paths.get(pathToFile).getParent();
-        for (int i = 1; i < path.getNameCount() + 1; ++i) {
+        if (path == null) {
+            return;
+        }
+        for (int i = 1; i <= path.getNameCount(); ++i) {
             Path subPath = path.subpath(0, i);
             String directory = subPath + FileSystems.getDefault().getSeparator();
             if (!directories.contains(directory)) {

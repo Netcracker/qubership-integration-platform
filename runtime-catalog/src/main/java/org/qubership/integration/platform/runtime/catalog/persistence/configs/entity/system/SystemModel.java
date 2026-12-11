@@ -26,6 +26,7 @@ import lombok.experimental.FieldNameConstants;
 import lombok.experimental.SuperBuilder;
 import org.apache.commons.collections4.CollectionUtils;
 import org.hibernate.proxy.HibernateProxy;
+import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.model.system.SystemModelSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.util.CompareListUtils;
@@ -47,6 +48,9 @@ public class SystemModel extends AbstractSystemEntity {
 
     @Column
     private boolean deprecated;
+
+    @Column(name = "is_api", nullable = false)
+    private boolean api;
 
     @Column
     private String version; // TODO version == name
@@ -180,6 +184,11 @@ public class SystemModel extends AbstractSystemEntity {
                 && this.isDeprecated() == that.isDeprecated()
                 && isEqualsSourceType(that.getSource(), strict)
                 && isSourcesEquals(that.getSpecificationSources(), strict);
+    }
+
+    public OperationProtocol protocol() {
+        return specificationGroup == null || specificationGroup.getSystem() == null
+                ? null : specificationGroup.getSystem().getProtocol();
     }
 
     public boolean isSourcesEquals(List<SpecificationSource> sources, boolean strict) {

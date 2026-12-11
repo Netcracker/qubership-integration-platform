@@ -25,17 +25,18 @@ Services, located outside of environment are called **External Services**. To in
 
 Table with External services is accessible by navigating to **Services** → **External** tab. Next columns and elements are available for the table:
 
-- **Name** - clickable name of the service or specification group. When clicked, system navigates to respective entity.
+- **Name** - clickable name of the service or API group. When clicked, system navigates to respective entity.
 - **Protocol** - service's integration protocol. Possible values: **_http, soap, kafka, amqp, GraphQL, gRPC_**. Value for this parameter will be propagated from the firstly imported API specification. There is no ability to upload API specifications with another protocol after that.
-- **Status** - API Specification status. Possible values:
+- **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
-  - 🟢 _**In Use**_ - status indicates that API Specification is utilized within at least one chain.
+  - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
-- **Used By** - chains that use the service, specification group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains".
+- **Labels** - list of colored labels of the service, API group or specification, unique within particular entity of each type.
+- **Used By** - chains that use the service, API group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains". In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
 - **Modified At** - datetime of entity modifying (hidden by default).
@@ -43,7 +44,7 @@ Table with External services is accessible by navigating to **Services** → **E
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu under each service. Contains next operations:
   - **Edit** ![edit](img/edit.svg) - opens pop-up to change service name, description or set of **custom** labels.
   - **Delete** ![delete](img/delete.svg) - deletes entity.
-  - **Add Specification Group** ![plus](img/plus.svg) - allows to add a specification group.
+  - **Add API Group** ![plus](img/plus.svg) - allows to add an API group.
   - **Expand All** ![column-height](img/column-height.svg) - fully expands the entity.
   - **Collapse All** ![vertical-align-middle](img/vertical-align-middle.svg) - fully collapses the entity.
   - **Export** ![cloud-download](img/cloud-download.svg) - allows to export the entity.
@@ -69,32 +70,35 @@ Parameters tab contains the following information:
 - **Description** - description of service.
 - **Protocol** - service's integration protocol.
 - **Type** (read-only) - shows the service type. Available in the <ins>VS Code Extension</ins> only.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of colored labels of the service, API group or specification, unique within particular entity of each type.
   It might contain **custom** labels, entered by user via Cloud Integration Platform UI or **technical** labels,
   populated as part of the **deployment via Samples Repository**. Custom labels can be added or removed clicking on the field.
   **Technical** labels cannot be updated manually.
 - **Created** - datetime of entity creation. **`⛔ Not available via the VS Code extension`**
 - **Modified** - datetime of entity modifying. **`⛔ Not available via the VS Code extension`**
 
-### View Specification Groups
-When service is clicked, the system shows the table with all specification groups and specifications, available for clicked service. Next columns and elements are available for the table:
-- **Name** - clickable name of the specification group or specification. When clicked, system navigates to respective entity.
-- **Status** - API Specification status. Possible values:
+<a id="view-specification-groups"></a>
+
+### View API Groups
+When service is clicked, the system shows the table with all API groups and specifications, available for clicked service. Next columns and elements are available for the table:
+- **Name** - clickable name of the API group or specification. When clicked, system navigates to respective entity.
+- **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
-  - 🟢 _**In Use**_ - status indicates that API Specification is utilized within at least one chain.
+  - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification group, unique within particular specification group.
-- **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
+- **Labels** - list of colored labels of the API group, unique within particular API group.
+- **Used By** - lists the chains that use the API. Select a chain to open its graph. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
 - **Modified At** - datetime of entity modifying.
 - **Modified By** - shows the user, who modified an entity.
 - **Protocol** - shows what protocol is used.
 - **Extended Protocol** - shows special rules for the service protocol.
-- **Specification** - the service's instruction.
+- **API Format** - the format of the service definition.
 - **Internal Service Name** - shows internal service name.
 - **Method** -  method of the operation, mentioned in the specification.
 - **URL** - operation path.
@@ -103,30 +107,30 @@ Column visibility and order can be adjusted using the ![setting](img/setting.svg
 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
 - **Expand** ![down](img/down.svg) / **Collapse** ![up](img/up.svg) - fully expands or collapses the entity.
-- **Add Specification** ![plus](img/plus.svg) - allows to add a new specification to the group.
-- **Delete** ![delete](img/delete.svg) - deletes the specification group, all specifications in the group, and their imported API definition files.
+- **Add API Version** ![plus](img/plus.svg) - allows to add a new specification to the group.
+- **Delete** ![delete](img/delete.svg) - deletes the API group and all its versions. VS Code keeps source files that another API version uses.
 
 **Control panel**
 
 In general at the right top the next operation is available only for <ins>Web UI</ins>:
 - ![cloud-download](img/cloud-download.svg) - Export service.
 
-### View Specifications
-When particular specification group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
+<a id="view-specifications"></a>
 
-- **Name** - specification name, which is also considered as a version. Specification name **must be unique** inside of
-  API Specification group for any type of service. For **Swagger** and **AsyncAPI** specifications version is retrieved
-  from appropriate _"version"_ parameter in specification file. For **WSDL, GraphQL, Protobuf** specifications -
-  _filename_ will be considered as a specification version.
-- **Status** - API Specification status. Possible values:
+### View API Versions
+When particular API group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
+
+- **Name** - the API version, which must be unique in its group. See [API version selection](../readme.md#api-version-selection).
+- **Status** - API version status. Possible values:
   - 🔵 _**New**_ - initial state of API specification, uploaded manually or imported by service discovery.
-  - 🟢 _**In Use**_ - status indicates that API Specification is utilized within at least one chain.
+  - 🟢 _**In Use**_ - status indicates that the API version is used within at least one chain.
+  - **Usage incomplete** - [VS Code could not check all chains](../readme.md#api-specification-status-lifecycle).
   - 🔴 _**Deprecated**_ - this status indicates that such specification is outdated and won't be available for selection in newly added chain elements. Old elements, where specification with this status is already selected may still continue using it.
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
 - **Labels** - list of colored labels of the specification.
-- **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
+- **Used By** - lists the chains that use the API. Select a chain to open its graph. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 - **Method** - method of the operation, mentioned in the specification (GET, POST, etc.)
 - **URL** - operation path.
 
@@ -134,7 +138,7 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 
 - **Protocol** - shows what protocol is used.
 - **Extended Protocol** - shows special rules for the service protocol.
-- **Specification** - the service's instruction.
+- **API Format** - the format of the service definition.
 - **Internal Service Name** - shows internal service name.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
@@ -144,7 +148,7 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
 - ![down](img/down.svg) / ![up](img/up.svg) - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
 - ![stop](img/stop.svg) - deprecates the specification, that makes it unavailable for newly added chain elements.
-- ![delete](img/delete.svg) - deletes the specification and its imported API definition files.
+- ![delete](img/delete.svg) - deletes the API version. VS Code keeps source files that another API version uses.
 
   > ℹ️ The **"Delete"** action is available only for deprecated specifications.
 
@@ -166,12 +170,12 @@ identified in the **path** (parameters, mentioned in the **{ }** are ignored). R
 - **Topic** - topic name used for publishing and consuming messages. Only applicable for services using **Kafka** protocol.
 - **Channel** - channel used for queuing, publishing and consuming messages. Only applicable for services using **AMQP** protocol.
 - **Operation** - GraphQL operation definition (without operation type). Only applicable for services using **GraphQL** protocol.
-- **Used by** - list, that contains references to the chains, utilizing this operation.
+- **Used by** - lists the chains that use this operation. In VS Code, a count with the [Usage incomplete warning](../readme.md#api-specification-status-lifecycle) shows the callers found so far.
 
 **Control panel**
 
 At the top of the table the following options are available:
-  - **To Specifications** - returns to the list of specifications in the current group.
+  - **To API Versions** - returns to the list of specifications in the current group.
   - **Search field** - filters operations by name, method, or path. Search is case-insensitive, and every space-separated term must match. For example, `GET /users` matches operations containing both terms.
 
     > ℹ️ In the Web UI, `%` matches any number of characters and `_` matches one character. The VS Code Extension treats both as literal characters.
@@ -184,15 +188,15 @@ At the top of the table the following options are available:
 
 To add new external service, click **"Create service"** button marked with ![plus](img/plus.svg) at the top right of the screen. Specify service name and description on a newly opened pop-up and click "**Create**" button. System opens new window with three tabs:
 - **Parameters**
-- **API Specifications**
+- **API Groups**
 - **Environments**
 
 Parameters tab contains minimal set of parameters, that allows to save the external service:
 - **Name**  - mandatory service name.
 - **Description** - description of service.
 - **Labels** - set of labels for service:
-- **Created** - non-editable. Datetime and author of specification group creation.
-- **Modified** - non-editable. Datetime and author of last specification group modification.
+- **Created** - non-editable. Datetime and author of API group creation.
+- **Modified** - non-editable. Datetime and author of last API group modification.
 
 Specify the required fields and click **"Save"**. Notification about successful saving means that external service is added to the list of external services.
 
@@ -205,29 +209,35 @@ To create any service using VS Code Extension, follow the steps outlined below:
 3. Near the "Services" folder click on appearing button "CIP Create service".
 4. At the top of Visual Studio Code enter the name of the chain, select the type of the service, enter some description and click Enter. Next, it opens "Parameters" tab of the created service.
 
-### Add Specification Group
-To add specification group to the external service:
-1. Select ![plus](img/plus.svg) "**Add Specification Group**" option.
-2. Specify the **name** of the specification group on the opened pop-up.
+<a id="add-specification-group"></a>
+
+### Add API Group
+To add API group to the external service:
+1. Select ![plus](img/plus.svg) "**Add API Group**" option.
+2. Specify the **name** of the API group on the opened pop-up.
 3. **Upload** file or archive with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
 > ℹ️ **Notes:**
+>
 > - For the service with _**grpc**_ protocol there could be uploaded `.zip` archive with more than one `.proto` file.
-> - For **WSDL**, **GraphQL**, **Protobuf** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
-4. Confirm operation with **"Import File"** button.
+> - See [API version selection](../readme.md#api-version-selection) for supported filenames.
+4. Confirm operation with **Add** button.
 
-When API specification is added you will see the specification group with respective name and dates. All specifications will be placed under this specification group.
+When API specification is added you will see the API group with respective name and dates. All specifications will be placed under this API group.
 
-### Add API Specification
-To add API specification into existing specification group:
-1. Select ![cloud-upload](img/cloud-upload.svg) "**Import Specification**" option for desired group.
+<a id="add-api-specification"></a>
+
+### Add API Version
+To add API specification into existing API group:
+1. Select ![cloud-upload](img/cloud-upload.svg) "**Add API Version**" option for desired group.
 2. **Upload** file or archive with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
 > ℹ️ **Notes:**
-> - **API Specification version must be unique inside of API Specification group for any type of service**. Import of API Specification with non-unique version will result in version duplication error.
+>
+> - Each API version must be unique within its API group.
 > - OpenAPI 3.2.0 specifications are imported using the OpenAPI 3.1 parser. Features available only in OpenAPI 3.2.0 are not supported and are dropped during import. The system shows a warning notification when this happens.
 > - For a **Kafka** operation in an **AsyncAPI 3.0** specification, the MaaS classifier name is the value of the operation's `x-maas-classifier-name` extension. When the operation has none, the extension on its channel is used, and a reply operation (declared with `reply`) takes the extension from its reply channel. An **AsyncAPI 2.x** specification takes the extension from the operation only.
 > - For service with _**grpc**_ protocol, import archive could contain more than one `.proto` file.
-> - For **WSDL**, **GraphQL**, **Protobuf** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
-3. Confirm operation with **"Import File"** button.
+> - See [API version selection](../readme.md#api-version-selection) for supported filenames.
+3. Confirm operation with **Add** button.
 
 ### Add Environment
 
@@ -313,12 +323,12 @@ To switch the environment, click the radio button near appropriate environment a
 To import the service(s), click the icon ![cloud-upload](img/cloud-upload.svg), drag and drop **.zip** file into import area
 or click **"browse"** link and select **single** file with respective format from the explorer menu.
 When appropriate file is added to the window, click **"Import"** button to start the import process.
-API Specification version in archive **must be unique** for each API Specification.
+The catalog reads each API version from the project document's `content.version`, falling back to its top-level `name`. Versions must be unique within a group.
 During the import, system follows next logic:
 - Verify Import Instructions, saved in the system. Proceed with the step below only if they exist:
   - Fetch the list of service IDs with **ignore** action and skip import process for them.
-- Find existing services, specification groups and specification by IDs from import archive:
-  - If there are specifications with IDs already exist in the system, regardless of their parent specification groups and services, system **ignores** them.
+- Find existing services, API groups, and API versions by their IDs in the archive:
+  - An existing API ID must belong to its original group while that owner remains in the catalog. If a plain import assigns it to another group, the catalog rejects the entire archive before importing any service. Keep the original group ID when updating an existing API, or use a package import whose deletion instructions remove the previous service, group, or version and are not blocked by a surviving chain.
   - If system already has entities with IDs, specified in import archive:
     - Merge data from archive, including **custom labels**, into existing entities.
     - **Technical labels** are going to be removed from existing entities if they are updated as a part of import process.
@@ -326,8 +336,6 @@ During the import, system follows next logic:
 > ℹ️ If import is done as a part of deployment process, or it is initiated directly via API with **corresponding headers**, the current set of technical labels is **always overridden** by the values, received from import archive. This might lead to technical labels to be removed from existing entities if imported file has no corresponding technical labels for them.
 - Otherwise, if entities, that are being imported, don't exist, they are going to be created with the next specifics:
   - For all new services system will increment standard UUID, so it is possible to operate with it in order to maintain services uniqueness.
-  - For **Swagger** and **AsyncAPI** system will build specification version from "version" parameter in specification file.
-  - For **WSDL**, **GraphQL** and **Protobuf** API specifications, their versions will be generated by autoincrement (1.0.0, 2.0.0, etc.), but it is also possible to manually rename specifications before import.
 
 > ⚠️ When importing **grpc** services, it is absolutely required to have protobuf files properly
 > structured within the archive, according to the native logic, described in public
@@ -362,7 +370,7 @@ From the "External Services" View, click the action menu for the entity to be de
 
 Under the "Services" folder, right-click on the service name you want to delete. From the available options, click "Delete Service". A notification appears in the bottom-right corner of the screen to confirm deletion is successful.
 
-> ℹ️ The "Delete Service" operation also deletes the service's specification groups, specifications, and imported API definition files stored in its `resources` folder.
+> ℹ️ The "Delete Service" operation also deletes the service's API groups, specifications, and imported API definition files stored in its `resources` folder.
 
 ## Data Storage
 

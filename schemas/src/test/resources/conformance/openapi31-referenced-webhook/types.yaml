@@ -1,0 +1,3 @@
+Order:
+  type: string
+  const: confirmed

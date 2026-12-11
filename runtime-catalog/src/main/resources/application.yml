@@ -334,6 +334,11 @@ cip:
       mcp-service: ${MCP_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/mcp-service}
       specification-group: ${SPECIFICATION_GROUP_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group}
       specification: ${SPECIFICATION_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification}
+      api: ${API_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api}
+      api-group: ${API_GROUP_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group}
+      external-service: ${EXTERNAL_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service}
+      internal-service: ${INTERNAL_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/internal-service}
+      implemented-service: ${IMPLEMENTED_SERVICE_JSON_SCHEMA_URI:http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/implemented-service}
   access-control:
     resource-type:
       chain: 'CIP-CHAIN'

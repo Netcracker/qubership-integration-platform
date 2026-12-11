@@ -1,25 +1,43 @@
+import { bundleOpenApiSources, type OpenApiSourceCache } from "./bundleOpenApiSources";
 import {CipSpecificationGenerator} from "../../services/CipSpecificationGenerator";
 import {ContentParser} from "./ContentParser";
-import {OpenApiData} from "./parserTypes";
+import type { OpenApiData, OpenApiOperationLocation } from "./parserTypes";
 
 export class OpenApiSpecificationParser {
   private static readonly OPENAPI_32_VERSION_PREFIX = "3.2";
   private static readonly OPENAPI_31_FALLBACK_VERSION = "3.1.0";
 
   /**
-   * Parse OpenAPI/Swagger content and extract operations.
+   * Parses an OpenAPI or Swagger document.
    *
-   * Optional warnings sink collects non-fatal import notices (e.g. the
-   * OpenAPI 3.2 bridge) so the import flow can surface them to the user.
+   * Pass `documents`, `operation`, or `sourceCache` to bundle references. An empty
+   * `documents` array bundles references within the root document. A `rootPath` alone
+   * returns the parsed document with its references intact. Paths in `documents` and
+   * `rootPath` share the API source directory. With `operation`, bundling follows
+   * only references reachable from that operation.
+   *
+   * OpenAPI 3.2 documents are rewritten to `3.1.0` so the 3.1 parser can process them. When
+   * `warnings` is provided, a compatibility notice is appended to that array while the parsed
+   * 3.1 model is returned.
    */
   static async parseOpenApiContent(
     content: string,
     warnings?: string[],
+    rootPath?: string,
+    documents?: Array<{ path: string; text: string }>,
+    operation?: OpenApiOperationLocation,
+    sourceCache?: OpenApiSourceCache,
   ): Promise<OpenApiData> {
-    const specData = ContentParser.parseContentWithErrorHandling(
-      content,
-      "OpenApiSpecificationParser",
-    );
+    const resolvedRootPath = rootPath ?? "openapi.yaml";
+    const cachedRoot = sourceCache
+      ? sourceCache.getParsed(new URL(resolvedRootPath.split("/").map(encodeURIComponent).join("/"), "https://cip-workspace.invalid/").href)
+      : undefined;
+    const specData = cachedRoot?.ok
+      ? structuredClone(cachedRoot.value)
+      : ContentParser.parseContentWithErrorHandling(
+          content,
+          "OpenApiSpecificationParser",
+        );
 
     // Validate that it's an OpenAPI/Swagger spec
     if (!specData.openapi && !specData.swagger) {
@@ -31,7 +49,17 @@ export class OpenApiSpecificationParser {
     // Basic validation
     this.validateOpenApiSpec(specData);
 
-    return specData as OpenApiData;
+    if (documents === undefined && operation === undefined && sourceCache === undefined) {
+      return specData as OpenApiData;
+    }
+
+    return await bundleOpenApiSources(
+      specData as OpenApiData,
+      resolvedRootPath,
+      documents ?? [],
+      operation,
+      sourceCache,
+    );
   }
 
   /**
@@ -40,7 +68,7 @@ export class OpenApiSpecificationParser {
    * backend (SwaggerSpecificationParser) so offline imports stay byte-compatible
    * with the online import. 3.2-only constructs (the QUERY method, `$self`,
    * extended mediaType keys) degrade gracefully: the QUERY method is dropped
-   * because it is absent from `CipSpecificationGenerator.HTTP_METHODS`.
+   * because it is absent from `OPENAPI_HTTP_METHODS`.
    */
   private static normalizeUnsupportedOpenApiVersion(
     spec: any,
@@ -105,10 +133,12 @@ export class OpenApiSpecificationParser {
   static createOperationsFromOpenApi(
     openApiData: OpenApiData,
     specificationId: string,
+    operation?: OpenApiOperationLocation,
   ): any[] {
     const operations = CipSpecificationGenerator.buildOperationsFromOpenApi(
       openApiData,
       specificationId,
+      operation,
     );
 
     return operations.map((operation: any) => ({

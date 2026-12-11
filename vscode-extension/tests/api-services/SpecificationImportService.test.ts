@@ -20,7 +20,6 @@ const mockGetSystemById = jest.fn();
 const mockCreateSpecificationGroup = jest.fn();
 const mockSaveSpecificationGroupFile = jest.fn();
 const mockGetSpecificationGroupById = jest.fn();
-const mockFailImportSession = jest.fn();
 
 jest.mock("vscode", () => createVscodeMock(), { virtual: true });
 jest.mock("yaml", () => ({
@@ -31,7 +30,10 @@ jest.mock("../../src/web/response", () => ({
   validateAllowedSystemProtocol: mockValidateAllowedSystemProtocol,
 }));
 jest.mock("../../src/web/response/file/fileApiProvider", () =>
-  stubFileApi({ getFileType: jest.fn().mockResolvedValue("SERVICE") }),
+  stubFileApi({
+    getFileType: jest.fn().mockResolvedValue("SERVICE"),
+    findFileById: jest.fn().mockResolvedValue({ path: "/fake/service.yaml" }),
+  }),
 );
 jest.mock("../../src/web/api-services/LabelUtils", () => stubLabelUtils());
 jest.mock("../../src/web/api-services/SystemService", () => ({
@@ -43,13 +45,13 @@ jest.mock("../../src/web/api-services/SystemService", () => ({
 jest.mock("../../src/web/api-services/SpecificationGroupService", () => ({
   SpecificationGroupService: jest.fn().mockImplementation(() => ({
     createSpecificationGroup: mockCreateSpecificationGroup,
-    saveSpecificationGroupFile: mockSaveSpecificationGroupFile,
+    appendImportedVersions: mockSaveSpecificationGroupFile,
     getSpecificationGroupById: mockGetSpecificationGroupById,
   })),
 }));
 jest.mock("../../src/web/api-services/SpecificationProcessorService", () => ({
   SpecificationProcessorService: jest.fn().mockImplementation(() => ({
-    processSpecificationFiles: jest.fn().mockResolvedValue([]),
+    processSpecificationFilesWithSources: jest.fn().mockResolvedValue({ warnings: [], sourcesByApi: new Map() }),
     extractEnvironmentCandidates: jest.fn().mockReturnValue([]),
   })),
 }));
@@ -65,7 +67,6 @@ jest.mock("../../src/web/api-services/importProgressTracker", () => ({
     getInstance: jest.fn().mockReturnValue({
       startImportSession: jest.fn(),
       completeImportSession: jest.fn(),
-      failImportSession: mockFailImportSession,
       getImportSession: jest.fn(),
     }),
   },
@@ -89,12 +90,17 @@ jest.mock("../../src/web/api-services/EnvironmentDefaultProperties", () => ({
 }));
 jest.mock("../../src/web/services/ProtocolDetectorService", () => ({
   ProtocolDetectorService: {
+    isZip: jest.requireActual("../../src/web/services/ProtocolDetectorService").ProtocolDetectorService.isZip,
     extractArchives: jest.fn((files: File[]) => Promise.resolve(files)),
+    extractArchiveGroups: jest.fn((files: File[]) =>
+      Promise.resolve(files.length ? [{ kind: "loose", files }] : []),
+    ),
   },
 }));
 
 import { SpecificationImportService } from "../../src/web/api-services/SpecificationImportService";
 import { IntegrationSystemType } from "../../src/web/api-services/servicesTypes";
+import { ProtocolDetectorService } from "../../src/web/services/ProtocolDetectorService";
 
 describe("SpecificationImportService – validateAllowedSystemProtocol in runImport", () => {
   let service: SpecificationImportService;
@@ -127,5 +133,39 @@ describe("SpecificationImportService – validateAllowedSystemProtocol in runImp
       IntegrationSystemType.IMPLEMENTED,
       expect.any(String),
     );
+  });
+
+  test("rejects multiple ZIP archives before expanding any archive entries", async () => {
+    mockGetSystemById.mockResolvedValue(buildSystem());
+    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
+
+    const result = await service.importSpecificationGroup({
+      systemId: "sys-1",
+      name: "Test Group",
+      files: [
+        { name: "orders.zip", type: "application/zip", size: 4, lastModified: 0, content: zipBytes },
+        { name: "customers.zip", type: "application/zip", size: 4, lastModified: 0, content: zipBytes },
+      ],
+    });
+
+    expect(result.errorMessage).toBe('Upload each ZIP archive separately ("orders.zip", "customers.zip").');
+    expect(ProtocolDetectorService.extractArchiveGroups).not.toHaveBeenCalled();
+  });
+
+  test("rejects a ZIP mixed with a loose file before expanding any archive entries", async () => {
+    mockGetSystemById.mockResolvedValue(buildSystem());
+    const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
+
+    const result = await service.importSpecificationGroup({
+      systemId: "sys-1",
+      name: "Test Group",
+      files: [
+        { name: "orders.zip", type: "application/zip", size: 4, lastModified: 0, content: zipBytes },
+        buildSerializedOpenApiFile(),
+      ],
+    });
+
+    expect(result.errorMessage).toBe('Upload ZIP archive "orders.zip" separately from loose files.');
+    expect(ProtocolDetectorService.extractArchiveGroups).not.toHaveBeenCalled();
   });
 });

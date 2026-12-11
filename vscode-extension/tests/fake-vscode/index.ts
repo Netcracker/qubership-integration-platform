@@ -1,6 +1,6 @@
 // The fake `vscode` module the Jest suite runs against: the in-memory filesystem from
 // `file-system.ts`, a `Uri` that really joins paths, the window prompts the layer raises, and the
-// tree-view types `cipExplorer.ts` builds its items from. `jest.config.cjs` maps `^vscode$` to
+// tree-view and diagnostic types the extension uses. `jest.config.cjs` maps `^vscode$` to
 // `tests/__mocks__/vscode.ts`, which re-exports this module. The suites that pass their own factory
 // to `jest.mock("vscode", …)` override that mapping and never load it.
 //
@@ -170,6 +170,47 @@ export class ThemeIcon {
 
 export const TreeItemCollapsibleState = { None: 0, Collapsed: 1, Expanded: 2 } as const;
 
+export class Range {
+  constructor(
+    readonly startLine: number,
+    readonly startCharacter: number,
+    readonly endLine: number,
+    readonly endCharacter: number,
+  ) {}
+}
+
+export const DiagnosticSeverity = { Error: 0 } as const;
+
+export class Diagnostic {
+  constructor(
+    readonly range: Range,
+    readonly message: string,
+    readonly severity = DiagnosticSeverity.Error,
+  ) {}
+}
+
+const diagnosticCollections = new Set<Map<string, readonly Diagnostic[]>>();
+
+export const languages = {
+  createDiagnosticCollection(_name?: string) {
+    const entries = new Map<string, readonly Diagnostic[]>();
+    diagnosticCollections.add(entries);
+    return {
+      set: (uri: ApiUri, diagnostics: readonly Diagnostic[]) => {
+        entries.set(uriKey(uri), diagnostics);
+      },
+      delete: (uri: ApiUri) => entries.delete(uriKey(uri)),
+      dispose: () => {
+        entries.clear();
+        diagnosticCollections.delete(entries);
+      },
+    };
+  },
+  getDiagnostics(uri: ApiUri): Diagnostic[] {
+    return [...diagnosticCollections].flatMap((entries) => entries.get(uriKey(uri)) ?? []);
+  },
+};
+
 export type Seed = string | { content?: string; type?: number };
 
 // Plants files under the workspace root, keyed by path relative to it. A seed carrying `type` sets
@@ -218,6 +259,8 @@ export function workspaceTree(): Record<string, string> {
 
 export function resetWorkspace(): void {
   clearEntries();
+  diagnosticCollections.forEach((entries) => entries.clear());
+  diagnosticCollections.clear();
   // The workspace root itself stats as a directory on every real host, so a case that seeds nothing
   // still finds one.
   seedEntry(workspaceRoot, FileType.Directory);

@@ -1602,11 +1602,12 @@ export class RestApi implements Api {
 
   updateService = async (
     id: string,
-    data: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
+    current?: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem> => {
     const response = await this.instance.put<IntegrationSystem>(
       `${this.v1()}/systems-catalog/systems/${id}`,
-      data,
+      { ...current, ...changes },
     );
     return response.data;
   };
@@ -1686,7 +1687,8 @@ export class RestApi implements Api {
 
   getSpecificationModelSource = async (id: string): Promise<string> => {
     const response = await this.instance.get<string>(
-      `${this.v1()}/systems-catalog/models/${id}/source`,
+      `${this.v1()}/systems-catalog/models/${encodeURIComponent(id)}/source`,
+      { params: { composed: true } },
     );
     return response.data;
   };

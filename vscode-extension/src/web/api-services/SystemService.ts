@@ -1,10 +1,11 @@
 import { Uri } from "vscode";
-import * as vscode from "vscode";
 import type { IntegrationSystem } from "@netcracker/qip-ui";
 import { fileApi } from "../response/file/fileApiProvider";
 import { getMainService } from "../response/serviceApiRead";
 import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
 import { LabelUtils } from "./LabelUtils";
+import { getCipDocumentSchemaType } from "../services/cipSchemas";
+import { getServiceType, serviceSchema } from "../response/file/serviceFiles";
 
 /**
  * Service for managing integration systems
@@ -26,7 +27,7 @@ export class SystemService {
           name: service.name,
           description: service.content?.description || "",
           activeEnvironmentId: service.content?.activeEnvironmentId || "",
-          type: service.content?.integrationSystemType || "",
+          type: getServiceType(service, serviceFileUri) as IntegrationSystem["type"],
           internalServiceName: "",
           protocol: service.content?.protocol || "",
           extendedProtocol: service.content?.extendedProtocol || "",
@@ -48,7 +49,7 @@ export class SystemService {
   async getRawServiceById(systemId: string): Promise<any | null> {
     try {
       const serviceFileUri = await this.findServiceFileUri(systemId);
-      const service = await getMainService(serviceFileUri);
+      const service = await fileApi.parseFile(serviceFileUri);
       if (service && service.id === systemId) {
         return service;
       }
@@ -70,15 +71,16 @@ export class SystemService {
       const serviceFileUri = await this.findServiceFileUri(system.id);
 
       const service = await fileApi.getMainService(serviceFileUri);
-
-      if (!service.content) {
-        service.content = {};
+      service.content ??= {};
+      if (!getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
+        service.content.integrationSystemType = system.type;
+      } else {
+        if (system.type) {
+          service.$schema = serviceSchema(system.type);
+        }
+        delete service.content.integrationSystemType;
       }
-
-      service.content.integrationSystemType = system.type;
-      service.content.protocol = system.protocol
-        ? system.protocol.toUpperCase()
-        : undefined;
+      service.content.protocol = system.protocol?.toUpperCase() || undefined;
       service.content.extendedProtocol = system.extendedProtocol;
       service.content.specification = system.specification;
       service.content.labels = LabelUtils.fromEntityLabels(system.labels ?? []);
@@ -91,6 +93,15 @@ export class SystemService {
       );
       throw error;
     }
+  }
+
+  async saveSystemProtocol(system: IntegrationSystem): Promise<void> {
+    const uri = await this.findServiceFileUri(system.id);
+    await fileApi.writeMainService(uri, (service) => {
+      service.content ??= {};
+      service.content.protocol = system.protocol;
+      service.content.extendedProtocol = system.extendedProtocol;
+    });
   }
 
   private async findServiceFileUri(systemId: string): Promise<Uri> {

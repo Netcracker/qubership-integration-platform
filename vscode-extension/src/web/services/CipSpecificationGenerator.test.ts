@@ -256,6 +256,132 @@ describe("CipSpecificationGenerator", () => {
     expect(response.definitions.Base).toBeDefined();
   });
 
+  it("preserves Swagger 2.0 Path Item parameters and applies operation overrides", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Payments", version: "1.0.0" },
+        paths: {
+          "/payments/{id}": {
+            parameters: [
+              { in: "path", name: "id", type: "string", required: true },
+              { in: "query", name: "limit", type: "integer", description: "Path default" },
+            ],
+            get: {
+              operationId: "getPayment",
+              responses: { "200": { description: "OK" } },
+            },
+            post: {
+              operationId: "updatePayment",
+              parameters: [
+                { in: "query", name: "limit", type: "string", description: "Op override" },
+              ],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "spec",
+      "spec-sw2-params",
+    );
+
+    const getOp = spec.content.operations.find((o: any) => o.name === "getPayment");
+    expect(getOp.specification.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ in: "path", name: "id", required: true }),
+        expect.objectContaining({
+          in: "query",
+          name: "limit",
+          description: "Path default",
+          schema: expect.objectContaining({ type: "integer" }),
+        }),
+      ]),
+    );
+    expect(getOp.requestSchema.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ in: "query", name: "limit" }),
+      ]),
+    );
+
+    const postOp = spec.content.operations.find((o: any) => o.name === "updatePayment");
+    const limitParam = postOp.specification.parameters.find((p: any) => p.name === "limit");
+    expect(limitParam).toMatchObject({
+      description: "Op override",
+      schema: expect.objectContaining({ type: "string" }),
+    });
+    expect(postOp.specification.parameters.filter((p: any) => p.name === "limit")).toHaveLength(1);
+  });
+
+  it("rewrites Swagger 2.0 operation-level #/parameters references to #/components/parameters (F336)", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Orders", version: "1.0.0" },
+        parameters: {
+          Limit: { in: "query", name: "limit", type: "integer" },
+          TraceHeader: { in: "header", name: "X-Trace-Id", type: "string" },
+        },
+        paths: {
+          "/orders": {
+            get: {
+              operationId: "listOrders",
+              parameters: [
+                { $ref: "#/parameters/Limit" },
+                { $ref: "#/parameters/TraceHeader" },
+              ],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "spec",
+      "spec-sw2-op-refs",
+    );
+
+    const op = spec.content.operations.find((o: any) => o.name === "listOrders");
+    expect(op).toBeDefined();
+    expect(op.specification.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          in: "query",
+          name: "limit",
+          schema: expect.objectContaining({ type: "integer" }),
+        }),
+        expect.objectContaining({
+          in: "header",
+          name: "X-Trace-Id",
+          schema: expect.objectContaining({ type: "string" }),
+        }),
+      ]),
+    );
+  });
+
+  it("converts a reusable Swagger 2.0 body parameter into a request schema", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Orders", version: "1.0.0" },
+        parameters: {
+          Order: { in: "body", name: "order", schema: { type: "integer" } },
+        },
+        paths: {
+          "/orders": {
+            post: {
+              parameters: [{ $ref: "#/parameters/Order" }],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "spec",
+      "orders",
+    );
+
+    expect(spec.content.operations[0].requestSchema).toMatchObject({
+      "application/json": { type: "integer" },
+    });
+  });
+
   it("rejects content that is neither OpenAPI 3.x nor Swagger 2.0", () => {
     expect(() =>
       CipSpecificationGenerator.createCipSpecificationFromOpenApi(

@@ -34,9 +34,14 @@ import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModelImpl;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -56,6 +61,19 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     private static final String SCHEMA_ID_NODE_NAME = "$id";
     private static final String SCHEMA_HEADER_NODE_NAME = "$schema";
     private static final String DEFINITIONS_NODE_NAME = "definitions";
+    private static final Set<String> WELL_KNOWN_TYPE_FILES = Set.of(
+            "google/protobuf/any.proto",
+            "google/protobuf/api.proto",
+            "google/protobuf/compiler/plugin.proto",
+            "google/protobuf/descriptor.proto",
+            "google/protobuf/duration.proto",
+            "google/protobuf/empty.proto",
+            "google/protobuf/field_mask.proto",
+            "google/protobuf/source_context.proto",
+            "google/protobuf/struct.proto",
+            "google/protobuf/timestamp.proto",
+            "google/protobuf/type.proto",
+            "google/protobuf/wrappers.proto");
 
     private final ObjectMapper objectMapper;
 
@@ -71,10 +89,11 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     ) {
         try {
             List<ProtoFileElement> protoFiles = parseProtoFiles(sources);
-            ObjectNode typeDefinitions = buildTypeDefinitions(protoFiles);
+            ObjectNode typeDefinitions = buildTypeDefinitions(protoFiles, readWellKnownTypes(protoFiles));
             List<ParsedOperation> operations = getOperations(protoFiles, typeDefinitions);
 
             return ParsedSystemModelImpl.builder()
+                    .rootSourceName(rootSourceName(protoFiles, sources))
                     .operations(operations)
                     .build();
         } catch (Exception e) {
@@ -82,60 +101,200 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         }
     }
 
-    private List<ProtoFileElement> parseProtoFiles(Collection<SpecificationSource> sources) {
+    public static ServicePackages readServicePackages(Collection<SpecificationSource> sources) {
+        List<SpecificationSource> availableSources = sources.stream().filter(source -> source.getSource() != null).toList();
+        return new ServicePackages(parseProtoFiles(availableSources));
+    }
+
+    public static final class ServicePackages {
+        public static final ServicePackages EMPTY = new ServicePackages(List.of());
+
+        private final Map<String, String> javaPackagesByProtoService = new HashMap<>();
+        private final Map<String, String> protoPackagesByJavaService = new HashMap<>();
+
+        private ServicePackages(List<ProtoFileElement> files) {
+            for (ProtoFileElement file : files) {
+                String protoPackage = StringUtils.defaultString(file.getPackageName());
+                String javaPackage = StringUtils.defaultString(getJavaPackageName(file));
+                for (ServiceElement service : file.getServices()) {
+                    javaPackagesByProtoService.put(buildFullyQualifiedName(protoPackage, service.getName()), javaPackage);
+                    protoPackagesByJavaService.put(buildFullyQualifiedName(javaPackage, service.getName()), protoPackage);
+                }
+            }
+        }
+
+        public String javaServiceName(String protoPackage, String service, String javaPackageHint) {
+            String javaPackage = javaPackagesByProtoService.getOrDefault(
+                    buildFullyQualifiedName(protoPackage, service), javaPackageHint);
+            return buildFullyQualifiedName(javaPackage, service);
+        }
+
+        public String protobufPackage(String javaServiceName) {
+            return protoPackagesByJavaService.get(javaServiceName);
+        }
+    }
+
+    private static List<ProtoFileElement> parseProtoFiles(Collection<SpecificationSource> sources) {
         return sources.stream().filter(ProtobufSpecificationParser::isProtobufFile)
                 .map(ProtobufSpecificationParser::parseProtobuf)
                 .collect(Collectors.toList());
     }
 
-    private ObjectNode buildTypeDefinitions(Collection<ProtoFileElement> protoFiles) {
+    private static List<ProtoFileElement> readWellKnownTypes(List<ProtoFileElement> files) throws IOException {
+        Set<String> provided = files.stream().map(file -> file.getLocation().getPath()).collect(Collectors.toSet());
+        List<ProtoFileElement> pending = new ArrayList<>(files);
+        List<ProtoFileElement> wellKnownFiles = new ArrayList<>();
+        for (int index = 0; index < pending.size(); index++) {
+            ProtoFileElement file = pending.get(index);
+            List<String> imports = Stream.concat(file.getImports().stream(), file.getPublicImports().stream())
+                    .filter(WELL_KNOWN_TYPE_FILES::contains).filter(provided::add).toList();
+            for (String name : imports) {
+                try (InputStream source = ProtobufSpecificationParser.class.getResourceAsStream("/" + name)) {
+                    if (source != null) {
+                        ProtoFileElement imported = parseProtobuf(new SpecificationSource(
+                                name, new String(source.readAllBytes(), StandardCharsets.UTF_8)));
+                        wellKnownFiles.add(imported);
+                        pending.add(imported);
+                    }
+                }
+            }
+        }
+        return wellKnownFiles;
+    }
+
+    public static String selectRootSourceName(Collection<SpecificationSource> sources) {
+        return rootSourceName(parseProtoFiles(sources), sources);
+    }
+
+    private static String rootSourceName(List<ProtoFileElement> protoFiles, Collection<SpecificationSource> sources) {
+        Set<String> markedRoots = sources.stream()
+                .filter(SpecificationSource::isMainSource)
+                .map(SpecificationSource::getName)
+                .collect(Collectors.toSet());
+        List<ProtoFileElement> rpcFiles = protoFiles.stream()
+                .filter(file -> file.getServices().stream().anyMatch(service -> !service.getRpcs().isEmpty()))
+                .toList();
+        Set<ProtoFileElement> imported = importedSources(protoFiles, rpcFiles);
+        List<ProtoFileElement> roots = rpcFiles.isEmpty() ? protoFiles : rpcFiles;
+        return roots.stream()
+                .min(Comparator
+                        .comparing((ProtoFileElement file) -> !markedRoots.contains(file.getLocation().getPath()))
+                        .thenComparing(imported::contains)
+                        .thenComparing(file -> file.getLocation().getPath()))
+                .map(file -> file.getLocation().getPath())
+                .orElse(null);
+    }
+
+    private static Set<ProtoFileElement> importedSources(List<ProtoFileElement> files, List<ProtoFileElement> rpcFiles) {
+        Map<Path, ProtoFileElement> byPath = new HashMap<>();
+        files.forEach(file -> byPath.put(Path.of(file.getLocation().getPath()).normalize(), file));
+        Set<ProtoFileElement> imported = new HashSet<>();
+        Deque<ProtoFileElement> pending = new ArrayDeque<>(rpcFiles);
+        while (!pending.isEmpty()) {
+            ProtoFileElement file = pending.remove();
+            Path importer = Path.of(file.getLocation().getPath());
+            Stream.concat(file.getImports().stream(), file.getPublicImports().stream()).map(Path::of)
+                    .map(path -> byPath.getOrDefault(importer.resolveSibling(path).normalize(), byPath.get(path.normalize())))
+                    .filter(Objects::nonNull)
+                    .filter(imported::add)
+                    .forEach(pending::add);
+        }
+        return imported;
+    }
+
+    private ObjectNode buildTypeDefinitions(List<ProtoFileElement> protoFiles, List<ProtoFileElement> wellKnownFiles) {
         ObjectNode definitions = objectMapper.createObjectNode();
-        Stream<Map.Entry<String, JsonNode>> builtinTypes = createBuiltinTypes().entrySet().stream();
-        Set<String> typeNames = protoFiles.stream()
-            .flatMap(protoFile -> protoFile.getTypes().stream()
-                .map(typeElement -> buildFullyQualifiedName(protoFile.getPackageName(), typeElement.getName())))
-            .collect(Collectors.toSet());
-        Stream<Map.Entry<String, JsonNode>> types = protoFiles.stream()
-                .flatMap(protoFile -> protoFile.getTypes().stream()
-                        .flatMap(typeElement -> buildTypeDefinitionsRecursively(
-                                typeElement,
-                                protoFile.getPackageName(),
-                                getTypeNameResolver(protoFile.getPackageName(), typeNames))))
-                .filter(entry -> nonNull(entry.getValue()));
-        Stream.concat(builtinTypes, types)
-                .forEach(entry -> definitions.set(entry.getKey(), entry.getValue()));
+        createBuiltinTypes().forEach(definitions::set);
+        Set<String> typeNames = Stream.concat(wellKnownFiles.stream(), protoFiles.stream())
+                .flatMap(file -> file.getTypes().stream().flatMap(type -> typeNames(type, file.getPackageName())))
+                .collect(Collectors.toSet());
+        wellKnownFiles.stream()
+                .flatMap(file -> buildFileDefinitions(file, typeNames))
+                .forEach(entry -> {
+                    ObjectNode definition = (ObjectNode) entry.getValue();
+                    definition.remove("description");
+                    definitions.set(entry.getKey(), protoJsonType(entry.getKey(), definition));
+                });
+        protoFiles.stream()
+                .flatMap(file -> buildFileDefinitions(file, typeNames))
+                .forEach(entry -> definitions.set(
+                        entry.getKey(), protoJsonType(entry.getKey(), (ObjectNode) entry.getValue())));
         return definitions;
     }
 
-    private Function<String, String> getTypeNameResolver(String packageName, Set<String> typeNames) {
-        return typeName -> {
-            // https://protobuf.dev/programming-guides/proto3/#name-resolution
-            // First the innermost scope is searched, then the next-innermost, and so on,
-            // with each package considered to be “inner” to its parent package.
-            // A leading ‘.’ (for example, .foo.bar.Baz) means to start from the outermost scope instead.
-            String pkg = packageName;
-            boolean nameStartsWithDot = typeName.startsWith(".");
-            while (!pkg.isEmpty()) {
-                String name = buildFullyQualifiedName(pkg, nameStartsWithDot ? typeName.substring(1) : typeName);
-                if (typeNames.contains(name)) {
-                    return name;
-                }
-                int index = nameStartsWithDot ? pkg.indexOf(".") : pkg.lastIndexOf(".");
-                pkg = index < 0 ? "" : (nameStartsWithDot ? pkg.substring(index + 1) : pkg.substring(0, index));
+    private ObjectNode protoJsonType(String name, ObjectNode descriptorSchema) {
+        ObjectNode schema = objectMapper.createObjectNode();
+        return switch (name) {
+            case "google.protobuf.FieldMask" -> schema.put("type", "string");
+            case "google.protobuf.Timestamp" -> schema.put("type", "string").put("format", "date-time");
+            case "google.protobuf.Duration" -> schema.put("type", "string").put("pattern", "^-?[0-9]+(?:\\.[0-9]{1,9})?s$");
+            case "google.protobuf.Value" -> schema;
+            case "google.protobuf.Struct" -> schema.put("type", "object");
+            case "google.protobuf.ListValue" -> schema.put("type", "array");
+            case "google.protobuf.NullValue" -> schema.put("type", "null");
+            case "google.protobuf.Any" -> {
+                schema.put("type", "object").putArray("required").add("@type");
+                schema.putObject("properties").putObject("@type").put("type", "string");
+                yield schema;
             }
-            return typeName;
+            case "google.protobuf.StringValue", "google.protobuf.BytesValue" -> wrapper(schema, "string");
+            case "google.protobuf.BoolValue" -> wrapper(schema, "boolean");
+            case "google.protobuf.Int32Value", "google.protobuf.UInt32Value" -> wrapper(schema, "integer", "string");
+            case "google.protobuf.Int64Value", "google.protobuf.UInt64Value" -> wrapper(schema, "string", "integer");
+            case "google.protobuf.DoubleValue", "google.protobuf.FloatValue" -> wrapper(schema, "number", "string");
+            default -> descriptorSchema;
         };
     }
 
+    private static ObjectNode wrapper(ObjectNode schema, String... valueTypes) {
+        var types = schema.putArray("type");
+        Arrays.stream(valueTypes).forEach(types::add);
+        types.add("null");
+        return schema;
+    }
+
+    private static Stream<String> typeNames(TypeElement type, String scope) {
+        String name = buildFullyQualifiedName(scope, type.getName());
+        return Stream.concat(Stream.of(name), type.getNestedTypes().stream().flatMap(nested -> typeNames(nested, name)));
+    }
+
+    private Stream<Map.Entry<String, JsonNode>> buildFileDefinitions(ProtoFileElement file, Set<String> typeNames) {
+        String fileName = Path.of(file.getLocation().getPath()).getFileName().toString();
+        boolean standardType = "google.protobuf".equals(file.getPackageName())
+                && WELL_KNOWN_TYPE_FILES.stream().anyMatch(path -> path.endsWith("/" + fileName));
+        Function<FieldElement, String> fieldNames = field -> jsonFieldName(field, standardType);
+        return file.getTypes().stream().flatMap(type ->
+                buildTypeDefinitionsRecursively(type, file.getPackageName(), typeNames::contains, fieldNames));
+    }
+
+    private static String resolveTypeName(String name, String scope, Predicate<String> typeExists) {
+        if (name.startsWith(".")) {
+            return name.substring(1);
+        }
+        // Protobuf searches the innermost scope first and then its parents.
+        String namespace = StringUtils.defaultString(scope);
+        while (!namespace.isEmpty()) {
+            String candidate = buildFullyQualifiedName(namespace, name);
+            if (typeExists.test(candidate)) {
+                return candidate;
+            }
+            int separator = namespace.lastIndexOf('.');
+            namespace = separator < 0 ? "" : namespace.substring(0, separator);
+        }
+        return name;
+    }
+
     private Stream<Map.Entry<String, JsonNode>> buildTypeDefinitionsRecursively(
-            TypeElement typeElement,
-            String packageName,
-            Function<String, String> typeResolver
+            TypeElement type,
+            String scope,
+            Predicate<String> typeExists,
+            Function<FieldElement, String> fieldNames
     ) {
-        String name = buildFullyQualifiedName(packageName, typeElement.getName());
+        String name = buildFullyQualifiedName(scope, type.getName());
+        Function<String, String> resolveType = reference -> resolveTypeName(reference, name, typeExists);
         return Stream.concat(
-            Stream.of(Map.entry(name, buildTypeDefinition(typeElement, packageName, typeResolver))),
-            typeElement.getNestedTypes().stream().flatMap(nestedType -> buildTypeDefinitionsRecursively(nestedType, name, typeResolver))
+                Stream.of(Map.entry(name, buildTypeDefinition(type, resolveType, fieldNames))),
+                type.getNestedTypes().stream().flatMap(nested -> buildTypeDefinitionsRecursively(nested, name, typeExists, fieldNames))
         );
     }
 
@@ -157,9 +316,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return m;
     }
 
-    private JsonNode buildTypeDefinition(TypeElement typeElement, String packageName, Function<String, String> typeResolver) {
+    private JsonNode buildTypeDefinition(TypeElement typeElement, Function<String, String> typeResolver,
+                                         Function<FieldElement, String> fieldNames) {
         if (typeElement instanceof MessageElement messageElement) {
-            return buildMessageDefinition(messageElement, packageName, typeResolver);
+            return buildMessageDefinition(messageElement, typeResolver, fieldNames);
         } else if (typeElement instanceof EnumElement enumElement) {
             return buildEnumDefinition(enumElement);
         } else {
@@ -177,12 +337,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return definition;
     }
 
-    private JsonNode buildMessageDefinition(MessageElement messageElement, String packageName, Function<String, String> typeResolver) {
+    private JsonNode buildMessageDefinition(MessageElement messageElement, Function<String, String> typeResolver,
+                                            Function<FieldElement, String> fieldNames) {
         ObjectNode definition = objectMapper.createObjectNode();
         addGeneralProperties(definition, messageElement);
-
-        Set<String> nestedTypes = messageElement.getNestedTypes().stream().map(TypeElement::getName)
-                .collect(Collectors.toSet());
 
         definition.put("type", "object");
 
@@ -190,20 +348,12 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         Stream.concat(
                 messageElement.getFields().stream(),
                 messageElement.getOneOfs().stream().map(OneOfElement::getFields).flatMap(Collection::stream)
-        ).forEach(field -> {
-            String name = Optional.ofNullable(field.getJsonName()).orElse(field.getName());
-            properties.set(name, buildFieldType(field, typeName -> {
-                String scopedName = nestedTypes.contains(typeName)
-                        ? String.join(".", packageName, messageElement.getName(), typeName)
-                        : typeResolver.apply(typeName);
-                return getFullyQualifiedName(scopedName, packageName);
-            }));
-        });
+        ).forEach(field -> properties.set(fieldNames.apply(field), buildFieldType(field, typeResolver)));
         definition.set("properties", properties);
 
         List<String> requiredFieldNames = messageElement.getFields().stream()
                 .filter(field -> Field.Label.REQUIRED.equals(field.getLabel()))
-                .map(FieldElement::getName)
+                .map(fieldNames)
                 .toList();
         if (!requiredFieldNames.isEmpty()) {
             ArrayNode required = objectMapper.createArrayNode();
@@ -213,6 +363,30 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         definition.put("additionalProperties", false);
 
         return definition;
+    }
+
+    private static String jsonFieldName(FieldElement field, boolean standardType) {
+        String explicitName = field.getJsonName();
+        if (explicitName != null) {
+            return explicitName;
+        }
+        String name = field.getName();
+        if (!standardType) {
+            return name;
+        }
+
+        StringBuilder jsonName = new StringBuilder(name.length());
+        boolean capitalize = false;
+        for (int i = 0; i < name.length(); i++) {
+            char character = name.charAt(i);
+            if (character == '_') {
+                capitalize = true;
+            } else {
+                jsonName.append(capitalize ? Character.toUpperCase(character) : character);
+                capitalize = false;
+            }
+        }
+        return jsonName.toString();
     }
 
     private JsonNode buildFieldType(FieldElement fieldElement, Function<String, String> typeResolver) {
@@ -250,10 +424,6 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         };
     }
 
-    private String getFullyQualifiedName(String name, String packageName) {
-        return isFullyQualifiedName(name) ? name : buildFullyQualifiedName(packageName, name);
-    }
-
     private ObjectNode buildReferenceType(String typeName) {
         ObjectNode node = objectMapper.createObjectNode();
         node.put("$ref", "#/definitions/" + typeName);
@@ -266,12 +436,8 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         return node;
     }
 
-    private static boolean isFullyQualifiedName(String name) {
-        return name.contains(".");
-    }
-
     private static String buildFullyQualifiedName(String packageName, String name) {
-        return String.join(".", packageName, name);
+        return StringUtils.isEmpty(packageName) ? name : packageName + "." + name;
     }
 
     private void addGeneralProperties(ObjectNode typeDefinition, TypeElement typeElement) {
@@ -287,7 +453,7 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     }
 
     private static boolean isProtobufFile(SpecificationSource source) {
-        return source.getName().endsWith(".proto");
+        return source.getName().toLowerCase(Locale.ROOT).endsWith(".proto");
     }
 
     private static ProtoFileElement parseProtobuf(SpecificationSource source) {
@@ -325,9 +491,9 @@ public class ProtobufSpecificationParser implements SpecificationParser {
     }
 
     private Stream<ParsedOperation> extractOperations(ProtoFileElement protoFile, ObjectNode typeDefinitions) {
+        String packageName = protoFile.getPackageName();
         return protoFile.getServices().stream().flatMap(service ->
             service.getRpcs().stream().map(rpc -> {
-                String packageName = protoFile.getPackageName();
                 String javaPackageName = getJavaPackageName(protoFile);
                 String operationName = service.getName() + "." + rpc.getName();
                 ParsedOperation operation = new ParsedOperationImpl();
@@ -335,8 +501,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
                 operation.setMethod(rpc.getName());
                 operation.setPath(buildFullyQualifiedName(javaPackageName, service.getName()));
 
-                JsonNode requestSchema = buildSchema(packageName, operationName, rpc.getRequestType(), "requests", typeDefinitions);
-                JsonNode responseSchema = buildSchema(packageName, operationName, rpc.getResponseType(), "responses", typeDefinitions);
+                String requestType = resolveTypeName(rpc.getRequestType(), packageName, typeDefinitions::has);
+                String responseType = resolveTypeName(rpc.getResponseType(), packageName, typeDefinitions::has);
+                JsonNode requestSchema = buildSchema(packageName, operationName, requestType, "requests", typeDefinitions);
+                JsonNode responseSchema = buildSchema(packageName, operationName, responseType, "responses", typeDefinitions);
 
                 operation.setRequestSchema(Map.of("application/json", requestSchema));
 
@@ -350,7 +518,7 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         );
     }
 
-    private String getJavaPackageName(ProtoFileElement protofile) {
+    private static String getJavaPackageName(ProtoFileElement protofile) {
         return protofile.getOptions().stream()
             .filter(option -> JAVA_PACKAGE_OPTION_NAME.equals(option.getName()))
             .findFirst()
@@ -366,12 +534,11 @@ public class ProtobufSpecificationParser implements SpecificationParser {
             String kind,
             ObjectNode typeDefinitions
     ) {
-        String fullyQualifiedTypeName = getFullyQualifiedName(typeName, packageName);
-        ObjectNode node = buildReferenceType(fullyQualifiedTypeName);
+        ObjectNode node = buildReferenceType(typeName);
         node.put(SCHEMA_ID_NODE_NAME, String.format("http://system.catalog/schemas/%s/%s",
                 kind, buildFullyQualifiedName(packageName, operationName)));
         node.put(SCHEMA_HEADER_NODE_NAME, "http://json-schema.org/draft-07/schema#");
-        node.set(DEFINITIONS_NODE_NAME, filterRelatedTypes(typeDefinitions, fullyQualifiedTypeName));
+        node.set(DEFINITIONS_NODE_NAME, filterRelatedTypes(typeDefinitions, typeName));
         return node;
     }
 
@@ -414,16 +581,10 @@ public class ProtobufSpecificationParser implements SpecificationParser {
         }
 
         if (typeNode.asText().equals("object")) {
-            return Stream.of("properties", "additionalProperties")
-                    .map(node::get)
-                    .filter(Objects::nonNull)
-                    .map(JsonNode::fields)
-                    .flatMap(fields -> {
-                        Collection<String> types = new ArrayList<>();
-                        fields.forEachRemaining(entry -> types.addAll(getReferencedTypeNames(entry.getValue())));
-                        return types.stream();
-                    })
-                    .toList();
+            List<String> types = new ArrayList<>();
+            node.path("properties").elements().forEachRemaining(property -> types.addAll(getReferencedTypeNames(property)));
+            types.addAll(getReferencedTypeNames(node.get("additionalProperties")));
+            return types;
         }
         if (typeNode.asText().equals("array")) {
             return getReferencedTypeNames(node.get("items"));

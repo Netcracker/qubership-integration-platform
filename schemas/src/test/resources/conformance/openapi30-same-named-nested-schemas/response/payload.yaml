@@ -1,0 +1,4 @@
+type: object
+properties:
+  confirmation30:
+    $ref: ./types/code.yaml

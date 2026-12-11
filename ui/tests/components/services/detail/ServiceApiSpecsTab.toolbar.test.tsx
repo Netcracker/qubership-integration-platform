@@ -3,13 +3,25 @@
  */
 import React, { useCallback, useState } from "react";
 import { describe, it, expect, jest } from "@jest/globals";
-import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  within,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
+import { App } from "antd";
 import "@testing-library/jest-dom";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { api } from "../../../../src/api/api";
 import {
   IntegrationSystem,
   IntegrationSystemType,
+  Specification,
 } from "../../../../src/api/apiTypes";
+import { AntdAppBridge } from "../../../../src/misc/antd-app";
+import { UserPermissionsContext } from "../../../../src/permissions/UserPermissionsContext";
+import type { ServicesTreeTableProps } from "../../../../src/components/services/ServicesTreeTable";
 import {
   ServiceContext,
   ServiceParametersToolbarContext,
@@ -20,14 +32,15 @@ jest.mock("../../../../src/api/api", () => ({
   api: {
     getApiSpecifications: jest.fn().mockResolvedValue([] as never),
     getSpecificationModel: jest.fn().mockResolvedValue([] as never),
-    exportServices: jest
-      .fn()
-      .mockResolvedValue(new File([], "x") as never),
+    exportServices: jest.fn().mockResolvedValue(new File([], "x") as never),
     exportSpecifications: jest
       .fn()
       .mockResolvedValue(new File([], "x") as never),
     updateApiSpecificationGroup: jest.fn(),
     updateSpecificationModel: jest.fn(),
+    deprecateModel: jest.fn().mockResolvedValue(undefined as never),
+    deleteSpecificationGroup: jest.fn().mockResolvedValue(undefined as never),
+    deleteSpecificationModel: jest.fn().mockResolvedValue(undefined as never),
   },
 }));
 
@@ -77,7 +90,7 @@ jest.mock("../../../../src/permissions/ProtectedButton.tsx", () => ({
         data-testid={testId}
         data-button-type={type === "primary" ? "primary" : "default"}
         onClick={onClick as () => void}
-        {...(rest)}
+        {...rest}
       />
     );
   },
@@ -89,8 +102,20 @@ jest.mock("../../../../src/components/services/ServicesTreeTable", () => {
   );
   return {
     ...actual,
-    useServicesTreeTable: () => ({
-      tableElement: <div data-testid="mock-specs-tree-table" />,
+    useServicesTreeTable: ({
+      actionsColumn,
+      dataSource,
+    }: ServicesTreeTableProps) => ({
+      tableElement: (
+        <div data-testid="mock-specs-tree-table">
+          {dataSource.map((record, index) => (
+            <div key={record.id}>
+              {record.name}
+              {actionsColumn?.render?.(undefined, record, index)}
+            </div>
+          ))}
+        </div>
+      ),
       FilterButton: () => (
         <button type="button" data-testid="mock-columns-filter">
           Columns
@@ -162,15 +187,12 @@ describe("ServiceApiSpecsTab toolbar (groups)", () => {
       "data-testid",
       "api-specs-action-export-service",
     );
-    expect(buttons[2]).toHaveAttribute(
-      "data-testid",
-      "api-specs-add-group",
-    );
+    expect(buttons[2]).toHaveAttribute("data-testid", "api-specs-add-group");
     expect(buttons[2]).toHaveAttribute("data-button-type", "primary");
-    expect(buttons[2]).toHaveTextContent("Add Specification Group");
+    expect(buttons[2]).toHaveTextContent("Add API Group");
   });
 
-  it("places the primary Add Specification last in the specifications toolbar", async () => {
+  it("places the primary Add API Version last in the specifications toolbar", async () => {
     render(
       <MemoryRouter
         initialEntries={[
@@ -197,12 +219,14 @@ describe("ServiceApiSpecsTab toolbar (groups)", () => {
     );
 
     const buttons = within(toolbar).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("data-testid"))).toEqual([
-      "api-specs-action-export-selected-specifications",
-      "mock-columns-filter",
-      "api-specs-add-specification",
-    ]);
-    expect(buttons[2]).toHaveTextContent("Add Specification");
+    expect(buttons.map((button) => button.getAttribute("data-testid"))).toEqual(
+      [
+        "api-specs-action-export-selected-api-versions",
+        "mock-columns-filter",
+        "api-specs-add-specification",
+      ],
+    );
+    expect(buttons[2]).toHaveTextContent("Add API Version");
     expect(buttons[2]).toHaveAttribute("data-button-type", "primary");
   });
 
@@ -255,5 +279,119 @@ describe("ServiceApiSpecsTab toolbar (groups)", () => {
       { component: React.ReactElement<{ isImplementedService?: boolean }> },
     ];
     expect(modal.component.props.isImplementedService).toBe(true);
+  });
+});
+
+describe("API group and version actions", () => {
+  const groupsPath = "/services/systems/sys-1/specificationGroups";
+  const versionsPath = `${groupsPath}/group-1/specifications`;
+  const orders: Specification = {
+    id: "orders-1",
+    name: "Orders",
+    version: "1.0.0",
+    source: "Imported",
+    specificationGroupId: "group-1",
+    systemId: "sys-1",
+  };
+
+  function openTab(path: string) {
+    render(
+      <App>
+        <AntdAppBridge />
+        <UserPermissionsContext.Provider
+          value={{
+            specificationGroup: ["delete"],
+            specification: ["delete", "execute"],
+          }}
+        >
+          <MemoryRouter initialEntries={[path]}>
+            <ServiceContext.Provider value={makeSystem()}>
+              <ToolbarOutletShell>
+                <Routes>
+                  <Route
+                    path="/services/systems/:systemId/specificationGroups"
+                    element={<ServiceApiSpecsTab />}
+                  />
+                  <Route
+                    path="/services/systems/:systemId/specificationGroups/:groupId/specifications"
+                    element={<ServiceApiSpecsTab />}
+                  />
+                </Routes>
+              </ToolbarOutletShell>
+            </ServiceContext.Provider>
+          </MemoryRouter>
+        </UserPermissionsContext.Provider>
+      </App>,
+    );
+  }
+
+  async function confirmAction(name: string, confirmation: string) {
+    fireEvent.click(await screen.findByTestId("services-row-actions"));
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+    const dialog = await screen.findByRole("dialog", { name: confirmation });
+    fireEvent.click(within(dialog).getByRole("button", { name }));
+  }
+
+  it("deletes the API group after confirmation", async () => {
+    jest.mocked(api.getApiSpecifications).mockResolvedValueOnce([
+      {
+        id: "group-1",
+        name: "Orders",
+        systemId: "sys-1",
+        synchronization: false,
+        specifications: [],
+      },
+    ]);
+    openTab(groupsPath);
+
+    await confirmAction(
+      "Delete",
+      "Are you sure you want to permanently delete this API group?",
+    );
+
+    expect(await screen.findByText("API group deleted")).toBeVisible();
+    expect(api.deleteSpecificationGroup).toHaveBeenCalledWith("group-1");
+    expect(screen.queryByText("Orders")).not.toBeInTheDocument();
+  });
+
+  it("deprecates the API version after confirmation", async () => {
+    jest
+      .mocked(api.getSpecificationModel)
+      .mockResolvedValueOnce([orders])
+      .mockResolvedValueOnce([{ ...orders, deprecated: true }]);
+    openTab(versionsPath);
+
+    await confirmAction("Deprecate", "Deprecate this API version?");
+
+    expect(await screen.findByText("API version deprecated")).toBeVisible();
+    expect(api.deprecateModel).toHaveBeenCalledWith(orders.id);
+  });
+
+  it("deletes a deprecated API version", async () => {
+    jest
+      .mocked(api.getSpecificationModel)
+      .mockResolvedValueOnce([{ ...orders, deprecated: true }]);
+    openTab(versionsPath);
+
+    await confirmAction("Delete", "Delete this API version?");
+
+    expect(await screen.findByText("API version deleted")).toBeVisible();
+    expect(api.deleteSpecificationModel).toHaveBeenCalledWith(orders.id);
+    expect(screen.queryByText("Orders")).not.toBeInTheDocument();
+  });
+
+  it("asks the user to select API versions before exporting", async () => {
+    openTab(versionsPath);
+
+    fireEvent.click(
+      await screen.findByTestId(
+        "api-specs-action-export-selected-api-versions",
+      ),
+    );
+
+    expect(
+      await screen.findByText("There are no selected API versions yet"),
+    ).toBeVisible();
+    expect(api.exportSpecifications).not.toHaveBeenCalled();
   });
 });

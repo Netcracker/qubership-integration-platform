@@ -17,6 +17,7 @@
 package org.qubership.integration.platform.runtime.catalog.adapters;
 
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.codegen.graphql.configuration.GraphQLCodegenConfiguration;
 import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
@@ -75,5 +76,31 @@ class SystemModelCodegenAdapterTest {
 
         assertThat(adapter.getProtocol()).isNull();
         assertThat(adapter.getSpecificationSources()).isEmpty();
+    }
+
+    @Test
+    void generatesGraphqlDtosFromTheDesignatedRoot() throws Exception {
+        IntegrationSystem system = IntegrationSystem.builder().id("sys-1").name("Orders System")
+                .protocol(org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol.GRAPHQL)
+                .build();
+        SpecificationGroup group = SpecificationGroup.builder().id("grp-1").build();
+        group.setSystem(system);
+        SystemModel model = SystemModel.builder().id("model-2").specificationGroup(group).build();
+        model.addProvidedSpecificationSource(SpecificationSource.builder().id("src-1").name("orders-1.0.0.graphql")
+                .source("type Query { old: Old } type Old { id: String }").build());
+        SpecificationSource root = SpecificationSource.builder().id("src-2").name("orders-2.0.0.graphql")
+                .isMainSource(true).source("type Query { current: Current } type Current { count: Int }").build();
+        model.addProvidedSpecificationSource(root);
+
+        var config = new GraphQLCodegenConfiguration();
+        var factory = config.graphqlPojoGeneratorFactory(config.codeConfigurationFactory(),
+                config.graphqlCodeDocumentParserFactory(GraphQLCodegenConfiguration.graphqlParser(),
+                        GraphQLCodegenConfiguration.graphqlSdlParserOptions()));
+        var adapter = new SystemModelCodegenAdapter(model);
+
+        assertThat(factory.apply("test.model").generateCode(adapter)).containsOnlyKeys("test.model.Current");
+
+        root.setMainSource(false);
+        assertThat(factory.apply("test.model").generateCode(adapter)).containsOnlyKeys("test.model.Old");
     }
 }

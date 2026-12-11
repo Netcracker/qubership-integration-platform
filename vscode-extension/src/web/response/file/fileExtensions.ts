@@ -1,4 +1,6 @@
 export const FILE_EXTENSIONS = {
+  api: ".api.cip.yaml",
+  apiGroup: ".api-group.cip.yaml",
   chain: ".chain.cip.yaml",
   service: ".service.cip.yaml",
   contextService: ".context-service.cip.yaml",
@@ -12,4 +14,30 @@ export function extractFilename(fileUri: { path: string } | string): string {
     return fileUri.split("/").pop() || "";
   }
   return fileUri.path.split("/").pop() || "";
+}
+
+export function legacyQipExtension(extension: string): string {
+  return extension.replace(".cip.yaml", ".qip.yaml");
+}
+
+export function isChainFile(uri: { path: string } | string): boolean {
+  const filename = extractFilename(uri);
+  const legacyYaml = legacyQipExtension(FILE_EXTENSIONS.chain);
+  return (
+    filename.endsWith(FILE_EXTENSIONS.chain) ||
+    filename.endsWith(legacyYaml) ||
+    filename.endsWith(legacyYaml.replace(/\.yaml$/, ".yml"))
+  );
+}
+
+export function hasFileExtension(
+  uri: { path: string } | string,
+  extension: string,
+): boolean {
+  const filename = extractFilename(uri);
+  return (
+    filename.endsWith(extension) ||
+    ((extension === FILE_EXTENSIONS.api || extension === FILE_EXTENSIONS.apiGroup) &&
+      filename.endsWith(legacyQipExtension(extension)))
+  );
 }

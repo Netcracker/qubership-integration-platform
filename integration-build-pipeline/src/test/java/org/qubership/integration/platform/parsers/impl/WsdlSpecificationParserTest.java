@@ -36,12 +36,42 @@ import java.util.Map;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.SAXParserFactory;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WsdlSpecificationParserTest {
+
+    private static final String ORDER_CODE_XSD = """
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:codes" xmlns:tns="urn:codes">
+              <xs:simpleType name="OrderCode">
+                <xs:restriction base="xs:string">
+                  <xs:pattern value="A[0-9]+"/>
+                  <xs:pattern value="B[0-9]+"/>
+                </xs:restriction>
+              </xs:simpleType>
+              <xs:element name="code" type="tns:OrderCode"/>
+            </xs:schema>
+            """;
+    private static final String ORDER_CODE_WSDL = """
+            <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+              xmlns:tns="urn:codes" targetNamespace="urn:codes">
+              <types>%s</types>
+              <message name="LookupRequest"><part name="request" element="tns:code"/></message>
+              <portType name="CodesPortType">
+                <operation name="Lookup"><input message="tns:LookupRequest"/></operation>
+              </portType>
+              <binding name="CodesBinding" type="tns:CodesPortType">
+                <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                <operation name="Lookup"><soap:operation soapAction="Lookup"/><input><soap:body use="literal"/></input></operation>
+              </binding>
+              <service name="CodesService"><port name="CodesPort" binding="tns:CodesBinding">
+                <soap:address location="http://example.org/codes"/>
+              </port></service>
+            </definitions>
+            """.formatted(ORDER_CODE_XSD);
 
     private static final String HELLO_WSDL = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -92,6 +122,63 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void readsTransitiveSchemaWithXmlBaseOnUploadAndReopen() {
+        var parser = new WsdlSpecificationParser(new WsdlVersionParser(SAXParserFactory.newDefaultInstance()));
+        var sources = List.of(
+                new SpecificationSource("codes.wsdl", """
+                        <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                          xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:codes" targetNamespace="urn:codes">
+                          <types>
+                            <xs:schema targetNamespace="urn:codes">
+                              <xs:include schemaLocation="types/outer.xsd"/>
+                            </xs:schema>
+                          </types>
+                          <message name="LookupRequest"><part name="request" element="tns:lookup"/></message>
+                          <portType name="CodesPortType">
+                            <operation name="Lookup"><input message="tns:LookupRequest"/></operation>
+                          </portType>
+                          <binding name="CodesBinding" type="tns:CodesPortType">
+                            <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                            <operation name="Lookup"><soap:operation soapAction="Lookup"/><input><soap:body use="literal"/></input></operation>
+                          </binding>
+                          <service name="CodesService"><port name="CodesPort" binding="tns:CodesBinding">
+                            <soap:address location="http://example.org/codes"/>
+                          </port></service>
+                        </definitions>
+                        """, true),
+                new SpecificationSource("types/outer.xsd", """
+                        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:codes" targetNamespace="urn:codes">
+                          <xs:include xml:base="nested/" schemaLocation="field%20types.xsd"/>
+                          <xs:element name="lookup" type="tns:Lookup"/>
+                        </xs:schema>
+                        """, false),
+                new SpecificationSource("types/nested/field types.xsd", """
+                        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:codes">
+                          <xs:complexType name="Lookup">
+                            <xs:sequence><xs:element name="code" type="xs:string"/></xs:sequence>
+                          </xs:complexType>
+                        </xs:schema>
+                        """, false),
+                new SpecificationSource("README.md", "Example WSDL", false));
+        var uploaded = parser.parseSpecification("codes", sources, ignored -> { }).getOperations().getFirst();
+        var reopened = parser.parseStoredSpecification(sources).getOperations().getFirst();
+        String codeType = "/definitions/Type_urn_codes_Lookup/properties/code/type";
+
+        assertEquals("string", uploaded.getRequestSchema().get("application/xml").at(codeType).asText());
+        assertEquals("string", reopened.getRequestSchema().get("application/xml").at(codeType).asText());
+    }
+
+    @Test
+    void exposesBothAlternativePatternsFromOneXsdRestriction() {
+        var sources = List.of(new SpecificationSource("codes.wsdl", ORDER_CODE_WSDL, true));
+        var schema = parser.parseStoredSpecification(sources).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+
+        assertEquals(List.of("A[0-9]+", "B[0-9]+"),
+                schema.at("/definitions/Type_urn_codes_OrderCode/anyOf").findValuesAsText("pattern"));
+    }
+
+    @Test
     void extractsOperationsFromWsdlV1() {
         SpecificationSource mainSource = new SpecificationSource("hello.wsdl", HELLO_WSDL);
 
@@ -101,6 +188,145 @@ class WsdlSpecificationParserTest {
         assertEquals(1, operations.size());
         assertEquals("sayHello", operations.get(0).getName());
         assertEquals("POST", operations.get(0).getMethod());
+        assertEquals("string", operations.getFirst().getRequestSchema().get("application/xml")
+                .at("/properties/firstName/type").asText());
+        assertEquals("string", operations.getFirst().getResponseSchemas().get("200")
+                .at("/application~1xml/properties/greeting/type").asText());
+    }
+
+    @Test
+    void retainsRequiredFieldsThroughAnEmptyBaseExtension() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL.replace(
+                "<message name=\"sayHelloRequest\">",
+                """
+                 <types>
+                  <xsd:schema targetNamespace="http://example.com/hello">
+                    <xsd:include schemaLocation="request.xsd"/>
+                  </xsd:schema>
+                 </types>
+                 <message name="sayHelloRequest">
+                 """).replace("<part name=\"firstName\" type=\"xsd:string\"/>",
+                "<part name=\"request\" type=\"tns:DerivedRequest\"/>"), true);
+        var schema = new SpecificationSource("request.xsd", """
+                <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                            xmlns:tns="http://example.com/hello" targetNamespace="http://example.com/hello">
+                  <xsd:complexType name="BaseRequest">
+                    <xsd:sequence><xsd:element name="accountId" type="xsd:int"/></xsd:sequence>
+                  </xsd:complexType>
+                  <xsd:complexType name="IntermediateRequest">
+                    <xsd:complexContent><xsd:extension base="tns:BaseRequest"/></xsd:complexContent>
+                  </xsd:complexType>
+                  <xsd:complexType name="DerivedRequest">
+                    <xsd:complexContent><xsd:extension base="tns:IntermediateRequest">
+                      <xsd:sequence><xsd:element name="displayName" type="xsd:string"/></xsd:sequence>
+                    </xsd:extension></xsd:complexContent>
+                  </xsd:complexType>
+                </xsd:schema>
+                """);
+
+        var request = parser.parseStoredSpecification(List.of(wsdl, schema)).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+        var derived = request.at(request.at("/properties/request/$ref").asText().substring(1));
+
+        assertEquals("integer", derived.at("/properties/accountId/type").asText());
+        assertEquals("string", derived.at("/properties/displayName/type").asText());
+        assertTrue(derived.path("required").valueStream().anyMatch(name -> "accountId".equals(name.asText())));
+    }
+
+    @Test
+    void readsRequiredAndOptionalFieldsFromNamedGroups() {
+        String schema = """
+                <types>
+                  <xsd:schema targetNamespace="http://example.com/hello">
+                    <xsd:group name="CustomerFields">
+                      <xsd:sequence><xsd:element name="firstName" type="xsd:string"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:group name="OptionalFields">
+                      <xsd:sequence><xsd:element name="age" type="xsd:int"/></xsd:sequence>
+                    </xsd:group>
+                    <xsd:element name="Customer">
+                      <xsd:complexType><xsd:sequence>
+                        <xsd:group ref="tns:CustomerFields"/>
+                        <xsd:group ref="tns:OptionalFields" minOccurs="0"/>
+                      </xsd:sequence></xsd:complexType>
+                    </xsd:element>
+                  </xsd:schema>
+                </types>
+                """;
+        var source = new SpecificationSource("hello.wsdl", HELLO_WSDL
+                .replace("<message name=\"sayHelloRequest\">", schema + "<message name=\"sayHelloRequest\">")
+                .replace("<part name=\"firstName\" type=\"xsd:string\"/>", "<part name=\"customer\" element=\"tns:Customer\"/>"), true);
+
+        var request = parser.parseStoredSpecification(List.of(source)).getOperations().getFirst()
+                .getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Customer/$ref").asText();
+        var customer = request.at(ref.substring(1));
+        assertEquals("string", customer.at("/properties/firstName/type").asText());
+        assertEquals("integer", customer.at("/properties/age/type").asText());
+        assertEquals("firstName", customer.at("/required/0").asText());
+        assertEquals(1, customer.path("required").size());
+    }
+
+    @Test
+    void importsWsdlWithAnUnrelatedReadme() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var readme = new SpecificationSource("README.md", "Hello service");
+        var model = parser.parseSpecification("hello", List.of(wsdl, readme), ignored -> { });
+        assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void importsWsdlWithAnEncodedSoapActionBesideAReadme() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL.replace("soapAction=\"sayHello\"", "soapAction=\"say%20Hello\""), true);
+        var sources = List.of(wsdl, new SpecificationSource("README.md", "Hello service"));
+
+        var model = assertDoesNotThrow(() -> parser.parseStoredSpecification(sources));
+
+        assertEquals(List.of("sayHello"), model.getOperations().stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void readsStoredWsdlWithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", HELLO_WSDL, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+        assertEquals("string", operation.getRequestSchema().get("application/xml").at("/properties/firstName/type").asText());
+    }
+
+    @Test
+    void readsStoredWsdlV2WithAnUnusedMissingSchema() {
+        var wsdl = new SpecificationSource("hello.wsdl", """
+                <description xmlns="http://www.w3.org/ns/wsdl"
+                             xmlns:soap="http://www.w3.org/ns/wsdl/soap"
+                             xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                             xmlns:tns="http://example.com/hello"
+                             targetNamespace="http://example.com/hello">
+                  <types>
+                    <xsd:schema targetNamespace="http://example.com/hello">
+                      <xsd:element name="firstName" type="xsd:string"/>
+                    </xsd:schema>
+                  </types>
+                  <interface name="HelloInterface">
+                    <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-only">
+                      <input messageLabel="In" element="tns:firstName"/>
+                    </operation>
+                  </interface>
+                  <binding name="HelloBinding" interface="tns:HelloInterface"
+                           type="http://www.w3.org/ns/wsdl/soap"
+                           soap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+                    <operation ref="tns:sayHello"/>
+                  </binding>
+                  <service name="HelloService" interface="tns:HelloInterface">
+                    <endpoint name="HelloEndpoint" binding="tns:HelloBinding" address="http://example.com/hello"/>
+                  </service>
+                </description>
+                """, true);
+        var unused = new SpecificationSource("unused.xsd", null);
+
+        var operation = parser.parseStoredSpecification(List.of(wsdl, unused)).getOperations().getFirst();
+
+        var requestSchema = operation.getRequestSchema().get("application/xml");
+        assertEquals("string", requestSchema.at("/definitions/Element_http_example_com_hello_firstName/type").asText());
     }
 
     @Test
@@ -142,6 +368,85 @@ class WsdlSpecificationParserTest {
     }
 
     @Test
+    void wsdlV2ResolvesIncludedXsdFromRelativeAbsoluteAndFileUriLocations() {
+        String xsd = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                            targetNamespace="http://example.com/hello"
+                            xmlns:tns="http://example.com/hello"
+                            elementFormDefault="qualified">
+                  <xsd:element name="SayHelloRequest">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="firstName" type="xsd:string"/>
+                        <xsd:element name="lastName" type="xsd:string"/>
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                  <xsd:element name="SayHelloResponse">
+                    <xsd:complexType>
+                      <xsd:sequence>
+                        <xsd:element name="greeting" type="xsd:string"/>
+                      </xsd:sequence>
+                    </xsd:complexType>
+                  </xsd:element>
+                </xsd:schema>
+                """;
+        for (String schemaLocation : List.of(
+                "message-types.xsd",
+                "/contract-assets/message-types.xsd",
+                "file:///contract-assets/message-types.xsd")) {
+            String wsdl2 = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <description xmlns="http://www.w3.org/ns/wsdl"
+                                 xmlns:wsoap="http://www.w3.org/ns/wsdl/soap"
+                                 xmlns:tns="http://example.com/hello"
+                                 xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                 targetNamespace="http://example.com/hello">
+                      <types>
+                        <xsd:schema targetNamespace="http://example.com/hello">
+                          <xsd:include schemaLocation="%s"/>
+                        </xsd:schema>
+                      </types>
+                      <interface name="HelloInterface">
+                        <operation name="sayHello" pattern="http://www.w3.org/ns/wsdl/in-out">
+                          <input element="tns:SayHelloRequest"/>
+                          <output element="tns:SayHelloResponse"/>
+                        </operation>
+                      </interface>
+                      <binding name="HelloBinding" interface="tns:HelloInterface"
+                               type="http://www.w3.org/ns/wsdl/soap"
+                               wsoap:protocol="http://www.w3.org/2003/05/soap/bindings/HTTP/">
+                        <operation ref="tns:sayHello"/>
+                      </binding>
+                      <service name="HelloService" interface="tns:HelloInterface">
+                        <endpoint name="HelloEndpoint" binding="tns:HelloBinding"
+                                  address="http://example.com/hello"/>
+                      </service>
+                    </description>
+                    """.formatted(schemaLocation);
+            SpecificationSource main = new SpecificationSource("hello.wsdl", wsdl2, true);
+            SpecificationSource types = new SpecificationSource("message-types.xsd", xsd, false);
+
+            var result = parser.parseStoredSpecification(List.of(main, types));
+            ParsedOperation operation = result.getOperations().getFirst();
+
+            var request = operation.getRequestSchema().get("application/xml");
+            String requestRef = request.at("/properties/SayHelloRequest/$ref").asText();
+            var requestBody = requestRef.isEmpty() ? request.at("/properties/SayHelloRequest") : request.at(requestRef.substring(1));
+            assertEquals("object", requestBody.at("/type").asText(), schemaLocation);
+            assertEquals("string", requestBody.at("/properties/firstName/type").asText(), schemaLocation);
+            assertEquals("string", requestBody.at("/properties/lastName/type").asText(), schemaLocation);
+
+            var response = operation.getResponseSchemas().get("200").get("application/xml");
+            String responseRef = response.at("/properties/SayHelloResponse/$ref").asText();
+            var responseBody = responseRef.isEmpty() ? response.at("/properties/SayHelloResponse") : response.at(responseRef.substring(1));
+            assertEquals("object", responseBody.at("/type").asText(), schemaLocation);
+            assertEquals("string", responseBody.at("/properties/greeting/type").asText(), schemaLocation);
+        }
+    }
+
+    @Test
     void rejectsSourceNameThatEscapesWorkingDirectory() throws Exception {
         Path workingDir = Files.createTempDirectory("wsdl-test-");
         try {
@@ -157,6 +462,150 @@ class WsdlSpecificationParserTest {
         } finally {
             deleteRecursively(workingDir);
         }
+    }
+
+    @Test
+    void omitsDisabledNamedGroupAndInlineParticlesWithMaxOccursZero() {
+        String wsdl = """
+                <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                  xmlns:tns="http://example.com/payments"
+                                  targetNamespace="http://example.com/payments">
+                  <wsdl:types>
+                    <xsd:schema targetNamespace="http://example.com/payments">
+                      <xsd:group name="DisabledFields">
+                        <xsd:sequence>
+                          <xsd:element name="disabledAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:group name="EnabledFields">
+                        <xsd:sequence>
+                          <xsd:element name="enabledAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:element name="Payment">
+                        <xsd:complexType>
+                          <xsd:sequence>
+                            <xsd:group ref="tns:DisabledFields" minOccurs="0" maxOccurs="0"/>
+                            <xsd:group ref="tns:EnabledFields" minOccurs="1" maxOccurs="1"/>
+                            <xsd:sequence minOccurs="0" maxOccurs="0">
+                              <xsd:element name="disabledInline" type="xsd:string"/>
+                            </xsd:sequence>
+                            <xsd:element name="disabledElement" type="xsd:string" minOccurs="0" maxOccurs="0"/>
+                          </xsd:sequence>
+                        </xsd:complexType>
+                      </xsd:element>
+                    </xsd:schema>
+                  </wsdl:types>
+                  <wsdl:message name="PayRequest">
+                    <wsdl:part name="body" element="tns:Payment"/>
+                  </wsdl:message>
+                  <wsdl:portType name="PaymentsPortType">
+                    <wsdl:operation name="Pay">
+                      <wsdl:input message="tns:PayRequest"/>
+                    </wsdl:operation>
+                  </wsdl:portType>
+                  <wsdl:binding name="PaymentsBinding" type="tns:PaymentsPortType">
+                    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                    <wsdl:operation name="Pay">
+                      <soap:operation soapAction="Pay"/>
+                      <wsdl:input><soap:body use="literal"/></wsdl:input>
+                    </wsdl:operation>
+                  </wsdl:binding>
+                  <wsdl:service name="PaymentsService">
+                    <wsdl:port name="PaymentsPort" binding="tns:PaymentsBinding">
+                      <soap:address location="http://example.com/payments"/>
+                    </wsdl:port>
+                  </wsdl:service>
+                </wsdl:definitions>
+                """;
+        var parsed = parser.parseStoredSpecification(List.of(new SpecificationSource("payments.wsdl", wsdl, true)));
+        var request = parsed.getOperations().getFirst().getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Payment/$ref").asText();
+        var paymentBody = ref.isEmpty() ? request.at("/properties/Payment") : request.at(ref.substring(1));
+
+        assertEquals("integer", paymentBody.at("/properties/enabledAmount/type").asText());
+        assertTrue(paymentBody.at("/properties/disabledAmount").isMissingNode());
+        assertTrue(paymentBody.at("/properties/disabledInline").isMissingNode());
+        assertTrue(paymentBody.at("/properties/disabledElement").isMissingNode());
+    }
+
+    @Test
+    void representsRepeatedNamedGroupsAndInlineSequencesAsArrays() {
+        String wsdl = """
+                <wsdl:definitions xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                                  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+                                  xmlns:tns="http://example.com/payments"
+                                  targetNamespace="http://example.com/payments">
+                  <wsdl:types>
+                    <xsd:schema targetNamespace="http://example.com/payments">
+                      <xsd:group name="PaymentFields">
+                        <xsd:sequence>
+                          <xsd:element name="groupAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:group name="NestedFields">
+                        <xsd:sequence>
+                          <xsd:element name="nestedAmount" type="xsd:int"/>
+                        </xsd:sequence>
+                      </xsd:group>
+                      <xsd:element name="Payment">
+                        <xsd:complexType>
+                          <xsd:sequence>
+                            <xsd:group ref="tns:PaymentFields" maxOccurs="2"/>
+                            <xsd:sequence maxOccurs="2">
+                              <xsd:element name="inlineAmount" type="xsd:int"/>
+                            </xsd:sequence>
+                            <xsd:sequence maxOccurs="2">
+                              <xsd:group ref="tns:NestedFields" maxOccurs="3"/>
+                            </xsd:sequence>
+                            <xsd:element name="elementAmount" type="xsd:int" maxOccurs="2"/>
+                          </xsd:sequence>
+                        </xsd:complexType>
+                      </xsd:element>
+                    </xsd:schema>
+                  </wsdl:types>
+                  <wsdl:message name="PayRequest">
+                    <wsdl:part name="body" element="tns:Payment"/>
+                  </wsdl:message>
+                  <wsdl:portType name="PaymentsPortType">
+                    <wsdl:operation name="Pay">
+                      <wsdl:input message="tns:PayRequest"/>
+                    </wsdl:operation>
+                  </wsdl:portType>
+                  <wsdl:binding name="PaymentsBinding" type="tns:PaymentsPortType">
+                    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+                    <wsdl:operation name="Pay">
+                      <soap:operation soapAction="Pay"/>
+                      <wsdl:input><soap:body use="literal"/></wsdl:input>
+                    </wsdl:operation>
+                  </wsdl:binding>
+                  <wsdl:service name="PaymentsService">
+                    <wsdl:port name="PaymentsPort" binding="tns:PaymentsBinding">
+                      <soap:address location="http://example.com/payments"/>
+                    </wsdl:port>
+                  </wsdl:service>
+                </wsdl:definitions>
+                """;
+        var parsed = parser.parseStoredSpecification(List.of(new SpecificationSource("payments.wsdl", wsdl, true)));
+        var request = parsed.getOperations().getFirst().getRequestSchema().get("application/xml");
+        String ref = request.at("/properties/Payment/$ref").asText();
+        var paymentBody = ref.isEmpty() ? request.at("/properties/Payment") : request.at(ref.substring(1));
+
+        for (String field : List.of("groupAmount", "inlineAmount", "elementAmount")) {
+            var schema = paymentBody.at("/properties/" + field);
+            assertEquals("array", schema.at("/type").asText(), field);
+            assertEquals("integer", schema.at("/items/type").asText(), field);
+            assertEquals(1, schema.at("/minItems").asInt(), field);
+            assertEquals(2, schema.at("/maxItems").asInt(), field);
+        }
+        var nestedSchema = paymentBody.at("/properties/nestedAmount");
+        assertEquals("array", nestedSchema.at("/type").asText());
+        assertEquals("integer", nestedSchema.at("/items/type").asText());
+        assertEquals(1, nestedSchema.at("/minItems").asInt());
+        assertEquals(6, nestedSchema.at("/maxItems").asInt());
     }
 
     @SuppressWarnings("unchecked")

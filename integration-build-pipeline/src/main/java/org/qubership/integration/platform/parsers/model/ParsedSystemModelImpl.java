@@ -32,10 +32,15 @@ public class ParsedSystemModelImpl implements ParsedSystemModel {
 
     private String description;
     private String version;
+    private String rootSourceName;
 
     @Builder.Default
     private List<ParsedOperation> operations = new ArrayList<>();
 
     @Builder.Default
     private List<ParsedEnvironment> environments = new ArrayList<>();
+
+    public ParsedSystemModelImpl(String description, String version, List<ParsedOperation> operations, List<ParsedEnvironment> environments) {
+        this(description, version, null, operations, environments);
+    }
 }

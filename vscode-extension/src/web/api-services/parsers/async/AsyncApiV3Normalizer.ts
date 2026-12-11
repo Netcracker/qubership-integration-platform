@@ -8,9 +8,10 @@ import {
   AsyncApiV3Operation,
   AsyncApiV3Server,
 } from "../parserTypes";
-import { isObject } from "./asyncJsonUtils";
+import { decodeAsyncPointerSegment, isObject, resolveAsyncReference, resolveAsyncV3Operations } from "./asyncJsonUtils";
 
 const CHANNELS_REF_PREFIX = "#/channels/";
+const COMPONENT_CHANNELS_REF_PREFIX = "#/components/channels/";
 const COMPONENTS_MESSAGES_PREFIX = "#/components/messages/";
 const COMPONENTS_SCHEMAS_PREFIX = "#/components/schemas/";
 const MESSAGES_SEGMENT = "/messages/";
@@ -54,11 +55,14 @@ export class AsyncApiV3Normalizer {
     this.unwrapMultiFormatSchemas(v3);
 
     const channels: Record<string, AsyncApiChannel> = {};
-    const v3Channels = v3.channels ?? {};
+    const v3Channels = Object.fromEntries(Object.entries(v3.channels ?? {}).flatMap(([key, value]) => {
+      const channel = resolveAsyncReference(v3, value);
+      return channel ? [[key, channel]] : [];
+    }));
     const declaredOperations = new Set<AsyncApiOperationObject>();
 
     if (v3.operations) {
-      for (const [operationKey, v3Op] of Object.entries(v3.operations)) {
+      for (const [operationKey, v3Op] of resolveAsyncV3Operations(v3)) {
         const channelKey = this.resolveChannelKey(v3Op);
         if (channelKey === null) {
           continue;
@@ -91,6 +95,7 @@ export class AsyncApiV3Normalizer {
         this.normalizeReplyOperation(
           operationKey,
           v3Op,
+          v3,
           v3Channels,
           channels,
           declaredOperations,
@@ -107,7 +112,7 @@ export class AsyncApiV3Normalizer {
         "x-protocol": v3.info?.["x-protocol"],
       },
       components: v3.components ?? {},
-      servers: this.normalizeServers(v3.servers),
+      servers: this.normalizeServers(v3.servers, v3),
       channels,
     };
   }
@@ -117,12 +122,16 @@ export class AsyncApiV3Normalizer {
   // after unwrapping, #/components/schemas/Order.
   private static unwrapMultiFormatSchemas(v3: AsyncApiV3Data): void {
     const movedRefs = new Map<string, string>();
-    for (const [key, v3Channel] of Object.entries(v3.channels ?? {})) {
-      this.unwrapMultiFormatPayloads(
-        v3Channel?.messages,
-        CHANNELS_REF_PREFIX + key + MESSAGES_SEGMENT,
-        movedRefs,
-      );
+    const channelCollections = [
+      [CHANNELS_REF_PREFIX, v3.channels],
+      [COMPONENT_CHANNELS_REF_PREFIX, v3.components?.channels],
+    ] as const;
+    for (const [prefix, channels] of channelCollections) {
+      for (const [key, channel] of Object.entries(channels ?? {})) {
+        if (isObject(channel)) {
+          this.unwrapMultiFormatPayloads(channel.messages, prefix + key + MESSAGES_SEGMENT, movedRefs);
+        }
+      }
     }
     this.unwrapMultiFormatPayloads(
       v3.components?.messages,
@@ -140,8 +149,12 @@ export class AsyncApiV3Normalizer {
         }
       }
     }
-    for (const v3Channel of Object.values(v3.channels ?? {})) {
-      this.rewriteMessageRefs(v3Channel?.messages, movedRefs);
+    for (const [, channels] of channelCollections) {
+      for (const channel of Object.values(channels ?? {})) {
+        if (isObject(channel)) {
+          this.rewriteMessageRefs(channel.messages, movedRefs);
+        }
+      }
     }
     this.rewriteMessageRefs(v3.components?.messages, movedRefs);
     if (isObject(schemas)) {
@@ -243,29 +256,65 @@ export class AsyncApiV3Normalizer {
     return known && isObject(schema.schema) ? schema.schema : {};
   }
 
+  private static extractServerNames(servers?: unknown): string[] | undefined {
+    if (!Array.isArray(servers) || servers.length === 0) {
+      return undefined;
+    }
+    const names: string[] = [];
+    for (const entry of servers) {
+      if (typeof entry === "string" && entry.trim().length > 0) {
+        names.push(entry);
+      } else if (isObject(entry) && typeof entry.$ref === "string") {
+        const ref = entry.$ref;
+        if (ref.startsWith("#/servers/")) {
+          names.push(
+            decodeURIComponent(ref.slice("#/servers/".length))
+              .replace(/~1/g, "/")
+              .replace(/~0/g, "~"),
+          );
+        }
+      }
+    }
+    return names.length > 0 ? names : undefined;
+  }
+
   private static computeChannel(
     channels: Record<string, AsyncApiChannel>,
     path: string,
     v3Channel: AsyncApiV3Channel,
   ): AsyncApiChannel {
+    const serverNames = this.extractServerNames(v3Channel.servers);
     if (!(path in channels)) {
       channels[path] = {
         description: v3Channel.description,
         parameters: v3Channel.parameters,
         bindings: v3Channel.bindings,
+        ...(serverNames ? { servers: serverNames } : {}),
       };
+    } else {
+      const existing = channels[path];
+      if (!serverNames) {
+        delete existing.servers;
+      } else if (existing.servers) {
+        existing.servers = Array.from(new Set([...existing.servers, ...serverNames]));
+      }
     }
     return channels[path];
   }
 
   private static normalizeServers(
-    v3Servers?: Record<string, AsyncApiV3Server>,
+    v3Servers: Record<string, AsyncApiV3Server> | undefined,
+    root: AsyncApiV3Data,
   ): AsyncApiData["servers"] {
     if (!v3Servers) {
       return {};
     }
     const servers: AsyncApiData["servers"] = {};
-    for (const [key, v3Server] of Object.entries(v3Servers)) {
+    for (const [key, rawServer] of Object.entries(v3Servers)) {
+      const v3Server = resolveAsyncReference(root, rawServer);
+      if (!v3Server) {
+        continue;
+      }
       servers[key] = {
         url: `${v3Server.host ?? ""}${v3Server.pathname ?? ""}`,
         protocol: v3Server.protocol ?? "",
@@ -298,7 +347,7 @@ export class AsyncApiV3Normalizer {
       return null;
     }
     return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? ref.substring(CHANNELS_REF_PREFIX.length)
+      ? decodeAsyncPointerSegment(ref.slice(CHANNELS_REF_PREFIX.length))
       : ref;
   }
 
@@ -420,10 +469,8 @@ export class AsyncApiV3Normalizer {
     if (msgIdx < 0) {
       return null;
     }
-    const channelKey = withoutPrefix.substring(0, msgIdx);
-    const messageName = withoutPrefix.substring(
-      msgIdx + MESSAGES_SEGMENT.length,
-    );
+    const channelKey = decodeAsyncPointerSegment(withoutPrefix.substring(0, msgIdx));
+    const messageName = decodeAsyncPointerSegment(withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length));
 
     const channel = v3Channels[channelKey];
     if (!channel?.messages) {
@@ -494,6 +541,7 @@ export class AsyncApiV3Normalizer {
   private static normalizeReplyOperation(
     operationKey: string,
     v3Op: AsyncApiV3Operation,
+    v3: AsyncApiV3Data,
     v3Channels: Record<string, AsyncApiV3Channel>,
     channels: Record<string, AsyncApiChannel>,
     declaredOperations: ReadonlySet<AsyncApiOperationObject | undefined>,
@@ -504,15 +552,12 @@ export class AsyncApiV3Normalizer {
       return;
     }
 
-    const replyChannelKey = this.resolveRefToKey(replyRef);
-    const replyV3Channel = v3Channels[replyChannelKey];
-    const replyAddress = replyV3Channel?.address ?? replyChannelKey;
-
-    const replyV2Channel = this.computeChannel(
-      channels,
-      replyAddress,
-      replyV3Channel ?? {},
-    );
+    const replyV3Channel = this.resolveReplyChannel(v3, replyRef, v3Channels);
+    if (!replyV3Channel) {
+      return;
+    }
+    const key = decodeAsyncPointerSegment(replyRef.slice(replyRef.lastIndexOf("/") + 1));
+    const replyV2Channel = this.computeChannel(channels, replyV3Channel.address ?? key, replyV3Channel);
 
     const baseId = v3Op.operationId ?? operationKey;
     const replyOp: AsyncApiOperationObject = {
@@ -523,7 +568,21 @@ export class AsyncApiV3Normalizer {
     };
 
     if (reply.messages && reply.messages.length > 0) {
-      replyOp.message = this.convertMessageList(reply.messages, v3Channels);
+      const messages = reply.messages.map((message) => {
+        const ref = message.$ref;
+        if (typeof ref !== "string" || !ref.startsWith(COMPONENT_CHANNELS_REF_PREFIX)) {
+          return message;
+        }
+        const offset = ref.indexOf(MESSAGES_SEGMENT, COMPONENT_CHANNELS_REF_PREFIX.length);
+        if (offset < 0) {
+          return message;
+        }
+        const channel = this.resolveReplyChannel(v3, ref.slice(0, offset), v3Channels);
+        const name = decodeAsyncPointerSegment(ref.slice(offset + MESSAGES_SEGMENT.length));
+        const declared = channel?.messages?.[name];
+        return isObject(declared) ? { name, ...declared } : message;
+      });
+      replyOp.message = this.convertMessageList(messages, v3Channels);
     } else if (replyV3Channel?.messages) {
       replyOp.message = this.convertChannelMessages(replyV3Channel.messages);
     }
@@ -538,9 +597,15 @@ export class AsyncApiV3Normalizer {
     }
   }
 
-  private static resolveRefToKey(ref: string): string {
-    return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? ref.substring(CHANNELS_REF_PREFIX.length)
-      : ref;
+  private static resolveReplyChannel(
+    document: AsyncApiV3Data,
+    ref: string,
+    channels: Record<string, AsyncApiV3Channel>,
+  ): AsyncApiV3Channel | undefined {
+    if (ref.startsWith(CHANNELS_REF_PREFIX)) {
+      return channels[decodeAsyncPointerSegment(ref.slice(CHANNELS_REF_PREFIX.length))];
+    }
+    return resolveAsyncReference<AsyncApiV3Channel | { $ref: string }>(document, { $ref: ref }) as
+      AsyncApiV3Channel | undefined;
   }
 }

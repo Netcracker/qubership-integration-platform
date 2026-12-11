@@ -2,33 +2,69 @@ import * as protobuf from "protobufjs";
 import type { JsonSchema } from "./ProtoTypes";
 
 export class ProtoTypeDefinitionBuilder {
-  static build(root: protobuf.Root): Record<string, JsonSchema> {
+  static build(root: protobuf.Root, standardTypes: ReadonlySet<protobuf.Type> = new Set()): Record<string, JsonSchema> {
     const definitions: Record<string, JsonSchema> = {};
     Object.assign(definitions, this.createBuiltinTypes());
-    this.collectDefinitions(root, definitions);
+    this.collectDefinitions(root, definitions, standardTypes);
     return definitions;
   }
 
   private static collectDefinitions(
     namespace: protobuf.NamespaceBase,
     definitions: Record<string, JsonSchema>,
+    standardTypes: ReadonlySet<protobuf.Type>,
   ): void {
     const nestedArray = namespace.nestedArray ?? [];
     for (const nested of nestedArray) {
       if (nested instanceof protobuf.Type) {
         const fullName = this.normalizeFullName(nested.fullName);
-        definitions[fullName] = this.buildMessageDefinition(nested);
-        this.collectDefinitions(nested, definitions);
+        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildMessageDefinition(nested, standardTypes.has(nested));
+        this.collectDefinitions(nested, definitions, standardTypes);
       } else if (nested instanceof protobuf.Enum) {
         const fullName = this.normalizeFullName(nested.fullName);
-        definitions[fullName] = this.buildEnumDefinition(nested);
+        definitions[fullName] = this.wellKnownJsonSchema(fullName) ?? this.buildEnumDefinition(nested);
       } else if (nested instanceof protobuf.Namespace) {
-        this.collectDefinitions(nested, definitions);
+        this.collectDefinitions(nested, definitions, standardTypes);
       }
     }
   }
 
-  private static buildMessageDefinition(message: protobuf.Type): JsonSchema {
+  private static wellKnownJsonSchema(name: string): JsonSchema | undefined {
+    switch (name) {
+      case "google.protobuf.FieldMask":
+        return { type: "string" };
+      case "google.protobuf.Timestamp":
+        return { type: "string", format: "date-time" };
+      case "google.protobuf.Duration":
+        return { type: "string", pattern: String.raw`^-?[0-9]+(?:\.[0-9]{1,9})?s$` };
+      case "google.protobuf.Struct":
+        return { type: "object" };
+      case "google.protobuf.Value":
+        return {};
+      case "google.protobuf.ListValue":
+        return { type: "array" };
+      case "google.protobuf.NullValue":
+        return { type: "null" };
+      case "google.protobuf.Any":
+        return { type: "object", properties: { "@type": { type: "string" } }, required: ["@type"] };
+      case "google.protobuf.StringValue":
+      case "google.protobuf.BytesValue":
+        return { type: ["string", "null"] };
+      case "google.protobuf.BoolValue":
+        return { type: ["boolean", "null"] };
+      case "google.protobuf.Int32Value":
+      case "google.protobuf.UInt32Value":
+        return { type: ["integer", "string", "null"] };
+      case "google.protobuf.Int64Value":
+      case "google.protobuf.UInt64Value":
+        return { type: ["string", "integer", "null"] };
+      case "google.protobuf.DoubleValue":
+      case "google.protobuf.FloatValue":
+        return { type: ["number", "string", "null"] };
+    }
+  }
+
+  private static buildMessageDefinition(message: protobuf.Type, standard: boolean): JsonSchema {
     const definition: JsonSchema = {
       type: "object",
       properties: {},
@@ -50,7 +86,7 @@ export class ProtoTypeDefinitionBuilder {
     const required: string[] = [];
 
     for (const field of fieldsByName.values()) {
-      const jsonName = this.getJsonName(field);
+      const jsonName = this.getJsonName(field, standard);
       properties[jsonName] = this.buildFieldSchema(field);
       if (field.required) {
         required.push(jsonName);
@@ -189,12 +225,12 @@ export class ProtoTypeDefinitionBuilder {
     return typeName.startsWith(".") ? typeName.substring(1) : typeName;
   }
 
-  private static getJsonName(field: protobuf.Field): string {
+  private static getJsonName(field: protobuf.Field, standard: boolean): string {
     const options = field.options as Record<string, unknown> | undefined;
     const optionName =
       options && typeof options["json_name"] === "string"
         ? (options["json_name"] as string)
         : undefined;
-    return optionName ?? field.name;
+    return optionName ?? (standard ? field.name.replace(/_([a-z0-9])?/gi, (_, next?: string) => next?.toUpperCase() ?? "") : field.name);
   }
 }
