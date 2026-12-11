@@ -38,11 +38,9 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
     @Override
     public String resolveRef(String schemaRef, JsonNode componentsNode) {
 
-        JsonNode currentComponentsNode = componentsNode.deepCopy();
+        ObjectNode schemaNode = getSchemaNode(schemaRef, componentsNode);
 
-        ObjectNode schemaNode = getSchemaNode(schemaRef, currentComponentsNode);
-
-        Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, currentComponentsNode, "swagger", Collections.EMPTY_LIST);
+        Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, componentsNode, "swagger", Collections.emptyList());
 
         return getResolvedSchema(schemaRef, schemaNode, schemaRefs);
     }
@@ -54,12 +52,15 @@ public class SwaggerSchemaResolver extends CommonSchemaResolver implements Schem
         }
         try {
             ObjectNode schemaNode = (ObjectNode) OBJECT_MAPPER.readTree(schemaAsString);
-            Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, componentsNode.deepCopy(), "swagger", Collections.emptyList());
+            Map<String, JsonNode> schemaRefs = getNestedRefs(schemaNode, componentsNode, "swagger", Collections.emptyList());
             if (schemaRefs.isEmpty()) {
                 return schemaAsString;
             }
-            ObjectNode definitions = schemaNode.putObject(DEFINITIONS_NODE_NAME);
+            ObjectNode definitions = schemaNode.get(DEFINITIONS_NODE_NAME) instanceof ObjectNode ownDefinitions
+                    ? ownDefinitions.deepCopy()
+                    : OBJECT_MAPPER.createObjectNode();
             schemaRefs.forEach(definitions::set);
+            schemaNode.set(DEFINITIONS_NODE_NAME, definitions);
             return OBJECT_MAPPER.writeValueAsString(schemaNode);
         } catch (JsonProcessingException e) {
             throw new SpecificationParserException(SCHEMA_RESOLVING_ERROR, e);

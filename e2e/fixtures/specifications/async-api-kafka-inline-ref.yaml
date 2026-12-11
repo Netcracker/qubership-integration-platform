@@ -17,12 +17,17 @@ components:
   schemas:
     OrderShipped:
       type: object
-      required: [orderId, address]
+      required: [orderId, address, metadata]
       properties:
         orderId:
           type: string
         address:
           $ref: '#/components/schemas/Address'
+        metadata:
+          type: object
+          patternProperties:
+            '^item-':
+              $ref: '#/components/schemas/Address'
     Address:
       type: object
       required: [city]
