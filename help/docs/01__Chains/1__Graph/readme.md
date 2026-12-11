@@ -60,8 +60,8 @@ The next actions are available upper right corner:
   sub-chains selected as failure handling option on "Failure Response Mapping" tab for [HTTP Trigger](1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) and sub-chains selected as the handler for duplicate idempotency keys on the "Idempotency" tab of the relevant trigger.
   - **Export related services** - if selected, system will also export services and specifications, utilized within chains.
   - **Export all common variables** - if selected, system will also export all common variables, utilized within chains.
-* ![send](img/send.svg) - save and deploy the chain.
-* Label "**Unsaved changes**" - appears above "Save and Deploy" button only if there are changes, that are not saved in a snapshot.
+* **Save and Deploy** - creates a snapshot of the chain and deploys it. See [Save and Deploy](#save-and-deploy).
+* Label "**Unsaved changes**" - appears above the **Save and Deploy** button only if there are changes, that are not saved in a snapshot.
 * **Overridden By** - expandable parameter, that contains a reference to the chain that overrides it.
 
 #### <ins>VS Code Extension</ins>
@@ -127,6 +127,18 @@ Chain is also available in a text view, that could be used to compare one chain 
 **`⛔ Not available via the VS Code extension`**
 
 To initiate document generation, click ![file](img/file.svg) **"Generate DDS"** on control panel, select desired template from the list, specify document name and click "**Generate**". System will show preview screen, where it is possible to get familiar with the finalized view of the document. Click "**Download**" to get the archive, that contains design document in .md format and other supplementary files, like pictures, etc. Data from the archive can be further processed by Markdown editors or processors to build proper human-readable document, presented on preview step.
+
+### Save and Deploy
+**`⛔ Not available via the VS Code extension`**
+
+To create a snapshot of the current graph and deploy it in one step, click **Save and Deploy** in the upper right corner. The **Save and Deploy** dialog contains:
+
+- **Domains** - one or more engine domains to deploy the snapshot on. The field is mandatory and is prefilled with the domains the chain is already deployed on.
+- **Snapshot name** - name of the new snapshot, up to 255 characters. The field is optional. If you leave it blank, the platform names the snapshot automatically with the next number in the sequence (**V1**, **V2**, **V3**, etc.).
+
+Click **Deploy**. The platform creates the snapshot, then deploys it to each selected domain and shows a notification for each step. **Deploy** stays disabled until you select at least one valid domain.
+
+> ℹ️ You can rename a snapshot later in the table on the [Snapshots](../2__Snapshots/readme.md) tab.
 
 ## Data Storage
 
