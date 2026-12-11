@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import io.quarkiverse.mcp.server.CompletionResponse;
 import io.quarkiverse.mcp.server.DefaultValueConverter;
 import io.quarkiverse.mcp.server.InitialCheck;
+import io.quarkiverse.mcp.server.McpMethod;
 import io.quarkiverse.mcp.server.McpServer;
 import io.quarkiverse.mcp.server.PromptResponse;
 import io.quarkiverse.mcp.server.ResourceResponse;
@@ -15,10 +16,14 @@ import io.quarkiverse.mcp.server.runtime.FeatureKey;
 import io.quarkiverse.mcp.server.runtime.FeatureMetadata;
 import io.quarkiverse.mcp.server.runtime.McpMetadata;
 import io.quarkiverse.mcp.server.runtime.McpObjectMapperCustomizer;
+import io.quarkiverse.mcp.server.runtime.McpRequest;
+import io.quarkiverse.mcp.server.runtime.McpRequestValidator;
 import io.quarkus.vertx.runtime.jackson.QuarkusJacksonJsonCodec;
 import io.smallrye.common.annotation.Identifier;
+import io.vertx.core.Future;
 import io.vertx.core.Vertx;
 import io.vertx.core.VertxOptions;
+import io.vertx.core.json.JsonObject;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Disposes;
@@ -61,6 +66,19 @@ public class McpTriggerSnapshotDependencies {
     public InitialCheck initialCheck() {
         // The component extension's mock cannot represent an absent optional initialization policy.
         return request -> InitialCheck.CheckResult.successs();
+    }
+
+    // The component test auto-mocks this optional SPI, whose default result is null.
+    @Produces
+    @ApplicationScoped
+    public McpRequestValidator requestValidator() {
+        return new McpRequestValidator() {
+            @Override
+            public <MCP_REQUEST extends McpRequest> Future<Boolean> validate(
+                    JsonObject message, MCP_REQUEST request, McpMethod method) {
+                return Future.succeededFuture(true);
+            }
+        };
     }
 
     @Produces
