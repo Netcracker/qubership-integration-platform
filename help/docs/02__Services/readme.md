@@ -113,8 +113,9 @@ restart it, and export again.
 
 If a selected version cannot be represented in the current format, the catalog returns HTTP `409 Conflict` with the
 blocking service, group, and version IDs and the recommended recovery action:
-- For an API with missing source files, the source files must be restored before exporting that version, or only
-  unaffected versions can be exported.
+- For an API with missing source files, restore the files before exporting that version, or export only unaffected
+  versions. For a SOAP API already imported without required WSDL or XSD files, reimport the original archive with
+  those files restored. Catalog keeps the version and operation IDs when the archive matches the saved version.
 - For a historical version with saved operation schemas, legacy export is available when `CIP_EXPORT_LEGACY_FORMAT=true`
   is enabled on the catalog and the catalog has been restarted. Legacy export requires UTF-8 XML source files
   and service IDs that fit in legacy filenames; otherwise the catalog returns HTTP `409 Conflict` so the archive can be exported in the default format,
@@ -129,7 +130,8 @@ Imports accept legacy, current, and mixed service archives in both modes.
 
 VS Code reports diagnostics in **Problems** when an API document has no owning group or appears in more than one
 group's `content.apis` list within the service folder. To clear the diagnostic, list the top-level `id` of the API in
-exactly one group's `content.apis` array.
+exactly one group's `content.apis` array. The group must name the service in `content.parentId`. If the API
+version has a historical `parentId`, use the same group ID there.
 
 ### API version selection
 
@@ -145,9 +147,9 @@ For an unversioned filename, both the catalog and VS Code assign the next automa
 
 The web UI and VS Code accept a ZIP when you create an API group or add a version. In VS Code, upload one ZIP archive at a time without mixing it with other ZIP archives or loose files, and include all dependencies inside that archive. Keep the relative paths of the
 API definition and its dependencies in the archive. Include the WSDL and XSD files referenced by a WSDL definition.
-In VS Code, use Deflate compression or no compression. An archive can contain up to 1,024 entries and 100 MiB of
-expanded data. If a ZIP exceeds either limit, remove unused files and retry. When it contains several API definitions,
-put each definition and its dependencies in a separate archive and upload them one at a time.
+In VS Code, select a ZIP of up to 25 MiB and use Deflate compression or no compression. The archive can contain up to
+1,024 entries and 100 MiB of expanded data. If a ZIP exceeds a limit, remove unused files and retry. When it contains
+several API definitions, put each definition and its dependencies in a separate archive and upload them one at a time.
 
 Both importers treat a Protobuf ZIP as one API version.
 
