@@ -45,7 +45,7 @@ Following table contains list of CIP-specific parameters, that will be added **o
 | parent\_element\_id     | parent\_element\_id     | JSON session step entries       | Identifier of the parent session step. It lets log consumers reconstruct the execution tree.                                                                               |
 | element\_name           | element\_name           | JSON session step entries       | Name of the chain element or step.                                                                                                                                         |
 | session\_log\_details   | session\_log\_details   | JSON session detail entries     | Selected detail mode: `SENDERS` or `FULL`.                                                                                                                                 |
-| log\_type               | log\_type               | All types of calls              | Constant, always equals to "int". It is set together with `session_id` and `chain_id`, so it is absent from logs written outside a chain session, such as deployment logs. |
+| log\_type               | log\_type               | All types of calls, audit       | `int` within a chain session, set together with `session_id` and `chain_id`. `audit` for Runtime Catalog audit records. Absent otherwise, such as in deployment logs.      |
 | `url`                   | `url`                   | REST inbound and outbound calls | URL, to where call has been passed. For the response of an HTTP trigger, the URL that the trigger received.                                                                |
 | responseCode            | response\_code          | REST inbound and outbound calls | Response code, received from source. `-` if direction = request                                                                                                            |
 | responseTime            | response\_time          | REST inbound and outbound calls | Response time, shows call processing time in **milliseconds**. `-` if direction = request                                                                                  |
@@ -70,10 +70,15 @@ Apart from these fields, the formats differ:
 
 The following example contains every field emitted by the JSON session-step logger. Parameters that apply to inbound or outbound HTTP calls are not included.
 
-If a value is absent:
+If a value from the logging context, such as `tenant_id` or `session_id`, is absent:
 
 - the Classic Engine writes it as `-`;
 - the Micro-Engine omits the field.
+
+Two kinds of fields follow their own rules:
+
+- In the Classic Engine, `parent_element_id` of a root session step is `null`.
+- `response_code` and `response_time` are `-` when the value is unavailable, in both engines.
 
 The example shows Classic Engine output.
 
@@ -116,10 +121,7 @@ The example shows Classic Engine output.
 
 The samples below show the Classic Engine output, except the last one, which comes from Runtime Catalog.
 
-If a value is absent:
-
-- the Classic Engine writes it as `-`;
-- the Micro-Engine leaves it blank.
+Both engines write an absent value as `-`. This covers the fields from the logging context and the `responseCode` and `responseTime` parameters.
 
 **Message sample for successful REST inbound call:**
 
@@ -257,20 +259,33 @@ org.qubership.integration.platform.engine.camel.exceptions.IterationLimitExcepti
 
 #### Kafka and RabbitMQ
 
-Cloud Integration Platform will log respective global messages when Deployment fails with Kafka or RabbitMQ related issues.
+Cloud Integration Platform logs respective global messages when Deployment fails with Kafka or RabbitMQ related issues. The Classic Engine and the Micro-Engine word the topic, queue, and connection check messages differently, so these messages are listed per engine. The other messages are the same in both engines.
 
-Kafka:
+Kafka, both engines:
 
 - **Kafka topic, specified in the element, is not found in MaaS:** "Failed to get classifier %*classifier*% from MaaS."
+- **Unable to get proper response from MaaS:** "Failed to resolve MaaS parameters: servers for protocol %*protocol*% not found"
+
+Kafka, Classic Engine:
+
 - **Kafka topic, specified in the element for a manual connection, is not found:** "Kafka topics (%*topics*%) not found, check if this topics exists in kafka"
 - **Kafka authorization issue:** "Kafka predeploy check is failed with AuthorizationException. Exception not thrown"
 - **Unexpected Kafka connection error:** "Kafka predeploy check is failed. Connection configuration is invalid, topics not found or broker is unavailable"
 - **Retriable Kafka error:** "Kafka predeploy check is failed with retriable exception"
 - **Mandatory Topic parameter is not specified:** "Topic property can't be empty"
 - **Generic error (unable to identify exact scenario):** "Failed to check kafka topic(s) or connection for deployment: %*identifier%*, element: %*identifier%*"
-- **Unable to get proper response from MaaS:** "Failed to resolve MaaS parameters: servers for protocol %*protocol*% not found"
 
-RabbitMQ:
+Kafka, Micro-Engine. The Micro-Engine logs these messages only when the predeployment check is enabled, which is the default. Set `CAMEL_KAFKA_PREDEPLOY_CHECK_ENABLED` to `false` to turn it off.
+
+- **Kafka topic, specified in the element, is not found:** "Kafka topics (%*topics*%) not found on brokers %*brokers*%. Create the topics or change the element."
+- **Unexpected Kafka connection error:** "Kafka predeploy check failed for brokers %*brokers*%: connection configuration is invalid or the broker is unavailable. Check the brokers and the security settings of the element."
+- **Kafka authorization issue (the check is skipped and the deployment continues):** "Kafka predeploy check skipped: brokers %*brokers*% refused to list topics"
+
+RabbitMQ, both engines:
+
+- **Unable to get RabbitMQ virtual host from MaaS (Common MaaS error):** "Failed to get rabbitmq vHost from MaaS"
+
+RabbitMQ, Classic Engine:
 
 - **Mandatory parameters are missing during configuration of RabbitMQ element:** "AMQP mandatory parameters are missing, check configuration"
 - **Address, specified on chain's RabbitMQ element is invalid:** "AMQP addresses has invalid format, check configuration"
@@ -279,8 +294,12 @@ RabbitMQ:
 - **Unable to reach broker:** "Connection configuration is invalid or broker is unavailable"
 - **Unexpected RabbitMQ error:** "AMQP predeploy check is failed"
 - **Retriable RabbitMQ error:** "AMQP predeploy check is failed with retriable exception"
-- **Generic error (unable to identify exact scenario):** "Failed to check amqp connection for deployment: %*identifier*%, element: %*identifier%*"
-- **Unable to get RabbitMQ virtual host from MaaS (Common MaaS error):** "Failed to get rabbitmq vHost from MaaS"
+- **Generic error (unable to identify exact scenario):** "Failed to check amqp connection for deployment: %*identifier*%, element: %*identifier*%"
+
+RabbitMQ, Micro-Engine. The Micro-Engine logs these messages only when the predeployment check is enabled, which is the default. Set `CAMEL_AMQP_PREDEPLOY_CHECK_ENABLED` to `false` to turn it off.
+
+- **Exchange, specified during configuration of RabbitMQ element is not found:** "AMQP exchange '%*exchange*%' not found. Declare the exchange or change the element."
+- **Queue, specified during configuration of RabbitMQ element is not found:** "AMQP queue '%*queue*%' not found. Declare the queue or change the element."
 
 For each of the message related to Kafka or RabbitMQ, there will be a stack trace, that contains detailed information about the issue.
 
@@ -392,7 +411,7 @@ Datetime values are ISO-8601 local date-times of the engine, written without a t
 | elementId            | String                                            | Session element identifier in UUID format.                                                                                                                                                                    |
 | sessionId            | String                                            | Related session identifier in UUID format.                                                                                                                                                                    |
 | chainElementId       | String                                            | Chain element identifier in UUID format.                                                                                                                                                                      |
-| actualElementChainId | String                                            | Id of the chain that the element belongs to when that is not the chain the session started in. It is set for a chain call element and for the elements that run in the chain it calls, and is null otherwise. |
+| actualElementChainId | String                                            | Id of the chain that the element belongs to. The Classic Engine sets it only for a chain call element and the elements of the chain it calls. The Micro-Engine sets it for every element.                     |
 | parentElement        | String                                            | Parent element identifier in UUID format. Relation "parentElement" → "elementId"                                                                                                                              |
 | previousElement      | String                                            | Identifier of the element, that placed before the current one. Relation "previousElement" → "elementId". The engine does not set it, so it is null in sessions that the engine records.                       |
 | elementName          | String                                            | Current element name.                                                                                                                                                                                         |
