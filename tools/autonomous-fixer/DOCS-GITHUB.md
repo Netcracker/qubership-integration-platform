@@ -14,7 +14,7 @@ Use `QIP agent control` with operation `check` to build and test the controller 
 
 ## Repository setup
 
-Configure these settings in the repository's Actions variables and secrets.
+The publisher adds the `documentation` label to each new documentation PR. Set `AGENT_DOCS_REVIEWER` to request a review as well.
 
 | Repository variable | Value |
 | --- | --- |

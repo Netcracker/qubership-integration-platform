@@ -22,6 +22,7 @@ import (
 type publicationAPI struct {
 	expectedProjectOption                            string
 	reviewRequests, reviewFailure                    int
+	labelRequests, labelFailure                      int
 	reviewed                                         bool
 	disableDocs                                      bool
 	defaultBranch                                    string
@@ -284,6 +285,19 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]string{"sha": strings.Repeat("c", 40)})
 	case path == "/git/commits" && r.Method == "POST":
 		write(map[string]string{"sha": strings.Repeat("d", 40)})
+	case path == "/issues/3/labels" && r.Method == "POST":
+		var body struct{ Labels []string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Labels) != 1 || body.Labels[0] != "documentation" {
+			w.WriteHeader(400)
+			return
+		}
+		a.labelRequests++
+		if a.labelFailure != 0 {
+			w.WriteHeader(a.labelFailure)
+			return
+		}
+		a.pr.Labels = append(a.pr.Labels, fixer.Label{Name: "documentation"})
+		write(a.pr.Labels)
 	case path == "/pulls/3/reviews":
 		if a.reviewed {
 			write([]any{map[string]any{"state": "APPROVED", "submitted_at": "2026-12-01T12:00:00Z", "user": map[string]string{"login": "KitsulDaniil"}}})
@@ -823,8 +837,8 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	if a.prCreates != 1 || a.doneCalls != 0 || a.closeCalls != 0 {
 		t.Fatal("PR was duplicated or task completed before merge")
 	}
-	if a.reviewRequests != 1 {
-		t.Fatalf("review requests = %d, want 1", a.reviewRequests)
+	if a.reviewRequests != 1 || a.labelRequests != 1 {
+		t.Fatalf("review requests = %d, label requests = %d, want one of each", a.reviewRequests, a.labelRequests)
 	}
 	prBody := a.pr.Body
 	if strings.Count(prBody, "\nRelated #1\n") != 1 {
@@ -846,6 +860,22 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	}
 	if a.doneCalls != 1 || a.pr.Body != prBody || strings.Contains(a.comments[0].Body, "<sub>🤖") {
 		t.Fatal("merge completion repeated the signature or updated the PR")
+	}
+}
+
+func TestReconcileRecoversDocumentationLabel(t *testing.T) {
+	plan, run, _ := publicationFixture(t, true)
+	c, api := apiFixture(t, plan)
+	options := PublishOptions{Actor: "alice", Apply: true}
+	api.labelFailure = http.StatusForbidden
+	state, err := Publish(t.Context(), c, plan, run, options)
+	if err == nil || state.Status != "publishing" || state.PRNumber != 3 {
+		t.Fatalf("Publish() status = %s, PR = %d, error = %v", state.Status, state.PRNumber, err)
+	}
+	api.labelFailure = 0
+	state, err = Reconcile(t.Context(), c, plan, options)
+	if err != nil || state.Status != "awaiting-merge" || api.prCreates != 1 || api.labelRequests != 2 || api.reviewRequests != 1 {
+		t.Fatalf("Reconcile() status = %s, PRs = %d, label requests = %d, reviews = %d, error = %v", state.Status, api.prCreates, api.labelRequests, api.reviewRequests, err)
 	}
 }
 
@@ -873,7 +903,7 @@ func TestReconcileRecoversReviewRequest(t *testing.T) {
 			}
 			api.reviewed = tc.reviewed
 			state, err := Reconcile(t.Context(), c, plan, options)
-			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.prCreates != 1 || api.doneCalls != 0 {
+			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.labelRequests != 1 || api.prCreates != 1 || api.doneCalls != 0 {
 				t.Fatalf("status=%s requests=%d PRs=%d completions=%d err=%v", state.Status, api.reviewRequests, api.prCreates, api.doneCalls, err)
 			}
 		})

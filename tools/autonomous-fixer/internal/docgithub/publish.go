@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -640,6 +641,13 @@ func (p *publisher) recordDocumentationPR(ctx context.Context, pr pullRequest) e
 		}
 	}
 	if pr.State == "open" && p.state.Status == "publishing" {
+		const label = "documentation"
+		if !slices.ContainsFunc(pr.Labels, func(l fixer.Label) bool { return strings.EqualFold(l.Name, label) }) {
+			path := fmt.Sprintf("/issues/%d/labels", pr.Number)
+			if err := p.client.Request(ctx, "POST", path, map[string][]string{"labels": {label}}, nil); err != nil {
+				return fmt.Errorf("add documentation label to PR #%d: %w", pr.Number, err)
+			}
+		}
 		if err := p.requestDocsReview(ctx, pr); err != nil {
 			return fmt.Errorf("request documentation review on PR #%d: %w", pr.Number, err)
 		}
