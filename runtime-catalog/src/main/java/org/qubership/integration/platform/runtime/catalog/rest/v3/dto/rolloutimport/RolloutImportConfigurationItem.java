@@ -17,5 +17,6 @@ public class RolloutImportConfigurationItem {
     @JsonProperty("$schema")
     private String schema;
     private String name;
+    private JsonNode metaInfo;
     private JsonNode content;
 }
