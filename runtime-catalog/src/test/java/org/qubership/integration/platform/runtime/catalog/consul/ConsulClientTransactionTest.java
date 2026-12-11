@@ -4,10 +4,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient.CasUpdate;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulClientException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnConflictException;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -84,6 +88,17 @@ class ConsulClientTransactionTest {
         var updates = List.of(update(1, JSON));
         assertThatThrownBy(() -> client.checkAndSetKVsInTransaction(updates))
                 .isInstanceOf(TxnConflictException.class);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ACCEPTED, true", "OK, false"})
+    void reportsRejectedKeyUpdates(HttpStatus status, String body) {
+        server.expect(requestTo(CONSUL_URL + "/v1/kv/config/test/key?cas=7"))
+                .andRespond(withStatus(status).body(body));
+
+        assertThatThrownBy(() -> client.checkAndSetKV("/config/test/key", JSON, 7L))
+                .isInstanceOf(ConsulClientException.class);
         server.verify();
     }
 
