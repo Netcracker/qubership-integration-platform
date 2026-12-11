@@ -568,9 +568,10 @@ components:
         const id = randomUUID();
         const { service, group, groupId, legacy, api, operationId, sourceText } =
           project(id, tokenized(run, "duplicate-api"), run);
+        const byId = (left: { id: string }, right: { id: string }) => left.id.localeCompare(right.id);
         try {
           await importProject(catalog, [service, group(groupId, ["1.1"], "api-group"), legacy, ...api("1.1")], id);
-          const before = await catalog.listModels(groupId);
+          const before = (await catalog.listModels(groupId)).sort(byId);
           const operation = await catalog.operationInfo(operationId("1.1"));
           const original = sourceText(version);
           const buffer = Buffer.from(contentCase === "same source" ? original : original.replace("/orders:", "/other-orders:"));
@@ -585,7 +586,7 @@ components:
             body: { errorMessage: `Specification with the version '${version}' already exists` },
           });
 
-          expect(await catalog.listModels(groupId)).toEqual(before);
+          expect((await catalog.listModels(groupId)).sort(byId)).toEqual(before);
           expect(await catalog.operationInfo(operationId("1.1"))).toEqual(operation);
         } finally {
           if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
