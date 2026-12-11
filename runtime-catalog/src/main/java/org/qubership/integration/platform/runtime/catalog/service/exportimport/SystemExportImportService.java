@@ -963,14 +963,8 @@ public class SystemExportImportService {
                 return false;
             }
         }
-        for (SpecificationSource original : originals) {
-            SpecificationSource replacement = byId.get(original.getId());
-            if (replacement == null || !Objects.equals(original.getName(), replacement.getName())
-                    || !Objects.equals(original.getArchiveFilePath(), replacement.getArchiveFilePath())
-                    || original.isMainSource() != replacement.isMainSource()
-                    || original.getSource() != null && !original.getSource().equals(replacement.getSource())) {
-                return false;
-            }
+        if (originals.stream().anyMatch(original -> !canRestoreSource(original, byId.get(original.getId())))) {
+            return false;
         }
         Map<String, Operation> operations = incoming.getOperations().stream()
                 .collect(Collectors.toMap(Operation::getId, Function.identity()));
@@ -991,6 +985,13 @@ public class SystemExportImportService {
         }
         auditingHandler.markModified(existing);
         return true;
+    }
+
+    private static boolean canRestoreSource(SpecificationSource original, SpecificationSource replacement) {
+        return replacement != null && Objects.equals(original.getName(), replacement.getName())
+                && Objects.equals(original.getArchiveFilePath(), replacement.getArchiveFilePath())
+                && original.isMainSource() == replacement.isMainSource()
+                && (original.getSource() == null || original.getSource().equals(replacement.getSource()));
     }
 
     private void addUniqueSpecificationLabels(SystemModel specification, Set<SystemModelLabel> newLabels) {

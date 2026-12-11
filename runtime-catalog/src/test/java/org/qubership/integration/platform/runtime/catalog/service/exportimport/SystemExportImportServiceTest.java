@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -39,6 +41,7 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.instructions.ImportInstruction;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Environment;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
+import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationSource;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SystemModel;
@@ -199,6 +202,80 @@ class SystemExportImportServiceTest {
         assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
         assertEquals(List.of("v1", "v2", "v3"), currentGroup.getSystemModels().stream().map(SystemModel::getId).toList());
         assertEquals(currentGroup, currentGroup.getSystemModels().getLast().getSpecificationGroup());
+    }
+
+    @Test
+    void reimportRestoresOnlyMissingWsdlSourcesOfTheSameApi() throws IOException {
+        var current = wsdlSystem("payments", null, "billing schema", "read");
+        var imported = wsdlSystem("payments", "restored WSDL", "billing schema", "read");
+        var model = firstModel(current);
+        var originalOperation = model.getOperations().getFirst();
+        var originalRoot = model.getSpecificationSources().getFirst();
+        var originalCompanion = model.getSpecificationSources().getLast();
+
+        ImportSystemResult result = reimportWsdl(current, imported);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        assertThat(result.getMessage(), containsString("Restored missing WSDL sources for API version 'payments-1.0'"));
+        assertSame(model, firstModel(current));
+        assertSame(originalOperation, model.getOperations().getFirst());
+        assertSame(originalRoot, model.getSpecificationSources().getFirst());
+        assertEquals("restored WSDL", originalRoot.getSource());
+        assertSame(originalCompanion, model.getSpecificationSources().getLast());
+        assertEquals("billing schema", originalCompanion.getSource());
+        verify(auditingHandler).markModified(originalRoot);
+        verify(auditingHandler, never()).markModified(originalCompanion);
+    }
+
+    private enum SourceMismatch { COMPLETE_VERSION, INCOMPLETE_ARCHIVE, DIFFERENT_SOURCE, DIFFERENT_OPERATION, DIFFERENT_GROUP }
+
+    @ParameterizedTest
+    @EnumSource(SourceMismatch.class)
+    void reimportPreservesWsdlSourcesWhenTheSavedVersionDoesNotMatch(SourceMismatch mismatch) throws IOException {
+        var current = wsdlSystem("payments", mismatch == SourceMismatch.COMPLETE_VERSION ? "saved WSDL" : null,
+                "billing schema", "read");
+        var imported = wsdlSystem(mismatch == SourceMismatch.DIFFERENT_GROUP ? "other" : "payments",
+                mismatch == SourceMismatch.INCOMPLETE_ARCHIVE ? null : "replacement WSDL",
+                mismatch == SourceMismatch.DIFFERENT_SOURCE ? "different schema" : "billing schema",
+                mismatch == SourceMismatch.DIFFERENT_OPERATION ? "readOther" : "read");
+        var originalRoot = firstModel(current).getSpecificationSources().getFirst();
+        String originalContent = originalRoot.getSource();
+
+        ImportSystemResult result = reimportWsdl(current, imported);
+
+        assertEquals(ImportSystemStatus.UPDATED, result.getStatus());
+        assertThat(result.getMessage(), containsString("It already exists in this service"));
+        assertEquals(originalContent, originalRoot.getSource());
+        assertEquals("billing schema", firstModel(current).getSpecificationSources().getLast().getSource());
+        verify(auditingHandler, never()).markModified(originalRoot);
+    }
+
+    private ImportSystemResult reimportWsdl(IntegrationSystem current, IntegrationSystem imported) throws IOException {
+        File file = mock(File.class);
+        when(yamlMapper.readTree(file)).thenReturn(systemNode(SYSTEM_ID, SYSTEM_NAME));
+        when(serviceDeserializer.deserializeSystem(file)).thenReturn(imported);
+        when(systemService.getByIdOrNull(SYSTEM_ID)).thenReturn(current);
+        executeTransaction();
+        return service.importOneSystemInTransaction(file, null, null, Set.of());
+    }
+
+    private static IntegrationSystem wsdlSystem(String groupId, String wsdl, String schema, String operationName) {
+        IntegrationSystem system = IntegrationSystem.builder().id(SYSTEM_ID).name(SYSTEM_NAME)
+                .integrationSystemType(IntegrationSystemType.INTERNAL).protocol(OperationProtocol.SOAP).build();
+        var group = SpecificationGroup.builder().id(groupId).name(groupId).build();
+        var model = SystemModel.builder().id("payments-1.0").name("1.0").version("1.0").api(true).build();
+        system.addSpecificationGroup(group);
+        group.addSystemModel(model);
+        model.addProvidedSpecificationSource(SpecificationSource.builder().id("wsdl").name("payments.wsdl")
+                .archiveFilePath("source/payments.wsdl").isMainSource(true).source(wsdl).build());
+        model.addProvidedSpecificationSource(SpecificationSource.builder().id("schema").name("billing.xsd")
+                .archiveFilePath("source/billing.xsd").source(schema).build());
+        model.addProvidedOperation(Operation.builder().id("payment-read").name(operationName).method("POST").path("/payments").build());
+        return system;
+    }
+
+    private static SystemModel firstModel(IntegrationSystem system) {
+        return system.getSpecificationGroups().iterator().next().getSystemModels().getFirst();
     }
 
     @Test
