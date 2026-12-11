@@ -175,7 +175,7 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
             .configProperty("cip.camel.startup.error-handling.ignore-route-loading-errors", "false")
             .configProperty("cip.camel.component.kafka.legacy-header-names",
                     "kafka.KEY,kafka.TOPIC,kafka.HEADERS,kafka.PARTITION_KEY,kafka.PARTITION,"
-                            + "kafka.OVERRIDE_TOPIC,kafka.OFFSET,kafka.TIMESTAMP")
+                            + "kafka.OVERRIDE_TOPIC,kafka.OFFSET,kafka.TIMESTAMP,kafka.OVERRIDE_TIMESTAMP")
             .configProperty("cip.chains.http-client.m2m.fallback-interceptor.enabled", "false")
             .configProperty("kubernetes.secrets-role.name", "cip-secured-variables-reader")
             .configProperty("kubernetes.variables-secret.name", "snapshot-test-variables")

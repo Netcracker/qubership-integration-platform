@@ -22,6 +22,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomEndpoint;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
@@ -29,12 +30,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-
-import static org.apache.camel.component.kafka.producer.support.ProducerUtil.tryConvertToSerializedType;
 
 public class KafkaCustomProducer extends DefaultAsyncProducer {
 
@@ -169,7 +169,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         String topic = evaluateTopic(message);
 
         Long timeStamp = null;
-        Object overrideTimeStamp = message.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(message, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
             LOG.debug("Using override TimeStamp: {}", overrideTimeStamp);
@@ -182,14 +182,23 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         Object msgKey = getOverrideKey(message);
 
         if (msgKey != null) {
-            msgKey = tryConvertToSerializedType(exchange, msgKey, configuration.getKeySerializer());
+            msgKey = convertValueForSerializer(exchange, msgKey, configuration.getKeySerializer());
         }
 
         // must convert each entry of the iterator into the value according to
         // the serializer
-        Object value = tryConvertToSerializedType(exchange, message.getBody(), configuration.getValueSerializer());
+        Object value = convertValueForSerializer(exchange, message.getBody(), configuration.getValueSerializer());
 
         return new ProducerRecord<>(topic, msgPartitionKey, timeStamp, msgKey, value, propagatedHeaders);
+    }
+
+    static Object convertValueForSerializer(Exchange exchange, Object value, String serializer) {
+        if (value instanceof ByteBuffer buffer && buffer.position() > 0
+                && ByteArraySerializer.class.getName().equals(serializer)) {
+            // Camel's ByteBuffer converter ignores the position and converts the backing array.
+            return value;
+        }
+        return ProducerUtil.tryConvertToSerializedType(exchange, value, serializer);
     }
 
     private Object getOverrideKey(Message message) {
