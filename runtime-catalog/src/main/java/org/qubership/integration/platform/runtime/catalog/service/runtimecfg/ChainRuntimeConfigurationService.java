@@ -111,6 +111,10 @@ public class ChainRuntimeConfigurationService {
         }
     }
 
+    /**
+     * @deprecated Use {@link #updateRuntimeConfiguration(String, ChainRuntimeConfiguration)}
+     *     with the complete chain configuration, including any masked fields to retain.
+     */
     @Deprecated(since = "2027.1")
     public void updateLoggingSettings(
         String chainId,
@@ -129,6 +133,10 @@ public class ChainRuntimeConfigurationService {
         );
     }
 
+    /**
+     * @deprecated Use {@link #updateRuntimeConfiguration(String, ChainRuntimeConfiguration)}
+     *     with a configuration containing only the masked fields to retain.
+     */
     @Deprecated(since = "2027.1")
     public void removeLoggingSettings(String chainId) {
         checkAndSet(
@@ -139,6 +147,10 @@ public class ChainRuntimeConfigurationService {
         );
     }
 
+    /**
+     * @deprecated Use {@link #updateRuntimeConfiguration(String, ChainRuntimeConfiguration)}
+     *     to replace the complete configuration. That method does not check the Consul version.
+     */
     @Deprecated(since = "2027.1")
     public void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
         Chain chain = chainFinderService.findById(chainId);
