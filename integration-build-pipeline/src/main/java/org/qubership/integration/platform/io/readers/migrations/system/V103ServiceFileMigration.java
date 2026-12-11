@@ -24,6 +24,7 @@ import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationPars
 import org.qubership.integration.platform.parsers.impl.ProtobufSpecificationParser.ServicePackages;
 import org.qubership.integration.platform.parsers.impl.SwaggerSpecificationParser;
 import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser.MissingWsdlDependencyException;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.resolvers.wsdl.WsdlVersionParser;
 import org.xml.sax.SAXException;
@@ -317,7 +318,7 @@ public final class V103ServiceFileMigration {
     }
 
     private static void validateWsdlLocators(String id, JsonNode operations, List<SpecificationSource> sources) {
-        if (operations.isEmpty()) {
+        if (operations.isEmpty() || sources.stream().anyMatch(source -> source.getSource() == null)) {
             return;
         }
         Map<String, List<ParsedOperation>> locators;
@@ -325,6 +326,11 @@ public final class V103ServiceFileMigration {
             var factory = SaxParserFactoryConfiguration.createWsdlVersionSaxParserFactory();
             locators = new WsdlSpecificationParser(new WsdlVersionParser(factory)).readStoredOperationLocators(sources);
         } catch (SpecificationParserException e) {
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof MissingWsdlDependencyException) {
+                    return;
+                }
+            }
             throw new ApiOwnershipException("Cannot read WSDL sources for API \"" + id + "\". " + e.getMessage(), e);
         } catch (ParserConfigurationException | SAXException e) {
             throw new IllegalStateException("Cannot configure the WSDL version parser", e);

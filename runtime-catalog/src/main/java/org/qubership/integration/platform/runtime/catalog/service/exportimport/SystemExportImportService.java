@@ -26,6 +26,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.io.readers.system.IntegrationSystemReader.UnreadableServiceDocumentException;
+import org.qubership.integration.platform.parsers.impl.WsdlSpecificationParser;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ServicesNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.chain.ImportSystemsAndInstructionsResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.IgnoreResult;
@@ -55,6 +56,7 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.d
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ArchiveWriter;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ServiceSerializer;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -115,6 +117,7 @@ public class SystemExportImportService {
     private final ChainService chainService;
     private final SpecificationGroupService specificationGroupService;
     private final ImportedOperationIds importedOperationIds;
+    private final OperationSchemaExtractor schemaExtractor;
 
     @Value("${cip.export.remove-unused-specifications}")
     private boolean removeUnusedSpecs;
@@ -137,7 +140,8 @@ public class SystemExportImportService {
             ElementHelperService elementHelperService,
             ChainService chainService,
             SpecificationGroupService specificationGroupService,
-            ImportedOperationIds importedOperationIds
+            ImportedOperationIds importedOperationIds,
+            OperationSchemaExtractor schemaExtractor
     ) {
         this.transactionTemplate = transactionTemplate;
         this.yamlMapper = yamlExportImportMapper;
@@ -156,6 +160,7 @@ public class SystemExportImportService {
         this.chainService = chainService;
         this.specificationGroupService = specificationGroupService;
         this.importedOperationIds = importedOperationIds;
+        this.schemaExtractor = schemaExtractor;
     }
 
     private ExportedSystemObject exportOneSystem(IntegrationSystem system, Set<String> selectedVersionIds, boolean legacy) {
@@ -977,6 +982,7 @@ public class SystemExportImportService {
         })) {
             return false;
         }
+        verifyRestoredWsdlSources(existing, supplied);
         for (SpecificationSource original : originals) {
             if (original.getSource() == null) {
                 original.setSource(byId.get(original.getId()).getSource());
@@ -985,6 +991,17 @@ public class SystemExportImportService {
         }
         auditingHandler.markModified(existing);
         return true;
+    }
+
+    private void verifyRestoredWsdlSources(SystemModel existing, List<SpecificationSource> supplied) {
+        var locators = schemaExtractor.readWsdlOperationLocators(supplied);
+        for (Operation operation : existing.getOperations()) {
+            if (WsdlSpecificationParser.findUniqueBinding(
+                    locators.getOrDefault(operation.getName(), List.of()), operation.getSpecification()) == null) {
+                throw new ApiOwnershipException("Cannot restore WSDL sources for API '" + existing.getId()
+                        + "'. Check the saved WSDL locator for operation '" + operation.getId() + "' and retry.");
+            }
+        }
     }
 
     private static boolean canRestoreSource(SpecificationSource original, SpecificationSource replacement) {

@@ -1432,7 +1432,7 @@ components:
     }
   });
 
-  test("rejects a SOAP API until its WSDL is restored", async ({ catalog, run }) => {
+  test("restores a missing WSDL on archive reimport", async ({ catalog, run }) => {
     const { id } = await catalog.createSystem(tokenized(run, "missing-soap-source"), "EXTERNAL");
     try {
       const { operations: [operation] } = await catalog.awaitSpecificationImport(
@@ -1445,13 +1445,21 @@ components:
       incomplete.remove(source);
 
       await catalog.deleteSystem(id);
-      const rejected = await catalog.importArchive("/v1/import/system", await incomplete.generateAsync({ type: "nodebuffer" }));
-      expect(rejected.status(), await rejected.text()).toBe(207);
-      expect(await rejected.text()).toContain("hello.wsdl");
-      expect(await catalog.holds(`/v1/systems/${id}`)).toBe(false);
+      await expectImportedServices(
+        await catalog.importArchive("/v1/import/system", await incomplete.generateAsync({ type: "nodebuffer" })),
+        [{ id }],
+      );
+      const operationPath = `/v1/operations/${operation.id}/info`;
+      const missing = await catalog.raw("get", operationPath);
+      expect(missing.status()).toBe(400);
+      expect(await missing.text()).toContain("hello.wsdl");
 
-      await expectImportedServices(await catalog.importArchive("/v1/import/system", complete), [{ id }]);
-      expect(await catalog.operationInfo(operation.id)).toEqual(original);
+      const restored = await catalog.importArchive("/v1/import/system", complete);
+      expect(restored.status(), await restored.text()).toBe(200);
+      expect(await restored.json()).toEqual([expect.objectContaining({ id, status: "UPDATED" })]);
+      const operationResponse = await catalog.raw("get", operationPath);
+      expect(operationResponse.status(), await operationResponse.text()).toBe(200);
+      expect(await operationResponse.json()).toEqual(original);
     } finally {
       if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
     }

@@ -30,6 +30,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.model.ParsedOperationImpl;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.IgnoreResult;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportEntityType;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.instructions.ImportInstructionAction;
@@ -58,6 +60,7 @@ import org.qubership.integration.platform.runtime.catalog.service.exportimport.d
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.instructions.ImportInstructionsService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ArchiveWriter;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.serializer.ServiceSerializer;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ElementHelperService;
 import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.mock.web.MockMultipartFile;
@@ -133,6 +136,8 @@ class SystemExportImportServiceTest {
     SpecificationGroupService specificationGroupService;
     @Mock
     ImportedOperationIds importedOperationIds;
+    @Mock
+    OperationSchemaExtractor schemaExtractor;
 
     @InjectMocks
     SystemExportImportService service;
@@ -212,6 +217,9 @@ class SystemExportImportServiceTest {
         var originalOperation = model.getOperations().getFirst();
         var originalRoot = model.getSpecificationSources().getFirst();
         var originalCompanion = model.getSpecificationSources().getLast();
+        when(schemaExtractor.readWsdlOperationLocators(firstModel(imported).getSpecificationSources())).thenReturn(
+                Map.of("read", List.of(ParsedOperationImpl.builder().name("read")
+                        .specification(originalOperation.getSpecification()).build())));
 
         ImportSystemResult result = reimportWsdl(current, imported);
 
@@ -225,6 +233,33 @@ class SystemExportImportServiceTest {
         assertEquals("billing schema", originalCompanion.getSource());
         verify(auditingHandler).markModified(originalRoot);
         verify(auditingHandler, never()).markModified(originalCompanion);
+    }
+
+    @Test
+    void reimportKeepsMissingSourcesWhenTheReplacementHasAMissingDependency() throws IOException {
+        var current = wsdlSystem("payments", null, "billing schema", "read");
+        var imported = wsdlSystem("payments", "replacement WSDL", "billing schema", "read");
+        when(schemaExtractor.readWsdlOperationLocators(firstModel(imported).getSpecificationSources()))
+                .thenThrow(new SpecificationParserException("Referenced WSDL source 'address.xsd' is missing"));
+
+        ImportSystemResult result = reimportWsdl(current, imported);
+
+        assertEquals(ImportSystemStatus.ERROR, result.getStatus());
+        assertThat(result.getMessage(), containsString("address.xsd"));
+        assertNull(firstModel(current).getSpecificationSources().getFirst().getSource());
+    }
+
+    @Test
+    void reimportKeepsMissingSourcesWhenNoSavedLocatorMatchesTheReplacement() throws IOException {
+        var current = wsdlSystem("payments", null, "billing schema", "read");
+        var imported = wsdlSystem("payments", "replacement WSDL", "billing schema", "read");
+        when(schemaExtractor.readWsdlOperationLocators(firstModel(imported).getSpecificationSources())).thenReturn(Map.of());
+
+        ImportSystemResult result = reimportWsdl(current, imported);
+
+        assertEquals(ImportSystemStatus.ERROR, result.getStatus());
+        assertThat(result.getMessage(), containsString("payment-read"));
+        assertNull(firstModel(current).getSpecificationSources().getFirst().getSource());
     }
 
     private enum SourceMismatch { COMPLETE_VERSION, INCOMPLETE_ARCHIVE, DIFFERENT_SOURCE, DIFFERENT_OPERATION, DIFFERENT_GROUP }
@@ -270,7 +305,8 @@ class SystemExportImportServiceTest {
                 .archiveFilePath("source/payments.wsdl").isMainSource(true).source(wsdl).build());
         model.addProvidedSpecificationSource(SpecificationSource.builder().id("schema").name("billing.xsd")
                 .archiveFilePath("source/billing.xsd").source(schema).build());
-        model.addProvidedOperation(Operation.builder().id("payment-read").name(operationName).method("POST").path("/payments").build());
+        model.addProvidedOperation(Operation.builder().id("payment-read").name(operationName).method("POST").path("/payments")
+                .specification(JsonNodeFactory.instance.objectNode().put("binding", "Payments").put("protocol", "SOAP")).build());
         return system;
     }
 
