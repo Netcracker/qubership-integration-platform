@@ -46,6 +46,7 @@ import org.qubership.integration.platform.engine.camel.dsl.preprocess.preprocess
 import org.qubership.integration.platform.engine.camel.dsl.preprocess.preprocessors.VariablesInjectorPreprocessor;
 import org.qubership.integration.platform.engine.camel.listeners.RouteEventListener;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.added.McpToolRegistrar;
+import org.qubership.integration.platform.engine.camel.listeners.actions.routes.added.McpTopLevelNullInputGuardrail;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.removed.McpToolUnregisterAction;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.started.CommitSchedulerJobsAction;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.stopped.ResetSchedulersProxyOnStopAction;
@@ -119,6 +120,7 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
                     NotificationManagerImpl.class,
                     StreamableHttpMcpMessageHandler.class,
                     RouteEventListener.class,
+                    McpTopLevelNullInputGuardrail.class,
                     McpToolRegistrar.class,
                     McpToolUnregisterAction.class,
                     NoopProcessor.class,
