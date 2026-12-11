@@ -6086,7 +6086,7 @@ scenarios:
     expectedBody: []
     expectedHeaders:
       X-Snapshot-Header: sync-empty-batch
-      kafka.RECORD_META: []
+      CamelKafkaRecordMeta: []
     expectedAbsentHeaders:
     - Authorization
     - X-Request-Id
@@ -6179,7 +6179,7 @@ scenarios:
     - not-sent-after-error
     expectedHeaders:
       X-Snapshot-Header: sync-invalid-first-value
-      kafka.RECORD_META: []
+      CamelKafkaRecordMeta: []
     expectedAbsentHeaders:
     - Authorization
     - X-Request-Id
@@ -6292,7 +6292,7 @@ scenarios:
     - not-sent-after-error
     expectedHeaders:
       X-Snapshot-Header: sync-partial-batch
-      kafka.RECORD_META: []
+      CamelKafkaRecordMeta: []
     expectedAbsentHeaders:
     - Authorization
     - X-Request-Id

@@ -13,8 +13,6 @@ import org.qubership.integration.platform.engine.camel.components.kafka.configur
 import java.util.Iterator;
 import java.util.List;
 
-import static org.apache.camel.component.kafka.producer.support.ProducerUtil.tryConvertToSerializedType;
-
 /**
  * Based on {@link KeyValueHolderIterator}
  */
@@ -61,7 +59,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
 
             final Exchange ex = innerExchange == null ? exchange : innerExchange;
 
-            final Object value = tryConvertToSerializedType(ex, innerMessage.getBody(),
+            final Object value = KafkaCustomProducer.convertValueForSerializer(ex, innerMessage.getBody(),
                 kafkaConfiguration.getValueSerializer());
 
             return new KeyValueHolder<>(
@@ -102,7 +100,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
 
     private Long getOverrideTimestamp(Message innerMessage) {
         Long timeStamp = null;
-        Object overrideTimeStamp = innerMessage.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(innerMessage, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
         }
@@ -126,7 +124,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
             innerKey = kafkaConfiguration.getKey() != null ? kafkaConfiguration.getKey() : innerKey;
 
             if (innerKey != null) {
-                innerKey = tryConvertToSerializedType(innerExchange, innerKey,
+                innerKey = KafkaCustomProducer.convertValueForSerializer(innerExchange, innerKey,
                     kafkaConfiguration.getKeySerializer());
             }
 

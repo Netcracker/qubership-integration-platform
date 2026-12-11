@@ -53,13 +53,15 @@ class KafkaLegacyHeaderCompatibilityTest {
         when(message.getHeader("kafka.KEY")).thenReturn("legacy-key");
         when(message.getHeader(KafkaConstants.KEY)).thenReturn("current-key");
         when(message.getHeader("kafka.OVERRIDE_TOPIC")).thenReturn("legacy-topic");
+        when(message.getHeader("kafka.OVERRIDE_TIMESTAMP")).thenReturn(123456L);
         when(message.getHeader(KafkaConstants.OVERRIDE_TOPIC)).thenReturn("current-topic");
 
-        new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC"))
+        new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"))
             .applyLegacyOverrides(message);
 
         verify(message).setHeader(KafkaConstants.KEY, "legacy-key");
         verify(message).setHeader(KafkaConstants.OVERRIDE_TOPIC, "legacy-topic");
+        verify(message).setHeader(KafkaConstants.OVERRIDE_TIMESTAMP, 123456L);
     }
 
     @Test
