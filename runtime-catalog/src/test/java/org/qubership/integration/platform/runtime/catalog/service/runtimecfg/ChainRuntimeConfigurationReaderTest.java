@@ -95,6 +95,22 @@ class ChainRuntimeConfigurationReaderTest {
         assertThat(service.readRuntimeConfigurations().value()).isEmpty();
     }
 
+    @Test
+    void ignoresUnrecognizedKeysAndKeepsValidChainSettingsInTheSameResponse() {
+        KeyResponse unknownPrefix = key("other", "{}", 1);
+        unknownPrefix.setKey("config/test/other/chains/other");
+        KeyResponse missingChainId = key("", "{}", 2);
+        KeyResponse emptyChainId = key("/nested", "{}", 3);
+        KeyResponse valid = key("chain", "{\"maskingEnabled\":true}", 4);
+        when(consulClient.waitForKVChanges(PREFIX, false, 0, "0"))
+            .thenReturn(Pair.of(10L, List.of(unknownPrefix, missingChainId, emptyChainId, valid)));
+
+        var configurations = service.readRuntimeConfigurations().value();
+
+        assertThat(configurations).containsOnlyKeys("chain");
+        assertThat(configurations.get("chain").value().getMaskingEnabled()).isTrue();
+    }
+
     private static KeyResponse key(String chainId, String json, long modifyIndex) {
         return KeyResponse.builder()
                 .key(PREFIX.substring(1) + "/" + chainId)
