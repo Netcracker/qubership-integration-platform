@@ -120,12 +120,16 @@ export class AsyncApiV3Normalizer {
   // after unwrapping, #/components/schemas/Order.
   private static unwrapMultiFormatSchemas(v3: AsyncApiV3Data): void {
     const movedRefs = new Map<string, string>();
-    for (const [key, v3Channel] of Object.entries(v3.channels ?? {})) {
-      this.unwrapMultiFormatPayloads(
-        v3Channel?.messages,
-        CHANNELS_REF_PREFIX + key + MESSAGES_SEGMENT,
-        movedRefs,
-      );
+    const channelCollections = [
+      [CHANNELS_REF_PREFIX, v3.channels],
+      ["#/components/channels/", v3.components?.channels],
+    ] as const;
+    for (const [prefix, channels] of channelCollections) {
+      for (const [key, channel] of Object.entries(channels ?? {})) {
+        if (isObject(channel)) {
+          this.unwrapMultiFormatPayloads(channel.messages, prefix + key + MESSAGES_SEGMENT, movedRefs);
+        }
+      }
     }
     this.unwrapMultiFormatPayloads(
       v3.components?.messages,
@@ -143,8 +147,12 @@ export class AsyncApiV3Normalizer {
         }
       }
     }
-    for (const v3Channel of Object.values(v3.channels ?? {})) {
-      this.rewriteMessageRefs(v3Channel?.messages, movedRefs);
+    for (const [, channels] of channelCollections) {
+      for (const channel of Object.values(channels ?? {})) {
+        if (isObject(channel)) {
+          this.rewriteMessageRefs(channel.messages, movedRefs);
+        }
+      }
     }
     this.rewriteMessageRefs(v3.components?.messages, movedRefs);
     if (isObject(schemas)) {

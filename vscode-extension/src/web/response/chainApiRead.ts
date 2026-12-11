@@ -13,14 +13,14 @@ import {
   Chain as ChainSchema,
   Element as ElementSchema,
 } from "@netcracker/qip-schemas";
-import { Uri } from "vscode";
+import { Uri, workspace } from "vscode";
 import {
   ChainCommitRequestAction,
   findElementById,
   getParsedElementChildren,
 } from "./chainApiUtils";
 import { fileApi } from "./file";
-import { FILE_EXTENSIONS } from "./file/fileExtensions";
+import { FILE_EXTENSIONS, isChainFile } from "./file/fileExtensions";
 import { sanitizeExportOutputName } from "../exportImageUtils";
 
 export async function listChainExportTargets(): Promise<ExportImagesTarget[]> {
@@ -63,11 +63,32 @@ export async function getMainChain(fileUri: Uri): Promise<ChainSchema> {
   return await fileApi.getMainChain(fileUri);
 }
 
-export async function getChainFileUri(
-  chainId: string,
-): Promise<Uri> {
-  const extensions = FILE_EXTENSIONS;
-  return await fileApi.findFileById(chainId, extensions.chain);
+export async function getChainFileUri(chainId: string, fileUri?: Uri): Promise<Uri> {
+  if (fileUri) {
+    if (!isChainFile(fileUri) || (await fileApi.parseFile(fileUri))?.id !== chainId) {
+      throw new Error(`The selected file no longer contains chain "${chainId}". Refresh API Groups and retry.`);
+    }
+    return fileUri;
+  }
+
+  try {
+    return await fileApi.findFileById(chainId, FILE_EXTENSIONS.chain);
+  } catch (error) {
+    const roots = workspace.workspaceFolders?.map(({ uri }) => uri) ?? [fileApi.getRootDirectory()];
+    for (const root of roots) {
+      const matches: Uri[] = [];
+      await fileApi.findAndBuildChainsRecursively(
+        root,
+        (chain, uri) => chain?.id === chainId ? uri : undefined,
+        matches,
+        () => { },
+      );
+      if (matches.length > 0) {
+        return matches[0];
+      }
+    }
+    throw error;
+  }
 }
 
 export async function getLibrary(): Promise<LibraryData> {

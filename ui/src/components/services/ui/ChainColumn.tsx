@@ -6,12 +6,18 @@ import {
   VSCodeExtensionApi,
 } from "../../../api/rest/vscodeExtensionApi";
 import { api } from "../../../api/api";
+import type { ChainUsage } from "../../../api/apiTypes";
 import { OverridableIcon } from "../../../icons/IconProvider.tsx";
 
-export interface Chain {
-  id: string;
-  name: string;
-}
+export const ChainUsageWarning = () => (
+  <Tooltip title="Some chain references could not be checked. Restore access to the chain files or fix invalid chain definitions, then refresh API Groups.">
+    <Typography.Text type="warning" tabIndex={0}>
+      Usage incomplete
+    </Typography.Text>
+  </Tooltip>
+);
+
+export type Chain = Pick<ChainUsage, "id" | "name" | "filePath">;
 
 interface ChainColumnProps {
   chains: Chain[];
@@ -24,13 +30,7 @@ export const ChainColumn: React.FC<ChainColumnProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
 
-  const warning = incomplete && (
-    <Tooltip title="Some chain references could not be checked. Restore access to the chain files and refresh API Groups.">
-      <Typography.Text type="warning" tabIndex={0}>
-        Usage incomplete
-      </Typography.Text>
-    </Tooltip>
-  );
+  const warning = incomplete && <ChainUsageWarning />;
 
   if (!chains || chains.length === 0) {
     return (
@@ -46,21 +46,21 @@ export const ChainColumn: React.FC<ChainColumnProps> = ({
     );
   }
 
-  const handleMenuClick = (chainId: string) => {
+  const handleMenuClick = ({ id, filePath }: Chain) => {
     if (isVsCode) {
       if (api instanceof VSCodeExtensionApi) {
-        void api.openChainInNewTab(chainId);
+        void api.openChainInNewTab(id, filePath);
       }
     } else {
-      window.open(`/chains/${chainId}/graph`, "_blank");
+      window.open(`/chains/${id}/graph`, "_blank");
       setOpen(false);
     }
   };
 
   const items: MenuProps["items"] = chains.map((chain) => ({
-    key: chain.id,
+    key: chain.filePath ?? chain.id,
     label: chain.name,
-    onClick: () => handleMenuClick(chain.id),
+    onClick: () => handleMenuClick(chain),
   }));
 
   return (

@@ -2,7 +2,7 @@ import { Uri } from "vscode";
 import { stringify } from "yaml";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
 import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
-import { findServiceGroupInDirectory, isFileNotFound, readServiceFiles, type ServiceFile } from "../response/file/serviceFiles";
+import { findServiceGroupInDirectory, isFileNotFound, isMissingService, readServiceFiles, type ServiceFile } from "../response/file/serviceFiles";
 import { writeYamlChanges, type YamlUpdate } from "../response/file/writeYamlChanges";
 import { LabelUtils } from "./LabelUtils";
 import {
@@ -264,11 +264,6 @@ export class SpecificationGroupService {
       },
     };
   }
-}
-
-function isMissingService(error: unknown): boolean {
-  return isFileNotFound(error) || (error instanceof Error &&
-    error.message === `Unable to find file with extension: ${FILE_EXTENSIONS.service}`);
 }
 
 function newGroupUri(folder: Uri, groupId: string): Uri {

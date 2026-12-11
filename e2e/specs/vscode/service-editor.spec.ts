@@ -37,6 +37,7 @@
  * orphan diagnostic in Problems after the group link was restored.
  * Shown failing: returning empty response schemas for typed APIs in `getOperationInfo` left the
  * Response schemas tab without the exported operation's `id` property.
+ * Shown failing: opening the historical caller by ID on `6215c8649` left the service tab active.
  */
 import type { Locator } from "@playwright/test";
 import { load } from "js-yaml";
@@ -473,6 +474,22 @@ paths:
       await expect(call.getByText("get-customer", { exact: true })).toBeVisible();
       expect(await vscode.readAsText()).toBe(fixture(chain));
     });
+  });
+
+  test("an API version opens its historical caller from Used by", async ({ vscode, sentMessage }) => {
+    await vscode.open();
+    await vscode.openFile(serviceFile(EXPORTED_API_SERVICE_ID));
+    const view = vscode.webview;
+    const table = new TableView(view);
+
+    await view.getByRole("tab", { name: "API Groups" }).click();
+    await table.row("Payments").getByText("Payments", { exact: true }).click();
+    await table.row("1.1").getByRole("button", { name: "1 chain", exact: true }).click();
+    await view.getByRole("menuitem", { name: "Call the current Payments API", exact: true }).click();
+
+    await expect(vscode.activeTab).toContainText("fae10000-0000-4000-8000-000000000011.chain.qip.yaml");
+    await expect(new ChainGraphPage(vscode.webview).node("fae10000-0000-4000-8000-000000000012")).toContainText("Get customer");
+    await sentMessage("openChainInNewTab");
   });
 
   test("group and specification labels and a deprecation are written", async ({ vscode, messages }) => {

@@ -492,11 +492,7 @@ async function enrichWebview(
       );
 
       if (message.data.type === "openChainInNewTab") {
-        vscode.commands.executeCommand(
-          "vscode.openWith",
-          response.payload,
-          "cip.chainFile.editor",
-        );
+        await vscode.commands.executeCommand("vscode.openWith", response.payload, "cip.chainFile.editor");
         return;
       } else if (message.data.type === "navigateInNewTab") {
         const documentUri: Uri = response.payload;

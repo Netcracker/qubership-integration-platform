@@ -295,6 +295,12 @@ export class ProtocolDetectorService {
           },
         }));
         const source = new File(chunks, name);
+        if (path.posix.basename(name).startsWith("._")) {
+          const header = await source.slice(0, 4).arrayBuffer();
+          if (header.byteLength === 4 && new DataView(header).getUint32(0) === 0x00051607) {
+            continue;
+          }
+        }
         const previous = files.get(name);
         if (!previous) {
           files.set(name, source);

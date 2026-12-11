@@ -400,6 +400,7 @@ function readReferencedSources(
   const overrides = operation
     ? effectiveParameterOverrides(root.paths?.[operation.path], rootUrl, operation.method, readDocument)
     : new Set<string>();
+  const shadowedParameters = new Map<Document, string>();
   let hasExternal = false;
   for (const { node, url, context, resource, resourceResolved, path } of pending) {
     function scan(
@@ -434,6 +435,8 @@ function readReferencedSources(
             const identity = parameterIdentity(parameter, url, readDocument);
             if (identity === undefined || !overrides.has(identity)) {
               scan(parameter, "object", [...childPath, String(index)]);
+            } else if (typeof parameter.$ref === "string") {
+              shadowedParameters.set(parameter, identity);
             }
           });
           continue;
@@ -587,6 +590,14 @@ function readReferencedSources(
       }
     }
     scan(node, context, path, resource, Boolean(resourceResolved));
+  }
+  for (const [parameter, identity] of shadowedParameters) {
+    if (!reachable.has(parameter)) {
+      const [location, name] = JSON.parse(identity) as [string, string];
+      delete parameter.$ref;
+      parameter.in = location;
+      parameter.name = name;
+    }
   }
   return { sources, pathSources, targets, hasExternal, reachable, unresolvedExamples, scopedExternalRefs };
 }

@@ -374,6 +374,11 @@ export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+export function isMissingService(error: unknown): boolean {
+  return isFileNotFound(error) || (error instanceof Error &&
+    error.message === `Unable to find file with extension: ${FILE_EXTENSIONS.service}`);
+}
+
 export function isFileNotFound(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "FileNotFound";
 }

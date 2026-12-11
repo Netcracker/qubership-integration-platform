@@ -650,8 +650,14 @@ export class VSCodeExtensionApi implements Api {
     );
   };
 
-  openChainInNewTab = async (chainId: string): Promise<void> => {
-    await this.sendMessageToExtension("openChainInNewTab", chainId);
+  openChainInNewTab = async (
+    chainId: string,
+    filePath?: string,
+  ): Promise<void> => {
+    await this.sendMessageToExtension(
+      "openChainInNewTab",
+      filePath ? { chainId, filePath } : chainId,
+    );
   };
 
   navigateInNewTab = async (path: string): Promise<void> => {

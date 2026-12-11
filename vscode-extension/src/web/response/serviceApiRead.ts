@@ -1,5 +1,6 @@
 import type {
   BaseEntity,
+  ChainUsage,
   ContextSystem,
   Environment,
   IntegrationSystem,
@@ -15,7 +16,7 @@ import * as vscode from "vscode";
 import { fileApi } from "./file/fileApiProvider";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
+import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, isFileNotFound, isMissingService, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
 import { deriveMethodPath, isTypedOperation } from "../api-services/parsers/deriveTypedMethodPath";
 import { GraphQLSpecificationParser } from "../api-services/parsers/GraphQLSpecificationParser";
 import { ProtoSpecificationParser, protoRpcName } from "../api-services/parsers/ProtoSpecificationParser";
@@ -330,8 +331,21 @@ export async function getSpecificationModel(
   let uri: Uri;
   try {
     uri = await resolveServiceFile(serviceFileUri, serviceId);
-  } catch {
-    return [];
+  } catch (error) {
+    if (!hasFileExtension(serviceFileUri, FILE_EXTENSIONS.service)) {
+      if (isMissingService(error)) {
+        return [];
+      }
+      throw error;
+    }
+    const files = await readServiceFiles(serviceFileUri);
+    const group = files.groups.find(({ document }) =>
+      document.id === groupId && (document.content.parentId ?? document.parentId) === serviceId,
+    );
+    if (!group) {
+      throw error;
+    }
+    return await readGroupSpecifications(files, serviceId, groupId);
   }
   return await readGroupSpecifications(await readServiceFiles(uri), serviceId, groupId);
 }
@@ -690,9 +704,9 @@ async function readProtoPaths(api: ServiceFile): Promise<Map<string, string> | u
 
 interface ChainUsageIndex {
   complete: boolean;
-  forGroup(groupId: string): BaseEntity[];
-  forVersion(versionId: string): BaseEntity[];
-  forOperation(versionId: string, operationId: string): BaseEntity[];
+  forGroup(groupId: string): ChainUsage[];
+  forVersion(versionId: string): ChainUsage[];
+  forOperation(versionId: string, operationId: string): ChainUsage[];
 }
 
 interface ScannedChain {
@@ -750,7 +764,7 @@ async function scanWorkspaceChains(strict: boolean): Promise<{ chains: ScannedCh
   return { chains, complete };
 }
 
-function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: BaseEntity): void {
+function addChainReference(map: Map<string, ChainUsage[]>, key: string, entity: ChainUsage): void {
   const list = map.get(key);
   if (list) {
     list.push(entity);
@@ -762,9 +776,9 @@ function addChainReference(map: Map<string, BaseEntity[]>, key: string, entity: 
 function indexChainReferences(
   entry: ScannedChain,
   serviceId: string | undefined,
-  byGroup: Map<string, BaseEntity[]>,
-  byVersion: Map<string, BaseEntity[]>,
-  byOperation: Map<string, BaseEntity[]>,
+  byGroup: Map<string, ChainUsage[]>,
+  byVersion: Map<string, ChainUsage[]>,
+  byOperation: Map<string, ChainUsage[]>,
 ): void {
   const isWrapped = entry !== null && typeof entry === "object" && "document" in entry;
   const chain = isWrapped ? entry.document : entry;
@@ -818,10 +832,11 @@ function indexChainReferences(
     }
   };
   visit(elements);
-  const entity: BaseEntity = {
+  const entity: ChainUsage = {
     id: chain.id,
     name: chain.name,
     description: chain.content?.description,
+    ...(isWrapped && entry.uri && { filePath: entry.uri.toString() }),
   };
   for (const groupId of groupIds) {
     addChainReference(byGroup, groupId, entity);
@@ -836,9 +851,9 @@ function indexChainReferences(
 
 async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsageIndex> {
   const scan = await scanWorkspaceChains(false);
-  const byGroup = new Map<string, BaseEntity[]>();
-  const byVersion = new Map<string, BaseEntity[]>();
-  const byOperation = new Map<string, BaseEntity[]>();
+  const byGroup = new Map<string, ChainUsage[]>();
+  const byVersion = new Map<string, ChainUsage[]>();
+  const byOperation = new Map<string, ChainUsage[]>();
   for (const chain of scan.chains) {
     try {
       indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation);

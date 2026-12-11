@@ -171,7 +171,7 @@ describe("operation details from existing API documents", () => {
     { name: "a path item with inherited parameters", reference: "get-limit.yaml", externalPath: true },
   ])("reopens a selected operation that overrides $name", async ({ reference, externalPath }) => {
     const getLimit = { name: "limit", in: "query", schema: { type: "integer", minimum: 1 } };
-    const pathLevel = [{ name: "limit", in: "query", schema: { $ref: "inherited.yaml" } }];
+    const pathLevel = [{ $ref: "inherited-parameter.yaml" }];
     const response = { responses: { "200": { description: "OK" } } };
     const doc = {
       openapi: "3.0.3", info: { title: "Orders", version: "1.0.0" },
@@ -185,6 +185,9 @@ describe("operation details from existing API documents", () => {
       systemId: SERVICE, name: "Orders",
       files: [
         serializedFile("orders.yaml", stringify(doc)),
+        serializedFile("inherited-parameter.yaml", stringify({
+          name: "limit", in: "query", schema: { $ref: "inherited.yaml" },
+        })),
         serializedFile("inherited.yaml", "type: integer\nminimum: 3"),
         ...(reference === "get-limit.yaml" ? [serializedFile(reference, stringify(getLimit))] : []),
         ...(externalPath ? [serializedFile("orders-path.yaml", stringify({ parameters: pathLevel, post: response }))] : []),
@@ -198,12 +201,86 @@ describe("operation details from existing API documents", () => {
     const dependency = api.content.specifications.find(({ filePath }: { filePath: string }) =>
       filePath.endsWith("/inherited.yaml"));
 
-    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${dependency.filePath}`));
+    const effectiveParameter = expect.objectContaining({ name: "limit", schema: { type: "integer", minimum: 1 } });
+    const checkSelected = async () => {
+      const operation = await getOperationInfo(service, get.id);
+      expect(operation.specification.parameters).toEqual([effectiveParameter]);
+      expect(operation.requestSchema.parameters).toEqual([effectiveParameter]);
+    };
 
-    await expect(getOperationInfo(service, get.id)).resolves.toMatchObject({
-      requestSchema: { parameters: [{ name: "limit", schema: { minimum: 1 } }] },
-    });
+    await checkSelected();
+    await workspace.fs.delete(workspaceUri(`${BASE}/resources/${dependency.filePath}`));
+    await checkSelected();
     await expect(getOperationInfo(service, post.id)).rejects.toThrow("inherited.yaml");
+  });
+
+  test.each(["3.0.3", "3.1.0"])("reopens a query parameter using a companion schema in OpenAPI %s", async (version) => {
+    const parameter = { name: "limit", in: "query", schema: { $ref: "limit.yaml" } };
+    const operation = { operationId: "listOrders", responses: { "200": { description: "OK" } } };
+    const root = {
+      openapi: version,
+      info: { title: "Orders", version: "1.0.0" },
+      paths: { "/orders": version === "3.0.3"
+        ? { parameters: [parameter], get: operation }
+        : { get: { ...operation, parameters: [parameter] } },
+      },
+    };
+    const imported = await postImportGroup(service, {
+      systemId: SERVICE,
+      name: "Orders",
+      files: [
+        serializedFile("orders.yaml", stringify(root)),
+        serializedFile("limit.yaml", "type: integer\nminimum: 3"),
+      ],
+    });
+    expect(imported.errorMessage).toBeUndefined();
+    const api = parse(Object.entries(workspaceTree()).find(([file]) => file.endsWith(".api.cip.yaml"))![1]);
+    const [saved] = await getOperations(service, api.id);
+    const details = await getOperationInfo(service, saved.id);
+
+    for (const parameters of [details.specification.parameters, details.requestSchema.parameters]) {
+      const [limit] = parameters as [{ name: string; schema: object }];
+      expect(limit.name).toBe("limit");
+      const validate = new Ajv({ strict: false }).compile(limit.schema);
+      expect([validate(3), validate(2), validate("3")]).toEqual([true, false, false]);
+    }
+  });
+
+  test.each(["channel", "alias", "message"])("reopens a multi-format payload through an AsyncAPI component %s", async (kind) => {
+    const message = {
+      payload: {
+        schemaFormat: "application/schema+json;version=draft-07",
+        schema: { type: "integer", minimum: 3 },
+      },
+    };
+    const channel = {
+      address: "orders",
+      messages: { event: kind === "message" ? { $ref: "#/components/messages/OrderEvent" } : message },
+    };
+    const root = {
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: { local: { host: "localhost:9092", protocol: "kafka" } },
+      channels: { orders: { $ref: `#/components/channels/${kind === "alias" ? "Alias" : "Orders"}` } },
+      operations: { publish: { action: "send", channel: { $ref: "#/channels/orders" } } },
+      components: {
+        channels: { Orders: channel, Alias: { $ref: "#/components/channels/Orders" } },
+        messages: { OrderEvent: message },
+      },
+    };
+    const imported = await postImportGroup(service, {
+      systemId: SERVICE,
+      name: "Orders",
+      files: [serializedFile("orders.yaml", stringify(root, { aliasDuplicateObjects: false }))],
+    });
+    expect(imported.errorMessage).toBeUndefined();
+    const api = parse(Object.entries(workspaceTree()).find(([file]) => file.endsWith(".api.cip.yaml"))![1]);
+    const [saved] = await getOperations(service, api.id);
+    expect(saved.name).toBe("publish");
+    const details = await getOperationInfo(service, saved.id);
+    const [payload] = Object.values(details.responseSchemas);
+    const validate = new Ajv({ strict: false }).compile(payload as object);
+    expect([validate(3), validate(2), validate("3")]).toEqual([true, false, false]);
   });
 
   test.each([

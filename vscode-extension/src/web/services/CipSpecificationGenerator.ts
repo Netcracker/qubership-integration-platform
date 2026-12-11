@@ -160,7 +160,10 @@ export class CipSpecificationGenerator {
         (override: any) => override.in === parameter.in && override.name === parameter.name,
       ),
     )];
-    const effectiveOperation = parameters.length ? { ...operation, parameters } : operation;
+    const effectiveOperation = parameters.length ? {
+      ...operation,
+      parameters: parameters.map((parameter) => this.projectParameterSchema(parameter, openApiSpec)),
+    } : operation;
 
     return {
       id: `${specificationId}-${operationId}`,
@@ -228,6 +231,27 @@ export class CipSpecificationGenerator {
     }
 
     return parameters.map((param: any) => this.processParameter(param));
+  }
+
+  private static projectParameterSchema(parameter: any, openApiSpec: any): any {
+    const schema = parameter.schema;
+    return this.hasDocumentSchemaRef(schema, openApiSpec)
+      ? { ...parameter, schema: this.expandSchema(schema, openApiSpec) }
+      : parameter;
+  }
+
+  private static hasDocumentSchemaRef(schema: any, openApiSpec: any): boolean {
+    if (!schema || typeof schema !== "object") {
+      return false;
+    }
+    if (Array.isArray(schema)) {
+      return schema.some((child) => this.hasDocumentSchemaRef(child, openApiSpec));
+    }
+    return typeof schema.$ref === "string" && this.findRef(schema.$ref, openApiSpec) !== undefined
+      || SUBSCHEMA_KEYWORDS.some((key) => this.hasDocumentSchemaRef(schema[key], openApiSpec))
+      || SUBSCHEMA_MAP_KEYWORDS.some((key) => Object.values(schema[key] ?? {}).some(
+        (child) => this.hasDocumentSchemaRef(child, openApiSpec),
+      ));
   }
 
   /**

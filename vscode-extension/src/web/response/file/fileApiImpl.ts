@@ -944,7 +944,7 @@ export class VSCodeFileApi implements FileApi {
         if (hasFileExtension(name, extensions.service)) {
           return CipFileType.SERVICE;
         }
-        if (hasFileExtension(name, extensions.chain)) {
+        if (isChainFile(name)) {
           return CipFileType.CHAIN;
         }
         return CipFileType.UNKNOWN;

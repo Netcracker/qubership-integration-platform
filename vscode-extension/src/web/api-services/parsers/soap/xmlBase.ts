@@ -10,10 +10,10 @@ function decodeSegment(segment: string): string {
 }
 
 /**
- * Resolves a relative reference against a workspace-relative base path.
+ * Resolves a relative reference against a path relative to the API source directory.
  * A trailing slash on `basePath` indicates a directory base (for example from
  * `xml:base="types/"`). Returns `null` when the reference uses an external URI
- * scheme or traverses above the workspace root.
+ * scheme or traverses above the API source directory.
  */
 export function resolveWorkspaceRelativePath(
   basePath: string,
@@ -68,7 +68,7 @@ export function resolveWorkspaceRelativePath(
 /**
  * Computes the effective base path of an XML element from `xml:base` attributes
  * on the element and its ancestors (W3C XML Base). Returns `null` when an
- * `xml:base` value cannot be resolved within the workspace.
+ * `xml:base` value cannot be resolved within the API source set.
  */
 export function resolveElementXmlBase(
   element: Element,

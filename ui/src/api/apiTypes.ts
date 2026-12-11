@@ -1148,6 +1148,10 @@ export type EnvironmentLabel = {
   name: string;
 };
 
+export type ChainUsage = BaseEntity & {
+  filePath?: string;
+};
+
 export interface SpecificationGroup {
   id: string;
   name: string;
@@ -1158,7 +1162,7 @@ export interface SpecificationGroup {
   modifiedWhen?: number;
   modifiedBy?: User;
   specifications: Specification[];
-  chains?: BaseEntity[];
+  chains?: ChainUsage[];
   chainsIncomplete?: boolean;
   labels?: EntityLabel[];
 }
@@ -1176,7 +1180,7 @@ export interface Specification {
   createdBy?: User;
   modifiedWhen?: number;
   modifiedBy?: User;
-  chains?: BaseEntity[];
+  chains?: ChainUsage[];
   chainsIncomplete?: boolean;
   labels?: EntityLabel[];
   operations?: SystemOperation[];
@@ -1189,7 +1193,7 @@ export interface SystemOperation {
   method: string;
   path: string;
   modelId: string;
-  chains: BaseEntity[];
+  chains: ChainUsage[];
   chainsIncomplete?: boolean;
   channel?: string;
   topic?: string;
