@@ -13,8 +13,11 @@ import org.apache.camel.component.file.remote.SftpConsumer;
 import org.apache.camel.component.file.remote.SftpRemoteFile;
 import org.apache.camel.spi.ExceptionHandler;
 import org.apache.camel.support.LifecycleStrategySupport;
+import org.quartz.CronExpression;
 
+import java.text.ParseException;
 import java.util.Collections;
+import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
@@ -25,8 +28,34 @@ public class SftpConsumerLifecycleStrategy extends LifecycleStrategySupport {
 
     @Override
     public void onServiceAdd(CamelContext context, Service service, Route route) {
-        if (service instanceof SftpConsumer consumer && configuredConsumers.add(consumer)) {
-            consumer.setExceptionHandler(new DownloadExceptionHandler(consumer, consumer.getExceptionHandler()));
+        if (service instanceof SftpConsumer consumer) {
+            validateQuartzCron(consumer.getEndpoint());
+            if (configuredConsumers.add(consumer)) {
+                consumer.setExceptionHandler(new DownloadExceptionHandler(consumer, consumer.getExceptionHandler()));
+            }
+        }
+    }
+
+    private static void validateQuartzCron(RemoteFileEndpoint<SftpRemoteFile> endpoint) {
+        if (!"quartz".equals(endpoint.getScheduler())) {
+            return;
+        }
+
+        Map<String, Object> schedulerProperties = endpoint.getSchedulerProperties();
+        if (schedulerProperties == null) {
+            return;
+        }
+
+        Object cron = schedulerProperties.get("cron");
+        if (cron == null) {
+            return;
+        }
+
+        String expression = cron.toString();
+        try {
+            new CronExpression(expression);
+        } catch (ParseException exception) {
+            throw new RuntimeException("CronExpression '" + expression + "' is invalid.", exception);
         }
     }
 

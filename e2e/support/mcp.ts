@@ -1,7 +1,15 @@
 /** An MCP client for the engine's streamable HTTP endpoint at `/mcp`, spoken over the `request` fixture. */
-import { expect, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext, type APIResponse } from "@playwright/test";
 import { DEPLOY_TIMEOUT } from "./corpus.js";
 import { trace, type RecordedSession, type Sessions } from "./sessions.js";
+
+const PROTOCOL_VERSION = "2025-06-18";
+
+function responsePayload(response: APIResponse, text: string): string {
+  return response.headers()["content-type"]?.startsWith("text/event-stream")
+    ? text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice("data:".length)).join("")
+    : text;
+}
 
 export interface Tool {
   name: string;
@@ -23,8 +31,13 @@ export class McpSession {
   }
 
   async open(): Promise<void> {
-    const response = await this.post({ jsonrpc: "2.0", id: this.next++, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "qip-e2e", version: "1" } } });
-    expect(response.status(), await response.text()).toBe(200);
+    const id = this.next++;
+    const response = await this.post({ jsonrpc: "2.0", id, method: "initialize", params: { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: { name: "qip-e2e", version: "1" } } });
+    const text = await response.text();
+    expect(response.status(), text).toBe(200);
+    const message = JSON.parse(responsePayload(response, text)) as { id: number; result?: { protocolVersion?: string } };
+    expect(message.id).toBe(id);
+    expect(message.result?.protocolVersion).toBe(PROTOCOL_VERSION);
     this.id = response.headers()["mcp-session-id"];
     expect(this.id, "the server opens a session").toBeTruthy();
     expect((await this.post({ jsonrpc: "2.0", method: "notifications/initialized" })).status()).toBe(202);
@@ -35,9 +48,7 @@ export class McpSession {
     const response = await this.post({ jsonrpc: "2.0", id, method, params });
     const text = await response.text();
     expect(response.status(), text).toBe(200);
-    const payload = response.headers()["content-type"]?.startsWith("text/event-stream")
-      ? text.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice("data:".length)).join("")
-      : text;
+    const payload = responsePayload(response, text);
     const message = JSON.parse(payload) as { id: number; result?: T; error?: unknown };
     expect(message.id).toBe(id);
     expect(message.error, `${method} answered an error`).toBeUndefined();
@@ -50,7 +61,7 @@ export class McpSession {
 
   private post(data: unknown) {
     return this.request.post(this.url, {
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(this.id ? { "Mcp-Session-Id": this.id } : {}) },
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(this.id ? { "MCP-Protocol-Version": PROTOCOL_VERSION, "Mcp-Session-Id": this.id } : {}) },
       data,
     });
   }

@@ -10,7 +10,7 @@ import io.quarkiverse.mcp.server.runtime.PromptManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceTemplateCompletionManagerImpl;
 import io.quarkiverse.mcp.server.runtime.ResourceTemplateManagerImpl;
-import io.quarkiverse.mcp.server.runtime.ResponseHandlers;
+import io.quarkiverse.mcp.server.runtime.ServerRequests;
 import io.quarkiverse.mcp.server.runtime.ToolManagerImpl;
 import io.quarkus.test.component.QuarkusComponentTestExtension;
 import io.quarkus.test.component.QuarkusComponentTestExtensionBuilder;
@@ -45,6 +45,7 @@ import org.qubership.integration.platform.engine.camel.dsl.preprocess.ResourceCo
 import org.qubership.integration.platform.engine.camel.dsl.preprocess.preprocessors.RouteVariablesResolverPreprocessor;
 import org.qubership.integration.platform.engine.camel.dsl.preprocess.preprocessors.VariablesInjectorPreprocessor;
 import org.qubership.integration.platform.engine.camel.listeners.RouteEventListener;
+import org.qubership.integration.platform.engine.camel.listeners.actions.routes.added.McpInputSchemaValidationGuardrail;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.added.McpToolRegistrar;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.removed.McpToolUnregisterAction;
 import org.qubership.integration.platform.engine.camel.listeners.actions.routes.started.CommitSchedulerJobsAction;
@@ -108,7 +109,7 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
                     CommitSchedulerJobsAction.class,
                     ResetSchedulersProxyOnStopAction.class,
                     ToolManagerImpl.class,
-                    ResponseHandlers.class,
+                    ServerRequests.class,
                     ConnectionManager.class,
                     DefaultSchemaGenerator.class,
                     PromptManagerImpl.class,
@@ -119,6 +120,7 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
                     NotificationManagerImpl.class,
                     StreamableHttpMcpMessageHandler.class,
                     RouteEventListener.class,
+                    McpInputSchemaValidationGuardrail.class,
                     McpToolRegistrar.class,
                     McpToolUnregisterAction.class,
                     NoopProcessor.class,
@@ -171,6 +173,9 @@ class MicroEngineSnapshotRouteExecutionTest extends SnapshotRouteExecutionTest {
             .configProperty("cip.metrics.prometheus.init.delay", "30")
             .configProperty("cip.camel.startup.error-handling.ignore-variables-errors", "false")
             .configProperty("cip.camel.startup.error-handling.ignore-route-loading-errors", "false")
+            .configProperty("cip.camel.component.kafka.legacy-header-names",
+                    "kafka.KEY,kafka.TOPIC,kafka.HEADERS,kafka.PARTITION_KEY,kafka.PARTITION,"
+                            + "kafka.OVERRIDE_TOPIC,kafka.OFFSET,kafka.TIMESTAMP,kafka.OVERRIDE_TIMESTAMP")
             .configProperty("cip.chains.http-client.m2m.fallback-interceptor.enabled", "false")
             .configProperty("kubernetes.secrets-role.name", "cip-secured-variables-reader")
             .configProperty("kubernetes.variables-secret.name", "snapshot-test-variables")

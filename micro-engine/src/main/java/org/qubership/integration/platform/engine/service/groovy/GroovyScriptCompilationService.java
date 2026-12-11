@@ -11,6 +11,7 @@ import org.apache.camel.model.ExpressionNode;
 import org.apache.camel.model.Model;
 import org.apache.camel.model.ProcessorDefinition;
 import org.apache.camel.model.RouteDefinition;
+import org.apache.camel.model.ScriptDefinition;
 import org.apache.camel.model.language.ExpressionDefinition;
 import org.apache.camel.spi.Resource;
 import org.codehaus.groovy.control.CompilationFailedException;
@@ -62,6 +63,10 @@ public class GroovyScriptCompilationService {
             if (processor instanceof ExpressionNode) {
                 ExpressionDefinition expression = ((ExpressionNode) processor).getExpression();
                 if (expression.getLanguage().equals("groovy")) {
+                    if (processor instanceof ScriptDefinition
+                            && (isNull(expression.getExpression()) || expression.getExpression().isBlank())) {
+                        expression.setExpression("null");
+                    }
                     log.debug("Compiling groovy script for processor {}", processor.getId());
                     compileGroovyScript(expression);
                 }

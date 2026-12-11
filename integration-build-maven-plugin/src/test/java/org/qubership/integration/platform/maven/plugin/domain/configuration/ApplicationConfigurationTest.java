@@ -41,6 +41,14 @@ class ApplicationConfigurationTest {
         }
     }
 
+    @Test
+    void providesTheOpenApiObjectMapperRequiredBySpecificationParsers() {
+        try (AnnotationConfigApplicationContext context =
+                 new AnnotationConfigApplicationContext(ApplicationConfiguration.class)) {
+            assertInstanceOf(tools.jackson.databind.ObjectMapper.class, context.getBean("openApiObjectMapper"));
+        }
+    }
+
     /**
      * The shared module registers the catalog getter too. The plugin's template getter has to win the
      * injection, or the library URLs ignore {@code libraryUrlTemplate}.

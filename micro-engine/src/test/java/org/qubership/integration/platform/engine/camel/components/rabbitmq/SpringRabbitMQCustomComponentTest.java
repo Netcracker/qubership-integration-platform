@@ -8,9 +8,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
+import org.springframework.amqp.rabbit.config.StatelessRetryOperationsInterceptor;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.support.converter.MessageConverter;
-import org.springframework.retry.interceptor.RetryOperationsInterceptor;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -42,7 +42,7 @@ class SpringRabbitMQCustomComponentTest {
         ConnectionFactory cf = mock(ConnectionFactory.class);
         MessageConverter converter = mock(MessageConverter.class);
         TrustManager tm = mock(TrustManager.class);
-        RetryOperationsInterceptor retryInterceptor = mock(RetryOperationsInterceptor.class);
+        StatelessRetryOperationsInterceptor retryInterceptor = mock(StatelessRetryOperationsInterceptor.class);
 
         component.setConnectionFactory(cf);
         component.setMessageConverter(converter);

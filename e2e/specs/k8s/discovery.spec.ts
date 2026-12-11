@@ -31,7 +31,7 @@ const CATALOG_ALIAS = "qip-runtime-catalog";
 async function deleteDiscovered(catalog: Catalog): Promise<string[]> {
   try {
     // Discovery can still be importing a specification after the test's poll times out.
-    await expect.poll(() => catalog.discoveryProgress(), { timeout: CLEANUP_TIMEOUT }).toBe("100");
+    await expect.poll(() => catalog.discoveryProgress(), { timeout: CLEANUP_TIMEOUT }).toBe(100);
   } catch (cause) {
     return [`discovery did not complete; services were retained: ${String(cause)}`];
   }
@@ -59,7 +59,7 @@ test.describe("service discovery", { tag: ["@catalog", "@infra"] }, () => {
     try {
       await catalog.runDiscovery();
       // The progress only says when to look; what the run did is read off the services it created.
-      await expect.poll(() => catalog.discoveryProgress(), { timeout: DISCOVERY_TIMEOUT }).toBe("100");
+      await expect.poll(() => catalog.discoveryProgress(), { timeout: DISCOVERY_TIMEOUT }).toBe(100);
 
       const discovered = await catalog.discoveredServices();
       expect(discovered.map((each) => each.id)).toContain(CATALOG_ALIAS);

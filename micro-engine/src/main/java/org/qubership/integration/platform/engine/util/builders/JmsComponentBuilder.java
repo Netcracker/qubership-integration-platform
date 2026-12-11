@@ -86,6 +86,7 @@ public class JmsComponentBuilder {
         JmsConfiguration jmsConfiguration = new JmsConfiguration();
         jmsConfiguration.setConnectionFactory(connectionFactory);
         jmsConfiguration.setDestinationResolver(jndiDestinationResolver);
+        jmsConfiguration.setObjectMessageEnabled(true);
 
         Instance<WeblogicSecurityBean> wlSecurityBeanProvider =
                 CDI.current().select(WeblogicSecurityBean.class);

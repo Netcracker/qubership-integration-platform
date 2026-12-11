@@ -20,7 +20,7 @@
  * the chain body. Under `MANUAL` that is a positive `channel.basicAck`, sent before the chain has
  * even run, so a failure afterwards can never reject the delivery and can never reach the
  * dead-letter queue. Under `AUTO` (the schema default) the container acks or nacks after the chain
- * finishes, and `elements/rabbitmq-trigger-2/template.hbs` pins `maximumRetryAttempts=1` on the
+ * finishes, and `elements/rabbitmq-trigger-2/template.hbs` pins `maximumRetryAttempts=0` on the
  * consumer URI, so a deterministic failure is rejected after its one attempt and lands on the
  * dead-letter queue the brokers seed declared from this element's own `deadLetterExchange`,
  * `deadLetterExchangeType`, `deadLetterQueue` and `deadLetterRoutingKey` properties. Under `NONE` the

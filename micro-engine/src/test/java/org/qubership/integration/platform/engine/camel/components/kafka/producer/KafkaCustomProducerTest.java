@@ -9,12 +9,14 @@ import org.apache.camel.support.DefaultMessage;
 import org.apache.camel.support.ExchangeHelper;
 import org.apache.kafka.clients.producer.Callback;
 import org.apache.kafka.clients.producer.Producer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,6 +32,7 @@ import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -59,7 +62,73 @@ class KafkaCustomProducerTest {
 
     private DefaultCamelContext camelContext;
     private KafkaCustomConfiguration configuration;
+    private KafkaCustomEndpoint endpoint;
     private CompletionState completion;
+
+    @Test
+    void shouldApplyLegacyKeyAndTopicOverridesToSingleRecord() {
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
+        Exchange exchange = exchange("body");
+        exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "legacy-topic");
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
+
+        ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
+
+        assertEquals("legacy-topic", record.topic());
+        assertEquals("legacy-key", record.key());
+        assertEquals(123456L, record.timestamp());
+        assertNull(exchange.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(exchange.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
+    }
+
+    @Test
+    void shouldUseLegacyKeyWhenBothKafkaHeaderNamesAreSet() {
+        configureLegacyHeaders(List.of("kafka.KEY"));
+        Exchange exchange = exchange("body");
+        exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
+        exchange.getMessage().setHeader(org.apache.camel.component.kafka.KafkaConstants.KEY, "current-key");
+
+        ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
+
+        assertEquals("legacy-key", record.key());
+    }
+
+    @Test
+    void shouldApplyLegacyOverridesToBatchRecords() {
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
+        Exchange item = exchange("batch-body");
+        item.getMessage().setHeader("kafka.KEY", "batch-key");
+        item.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "batch-topic");
+        item.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
+        Exchange batch = exchange(List.of(item));
+
+        Iterator<org.apache.camel.util.KeyValueHolder<Object, ProducerRecord<Object, Object>>> records =
+                producer.createRecordIterable(batch, batch.getMessage());
+        ProducerRecord<Object, Object> record = records.next().getValue();
+
+        assertEquals("batch-topic", record.topic());
+        assertEquals("batch-key", record.key());
+        assertEquals("batch-body", record.value());
+        assertEquals(123456L, record.timestamp());
+        assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(item.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
+        assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
+    }
+
+    @Test
+    void shouldUseLegacyHeaderWhenBothKafkaHeaderNamesAreSetInBatch() {
+        configureLegacyHeaders(List.of("kafka.KEY"));
+        Exchange item = exchange("batch-body");
+        item.getMessage().setHeader("kafka.KEY", "legacy-key");
+        item.getMessage().setHeader(org.apache.camel.component.kafka.KafkaConstants.KEY, "current-key");
+        Exchange batch = exchange(List.of(item));
+
+        Iterator<org.apache.camel.util.KeyValueHolder<Object, ProducerRecord<Object, Object>>> records =
+                producer.createRecordIterable(batch, batch.getMessage());
+
+        assertEquals("legacy-key", records.next().getValue().key());
+    }
 
     @BeforeEach
     void setUp() {
@@ -68,16 +137,12 @@ class KafkaCustomProducerTest {
         configuration.setTopic("test-topic");
         KafkaCustomComponent component = new KafkaCustomComponent();
         component.setCamelContext(camelContext);
-        KafkaCustomEndpoint endpoint = new KafkaCustomEndpoint("kafka-custom:test-topic", component);
+        endpoint = new KafkaCustomEndpoint("kafka-custom:test-topic", component);
         endpoint.setConfiguration(configuration);
         producer = new KafkaCustomProducer(endpoint);
         producer.setKafkaProducer(kafkaProducer);
         producer.setWorkerPool(workerPool);
         completion = new CompletionState();
-        when(workerPool.submit(any(Runnable.class))).thenAnswer(invocation -> {
-            invocation.<Runnable>getArgument(0).run();
-            return CompletableFuture.completedFuture(null);
-        });
     }
 
     @AfterEach
@@ -88,6 +153,7 @@ class KafkaCustomProducerTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void shouldPreserveReturnedHeadersWithoutLateMetadataWritesWhenScalarSendCompletes(boolean recordMetadata) {
+        stubWorkerPool();
         configuration.setRecordMetadata(recordMetadata);
         Exchange exchange = exchange("Accepted after reset");
         Exchange returned = MockExchanges.defaultExchange(camelContext, ExchangePattern.InOut);
@@ -120,6 +186,7 @@ class KafkaCustomProducerTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldCompleteBatchItemMetadataAndFailuresBeforeResumingWhenFinalAcknowledgmentArrives(boolean failure) {
+        stubWorkerPool();
         Exchange first = exchange("First item");
         Exchange second = exchange("Second item");
         Message secondMessage = second.getMessage();
@@ -164,6 +231,18 @@ class KafkaCustomProducerTest {
         exchange.getMessage().setBody(body);
         exchange.getMessage().setHeader("X-Snapshot-Header", "preserved");
         return exchange;
+    }
+
+    private void configureLegacyHeaders(List<String> names) {
+        configuration.setLegacyHeaderNames(names);
+        producer = new KafkaCustomProducer(endpoint);
+    }
+
+    private void stubWorkerPool() {
+        when(workerPool.submit(any(Runnable.class))).thenAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return CompletableFuture.completedFuture(null);
+        });
     }
 
     private static RecordMetadata metadata(long offset) {

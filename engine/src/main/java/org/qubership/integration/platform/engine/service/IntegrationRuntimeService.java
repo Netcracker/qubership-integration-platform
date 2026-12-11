@@ -18,7 +18,7 @@ package org.qubership.integration.platform.engine.service;
 
 import groovy.lang.GroovyShell;
 import groovy.lang.Script;
-import org.apache.camel.component.jackson.JacksonConstants;
+import org.apache.camel.component.jackson3.JacksonConstants;
 import org.apache.camel.impl.engine.DefaultManagementStrategy;
 import org.apache.camel.impl.engine.DefaultStreamCachingStrategy;
 import org.apache.camel.model.*;
@@ -34,10 +34,12 @@ import org.codehaus.groovy.control.CompilationFailedException;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
+import org.qubership.integration.platform.engine.camel.components.rabbitmq.RabbitMqSnapshotRetryCompatibility;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
+import org.qubership.integration.platform.engine.camel.converters.JacksonFallbackDispatcher;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory.FilteringEntity;
@@ -224,7 +226,6 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         }
     }
 
-    // requires completion of all deployment processes
     private Map<String, EngineDeployment> buildActualDeploymentsSnapshot() {
         Lock processLock = this.processLock.writeLock();
         try {
@@ -273,7 +274,6 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         // wait for all async tasks
         CompletableFuture.allOf(completableFutures.toArray(new CompletableFuture[0])).get();
 
-        // update engine state in consul
         updateEngineState();
     }
 
@@ -571,6 +571,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
         context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 
+        JacksonFallbackDispatcher.register(context);
         context.getTypeConverterRegistry().addTypeConverter(
             FormData.class,
             String.class,
@@ -613,7 +614,8 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
 
         deploymentProcessingService.processAfterContextCreated(context, deploymentInfo, deploymentConfiguration);
 
-        this.loadRoutes(context, configurationXml, GroovyLanguageWithResettableCache.bindTo(context));
+        this.loadRoutes(context, configurationXml, deploymentConfiguration.getProperties(),
+            GroovyLanguageWithResettableCache.bindTo(context));
         return context;
     }
 
@@ -656,6 +658,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     private void loadRoutes(
         SpringCamelContext context,
         String xmlConfiguration,
+        List<ElementProperties> properties,
         GroovyLanguageWithResettableCache groovyLanguage
     ) throws Exception {
         if (log.isDebugEnabled()) {
@@ -665,6 +668,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         byte[] configurationBytes = xmlConfiguration.getBytes();
         ByteArrayInputStream configInputStream = new ByteArrayInputStream(configurationBytes);
         RoutesDefinition routesDefinition = loadRoutesDefinition(context, configInputStream);
+        RabbitMqSnapshotRetryCompatibility.apply(routesDefinition, properties);
 
         // xml routes must be marked as un-prepared as camel-core
         // must do special handling for XML DSL
@@ -696,6 +700,10 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
             if (processor instanceof ExpressionNode expressionNode) {
                 ExpressionDefinition expression = expressionNode.getExpression();
                 if (expression.getLanguage().equals(GroovyLanguageWithResettableCache.NAME)) {
+                    if (processor instanceof ScriptDefinition && expression.getExpression() != null
+                            && expression.getExpression().isBlank()) {
+                        expression.setExpression("null");
+                    }
                     log.debug("Compiling groovy script for processor {}", processor.getId());
                     compileGroovyScript(expression, groovyLanguage);
                 }

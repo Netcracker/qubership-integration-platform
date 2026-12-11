@@ -44,7 +44,7 @@
  * service's `AUTO`. Each acknowledgement fixture fails in an http-sender, and its async properties
  * name the dead-letter exchange, queue and routing key the brokers seed declares the trigger's queue
  * with, as `rabbitmq-trigger-2`'s own properties do. Under `AUTO` the container rejects the failed
- * delivery after its one attempt (`maximumRetryAttempts=1`), so it lands on the dead-letter queue.
+ * delivery after its one attempt (`maximumRetryAttempts=0`), so it lands on the dead-letter queue.
  * `RabbitMqTriggerProcessor` acks a `MANUAL` delivery before the chain runs, and the broker counts a
  * `NONE` delivery as acknowledged when it sends it, so neither is dead-lettered nor delivered again.
  */

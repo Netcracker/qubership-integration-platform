@@ -24,6 +24,7 @@ import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,6 +66,9 @@ class KafkaBGRecordProcessorTest {
         Exchange exchange = MockExchanges.defaultExchange();
         configuration.setHeaderFilterStrategy(headerFilterStrategy);
         configuration.setHeaderDeserializer(headerDeserializer);
+        configuration.setLegacyHeaderNames(List.of(
+                "kafka.KEY", "kafka.TOPIC", "kafka.HEADERS", "kafka.PARTITION_KEY", "kafka.PARTITION",
+                "kafka.OVERRIDE_TOPIC", "kafka.OFFSET", "kafka.TIMESTAMP"));
         when(headerFilterStrategy.applyFilterToExternalHeaders(eq("allowed"), any(), same(exchange)))
                 .thenReturn(false);
         when(headerFilterStrategy.applyFilterToExternalHeaders(eq("blocked"), any(), same(exchange)))
@@ -84,6 +88,12 @@ class KafkaBGRecordProcessorTest {
         assertEquals(1234L, exchange.getMessage().getHeader(KafkaConstants.TIMESTAMP));
         assertEquals(1234L, exchange.getMessage().getHeader(Exchange.MESSAGE_TIMESTAMP));
         assertEquals("key-a", exchange.getMessage().getHeader(KafkaConstants.KEY));
+        assertEquals("key-a", exchange.getMessage().getHeader("kafka.KEY"));
+        assertEquals(TOPIC, exchange.getMessage().getHeader("kafka.TOPIC"));
+        assertSame(headers, exchange.getMessage().getHeader("kafka.HEADERS"));
+        assertEquals(2, exchange.getMessage().getHeader("kafka.PARTITION"));
+        assertEquals(7L, exchange.getMessage().getHeader("kafka.OFFSET"));
+        assertEquals(1234L, exchange.getMessage().getHeader("kafka.TIMESTAMP"));
         assertEquals("decoded-value", exchange.getMessage().getHeader("allowed"));
         assertNull(exchange.getMessage().getHeader("blocked"));
         verify(processor).process(exchange);

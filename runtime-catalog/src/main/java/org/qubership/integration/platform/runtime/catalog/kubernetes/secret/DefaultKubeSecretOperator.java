@@ -16,9 +16,6 @@
 
 package org.qubership.integration.platform.runtime.catalog.kubernetes.secret;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.kubernetes.client.custom.V1Patch;
 import io.kubernetes.client.openapi.ApiClient;
 import io.kubernetes.client.openapi.ApiException;
@@ -33,12 +30,16 @@ import io.kubernetes.client.util.ProxyContentTypeRequestBody;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.Request;
 import org.apache.commons.lang3.tuple.Pair;
+import org.qubership.integration.platform.io.configuration.MapperInclusion;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.SecretAlreadyExists;
 import org.qubership.integration.platform.runtime.catalog.model.json.JsonPatch;
 import org.qubership.integration.platform.runtime.catalog.model.json.PatchOperation;
 import org.springframework.lang.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -65,8 +66,9 @@ public class DefaultKubeSecretOperator implements KubeSecretOperator {
         appsApi = new AppsV1Api();
         customObjectsApi = new CustomObjectsApi();
         namespace = null;
-        this.objectMapper = new ObjectMapper();
-        this.objectMapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY);
+        this.objectMapper = JsonMapper.builder()
+                .changeDefaultPropertyInclusion(MapperInclusion::nonEmpty)
+                .build();
     }
 
     public DefaultKubeSecretOperator(
@@ -83,8 +85,9 @@ public class DefaultKubeSecretOperator implements KubeSecretOperator {
         customObjectsApi.setApiClient(client);
 
         this.namespace = namespace;
-        this.objectMapper = new ObjectMapper();
-        this.objectMapper.setSerializationInclusion(JsonInclude.Include.NON_EMPTY);
+        this.objectMapper = JsonMapper.builder()
+                .changeDefaultPropertyInclusion(MapperInclusion::nonEmpty)
+                .build();
     }
 
     @Override
@@ -299,7 +302,7 @@ public class DefaultKubeSecretOperator implements KubeSecretOperator {
                         namespace,
                         new V1Patch(objectMapper.writeValueAsString(patches))
                 ).buildCall(null);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 log.error("Unable to serialize secret patch request", e);
                 throw new KubeApiException("Unable to serialize secret patch request", e);
             }
