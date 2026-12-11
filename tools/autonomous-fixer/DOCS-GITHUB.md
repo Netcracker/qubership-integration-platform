@@ -14,7 +14,7 @@ Use `QIP agent control` with operation `check` to build and test the controller 
 
 ## Repository setup
 
-Configure these settings in the repository's Actions variables and secrets.
+The publisher adds the `documentation` label to each new documentation PR. Set `AGENT_DOCS_REVIEWER` to request a review as well.
 
 | Repository variable | Value |
 | --- | --- |
@@ -61,16 +61,33 @@ variable unset.
 
 The queue uses the same repository and project permissions as manual documentation work. The GitHub Actions actor and triggering actor must both be in `AGENT_ALLOWED_ACTORS`. For a cron run, GitHub chooses the actor associated with the schedule. Check that login in a scheduled preview before enabling application.
 
-Manual runs, commands, and the queue check the implementation links before starting model work. For an ambiguous link or an existing documentation PR, the run lists the relevant PRs. The queue also skips active documentation runs and items outside **In doc review**. A past
+Manual runs, commands, and the queue check implementation links before starting model work. An issue mention in a PR
+that changes only agent instructions, skills, or their configuration does not establish a product implementation.
+A closing link or a verified issue-specific commit still counts. For a mixed PR with an ambiguous link, check the PR
+listed in the run summary. The summary identifies the closing relationship and quotes the mention when it appears in the
+PR title or description.
+
+The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
-scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled jobs
-share the same concurrency group for an issue.
+scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled runs
+share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
-If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either step starts, the queue skips the same issue and implementing changes on later runs. This also applies to duplicate and not-planned issues that go straight to publication. Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use `reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset `AGENT_DOCS_SCHEDULE_APPLY`.
+When an open documentation PR shares an implementing PR and changes a page in the candidate, publication waits.
+The run summary links to the blocking PRs, including in preview mode. After those PRs merge or close, the queue can
+assess the issue again against the current default branch. For a manual run, start a fresh assessment with
+`operation=run`. If publication already has a saved record, use **Re-run failed jobs** after the blocking PRs close.
+If the default branch changed, reconcile the saved publication before starting a fresh assessment.
+
+If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
+step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
+overlapping documentation PR. This also applies to duplicate and not-planned issues that go straight to publication.
+Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use
+`reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset
+`AGENT_DOCS_SCHEDULE_APPLY`.
 
 ### Review parents, children, and duplicates
 
@@ -127,8 +144,8 @@ packet. A reopened issue invalidates a plan prepared while it was closed.
 `docs-agent work` uses the prepared packet. If issue or patch evidence is missing, the workflow skips Jev and
 starts assessment. When only supplementary retrieval is incomplete, Jev can classify a verified diff of up to
 128 KiB (131072 bytes) with a usable current help page or excerpt. The request includes the retrieval
-limitations. A confident positive result can start a documentation draft. Automatic closure on this path
-requires every changed path to be one of the following: files under `.github/workflows/`,
+limitations. A confident positive result can start a documentation draft. A confident negative result can close the issue when the only limitation is a missing source-to-help mapping.
+For other supplementary gaps, automatic closure requires every changed path to be one of the following: files under `.github/workflows/`,
 `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Completed output includes an immutable feedback
 record. A result that still needs an owner decision is preserved as an unresolved run and cannot publish
 completion.

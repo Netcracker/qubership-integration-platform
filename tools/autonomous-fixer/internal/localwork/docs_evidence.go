@@ -1,0 +1,115 @@
+package localwork
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
+)
+
+func (d *Driver) repairDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error) (workcycle.Response, error) {
+	repaired, err := d.withImmutableDeclarationInputs(ctx, evidence, func(_ workcycle.Snapshot, inventory map[string]string) (workcycle.Response, map[string]string, error) {
+		response, err := correctDocumentationEvidence(ctx, cfg, stageDir, evidence, env, stdout, original, initialErr, inventory)
+		return response, nil, err
+	})
+	if err != nil {
+		return original, errors.Join(initialErr, err)
+	}
+	repaired = normalizeDocumentationResponse(repaired, original.CandidateID)
+	if err := d.verifyArtifacts(repaired, evidence); err != nil {
+		return original, errors.Join(initialErr, err)
+	}
+	if err := writeJSON(filepath.Join(stageDir, "response-bound.json"), repaired); err != nil {
+		return original, err
+	}
+	return repaired, nil
+}
+
+func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error, inventory map[string]string) (workcycle.Response, error) {
+	missing := map[string]bool{}
+	for _, list := range evidenceLists(&original) {
+		for _, ref := range *list {
+			if _, err := resolveEvidenceFile(ref, evidence); err != nil {
+				if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceMissing) {
+					return original, err
+				}
+				missing[ref] = true
+			}
+		}
+	}
+	choices := map[string][]string{}
+	for ref := range missing {
+		choices[filepath.Base(ref)] = nil
+	}
+	for ref := range inventory {
+		name := filepath.Base(ref)
+		if _, matches := choices[name]; matches {
+			if _, err := resolveEvidenceFile(ref, evidence); err == nil {
+				choices[name] = append(choices[name], ref)
+			}
+		}
+	}
+	options := map[string][]string{}
+	sep := string(filepath.Separator)
+	marker := sep + filepath.Join(filepath.Base(filepath.Dir(evidence)), filepath.Base(evidence)) + sep
+	for ref := range missing {
+		paths := choices[filepath.Base(ref)]
+		if len(paths) == 0 {
+			return original, fmt.Errorf("no existing stage evidence matches %q", ref)
+		}
+		if exact := existingEvidenceWithCorrectPrefix(ref, evidence, marker); slices.Contains(paths, exact) {
+			paths = []string{exact}
+		}
+		slices.Sort(paths)
+		options[ref] = paths
+	}
+	if len(options) == 0 {
+		return original, errors.New("no missing evidence references remain")
+	}
+	optionJSON, err := json.MarshalIndent(options, "", "  ")
+	if err != nil {
+		return original, err
+	}
+	prompt := fmt.Sprintf(`The controller rejected your documentation evidence reference.
+%s
+Return one JSON object mapping each missing path to one of the listed paths for that reference.
+Omit any reference whose intended file you cannot identify.
+Keep the decision, claims, check results, and publication drafts intact.
+Do not use tools, edit files, or repeat checks.
+Choose from these existing evidence paths, grouped by the missing reference.
+%s`, initialErr, optionJSON)
+	text, err := continueDocumentationAuthor(ctx, cfg, stageDir, env, stdout, "evidence-repair", prompt)
+	if err != nil {
+		return original, err
+	}
+	var replacements map[string]string
+	if err := Decode(strings.NewReader(text), &replacements); err != nil {
+		return original, fmt.Errorf("decode evidence replacements: %w", err)
+	}
+	if len(replacements) != len(options) {
+		return original, errors.New("evidence replacements must cover every missing reference")
+	}
+	for before, after := range replacements {
+		if !slices.Contains(options[before], after) {
+			return original, fmt.Errorf("invalid evidence replacement %q to %q", before, after)
+		}
+	}
+	repaired, err := cloneDeclaration(original)
+	if err != nil {
+		return original, err
+	}
+	for _, list := range evidenceLists(&repaired) {
+		for i, ref := range *list {
+			if replacement, ok := replacements[ref]; ok {
+				(*list)[i] = replacement
+			}
+		}
+	}
+	return repaired, nil
+}

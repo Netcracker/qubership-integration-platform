@@ -1,6 +1,7 @@
 package docpacket
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -100,6 +101,10 @@ func bounded(b []byte, n int) string {
 	}
 	return string(b)
 }
+func npmLockfile(path string) bool {
+	return pathpkg.Base(path) == "package-lock.json"
+}
+
 func compressed(path string) bool {
 	if !strings.HasPrefix(path, "help/docs/") && (strings.EqualFold(pathpkg.Ext(path), ".md") || strings.EqualFold(pathpkg.Ext(path), ".mdx")) {
 		return true
@@ -330,6 +335,11 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 				return fail(e)
 			}
 
+			if npmLockfile(path) {
+				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{change.prNumber, path, "npm lockfile body omitted", len(body), digest(body)})
+				continue
+			}
+
 			reason := ""
 			helpPath := strings.HasPrefix(path, "help/docs/")
 			historicalDoc := helpPath && (strings.HasSuffix(strings.ToLower(path), ".md") || strings.HasSuffix(strings.ToLower(path), ".mdx"))
@@ -352,7 +362,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			if reason == "" && compressed(path) {
 				reason = "test or developer reference body compressed; changed path retained"
 			}
-			if !helpAsset && (strings.Contains(string(body), "GIT binary patch") || !utf8.Valid(body)) {
+			if !helpAsset && (bytes.Contains(body, []byte("\nGIT binary patch\n")) || !utf8.Valid(body)) {
 				reason = "binary change requires separate inspection"
 				p.Complete = false
 				p.Limitations = append(p.Limitations, fmt.Sprintf("Inspect binary change %s in PR #%d.", path, change.prNumber))
@@ -406,6 +416,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 
 	landedDiffComplete := p.Complete
+	var unmappedSources int
 	var screenMappings []DocMapping
 	docPaths := append([]string{}, c.DocsPaths...)
 	if c.AutoRetrieve {
@@ -439,8 +450,11 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			mapped[candidate.ChangedPath] = true
 		}
 		for _, changed := range p.ChangedPaths {
+			if npmLockfile(changed) {
+				continue
+			}
 			if (strings.HasPrefix(changed, "ui/src/pages/") || strings.HasPrefix(changed, "ui/src/components/admin_tools/") || strings.HasPrefix(changed, "ui/src/components/services/") || strings.HasPrefix(changed, "ui/src/components/dev_tools/") || strings.HasPrefix(changed, "ui/src/components/testing/") || (len(mapped) == 0 && !buildOnly(p.ChangedPaths) && !strings.HasPrefix(changed, "help/docs/") && !compressed(changed))) && !mapped[changed] {
-				p.Complete = false
+				unmappedSources++
 				p.Limitations = append(p.Limitations, "Automatic retrieval has no documentation mapping for changed source: "+changed)
 			}
 		}
@@ -516,7 +530,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if source == "" || strings.HasPrefix(source, "/") || strings.Contains(source, ":") || strings.Contains(source, "..") {
 			return fail(fmt.Errorf("invalid source path %q", source))
 		}
-		if seenSources[source] {
+		if seenSources[source] || npmLockfile(source) {
 			continue
 		}
 		seenSources[source] = true
@@ -545,7 +559,8 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			p.Limitations = append(p.Limitations, "Selected source has no included content: "+source)
 		}
 	}
-	p.Complete = p.Complete && helpComplete
+	p.OnlyMissingMappings = p.Complete && helpComplete && unmappedSources > 0 && unmappedSources == len(p.Limitations)
+	p.Complete = p.Complete && helpComplete && unmappedSources == 0
 	p.PartialContext = !p.Complete && landedDiffComplete && helpComplete
 	if p.PartialContext {
 		p.HelpExcerpts = selectHelpSections(c.Issue, p.Diff, screenMappings, r.DocumentationMappings, p.Documentation)

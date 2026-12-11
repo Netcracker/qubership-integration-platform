@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,7 @@ func TestBuildEvidence(t *testing.T) {
 	git("commit", "-m", "initial")
 	initial := git("rev-parse", "HEAD")
 	git("checkout", "-b", "feature")
-	write("src/main/run.go", "production behavior hidden in test PR\n")
+	write("src/main/run.go", "production behavior hidden in test PR\nGIT binary patch\n")
 	write("src/test/run_test.go", strings.Repeat("test detail\n", 200))
 	git("add", ".")
 	git("commit", "-m", "tests")
@@ -122,6 +123,73 @@ func TestBuildEvidence(t *testing.T) {
 	if oe != nil || !op.Complete || !strings.Contains(op.Diff, "No textual patch bodies") {
 		t.Fatalf("test-only evidence: %+v %v", op, oe)
 	}
+
+	t.Run("npm lockfiles preserve paths and leave the evidence budget for the manifest", func(t *testing.T) {
+		lock := "nested/package-lock.json"
+		manifest := "nested/package.json"
+		javaSource := "engine/src/main/java/Service.java"
+		write(javaSource, "package example;\n")
+		git("add", javaSource)
+		git("commit", "-m", "add service")
+		write(lock, strings.Repeat("lock-only-content\n", 200))
+		git("add", lock)
+		git("commit", "-m", "update lockfile")
+		check := func(mixed bool) {
+			cfg := c
+			cfg.DocsRef = git("rev-parse", "HEAD")
+			cfg.Issue.PRs = []PR{{Number: 45, MergeSHA: cfg.DocsRef, Target: "main"}}
+			cfg.AutoRetrieve = true
+			cfg.SourcePaths = []string{lock}
+			cfg.MaxSourceBytes = 32
+			cfg.MaxDiffBytes = 300
+			packet, report, err := Build(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if packet.OnlyMissingMappings != mixed {
+				t.Fatalf("only missing mappings = %t, limitations = %v", packet.OnlyMissingMappings, packet.Limitations)
+			}
+			if !packet.CanClassify() || !slices.Contains(packet.ChangedPaths, lock) || strings.Contains(packet.Diff, "lock-only-content") ||
+				len(report.OmittedBodies) != 1 || report.OmittedBodies[0].Path != lock {
+				t.Fatalf("lockfile evidence: paths %v, omissions %v, limitations %v, diff %q", packet.ChangedPaths, report.OmittedBodies, packet.Limitations, packet.Diff)
+			}
+			if mixed {
+				cfg.MaxSourceBytes = 1
+				truncated, _, err := Build(t.Context(), cfg)
+				if err != nil || truncated.OnlyMissingMappings {
+					t.Fatalf("truncated source: only missing mappings = %t, err = %v", truncated.OnlyMissingMappings, err)
+				}
+				if !strings.Contains(packet.Diff, "+manifest-content") || len(packet.Sources) != 1 || packet.Sources[0].Content != "manifest-content\n" {
+					t.Fatalf("missing manifest after lockfile: diff %q, sources %v", packet.Diff, packet.Sources)
+				}
+			} else if len(packet.Sources) != 0 {
+				t.Fatalf("lockfile sources: %v", packet.Sources)
+			}
+		}
+		check(false)
+		write(lock, strings.Repeat("updated-lock-only-content\n", 200))
+		write(manifest, "manifest-content\n")
+		git("add", lock, manifest)
+		git("commit", "-m", "update manifest and lockfile")
+		check(true)
+	})
+
+	t.Run("Git binary patch", func(t *testing.T) {
+		write("src/main/resource.bin", "input\x00data")
+		git("add", "src/main/resource.bin")
+		git("commit", "-m", "add binary resource")
+		tip := git("rev-parse", "HEAD")
+		binary := c
+		binary.DocsRef = tip
+		binary.Issue.PRs = []PR{{Number: 44, MergeSHA: tip, Target: "main"}}
+		packet, report, err := Build(t.Context(), binary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if packet.Complete || len(report.OmittedBodies) != 1 || report.OmittedBodies[0].Reason != "binary change requires separate inspection" {
+			t.Fatalf("complete = %t, omissions = %+v", packet.Complete, report.OmittedBodies)
+		}
+	})
 
 	c.MaxDiffBytes = 50
 	p, r, e = Build(context.Background(), c)

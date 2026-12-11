@@ -92,7 +92,11 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		return nil, err
 	}
 	if scope.Resolution != nil || len(scope.Ambiguous) > 0 {
-		return nil, &ReviewHold{Reason: "related-documentation-unverified", Issues: []int{issue.Number}, PullRequests: relatedPRs}
+		hold := &ReviewHold{
+			Reason: "related-documentation-unverified", Issues: []int{issue.Number}, PullRequests: relatedPRs,
+			ImplementationPRs: implementationNumbers(scope.PRs, nil), AmbiguousPRs: scope.Ambiguous,
+		}
+		return nil, hold.withReferences(scope.References)
 	}
 	hold := &ReviewHold{Reason: "related-documentation-unverified", Issues: []int{issue.Number}, PullRequests: []int{result.PullRequest}}
 	for _, pr := range scope.PRs {

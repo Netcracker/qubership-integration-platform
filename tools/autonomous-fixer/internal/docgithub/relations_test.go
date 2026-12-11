@@ -115,6 +115,24 @@ func TestMixedManualPRDoesNotCertifyCanonicalDocumentation(t *testing.T) {
 	wantReviewHold(t, err, "related-documentation-unverified", []int{10}, []int{3})
 }
 
+func TestParentHoldExplainsAmbiguousChildReference(t *testing.T) {
+	c, a := relatedReviewFixture(t)
+	a.children = []int{10}
+	a.completeManualDocumentation(t)
+	a.ambiguousChildReference = true
+	_, err := Prepare(t.Context(), c, 1, 12)
+	h := AsReviewHold(err)
+	if h == nil || h.Reason != "related-documentation-unverified" {
+		t.Fatalf("Prepare() error = %v, want a related documentation hold", err)
+	}
+	for _, want := range []string{"Implementation PR #2", "Documentation PR #3", "Check whether PR #7 implements issue #10",
+		"Add deployment checks", "Uses the failure reported in #10 as an example.", "GitHub has no closing link from this PR to issue #10."} {
+		if !strings.Contains(h.Message(""), want) {
+			t.Errorf("hold %q omits %q", h.Message(""), want)
+		}
+	}
+}
+
 func TestManualDocumentationDoesNotCertifyLaterImplementation(t *testing.T) {
 	c, a := relatedReviewFixture(t)
 	a.reason = "DUPLICATE"
@@ -260,6 +278,26 @@ func TestParentKeepsItsOwnCommitFromTheSamePullRequest(t *testing.T) {
 	}
 }
 
+func TestSharedClosingPRWithoutParentScopeIsStillClosingEvidence(t *testing.T) {
+	c, a := relatedReviewFixture(t)
+	a.children = []int{10}
+	a.scopedSharedImplementation = true
+	a.suppressParentScope = true
+	a.completeRelatedPublication(t, false)
+
+	_, err := PrepareReview(t.Context(), c, 1, 12)
+	hold := AsReviewHold(err)
+	if hold == nil || hold.Reason != "ambiguous-implementations" || !slices.Equal(hold.PullRequests, []int{2}) {
+		t.Fatalf("PrepareReview() error = %v, want the ambiguous reference to shared PR #2", err)
+	}
+	message := hold.Message(c.Repository)
+	if !strings.Contains(message, "https://github.com/org/repo/pull/2") ||
+		!strings.Contains(message, "GitHub lists this PR as a closing PR for issue [#1](https://github.com/org/repo/issues/1).") ||
+		strings.Contains(message, "mentions it") || strings.Contains(message, "no closing link") {
+		t.Errorf("hold %q misstates the shared PR's closing link", message)
+	}
+}
+
 func TestParentKeepsItsExplicitCommitWhenChildUsedTheWholePR(t *testing.T) {
 	c, a := relatedReviewFixture(t)
 	a.children = []int{10}
@@ -335,7 +373,9 @@ type relatedReviewAPI struct {
 	independentImplementation  bool
 	rootScopedImplementation   bool
 	scopedSharedImplementation bool
+	suppressParentScope        bool
 	manualDocumentation        bool
+	ambiguousChildReference    bool
 	descendantComments         []issueComment
 	descendantPR               *pullRequest
 	descendantBaseComparison   string
@@ -583,13 +623,20 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 				}
 				nodes = append(nodes, map[string]any{"closer": pr})
 			}
+			if request.Variables.Number == 10 && a.ambiguousChildReference {
+				pr := a.implementationPR(7)
+				pr["title"] = "Add deployment checks"
+				pr["bodyText"] = "Uses the failure reported in #10 as an example."
+				nodes = append(nodes, map[string]any{"source": pr})
+			}
 			if request.Variables.Number == 10 && a.manualDocumentation {
 				nodes = append(nodes, map[string]any{"closer": a.implementationPR(3)})
 			}
 			graph(map[string]any{"repository": map[string]any{"issue": map[string]any{"id": issueNode, "timelineItems": map[string]any{"nodes": nodes}}}})
 			return
 		}
-		if (a.scopedSharedImplementation || a.rootScopedImplementation && request.Variables.Number == 1) &&
+		parent := request.Variables.Number == 1
+		if (a.scopedSharedImplementation && (!parent || !a.suppressParentScope) || a.rootScopedImplementation && parent) &&
 			strings.Contains(request.Query, "itemTypes:[REFERENCED_EVENT]") {
 			var commits []string
 			if a.scopedSharedImplementation {

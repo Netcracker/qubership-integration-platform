@@ -470,9 +470,13 @@ func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error)
 	if err != nil {
 		return false, err
 	}
+	return openCodeSessionAvailable(ctx, d.Config, env, d.authorSessionID)
+}
+
+func openCodeSessionAvailable(ctx context.Context, cfg Config, env []string, id string) (bool, error) {
 	// OpenCode can create a session when --session names an ID absent from its store.
-	command := exec.CommandContext(ctx, d.Config.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
-	command.Dir, command.Env = d.Config.Workspace, env
+	command := exec.CommandContext(ctx, cfg.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
+	command.Dir, command.Env = cfg.Workspace, env
 	output, err := command.Output()
 	if err != nil {
 		return false, err
@@ -482,7 +486,7 @@ func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error)
 		return false, err
 	}
 	for _, session := range sessions {
-		if session.ID == d.authorSessionID {
+		if session.ID == id {
 			return true, nil
 		}
 	}

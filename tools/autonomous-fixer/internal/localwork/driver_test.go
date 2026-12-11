@@ -123,7 +123,16 @@ func TestRuntimeHelper(t *testing.T) {
 		if os.Getenv("QIP_WORK_TEST_BAD_ECHO") == "1" {
 			r.CandidateID = "mistyped-opaque-id"
 		}
-		text, _ := json.Marshal(r)
+		var declaration any = r
+		if os.Getenv("QIP_WORK_TEST_DOCS_ROOT_COMMENT") == "1" {
+			comment := r.Documentation.IssueComment
+			r.Documentation.IssueComment = ""
+			declaration = struct {
+				workcycle.Response
+				Comment string `json:"issue_comment"`
+			}{r, comment}
+		}
+		text, _ := json.Marshal(declaration)
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(text)}})
 		fmt.Println(`{"type":"turn.completed"}`)
 		os.Exit(0)

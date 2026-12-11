@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"sort"
 	"strings"
 
@@ -26,6 +27,7 @@ type Prepared struct {
 	Limitations []string        `json:"limitations"`
 	Excluded    []int           `json:"excluded_documentation_or_test_prs"`
 	Ambiguous   []int           `json:"ambiguous_referenced_prs"`
+	references  []pullRequestReference
 }
 type issueInfo struct {
 	Number      int    `json:"number"`
@@ -151,7 +153,10 @@ func (c *Client) projectMembership(ctx context.Context, node, projectID string, 
 }
 
 type linkedPR struct {
+	ChangedFiles            int
 	Number                  int
+	Title                   string
+	BodyText                string
 	Merged                  bool
 	State                   string
 	BaseRefName             string
@@ -167,7 +172,7 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 	cursor := any(nil)
 	refs := map[int]linkedPR{}
 	strong := map[int]bool{}
-	fields := `number merged state baseRefName repository{nameWithOwner} mergeCommit{oid} closingIssuesReferences(first:100){nodes{id} pageInfo{hasNextPage}}`
+	fields := `number title bodyText changedFiles merged state baseRefName repository{nameWithOwner} mergeCommit{oid} closingIssuesReferences(first:100){nodes{id} pageInfo{hasNextPage}}`
 	query := `query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){id timelineItems(first:100,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT,CLOSED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CrossReferencedEvent{source{... on PullRequest{` + fields + `}}} ... on ClosedEvent{closer{... on PullRequest{` + fields + `}}}}}}}}`
 	for {
 		var data struct {
@@ -226,14 +231,21 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 	return refs, strong, nil
 }
 
-func (c *Client) linked(ctx context.Context, number int, related []docpacket.RelatedDocumentation) ([]docpacket.PR, []int, []int, error) {
+type implementationLinks struct {
+	PRs        []docpacket.PR
+	Excluded   []int
+	Ambiguous  []int
+	References []pullRequestReference
+}
+
+func (c *Client) linked(ctx context.Context, number int, related []docpacket.RelatedDocumentation) (implementationLinks, error) {
 	refs, strong, err := c.linkedReferences(ctx, number)
 	if err != nil {
-		return nil, nil, nil, err
+		return implementationLinks{}, err
 	}
 	scoped, err := c.scopedReferences(ctx, number)
 	if err != nil {
-		return nil, nil, nil, err
+		return implementationLinks{}, err
 	}
 	shared := map[int]bool{}
 	for _, review := range related {
@@ -243,7 +255,7 @@ func (c *Client) linked(ctx context.Context, number int, related []docpacket.Rel
 	}
 	for n, match := range scoped {
 		if previous, ok := refs[n]; ok && previous.MergeCommit.OID != match.PR.MergeCommit.OID {
-			return nil, nil, nil, fmt.Errorf("GitHub returned inconsistent merge commits for PR #%d", n)
+			return implementationLinks{}, fmt.Errorf("GitHub returned inconsistent merge commits for PR #%d", n)
 		}
 		if _, ok := refs[n]; !ok {
 			refs[n] = match.PR
@@ -281,28 +293,47 @@ func (c *Client) linked(ctx context.Context, number int, related []docpacket.Rel
 		production := false
 		includesTests := false
 		implementation := strong[n] || useScope
+		agentOnly := true
 		for _, path := range paths {
 			files, err := c.API.List(ctx, path, collection)
 			if err != nil {
-				return nil, nil, nil, err
+				return implementationLinks{}, err
 			}
+			if !implementation && pr.ChangedFiles > 0 && len(files) != pr.ChangedFiles {
+				agentOnly = false
+				production = true
+				break
+			}
+			agentOnly = agentOnly && len(files) > 0 && (implementation || len(files) == pr.ChangedFiles)
 			for _, raw := range files {
 				var file struct {
-					Filename string `json:"filename"`
+					Filename         string `json:"filename"`
+					PreviousFilename string `json:"previous_filename"`
 				}
 				if err := decodeRaw(raw, &file); err != nil {
-					return nil, nil, nil, err
+					return implementationLinks{}, err
 				}
-				name := file.Filename
-				isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
-				includesTests = includesTests || isTest
-				nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
-				fixerMention := !implementation && (strings.HasPrefix(name, "tools/autonomous-fixer/") ||
-					strings.HasPrefix(name, ".github/workflows/agent-"))
-				if !nonProduct && !fixerMention {
-					production = true
+				if file.Filename == "" {
+					return implementationLinks{}, fmt.Errorf("PR #%d has a changed file with no name", n)
+				}
+				for _, name := range []string{file.Filename, file.PreviousFilename} {
+					if name == "" {
+						continue
+					}
+					agentOnly = agentOnly && agentInstructionPath(name)
+					isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
+					includesTests = includesTests || isTest
+					nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
+					fixerMention := !implementation && (strings.HasPrefix(name, "tools/autonomous-fixer/") ||
+						strings.HasPrefix(name, ".github/workflows/agent-"))
+					if !nonProduct && !fixerMention {
+						production = true
+					}
 				}
 			}
+		}
+		if agentOnly {
+			production = implementation
 		}
 		if !production && !(includesTests && implementation) {
 			excluded = append(excluded, n)
@@ -314,7 +345,33 @@ func (c *Client) linked(ctx context.Context, number int, related []docpacket.Rel
 		}
 		selected = append(selected, selectedPR)
 	}
-	return selected, excluded, ambiguous, nil
+	result := implementationLinks{PRs: selected, Excluded: excluded, Ambiguous: ambiguous}
+	if len(excluded) > 0 || len(ambiguous) > 0 {
+		mention := issueMentionPattern(c.Repository, number)
+		for _, unresolved := range [][]int{excluded, ambiguous} {
+			for _, n := range unresolved {
+				result.References = append(result.References, describePullRequest(refs[n], number, strong[n], mention))
+			}
+		}
+	}
+	return result, nil
+}
+
+func agentInstructionPath(name string) bool {
+	switch path.Base(name) {
+	case "AGENTS.md", "CLAUDE.md":
+		return true
+	}
+	switch name {
+	case "apm.yml", "apm.lock.yaml":
+		return true
+	}
+	for _, prefix := range []string{".agents/", ".apm/", ".claude/", ".codex/", ".cursor/"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func residualImplementation(prs []docpacket.PR, ambiguous []int, related []docpacket.RelatedDocumentation) ([]docpacket.PR, []int) {
@@ -401,9 +458,11 @@ func prepare(ctx context.Context, c *Client, number, projectNumber int, sha stri
 	}
 	prs, ambiguous := relationships.PRs, relationships.Ambiguous
 	out.Excluded = relationships.Excluded
+	out.references = relationships.References
 	if len(prs) == 0 && relationships.Resolution == nil && len(relationships.Children) == 0 {
 		if len(ambiguous) > 0 {
-			return out, &ReviewHold{Reason: "ambiguous-implementations", PullRequests: ambiguous}
+			hold := &ReviewHold{Reason: "ambiguous-implementations", PullRequests: ambiguous}
+			return out, hold.withReferences(out.references)
 		}
 		return out, errNoImplementation
 	}

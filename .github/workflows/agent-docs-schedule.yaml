@@ -317,8 +317,8 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: qip-docs-publish-${{ needs.route.outputs.issue }}
-      cancel-in-progress: false
+      group: qip-docs-publish
+      queue: max
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

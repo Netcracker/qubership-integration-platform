@@ -89,6 +89,25 @@ func TestIncompleteEvidenceCannotBecomeNoChange(t *testing.T) {
 		}
 	}
 }
+func TestNoChangeWithOnlyMissingMappings(t *testing.T) {
+	p := packet()
+	p.Complete = false
+	p.PartialContext = true
+	p.OnlyMissingMappings = true
+	p.Diff = "diff --git a/module/file b/module/file"
+	classifier := &fake{action: "no_change", reason: "internal_only", attribution: "unchanged"}
+	check := func(want string) {
+		t.Helper()
+		report, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+		if err != nil || report.SuggestedRoute != want {
+			t.Fatalf("route = %q, err = %v, want %q", report.SuggestedRoute, err, want)
+		}
+	}
+	check("docs-no-change")
+	p.MarkImplementationIncomplete("Missing linked PR.")
+	check("docs-assess")
+}
+
 func TestFailureCannotBecomeNoChange(t *testing.T) {
 	r, e := Evaluate(context.Background(), packet(), jev.DefaultModel, &fake{err: errors.New("unavailable")})
 	if e == nil || r.Recommendation.Action != "investigate" || r.Response != nil || !r.AssessmentRequired || r.Error == "" {

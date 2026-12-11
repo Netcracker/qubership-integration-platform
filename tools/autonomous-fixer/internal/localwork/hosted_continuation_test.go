@@ -29,7 +29,10 @@ type hostedAuthorTurn struct {
 	Generations     []string
 	ExtraEvent      string
 	SessionLost     bool
+	ReadOnly        bool
 	ChangeCandidate bool
+	EvidenceText    string
+	EvidenceFiles   map[string]string
 	Submission      string
 }
 
@@ -98,18 +101,44 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		if err := file.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile("engine/code.txt", []byte("candidate"), 0600); err != nil {
-			t.Fatal(err)
+		if !turns[0].ReadOnly {
+			if err := os.WriteFile("engine/code.txt", []byte("candidate"), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	} else {
 		if _, err := os.Stat(marker); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := os.ReadFile("engine/code.txt"); err != nil || string(got) != "candidate" {
-			t.Fatalf("continuation checkout has engine/code.txt = %q, %v, want the first turn's edit", got, err)
+		if !turns[0].ReadOnly {
+			if got, err := os.ReadFile("engine/code.txt"); err != nil || string(got) != "candidate" {
+				t.Fatalf("continuation checkout has engine/code.txt = %q, %v, want the first turn's edit", got, err)
+			}
 		}
 	}
 	turn := turns[stage]
+	step := filepath.Dir(os.Getenv("HOME"))
+	evidence := filepath.Join(filepath.Dir(step), "evidence", filepath.Base(step))
+	if turn.EvidenceText != "" {
+		path := filepath.Join(evidence, "checks.txt")
+		if stage == 0 {
+			if err := os.Symlink("checks.txt", path+".link"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(path, []byte(turn.EvidenceText), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range turn.EvidenceFiles {
+		path := filepath.Join(evidence, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if turn.ChangeCandidate {
 		if err := os.WriteFile("engine/code.txt", []byte("unverified change"), 0600); err != nil {
 			t.Fatal(err)
