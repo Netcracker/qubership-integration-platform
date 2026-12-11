@@ -95,6 +95,99 @@ describe("MappingActionsTextView", () => {
     expect(shownText()).not.toBe(MappingActions.toString(olderMapping));
   });
 
+  it("should ignore repeated clones of earlier mappings emitted by the editor", () => {
+    const onChange = jest.fn();
+    const { rerender } = render(
+      <MappingActionsTextView
+        mapping={MappingUtil.emptyMapping()}
+        onChange={onChange}
+      />,
+    );
+
+    type("header.in -> header.ou");
+    const [[olderMapping]] = onChange.mock.calls as [[MappingDescription]];
+    type("header.in -> header.out");
+    const [[newerMapping]] = onChange.mock.calls.slice(-1) as [
+      [MappingDescription],
+    ];
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(olderMapping)}
+        onChange={onChange}
+      />,
+    );
+
+    expect(shownText()).not.toBe(MappingActions.toString(olderMapping));
+
+    type("header.in -> header.out");
+    expect(shownText()).not.toBe(MappingActions.toString(olderMapping));
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(newerMapping)}
+        onChange={onChange}
+      />,
+    );
+
+    expect(shownText()).not.toBe(MappingActions.toString(newerMapping));
+  });
+
+  it("should preserve edit order across repeated empty mappings", () => {
+    const onChange = jest.fn();
+    const initial = parse("header.seed -> header.seedTarget");
+    const initialText = MappingActions.toString(initial);
+    const { rerender } = render(
+      <MappingActionsTextView mapping={initial} onChange={onChange} />,
+    );
+
+    type("header.old -> header.oldTarget");
+    type("");
+    type("header.middle -> header.middleTarget");
+    type("");
+    type("header.new -> header.newTarget");
+    const emitted = onChange.mock.calls.map(
+      ([mapping]) => mapping,
+    ) as MappingDescription[];
+    const [, firstEmpty, middleMapping, secondEmpty, newestMapping] = emitted;
+
+    expect(JSON.stringify(firstEmpty)).toBe(JSON.stringify(secondEmpty));
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(firstEmpty)}
+        onChange={onChange}
+      />,
+    );
+
+    expect(shownText()).toBe(initialText);
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(middleMapping)}
+        onChange={onChange}
+      />,
+    );
+
+    expect(shownText()).toBe(initialText);
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(secondEmpty)}
+        onChange={onChange}
+      />,
+    );
+
+    rerender(
+      <MappingActionsTextView
+        mapping={structuredClone(newestMapping)}
+        onChange={onChange}
+      />,
+    );
+
+    expect(shownText()).toBe(initialText);
+  });
+
   it("should show a mapping from outside the editor when the user has typed", () => {
     const onChange = jest.fn();
     const { rerender } = render(

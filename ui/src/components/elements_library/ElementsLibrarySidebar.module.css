@@ -46,10 +46,6 @@
   border-radius: 0 8px 8px 0;
 }
 
-.sideMenu :global(.ant-input-affix-wrapper) {
-  border-radius: 8px;
-}
-
 .libraryElements {
   /* Ant Design inline menu adds a right border — override at same specificity */
   border-inline-end: none !important;
