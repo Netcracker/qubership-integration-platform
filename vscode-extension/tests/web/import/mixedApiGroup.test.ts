@@ -175,6 +175,121 @@ content:
     expect(remaining["copy/" + SOURCE_V2_FILE]).toBeUndefined();
   });
 
+  test.each(["historical group", "typed group", "new version", "before replacement"])(
+    "retries Add API Version after a provider failure at the %s",
+    async (target) => {
+      let group = GROUP_FILE;
+      if (target === "typed group") {
+        const document = parse(workspaceTree()[group]);
+        document.$schema = `${SCHEMA}/api-group`;
+        const typed = `${SERVICE}/payments.api-group.cip.yaml`;
+        await workspace.fs.delete(workspaceUri(group));
+        seedWorkspace({ [typed]: stringify(document) });
+        group = typed;
+      }
+      const destination = workspaceUri(target === "new version" ? API_V2_FILE : group).toString();
+      const before = workspaceTree();
+      const rename = workspace.fs.rename.bind(workspace.fs);
+      const writer = jest.spyOn(workspace.fs, "rename").mockImplementation(async (from, to, options) => {
+        if (to.toString() === destination && target === "before replacement") {
+          throw new Error("Cannot finish replacing the file");
+        }
+        await rename(from, to, options);
+        if (to.toString() === destination) {
+          writer.mockRestore();
+          throw new Error("Cannot finish replacing the file");
+        }
+      });
+      try {
+        expect((await importVersion("1.1")).errorMessage).toContain("Cannot finish replacing the file");
+        expect(workspaceTree()).toEqual(before);
+      } finally {
+        writer.mockRestore();
+      }
+
+      expect((await importVersion("1.1")).errorMessage).toBeUndefined();
+      expect(parse(workspaceTree()[group]).content.apis).toEqual([API_V2_ID]);
+      expect(workspaceTree()[API_V2_FILE]).toBeDefined();
+      expect(workspaceTree()[SOURCE_V2_FILE]).toBeDefined();
+    },
+  );
+
+  test("retries Add API Group after the provider has written the group", async () => {
+    const groupId = `${SERVICE_ID}-Refunds`;
+    const groupFile = `${SERVICE}/${groupId}.api-group.cip.yaml`;
+    const addGroup = () => postImportGroup(workspaceUri(SERVICE_FILE), {
+      systemId: SERVICE_ID,
+      name: "Refunds",
+      files: [serializedFile("refunds.yaml", source("1.2"))],
+    });
+    const before = workspaceTree();
+    const rename = workspace.fs.rename.bind(workspace.fs);
+    const fault = jest.spyOn(workspace.fs, "rename").mockImplementation(async (from, to, options) => {
+      await rename(from, to, options);
+      if (to.toString() === workspaceUri(groupFile).toString()) {
+        fault.mockRestore();
+        throw new Error("Cannot finish creating the group");
+      }
+    });
+    try {
+      expect((await addGroup()).errorMessage).toContain("Cannot finish creating the group");
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      fault.mockRestore();
+    }
+
+    expect((await addGroup()).errorMessage).toBeUndefined();
+    expect(parse(workspaceTree()[groupFile]).content.apis).toEqual([`${groupId}-1.2`]);
+  });
+
+  test.each([API_V2_FILE, SOURCE_V2_FILE])("restores a file removed before a delete failure at %s", async (file) => {
+    await importVersion("1.1");
+    const before = workspaceTree();
+    const remove = workspace.fs.delete.bind(workspace.fs);
+    const fault = jest.spyOn(workspace.fs, "delete").mockImplementation(async (uri, options) => {
+      await remove(uri, options);
+      if (uri.toString() === workspaceUri(file).toString()) {
+        fault.mockRestore();
+        throw new Error("Cannot finish removing the file");
+      }
+    });
+    try {
+      await expect(deleteSpecificationModel(workspaceUri(SERVICE_FILE), API_V2_ID, true))
+        .rejects.toThrow("Cannot finish removing the file");
+      expect(workspaceTree()).toEqual(before);
+    } finally {
+      fault.mockRestore();
+    }
+
+    await deleteSpecificationModel(workspaceUri(SERVICE_FILE), API_V2_ID, true);
+    expect(workspaceTree()[API_V2_FILE]).toBeUndefined();
+  });
+
+  test.each(["separate folders", "sibling projects"])("resolves callers in their own %s", async (layout) => {
+    const original = Object.fromEntries(Object.entries(workspaceTree()).filter(([, value]) => value !== "<Directory>"));
+    for (const name of Object.keys(original)) {
+      await workspace.fs.delete(workspaceUri(name));
+    }
+    const published = Object.fromEntries(Object.entries(original).map(([name, value]) => [`published/${name}`, value]));
+    const draft = Object.fromEntries(Object.entries(original).filter(([name]) => name !== CHAIN)
+      .map(([name, value]) => [`draft/${name}`, value]));
+    seedWorkspace({ ...published, ...draft });
+    if (layout === "separate folders") {
+      workspace.workspaceFolders = ["draft", "published"].map((name, index) => ({ name, index, uri: workspaceUri(name) }));
+    }
+    const draftService = workspaceUri(`draft/${SERVICE_FILE}`);
+    const publishedService = workspaceUri(`published/${SERVICE_FILE}`);
+
+    const [draftGroup] = await getApiSpecifications(draftService, SERVICE_ID);
+    const [publishedGroup] = await getApiSpecifications(publishedService, SERVICE_ID);
+    expect(draftGroup.chains).toEqual([]);
+    expect(publishedGroup.chains).toEqual([expect.objectContaining({ id: "charge-chain" })]);
+    await deleteSpecificationModel(draftService, "payments-v1", true);
+    expect(workspaceTree()[`draft/${API_V1_FILE}`]).toBeUndefined();
+    await expect(deleteSpecificationModel(publishedService, "payments-v1", true)).rejects.toThrow("Charge customer");
+    expect(workspaceTree()[`published/${API_V1_FILE}`]).toBe(original[API_V1_FILE]);
+  });
+
   test.each(["api-group.cip.yaml", "api-group.qip.yaml"])("restores membership when replacing %s writes and rejects", async (suffix) => {
     await importVersion("1.1");
     const groupFile = `${SERVICE}/payments.${suffix}`;

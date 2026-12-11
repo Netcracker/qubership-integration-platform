@@ -78,6 +78,21 @@ describe("operation details from existing API documents", () => {
     );
   });
 
+  test.each(["operations:", "operations: null"])("rejects a null operation list written as %s", async (field) => {
+    seedWorkspace({
+      [`${BASE}/orders.api.cip.yaml`]: `id: orders
+name: Orders
+content:
+  specificationType: openapi
+  ${field}
+`,
+    });
+
+    await expect(getOperations(service, "orders")).rejects.toThrow(
+      'Field "content.operations" in "orders.api.cip.yaml" must be a list of operations',
+    );
+  });
+
   test("reports the YAML error for the identified version source", async () => {
     seedGraphqlOperation({ type: "graphql", operationType: "query" }, true);
     seedWorkspace({ [`${BASE}/customers.api.cip.yaml`]: "[" });

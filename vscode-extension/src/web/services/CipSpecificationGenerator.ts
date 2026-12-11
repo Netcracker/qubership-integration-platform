@@ -300,6 +300,14 @@ export class CipSpecificationGenerator {
       "maxLength",
       "pattern",
       "enum",
+      "items",
+      "minItems",
+      "maxItems",
+      "uniqueItems",
+      "default",
+      "multipleOf",
+      "exclusiveMinimum",
+      "exclusiveMaximum",
     ];
     for (const prop of additionalProps) {
       if (param[prop] !== undefined) {
@@ -716,12 +724,8 @@ export class CipSpecificationGenerator {
         );
         if (pathParameters.length) {
           const pathParams = pathParameters
-            .map((param: any) => {
-              const cloned = JSON.parse(JSON.stringify(param));
-              this.convertRefsInSchema(cloned);
-              return cloned;
-            })
-            .filter((param: any) => param.in !== "body" && param.in !== "formData");
+            .filter((param: any) => param.in !== "body" && param.in !== "formData")
+            .map((param: any) => this.convertSwagger2Parameter(param));
           if (pathParams.length > 0) {
             openApiPathItem.parameters = pathParams;
           }
@@ -839,11 +843,7 @@ export class CipSpecificationGenerator {
     );
     const nonBodyParams = operation.parameters
       .filter((p: any) => p.in !== "body" && p.in !== "formData")
-      .map((param: any) => {
-        const cloned = JSON.parse(JSON.stringify(param));
-        this.convertRefsInSchema(cloned);
-        return cloned;
-      });
+      .map((param: any) => this.convertSwagger2Parameter(param));
 
     if (bodyParams.length > 0) {
       this.convertBodyParameters(bodyParams, openApiOperation);
@@ -853,6 +853,22 @@ export class CipSpecificationGenerator {
 
     // Keep only non-body parameters
     openApiOperation.parameters = nonBodyParams;
+  }
+
+  private static convertSwagger2Parameter(parameter: any): any {
+    const converted = JSON.parse(JSON.stringify(parameter));
+    this.convertRefsInSchema(converted);
+    if (converted.type === "array") {
+      converted.schema = this.createSchemaFromType(converted);
+      const format = converted.collectionFormat ?? "csv";
+      if (converted.in === "query") {
+        converted.style = format === "ssv" ? "spaceDelimited" : format === "pipes" ? "pipeDelimited" : "form";
+      } else {
+        converted.style = "simple";
+      }
+      converted.explode = format === "multi";
+    }
+    return converted;
   }
 
   /**

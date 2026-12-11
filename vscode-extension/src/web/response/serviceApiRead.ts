@@ -16,7 +16,7 @@ import * as vscode from "vscode";
 import { fileApi } from "./file/fileApiProvider";
 import { LabelUtils } from "../api-services/LabelUtils";
 import { FILE_EXTENSIONS, hasFileExtension } from "./file/fileExtensions";
-import { apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, isFileNotFound, isMissingService, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
+import { apiParentMismatch, apiRootSource, apiSources, findApiFile, getServiceType, isApiFile, isFileNotFound, isMissingService, projectDirectory, readServiceFiles, resourceUri, ServiceFile, serviceOperationFiles } from "./file/serviceFiles";
 import { deriveMethodPath, isTypedOperation } from "../api-services/parsers/deriveTypedMethodPath";
 import { GraphQLSpecificationParser } from "../api-services/parsers/GraphQLSpecificationParser";
 import { ProtoSpecificationParser, protoRpcName } from "../api-services/parsers/ProtoSpecificationParser";
@@ -260,7 +260,7 @@ export async function getApiSpecifications(
 ): Promise<SpecificationGroup[]> {
   const serviceFileUri = hasFileExtension(currentFile, FILE_EXTENSIONS.service)
     ? currentFile
-    : await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
+    : await resolveServiceFile(currentFile, serviceId);
 
   const service: any = await getMainService(serviceFileUri);
 
@@ -278,7 +278,7 @@ export async function getApiSpecifications(
   if (groups.length === 0) {
     return [];
   }
-  const chainUsage = await scanChainUsage(serviceId);
+  const chainUsage = await scanChainUsage(serviceId, serviceFileUri);
   const projected = await Promise.all(groups.map(async ({ document, uri }) => {
     try {
       return {
@@ -357,6 +357,13 @@ async function resolveServiceFile(currentFile: Uri, serviceId: string): Promise<
       return currentFile;
     }
   }
+  const lookup = fileApi.findServiceFileInProject;
+  if (lookup) {
+    const localService = await lookup(projectDirectory(currentFile), serviceId);
+    if (localService) {
+      return localService;
+    }
+  }
   return await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
 }
 
@@ -368,12 +375,13 @@ async function readGroupSpecifications(
 ): Promise<Specification[]> {
   const matchingApis = files.apis.filter((api) => {
     const owners = files.owners(api);
-    return owners.length === 1 && owners[0].document.id === groupId;
+    return owners.length === 1 && owners[0].document.id === groupId
+      && (!isApiFile(api) || !apiParentMismatch(api.document, groupId));
   });
   if (matchingApis.length === 0) {
     return [];
   }
-  const usage = chainUsage ?? await scanChainUsage(serviceId);
+  const usage = chainUsage ?? await scanChainUsage(serviceId, files.serviceFile);
   const specifications = await Promise.all(matchingApis.map(async (api) => {
     const { document, uri, version } = api;
     try {
@@ -446,7 +454,12 @@ export async function getOperations(
   if (!api && !hasFileExtension(serviceFileUri, FILE_EXTENSIONS.service)) {
     throw new Error(`Unable to find file with extension ${FILE_EXTENSIONS.api} or ${FILE_EXTENSIONS.specification} for API ${modelId}`);
   }
-  return await parseOperations(api);
+  const service = api && hasFileExtension(serviceFileUri, FILE_EXTENSIONS.service)
+    && Uri.joinPath(serviceFileUri, "..").toString() === Uri.joinPath(api.uri, "..").toString()
+    ? await getMainService(serviceFileUri).catch(() => undefined)
+    : undefined;
+  const usage = service?.id ? await scanChainUsage(service.id, serviceFileUri) : undefined;
+  return await parseOperations(api, usage);
 }
 
 export async function getOperationInfo(
@@ -775,13 +788,14 @@ function addChainReference(map: Map<string, ChainUsage[]>, key: string, entity: 
   }
 }
 
-function indexChainReferences(
+async function indexChainReferences(
   entry: ScannedChain,
   serviceId: string | undefined,
   byGroup: Map<string, ChainUsage[]>,
   byVersion: Map<string, ChainUsage[]>,
   byOperation: Map<string, ChainUsage[]>,
-): void {
+  resolvesToService: (entry: ScannedChain) => Promise<boolean>,
+): Promise<void> {
   const isWrapped = entry !== null && typeof entry === "object" && "document" in entry;
   const chain = isWrapped ? entry.document : entry;
   const location = isWrapped ? formatChainLocation(entry.uri, entry.root) : undefined;
@@ -834,6 +848,9 @@ function indexChainReferences(
     }
   };
   visit(elements);
+  if (!(groupIds.size || versionIds.size || operationKeys.size) || !(await resolvesToService(entry))) {
+    return;
+  }
   const entity: ChainUsage = {
     id: chain.id,
     name: chain.name,
@@ -851,14 +868,40 @@ function indexChainReferences(
   }
 }
 
-async function scanChainUsage(serviceId: string | undefined): Promise<ChainUsageIndex> {
+function resolveChainService(serviceId: string | undefined, serviceFile: Uri | undefined) {
+  const lookups = new Map<string, Promise<Uri | undefined>>();
+  return async (entry: ScannedChain): Promise<boolean> => {
+    if (!serviceId || !serviceFile || !entry.uri || !entry.root) {
+      return true;
+    }
+    const project = projectDirectory(entry.uri, entry.root);
+    const lookup = fileApi.findServiceFileInProject;
+    if (!lookup) {
+      return true;
+    }
+    const key = project.toString();
+    let pending = lookups.get(key);
+    if (!pending) {
+      pending = lookup(project, serviceId);
+      lookups.set(key, pending);
+    }
+    const localService = await pending;
+    // A chain without a project-local service can use a service from another workspace folder.
+    return !localService || localService.toString() === serviceFile.toString()
+      || Uri.joinPath(localService, "..").toString() === Uri.joinPath(serviceFile, "..").toString()
+        && !hasFileExtension(serviceFile, FILE_EXTENSIONS.service);
+  };
+}
+
+async function scanChainUsage(serviceId: string | undefined, serviceFile?: Uri): Promise<ChainUsageIndex> {
   const scan = await scanWorkspaceChains(false);
   const byGroup = new Map<string, ChainUsage[]>();
   const byVersion = new Map<string, ChainUsage[]>();
   const byOperation = new Map<string, ChainUsage[]>();
+  const resolvesToService = resolveChainService(serviceId, serviceFile);
   for (const chain of scan.chains) {
     try {
-      indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation);
+      await indexChainReferences(chain, serviceId, byGroup, byVersion, byOperation, resolvesToService);
     } catch (error) {
       scan.complete = false;
       console.warn("Skipping invalid chain while indexing API usage:", error);
@@ -878,12 +921,14 @@ export async function findChainsReferencingApi(
   versionIds: Iterable<string>,
   operationIds: Iterable<string> = [],
   includeService = false,
+  serviceFile?: Uri,
 ): Promise<BaseEntity[]> {
   const groups = new Set(groupIds);
   const versions = new Set(versionIds);
   const operations = new Set(operationIds);
   const { chains } = await scanWorkspaceChains(true);
   const result: BaseEntity[] = [];
+  const resolvesToService = resolveChainService(serviceId, serviceFile);
   for (const entry of chains) {
     const chain = entry.document;
     const location = formatChainLocation(entry.uri, entry.root);
@@ -921,7 +966,7 @@ export async function findChainsReferencingApi(
           versions.has(props.integrationSpecificationId) || operations.has(props.integrationOperationId)),
       ) || Boolean(children?.some(matches));
     };
-    if (elements.some(matches)) {
+    if (elements.some(matches) && await resolvesToService(entry)) {
       result.push({ id: chain.id, name: chain.name, description: chain.content.description });
     }
   }

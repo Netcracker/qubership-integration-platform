@@ -11,6 +11,7 @@ import {
 import { decodeAsyncPointerSegment, isObject, resolveAsyncReference, resolveAsyncV3Operations } from "./asyncJsonUtils";
 
 const CHANNELS_REF_PREFIX = "#/channels/";
+const COMPONENT_CHANNELS_REF_PREFIX = "#/components/channels/";
 const COMPONENTS_MESSAGES_PREFIX = "#/components/messages/";
 const COMPONENTS_SCHEMAS_PREFIX = "#/components/schemas/";
 const MESSAGES_SEGMENT = "/messages/";
@@ -94,6 +95,7 @@ export class AsyncApiV3Normalizer {
         this.normalizeReplyOperation(
           operationKey,
           v3Op,
+          v3,
           v3Channels,
           channels,
           declaredOperations,
@@ -122,7 +124,7 @@ export class AsyncApiV3Normalizer {
     const movedRefs = new Map<string, string>();
     const channelCollections = [
       [CHANNELS_REF_PREFIX, v3.channels],
-      ["#/components/channels/", v3.components?.channels],
+      [COMPONENT_CHANNELS_REF_PREFIX, v3.components?.channels],
     ] as const;
     for (const [prefix, channels] of channelCollections) {
       for (const [key, channel] of Object.entries(channels ?? {})) {
@@ -344,7 +346,9 @@ export class AsyncApiV3Normalizer {
     if (!ref) {
       return null;
     }
-    return this.resolveRefToKey(ref);
+    return ref.startsWith(CHANNELS_REF_PREFIX)
+      ? decodeAsyncPointerSegment(ref.slice(CHANNELS_REF_PREFIX.length))
+      : ref;
   }
 
   private static convertOperation(
@@ -537,6 +541,7 @@ export class AsyncApiV3Normalizer {
   private static normalizeReplyOperation(
     operationKey: string,
     v3Op: AsyncApiV3Operation,
+    v3: AsyncApiV3Data,
     v3Channels: Record<string, AsyncApiV3Channel>,
     channels: Record<string, AsyncApiChannel>,
     declaredOperations: ReadonlySet<AsyncApiOperationObject | undefined>,
@@ -547,15 +552,12 @@ export class AsyncApiV3Normalizer {
       return;
     }
 
-    const replyChannelKey = this.resolveRefToKey(replyRef);
-    const replyV3Channel = v3Channels[replyChannelKey];
-    const replyAddress = replyV3Channel?.address ?? replyChannelKey;
-
-    const replyV2Channel = this.computeChannel(
-      channels,
-      replyAddress,
-      replyV3Channel ?? {},
-    );
+    const replyV3Channel = this.resolveReplyChannel(v3, replyRef, v3Channels);
+    if (!replyV3Channel) {
+      return;
+    }
+    const key = decodeAsyncPointerSegment(replyRef.slice(replyRef.lastIndexOf("/") + 1));
+    const replyV2Channel = this.computeChannel(channels, replyV3Channel.address ?? key, replyV3Channel);
 
     const baseId = v3Op.operationId ?? operationKey;
     const replyOp: AsyncApiOperationObject = {
@@ -566,7 +568,21 @@ export class AsyncApiV3Normalizer {
     };
 
     if (reply.messages && reply.messages.length > 0) {
-      replyOp.message = this.convertMessageList(reply.messages, v3Channels);
+      const messages = reply.messages.map((message) => {
+        const ref = message.$ref;
+        if (typeof ref !== "string" || !ref.startsWith(COMPONENT_CHANNELS_REF_PREFIX)) {
+          return message;
+        }
+        const offset = ref.indexOf(MESSAGES_SEGMENT, COMPONENT_CHANNELS_REF_PREFIX.length);
+        if (offset < 0) {
+          return message;
+        }
+        const channel = this.resolveReplyChannel(v3, ref.slice(0, offset), v3Channels);
+        const name = decodeAsyncPointerSegment(ref.slice(offset + MESSAGES_SEGMENT.length));
+        const declared = channel?.messages?.[name];
+        return isObject(declared) ? { name, ...declared } : message;
+      });
+      replyOp.message = this.convertMessageList(messages, v3Channels);
     } else if (replyV3Channel?.messages) {
       replyOp.message = this.convertChannelMessages(replyV3Channel.messages);
     }
@@ -581,9 +597,15 @@ export class AsyncApiV3Normalizer {
     }
   }
 
-  private static resolveRefToKey(ref: string): string {
-    return ref.startsWith(CHANNELS_REF_PREFIX)
-      ? decodeAsyncPointerSegment(ref.substring(CHANNELS_REF_PREFIX.length))
-      : ref;
+  private static resolveReplyChannel(
+    document: AsyncApiV3Data,
+    ref: string,
+    channels: Record<string, AsyncApiV3Channel>,
+  ): AsyncApiV3Channel | undefined {
+    if (ref.startsWith(CHANNELS_REF_PREFIX)) {
+      return channels[decodeAsyncPointerSegment(ref.slice(CHANNELS_REF_PREFIX.length))];
+    }
+    return resolveAsyncReference<AsyncApiV3Channel | { $ref: string }>(document, { $ref: ref }) as
+      AsyncApiV3Channel | undefined;
   }
 }

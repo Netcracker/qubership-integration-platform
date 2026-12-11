@@ -196,7 +196,7 @@ describe("API ownership in Problems", () => {
     await jest.runAllTimersAsync();
     await Promise.all([firstRefresh, burst]);
 
-    expect(parse).toHaveBeenCalledTimes(51);
+    expect(parse.mock.calls.filter(([uri]) => !uri.path.endsWith(".service.cip.yaml"))).toHaveLength(51);
     expect(
       languages.getDiagnostics(API_URI).map(({ message }) => message),
     ).toEqual(["API payments-v2 does not belong to a group."]);

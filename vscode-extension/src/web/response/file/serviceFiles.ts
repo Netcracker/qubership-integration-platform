@@ -163,8 +163,61 @@ export function resourceUri(file: Uri, relativePath: string): Uri {
   return Uri.joinPath(file, "..", "resources", ...path);
 }
 
+export function groupServiceId(group: ServiceDocument): string | undefined {
+  return group.content.parentId ?? group.parentId;
+}
+
+export function groupOwnershipError(group: ServiceDocument, serviceId: string): string | undefined {
+  const parent = groupServiceId(group);
+  if (parent !== serviceId) {
+    return `API group "${group.id}" must name service "${serviceId}" in content.parentId.`;
+  }
+}
+
+export function apiParentMismatch(api: ServiceDocument, groupId: string): string | undefined {
+  const parent = groupServiceId(api);
+  if (parent !== null && parent !== undefined && parent !== groupId) {
+    return `API version "${api.id}" names group "${parent}" in parentId and group "${groupId}" in content.apis. Update the ownership fields so they identify the same group.`;
+  }
+}
+
+export async function findServiceFileBeside(file: Uri, serviceId: string): Promise<Uri | undefined> {
+  const directory = Uri.joinPath(file, "..");
+  const isSibling = (candidate: Uri) => Uri.joinPath(candidate, "..").toString() === directory.toString();
+  const exactLookup = fileApi.findServiceFileInDirectory;
+  if (exactLookup) {
+    const candidate = await exactLookup(directory, serviceId);
+    return candidate && isSibling(candidate) ? candidate : undefined;
+  }
+  let lookupError: unknown;
+  try {
+    const candidate = await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
+    if (isSibling(candidate)) {
+      return candidate;
+    }
+  } catch (error) {
+    lookupError = error;
+  }
+  const candidate = (await fileApi.findFiles(FILE_EXTENSIONS.service, (document) => document?.id === serviceId, true))
+    .find(isSibling);
+  if (!candidate && lookupError && !isMissingService(lookupError)) {
+    throw lookupError;
+  }
+  return candidate;
+}
+
+export function projectDirectory(file: Uri, root = fileApi.getRootDirectory(file)): Uri {
+  const prefix = root.path.replace(/\/$/, "") + "/";
+  if (file.scheme !== root.scheme || file.authority !== root.authority || !file.path.startsWith(prefix)) {
+    return root;
+  }
+  const relative = file.path.slice(prefix.length);
+  const marker = /(?:^|\/)(?:chains|services)\//.exec(relative);
+  return marker && marker.index > 0 ? Uri.joinPath(root, relative.slice(0, marker.index)) : root;
+}
+
 export async function readServiceFiles(serviceFile: Uri) {
-  const { groups: groupNames, apis: apiNames } = fileApi.getServiceSpecificationFiles
+  const { groups: groupNames, apis: apiNames, services } = fileApi.getServiceSpecificationFiles
     ? await fileApi.getServiceSpecificationFiles(serviceFile)
     : await listSpecificationFiles(serviceFile);
   const [groups, apis] = await Promise.all([
@@ -180,6 +233,8 @@ export async function readServiceFiles(serviceFile: Uri) {
     }
   }
   return {
+    serviceFile,
+    services,
     groups: groups.files,
     apis: apis.files,
     unreadableGroups: groups.unreadable,
@@ -264,7 +319,7 @@ export async function findApiInService(service: Uri, id: string): Promise<Servic
   }
 }
 
-async function listSpecificationFiles(serviceFile: Uri) {
+async function listSpecificationFiles(serviceFile: Uri): Promise<{ groups: string[]; apis: string[]; services?: string[] }> {
   const [groups, apis] = await Promise.all([
     legacyAdapterNames(serviceFile, "group"),
     legacyAdapterNames(serviceFile, "api"),
@@ -328,8 +383,8 @@ async function readServiceDocument(
     const document = kind === "api"
       ? await fileApi.parseFile(uri, (text) => {
           source = text;
-        })
-      : await fileApi.parseFile(uri);
+        }, false)
+      : await fileApi.parseFile(uri, undefined, false);
     const content = document?.content;
     const links = content?.apis;
     if (
@@ -348,18 +403,31 @@ async function readServiceDocument(
     if (kind !== "group" && isApiFile(file)) {
       for (const field of Object.keys(file.document.content)) {
         if (!apiContentFields.has(field) && !field.startsWith("x-")) {
+          const recovery = field === "operation" || field === "operationList"
+            ? 'Use "content.operations" for the operation list.'
+            : field === "specificationSources" || field === "specificationList"
+              ? 'Use "content.specifications" for the source list.'
+              : "Remove the field or use a field defined by the API schema.";
           throw new InvalidApiContentField(
-            `Unexpected field "content.${field}" in "${extractFilename(uri)}". Use "content.operations" for the operation list.`,
+            `Unexpected field "content.${field}" in "${extractFilename(uri)}". ${recovery}`,
           );
         }
+      }
+      if ("operations" in file.document.content && !Array.isArray(file.document.content.operations)) {
+        throw new InvalidApiContentField(
+          `Field "content.operations" in "${extractFilename(uri)}" must be a list of operations. Restore the list or use [] for a version without operations.`,
+        );
       }
     }
     return kind === "api"
       ? { ...file, version: await readApiVersion(uri, content?.version, source) }
       : file;
   } catch (error) {
-    onError?.(error);
-    console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
+    if (onError) {
+      onError(error);
+    } else if (!isFileNotFound(error)) {
+      console.error(`Error reading specification ${kind === "group" ? "group " : ""}file ${extractFilename(uri)}:`, error);
+    }
     return undefined;
   }
 }

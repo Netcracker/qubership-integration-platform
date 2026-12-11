@@ -21,7 +21,7 @@ import {
   MCP_SERVICE_ROUTES,
   SERVICE_ROUTES,
 } from "../apiRouter";
-import { apiFilenameMatches, ApiDocumentReadError, isFileNotFound, serviceDirectory, serviceSchema } from "./serviceFiles";
+import { apiFilenameMatches, projectDirectory, ApiDocumentReadError, isFileNotFound, serviceDirectory, serviceSchema } from "./serviceFiles";
 import { type YamlUpdate, writeMainServiceChanges } from "./writeYamlChanges";
 import { extractEntityId } from "../navigationUtils";
 const RESOURCES_FOLDER = "resources";
@@ -388,7 +388,7 @@ export class VSCodeFileApi implements FileApi {
             }
             throw error;
           }
-          if (!fileFilter.predicate(document)) {
+          if (!fileFilter.predicate(document, fileUri)) {
             continue;
           }
         }
@@ -456,11 +456,12 @@ export class VSCodeFileApi implements FileApi {
   async parseFile(
     fileUri: Uri,
     onSource?: (source: string) => void,
+    logErrors = true,
   ): Promise<any> {
     try {
       return await ContentParser.parseContentFromFile(fileUri, onSource);
     } catch (e) {
-      if (!isFileNotFound(e)) {
+      if (logErrors && !isFileNotFound(e)) {
         console.error(`Unable to parse file: ${fileUri}`, e);
       }
       throw e;
@@ -545,6 +546,29 @@ export class VSCodeFileApi implements FileApi {
         continue;
       }
     }
+  }
+
+  async findServiceFileInProject(project: Uri, id: string): Promise<Uri | undefined> {
+    const folder = await serviceDirectory(project, id);
+    try {
+      const file = await this.findServiceFileInDirectory(folder, id);
+      if (file) {
+        return file;
+      }
+    } catch (error) {
+      if (!isFileNotFound(error)) {
+        throw error;
+      }
+    }
+    const result: Uri[] = [];
+    await this.collectFiles(project, {
+      extension: FILE_EXTENSIONS.service,
+      predicate: (document, file) => document?.id === id && !!file
+        && projectDirectory(file, project).toString() === project.toString(),
+      findFirst: true,
+      skipUnreadable: false,
+    }, result);
+    return result[0];
   }
 
   async getMainService(serviceFileUri: Uri): Promise<any> {
@@ -1047,6 +1071,7 @@ export class VSCodeFileApi implements FileApi {
     return {
       groups: [...namesFor(specificationGroup), ...namesFor(apiGroup)],
       apis: [...namesFor(specification), ...namesFor(api)],
+      services: namesFor(FILE_EXTENSIONS.service),
     };
   }
 

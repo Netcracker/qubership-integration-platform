@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { FILE_EXTENSIONS, extractFilename, hasFileExtension } from "./fileExtensions";
-import { InvalidApiContentField, isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
+import { apiParentMismatch, groupOwnershipError, InvalidApiContentField, isApiFile, isFileNotFound, readServiceFiles } from "./serviceFiles";
+import { fileApi } from "./fileApiProvider";
 
 const ownershipExtensions = [
   FILE_EXTENSIONS.service,
@@ -79,8 +80,10 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     directory: vscode.Uri,
   ): Promise<OwnershipProblem[]> {
     let files;
+    let serviceId: string | undefined;
     try {
       files = await readServiceFiles(uri);
+      serviceId = await readSiblingServiceId(uri, directory, files.services);
     } catch (error) {
       if (isFileNotFound(error)) {
         return [];
@@ -103,6 +106,8 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
         message = `API ${apiId} is assigned to multiple groups: ${owners.map(({ document }) => document.id).join(", ")}.`;
       } else if (owners.length === 0 && files.unreadableGroups.length === 0) {
         message = `API ${apiId} does not belong to a group.`;
+      } else if (owners.length === 1) {
+        message = apiParentMismatch(api.document, owners[0].document.id);
       }
       if (message) {
         problems.push([api.uri, message]);
@@ -126,6 +131,12 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
       problems.push([unreadable, `Cannot read API version document "${extractFilename(unreadable)}". ${access ?? "Fix the file to check its group ownership."}`]);
     }
     for (const group of files.groups) {
+      if (serviceId) {
+        const problem = groupOwnershipError(group.document, serviceId);
+        if (problem) {
+          problems.push([group.uri, problem]);
+        }
+      }
       for (const id of new Set<string>(group.document.content.apis ?? [])) {
         if (!versions.has(id) && files.unreadableApis.length === 0) {
           problems.push([
@@ -170,6 +181,20 @@ export class ApiOwnershipDiagnostics implements vscode.Disposable {
     this.published.clear();
     this.collection.dispose();
   }
+}
+
+async function readSiblingServiceId(
+  uri: vscode.Uri, directory: vscode.Uri, serviceNames?: string[],
+): Promise<string | undefined> {
+  const candidates = hasFileExtension(uri, FILE_EXTENSIONS.service)
+    ? [uri]
+    : (serviceNames ?? (await vscode.workspace.fs.readDirectory(directory)).filter(([name, type]) =>
+        (type & vscode.FileType.File) !== 0 && hasFileExtension(name, FILE_EXTENSIONS.service)).map(([name]) => name))
+      .map((name) => vscode.Uri.joinPath(directory, name));
+  const service = candidates.length === 1
+    ? await fileApi.parseFile(candidates[0], undefined, false).catch(() => undefined)
+    : undefined;
+  return typeof service?.id === "string" ? service.id : undefined;
 }
 
 function readFailure(error: unknown): string | undefined {

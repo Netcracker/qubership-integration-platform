@@ -22,6 +22,7 @@ import {
 import { EnvironmentService } from "./EnvironmentService";
 import { SystemService } from "./SystemService";
 import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
+import { removeCreatedFile } from "../response/file/fileRollback";
 import { SoapSpecificationParser } from "./parsers/SoapSpecificationParser";
 import { LabelUtils } from "./LabelUtils";
 import type { API, SpecificationResource } from "@netcracker/qip-schemas";
@@ -37,6 +38,8 @@ import type { EnvironmentServiceRequest } from "./servicesTypes";
 import { EnvironmentDefaultProperties } from "./EnvironmentDefaultProperties";
 import { ProtocolDetectorService } from "../services/ProtocolDetectorService";
 import { validateAllowedSystemProtocol } from "../response";
+
+type CreatedFile = { uri: Uri; expected?: Uint8Array };
 
 export class SpecificationImportService {
   private progressTracker: ImportProgressTracker;
@@ -212,7 +215,7 @@ export class SpecificationImportService {
           },
         );
 
-      const created: Uri[] = [];
+      const created: CreatedFile[] = [];
       const createdDirectories = new Map<string, Uri>();
       try {
         await this.saveSpecificationFiles(specificationGroup, sourcesByApi, resolveOperationId, created, createdDirectories);
@@ -223,7 +226,7 @@ export class SpecificationImportService {
         );
       } catch (error) {
         if (error instanceof ImportGroupRollbackError) {
-          const incomplete = created.map((uri) => uri.path).join(", ");
+          const incomplete = created.map(({ uri }) => uri.path).join(", ");
           if (error.isNewGroup) {
             throw new Error(
               incomplete
@@ -238,9 +241,9 @@ export class SpecificationImportService {
           );
         }
         const remaining: string[] = [];
-        for (const uri of created.reverse()) {
+        for (const { uri, expected } of created.reverse()) {
           try {
-            await fileApi.deleteFile(uri);
+            await removeCreatedFile(uri, expected);
           } catch (cleanupError) {
             if (!isFileNotFound(cleanupError)) {
               remaining.push(uri.path);
@@ -427,7 +430,7 @@ export class SpecificationImportService {
     group: SpecificationGroup,
     sourcesByApi: Map<string, File[]>,
     resolveOperationId: (id: string) => string,
-    created: Uri[],
+    created: CreatedFile[],
     createdDirectories: Map<string, Uri>,
   ): Promise<void> {
     const baseFolder = await this.getBaseFolder();
@@ -498,7 +501,7 @@ export class SpecificationImportService {
           createdDirectories.set(directory.toString(), directory);
         }
         const uri = resourceUri(fileUri, entry.filePath);
-        created.push(uri);
+        created.push({ uri });
         await fileApi.writeFile(uri, bytes);
       }
       const document: API = {
@@ -517,11 +520,10 @@ export class SpecificationImportService {
         },
       };
       const bytes = new TextEncoder().encode(yaml.stringify(document, { aliasDuplicateObjects: false }));
+      created.push({ uri: fileUri, expected: writer ? bytes : undefined });
       if (writer) {
         await writer(fileUri, bytes, false);
-        created.push(fileUri);
       } else {
-        created.push(fileUri);
         await fileApi.writeFile(fileUri, bytes);
       }
     }

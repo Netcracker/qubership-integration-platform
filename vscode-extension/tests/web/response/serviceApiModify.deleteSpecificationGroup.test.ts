@@ -7,6 +7,7 @@ import * as serviceApiRead from "../../../src/web/response/serviceApiRead";
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
   getFileByteReader: () => jest.fn().mockResolvedValue(new Uint8Array()),
+  getAtomicFileWriter: () => undefined,
   fileApi: {
     parseFile: (...args: unknown[]) => (require("../../../src/web/api-services/parsers/ContentParser").ContentParser.parseContentFromFile as jest.Mock)(...args),
     getSpecificationGroupFiles: jest.fn(),
@@ -83,6 +84,7 @@ describe("deleteSpecificationGroup", () => {
     mockGetSpecGroupFiles.mockResolvedValue(["g1.specification-group.cip.yaml", "g2.specification-group.cip.yaml"]);
     mockGetSpecFiles.mockResolvedValue(["s1.specification.cip.yaml", "s2.specification.cip.yaml", "s3.specification.cip.yaml"]);
     mockDeleteFile.mockResolvedValue(undefined);
+    (fileApi.readFileBytes as jest.Mock).mockResolvedValue(new Uint8Array());
     mockParse.mockImplementation(async (uri: any) => {
       const p = uri.path as string;
       if (p.includes("g1.specification-group")) return { id: "g1", name: "Group One" };
@@ -142,7 +144,7 @@ describe("deleteSpecificationGroup", () => {
 
     await deleteSpecificationGroup(serviceFileUri, "g1");
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("Error reading specification group file"), expect.any(Error));
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(mockDeleteFile).toHaveBeenCalledWith(expect.objectContaining({ path: expect.stringContaining("g1.specification-group.cip.yaml") }));
   });
 
@@ -173,10 +175,18 @@ describe("deleteSpecificationGroup", () => {
   });
 
   it("reports each file that could not be restored after deletion fails", async () => {
+    const removed = new Set<string>();
     mockDeleteFile.mockImplementation(async (uri: Uri) => {
       if (uri.path.includes("resources/openapi.yaml")) {
         throw new Error("Cannot delete openapi.yaml");
       }
+      removed.add(uri.path);
+    });
+    (fileApi.readFileBytes as jest.Mock).mockImplementation(async (uri: Uri) => {
+      if (removed.has(uri.path)) {
+        throw Object.assign(new Error("File not found"), { code: "FileNotFound" });
+      }
+      return new Uint8Array();
     });
     (fileApi.writeFile as jest.Mock).mockImplementation(async (uri: Uri) => {
       if (uri.path.includes("s1.specification")) {

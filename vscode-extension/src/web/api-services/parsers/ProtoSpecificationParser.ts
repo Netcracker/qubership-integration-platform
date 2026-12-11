@@ -86,6 +86,7 @@ export class ProtoSpecificationParser {
         text,
       ]),
     );
+    const symbolSources = new Map<protobuf.ReflectionObject, string>();
     const loadedBuiltins = new Set<string>();
     const standardTypes = new Set<protobuf.Type>();
     const loadBuiltin = (filename: string): boolean => {
@@ -106,6 +107,9 @@ export class ProtoSpecificationParser {
       namespace.addJSON(Object.fromEntries(additions));
       for (const [name] of additions) {
         const type = namespace.get(name);
+        if (type) {
+          symbolSources.set(type, filename);
+        }
         if (type instanceof protobuf.Type) {
           standardTypes.add(type);
           this.collectTypes(type, standardTypes);
@@ -145,7 +149,7 @@ export class ProtoSpecificationParser {
         }
       }
       const fileServices = this.collectServices(fileRoot);
-      this.mergeNamespace(root, fileRoot);
+      this.mergeNamespace(root, fileRoot, filename, symbolSources);
       for (const service of fileServices) {
         serviceOwners.set(service, owner);
         service.methodsArray.forEach((method) => declarationSources.set(method, filename));
@@ -299,6 +303,8 @@ export class ProtoSpecificationParser {
   private static mergeNamespace(
     target: protobuf.NamespaceBase,
     source: protobuf.NamespaceBase,
+    filename: string,
+    sources: Map<protobuf.ReflectionObject, string>,
   ): void {
     if (!source.nested) {
       return;
@@ -316,10 +322,41 @@ export class ProtoSpecificationParser {
         if (child.options) {
           existing.setOptions(child.options, true);
         }
-        this.mergeNamespace(existing, child);
+        this.mergeNamespace(existing, child, filename, sources);
       } else {
         child.parent = null;
-        target.add(child);
+        try {
+          target.add(child);
+        } catch (error) {
+          const previous = existing && sources.get(existing);
+          if (!previous) {
+            throw error;
+          }
+          const kind = child instanceof protobuf.Service ? "service"
+            : child instanceof protobuf.Type ? "message"
+              : child instanceof protobuf.Enum ? "enum" : "declaration";
+          const name = normalizeFullName(`${target.fullName}.${child.name}`);
+          throw Object.assign(new Error(
+            `Protobuf ${kind} "${name}" is declared in "${previous}" and "${filename}". Keep one declaration or give them distinct names.`,
+          ), { cause: error });
+        }
+        sources.set(child, filename);
+        if (child instanceof protobuf.Namespace && !(child instanceof protobuf.Type) && !(child instanceof protobuf.Service)) {
+          this.recordSymbolSources(child, filename, sources);
+        }
+      }
+    }
+  }
+
+  private static recordSymbolSources(
+    namespace: protobuf.Namespace,
+    filename: string,
+    sources: Map<protobuf.ReflectionObject, string>,
+  ): void {
+    for (const child of namespace.nestedArray) {
+      sources.set(child, filename);
+      if (child instanceof protobuf.Namespace && !(child instanceof protobuf.Type) && !(child instanceof protobuf.Service)) {
+        this.recordSymbolSources(child, filename, sources);
       }
     }
   }

@@ -156,6 +156,9 @@ export const fileApi = {
   get findServiceFileInDirectory() {
     return current.findServiceFileInDirectory?.bind(current);
   },
+  get findServiceFileInProject() {
+    return current.findServiceFileInProject?.bind(current);
+  },
   getMainService: async (serviceFileUri: Uri): Promise<any> =>
     current.getMainService(serviceFileUri),
   getService: async (serviceFileUri: Uri, serviceId: string): Promise<any> =>

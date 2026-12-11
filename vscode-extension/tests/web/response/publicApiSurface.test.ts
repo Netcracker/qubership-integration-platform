@@ -36,6 +36,7 @@ const fileApiMethods = [
   "findFileByNavigationPath",
   "findFiles",
   "findServiceFileInDirectory",
+  "findServiceFileInProject",
   "getContextService",
   "getDirectoriesToRemove",
   "getFileCreatedWhen",
@@ -82,6 +83,7 @@ function bindReleasedFileApi(): FileApi {
   const adapter = bindFileApi();
   const legacy = Object.assign(Object.create(adapter), {
     findServiceFileInDirectory: undefined,
+    findServiceFileInProject: undefined,
     getServiceSpecificationFiles: undefined,
     validateServiceResource: undefined,
     getSpecificationGroupFiles: async (service: ReturnType<typeof workspaceUri>) =>
@@ -140,6 +142,7 @@ describe("the FileApi contract the consumer implements", () => {
       const adapter: Omit<FileApi, "findServiceFileInDirectory" | "getServiceSpecificationFiles" | "validateServiceResource"> =
         Object.assign(Object.create(bindFileApi()), {
           findServiceFileInDirectory: undefined,
+    findServiceFileInProject: undefined,
           getServiceSpecificationFiles: undefined,
           getSpecificationGroupFiles: async () => [],
           getSpecificationFiles: async () => [],

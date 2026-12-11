@@ -25,8 +25,9 @@ import { extractFilename, FILE_EXTENSIONS, hasFileExtension } from "./file/fileE
 import { fileApi, getAtomicFileWriter, getFileByteReader } from "./file/fileApiProvider";
 import { refreshCipExplorer } from "../extension";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { apiSources, findApiInService, getServiceType, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
+import { apiParentMismatch, apiSources, findApiInService, findServiceFileBeside, getServiceType, groupOwnershipError, groupServiceId, isApiFile, isFileNotFound, readServiceFiles, resourceUri, serviceDirectory, serviceSchema, type ServiceDocument, type ServiceFile } from "./file/serviceFiles";
 import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
+import { readBytesIfPresent, recordFileReplacement } from "./file/fileRollback";
 import { getCipDocumentSchemaType } from "../services/cipSchemas";
 import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
 
@@ -408,8 +409,9 @@ async function getSpecificationFilesByGroup(
   if (!group) {
     throw new Error(`API group with id ${groupId} not found`);
   }
-  if (groupUri && (group.document.content.parentId ?? group.document.parentId) !== service.id) {
-    throw new Error(`API group "${groupId}" no longer belongs to service "${service.id}".`);
+  const ownershipError = groupOwnershipError(group.document, service.id);
+  if (ownershipError && (groupUri || groupServiceId(group.document) !== undefined)) {
+    throw new Error(ownershipError);
   }
   return {
     files,
@@ -548,60 +550,22 @@ export async function deleteSpecificationByUri(
 
     if (specificationInfo?.id) {
       if (isApiFile({ uri: specificationFileUri, document: specificationInfo })) {
-        await deleteSpecificationModel(specificationFileUri, specificationInfo.id, true);
+        await withServiceChange(specificationFileUri, () =>
+          deleteSpecificationModelInService(specificationFileUri, specificationInfo.id, true, specificationFileUri));
         return;
       }
-      let serviceFileUri: Uri | undefined;
-      try {
-        const extensions = FILE_EXTENSIONS;
-        const groupId = specificationInfo.content?.parentId;
 
-        if (!groupId) {
-          throw new Error(
-            `API version ${specificationInfo.id} does not contain a parent group id`,
-          );
+      const groupId = specificationInfo.content?.parentId ?? specificationInfo.parentId;
+      if (groupId) {
+        const { groups } = await readServiceFiles(specificationFileUri);
+        const owner = groups.find(({ document }) => document.id === groupId);
+        const serviceId = owner && groupServiceId(owner.document);
+        const service = serviceId ? await findServiceFileBeside(specificationFileUri, serviceId) : undefined;
+        if (service) {
+          await withServiceChange(service, () =>
+            deleteSpecificationModelInService(service, specificationInfo.id, true, specificationFileUri, groupId));
+          return;
         }
-
-        let groupFileUri: Uri;
-        try {
-          groupFileUri = await fileApi.findFileById(
-            groupId,
-            extensions.specificationGroup,
-          );
-        } catch {
-          groupFileUri = await fileApi.findFileById(
-            groupId,
-            extensions.apiGroup,
-          );
-        }
-        const groupInfo =
-          await ContentParser.parseContentFromFile(groupFileUri);
-        const serviceId = groupInfo?.content?.parentId;
-
-        if (!serviceId) {
-          throw new Error(
-            `API group ${groupId} does not contain a parent service id`,
-          );
-        }
-
-        serviceFileUri = await fileApi.findFileById(
-          serviceId,
-          extensions.service,
-        );
-      } catch (error) {
-        console.error(
-          `Error deleting specification by id ${specificationInfo.id}:`,
-          error,
-        );
-      }
-
-      if (serviceFileUri) {
-        await deleteSpecificationModel(
-          serviceFileUri,
-          specificationInfo.id,
-          true,
-        );
-        return;
       }
     }
 
@@ -657,7 +621,7 @@ async function deleteSpecificationGroupInService(
     const names = new Set(specificationFiles);
     const members = files.apis.filter(({ uri }) => names.has(extractFilename(uri)));
     const groupFileUri = Uri.joinPath(serviceFileUri, "..", groupFile);
-    await requireUnusedApi(groupInfo.content?.parentId ?? groupInfo.parentId, groupId, members.map(({ document }) => document));
+    await requireUnusedApi(groupServiceId(groupInfo), groupId, members.map(({ document }) => document), serviceFileUri);
     const sources = unusedSourceUris(members, retainedSourcePaths(files, specificationFiles));
     const typed = hasFileExtension(groupFile, FILE_EXTENSIONS.apiGroup) ||
       getCipDocumentSchemaType(groupInfo.$schema ?? "") === "API_GROUP" ||
@@ -715,26 +679,8 @@ export async function deleteSpecificationGroupByUri(
       );
     }
 
-    const directory = Uri.joinPath(specificationGroupFileUri, "..");
-    let serviceFileUri: Uri | undefined;
-    if (fileApi.findServiceFileInDirectory) {
-      serviceFileUri = await fileApi.findServiceFileInDirectory(directory, serviceId);
-    } else {
-      let lookupError: unknown;
-      try {
-        serviceFileUri = await fileApi.findFileById(serviceId, FILE_EXTENSIONS.service);
-      } catch (error) {
-        lookupError = error;
-      }
-      if (!serviceFileUri || Uri.joinPath(serviceFileUri, "..").toString() !== directory.toString()) {
-        serviceFileUri = (await fileApi.findFiles(FILE_EXTENSIONS.service, (document) => document?.id === serviceId, true))
-          .find((uri) => Uri.joinPath(uri, "..").toString() === directory.toString());
-        if (!serviceFileUri && lookupError) {
-          throw lookupError;
-        }
-      }
-    }
-    if (!serviceFileUri || Uri.joinPath(serviceFileUri, "..").toString() !== directory.toString()) {
+    const serviceFileUri = await findServiceFileBeside(specificationGroupFileUri, serviceId);
+    if (!serviceFileUri) {
       throw new Error(`Cannot find service "${serviceId}" beside API group "${extractFilename(specificationGroupFileUri)}".`);
     }
     const owner = serviceFileUri;
@@ -757,11 +703,14 @@ async function deleteSpecificationModelInService(
   serviceFileUri: Uri,
   modelId: string,
   silent = false,
+  selectedUri?: Uri,
+  selectedGroupId?: string,
 ): Promise<void> {
   try {
     const files = await readServiceFiles(serviceFileUri);
     requireReadableOwnership(files, `delete API version "${modelId}"`);
-    const match = files.apis.find(({ document }) => document.id === modelId);
+    const match = files.apis.find(({ uri, document }) => document.id === modelId
+      && (!selectedUri || uri.toString() === selectedUri.toString()));
     if (!match) {
       throw new Error(`API version with id ${modelId} not found`);
     }
@@ -770,7 +719,17 @@ async function deleteSpecificationModelInService(
     const api = match;
     const owners = files.owners(api);
     const owner = owners[0]?.document;
-    await requireUnusedApi(owner?.content.parentId ?? owner?.parentId, undefined, [specificationInfo]);
+    if (selectedGroupId && (owners.length !== 1 || owner?.id !== selectedGroupId)) {
+      throw new Error(`API version "${modelId}" no longer belongs to group "${selectedGroupId}".`);
+    }
+    const serviceId = owner && groupServiceId(owner);
+    if (owner && isApiFile(api)) {
+      const problem = apiParentMismatch(specificationInfo, owner.id);
+      if (problem) {
+        throw new Error(problem);
+      }
+    }
+    await requireUnusedApi(serviceId, undefined, [specificationInfo], serviceFileUri);
     if (!isApiFile({ uri: specificationFileUri, document: specificationInfo })) {
       await fileApi.deleteFile(specificationFileUri);
       await deleteSourceFilesFromSpecificationSources(specificationFileUri, specificationInfo, retained);
@@ -813,9 +772,10 @@ async function requireUnusedApi(
   serviceId: string | undefined,
   groupId: string | undefined,
   versions: ServiceDocument[],
+  serviceFile?: Uri,
 ): Promise<void> {
   const chains = await findChainsReferencingApi(
-    serviceId, groupId ? [groupId] : [], versions.map(({ id }) => id), operationIdsOf(versions),
+    serviceId, groupId ? [groupId] : [], versions.map(({ id }) => id), operationIdsOf(versions), false, serviceFile,
   );
   if (chains.length) {
     const target = groupId ? `API group "${groupId}"` : `API version "${versions[0].id}"`;
@@ -858,31 +818,11 @@ async function deleteApiVersion(
       }, {
         readFileContent: fileApi.readFileContent,
         readFileBytes: fileApi.readFileBytes,
-        writeFile: async (target, updated) => {
-          const original = await fileApi.readFileBytes(target);
-          let written = false;
-          undo.push({ uri, restore: async () => {
-            const current = await fileApi.readFileBytes(target);
-            if (sameBytes(current, original)) {
-              return;
-            }
-            if (sameBytes(current, updated) || (!writer && !written)) {
-              await replace(target, original);
-            } else {
-              await restoreMembership();
-            }
-          } });
-          await replace(target, updated);
-          written = true;
-        },
+        writeFile: recordFileReplacement((uri, restore) => undo.push({ uri, restore }), restoreMembership),
       });
     }
   });
   await pruneSourceDirectories(api, sources);
-}
-
-function sameBytes(first: Uint8Array, second: Uint8Array): boolean {
-  return first.length === second.length && first.every((byte, index) => byte === second[index]);
 }
 
 type DeletedFile = { uri: Uri; restore: () => Promise<void> };
@@ -906,8 +846,17 @@ async function deleteWithRollback(
   const undo: DeletedFile[] = [];
   const remove = async (uri: Uri) => {
     const content = await (readBytes ?? fileApi.readFileBytes)(uri);
+    undo.push({ uri, restore: async () => {
+      if (!(await readBytesIfPresent(uri))) {
+        const writer = getAtomicFileWriter();
+        if (writer) {
+          await writer(uri, content, false);
+        } else {
+          await fileApi.writeFile(uri, content);
+        }
+      }
+    } });
     await fileApi.deleteFile(uri);
-    undo.push({ uri, restore: () => fileApi.writeFile(uri, content) });
   };
   try {
     await apply(remove, undo);
@@ -954,7 +903,7 @@ async function deleteServiceInService(serviceFileUri: Uri): Promise<void> {
     });
     const documents = versions.map(({ document }) => document);
     const chains = await findChainsReferencingApi(
-      service.id, groupIds, documents.map(({ id }) => id), operationIdsOf(documents), true,
+      service.id, groupIds, documents.map(({ id }) => id), operationIdsOf(documents), true, serviceFileUri,
     );
     if (chains.length) {
       throw new Error(`Service "${service.name}" is used by chain "${chains[0].name}" (ID ${chains[0].id}). Remove that reference before deleting the service.`);

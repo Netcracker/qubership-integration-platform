@@ -3,7 +3,8 @@ import { stringify } from "yaml";
 import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
 import { fileApi, getAtomicFileWriter } from "../response/file/fileApiProvider";
 import { findServiceGroupInDirectory, isFileNotFound, isMissingService, readServiceFiles, type ServiceFile } from "../response/file/serviceFiles";
-import { writeYamlChanges, type YamlUpdate } from "../response/file/writeYamlChanges";
+import { writeYamlChanges } from "../response/file/writeYamlChanges";
+import { recordFileReplacement, removeCreatedFile } from "../response/file/fileRollback";
 import { LabelUtils } from "./LabelUtils";
 import {
   extractFilename,
@@ -214,37 +215,49 @@ export class SpecificationGroupService {
     if (!existing) {
       const uri = newGroupUri(Uri.joinPath(serviceFile, ".."), group.id);
       const writer = getAtomicFileWriter();
-      if (writer) {
-        const bytes = new TextEncoder().encode(stringify(this.groupDocument(systemId, group)));
-        await writer(uri, bytes, false);
-      } else {
-        await rollbackGroupOnFailure(
-          () => this.writeNewGroup(uri, systemId, group), uri, () => removeIncompleteGroup(uri), true,
-        );
-      }
-      await rollbackGroupOnFailure(saveProtocol, uri, () => removeIncompleteGroup(uri), true);
+      const bytes = writer ? new TextEncoder().encode(stringify(this.groupDocument(systemId, group))) : undefined;
+      await rollbackGroupOnFailure(async () => {
+        if (writer && bytes) {
+          await writer(uri, bytes, false);
+        } else {
+          await this.writeNewGroup(uri, systemId, group);
+        }
+        await saveProtocol();
+      }, uri, () => removeCreatedFile(uri, bytes), true);
       return;
     }
 
     let added: string[] = [];
     let hadMemberships = false;
-    await writeImportedGroupChanges(existing.uri, (document) => {
-      document.content ??= {};
-      const current: string[] = document.content.apis ?? [];
-      hadMemberships = Object.prototype.hasOwnProperty.call(document.content, "apis");
-      added = group.specifications.map(({ id }) => id).filter((id) => !current.includes(id));
-      document.content.apis = [...current, ...added];
-    });
-    await rollbackGroupOnFailure(saveProtocol, existing.uri, async () => {
-      await writeImportedGroupChanges(existing.uri, (document) => {
+    let restore: (() => Promise<void>) | undefined;
+    const revertMembership = async () => {
+      await writeYamlChanges(existing.uri, (document) => {
         const keep = (document.content.apis ?? []).filter((id: string) => !added.includes(id));
         if (keep.length || hadMemberships) {
           document.content.apis = keep;
         } else {
           delete document.content.apis;
         }
+      }, {
+        readFileContent: fileApi.readFileContent,
+        readFileBytes: fileApi.readFileBytes,
+        writeFile: getAtomicFileWriter() ?? fileApi.writeFile,
       });
-    }, false);
+    };
+    await rollbackGroupOnFailure(async () => {
+      await writeYamlChanges(existing.uri, (document) => {
+        document.content ??= {};
+        const current: string[] = document.content.apis ?? [];
+        hadMemberships = Object.prototype.hasOwnProperty.call(document.content, "apis");
+        added = group.specifications.map(({ id }) => id).filter((id) => !current.includes(id));
+        document.content.apis = [...current, ...added];
+      }, {
+        readFileContent: fileApi.readFileContent,
+        readFileBytes: fileApi.readFileBytes,
+        writeFile: recordFileReplacement((_uri, undo) => { restore = undo; }, revertMembership),
+      });
+      await saveProtocol();
+    }, existing.uri, async () => { await restore?.(); }, false);
   }
 
   private async writeNewGroup(uri: Uri, systemId: string, group: SpecificationGroup): Promise<void> {
@@ -268,30 +281,6 @@ export class SpecificationGroupService {
 
 function newGroupUri(folder: Uri, groupId: string): Uri {
   return Uri.joinPath(folder, `${groupId}${FILE_EXTENSIONS.apiGroup}`);
-}
-
-async function removeIncompleteGroup(uri: Uri): Promise<void> {
-  try {
-    await fileApi.deleteFile(uri);
-  } catch (error) {
-    if (!isFileNotFound(error)) {
-      throw error;
-    }
-  }
-}
-
-async function writeImportedGroupChanges(uri: Uri, update: YamlUpdate): Promise<void> {
-  const writeFile = getAtomicFileWriter() ?? (async (path, bytes) => {
-    const original = await fileApi.readFileBytes(path);
-    await rollbackGroupOnFailure(
-      () => fileApi.writeFile(path, bytes), path, () => fileApi.writeFile(path, original), false,
-    );
-  });
-  await writeYamlChanges(uri, update, {
-    readFileContent: fileApi.readFileContent,
-    readFileBytes: fileApi.readFileBytes,
-    writeFile,
-  });
 }
 
 export class ImportGroupRollbackError extends Error {
