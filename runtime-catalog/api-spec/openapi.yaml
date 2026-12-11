@@ -9779,6 +9779,8 @@ components:
           $ref: "#/components/schemas/JsonNode"
         id:
           type: string
+        metaInfo:
+          $ref: "#/components/schemas/JsonNode"
         name:
           type: string
     RolloutImportConfigurationRequest:
