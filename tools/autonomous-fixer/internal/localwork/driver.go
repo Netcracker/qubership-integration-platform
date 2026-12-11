@@ -196,9 +196,11 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		d.failureKind = "agent_protocol"
 		return response, finalErr
 	}
+	canRepairDocumentation := inv.Request.Kind == "documentation" && inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode"
 	if inv.Request.Kind == "documentation" {
 		response, err = decodeDocumentationResponse(final)
-		if err != nil && inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode" && !json.Valid([]byte(final)) {
+		if err != nil && canRepairDocumentation && !json.Valid([]byte(final)) {
+			canRepairDocumentation = false
 			response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath)
 		}
 	} else {
@@ -239,6 +241,9 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 
 	if inv.Request.Kind == "documentation" {
 		err = d.verifyArtifacts(response, stepEvidence)
+		if canRepairDocumentation && doccycle.RejectionCodeOf(err) == string(doccycle.RejectedEvidenceMissing) {
+			response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
+		}
 	} else {
 		response, err = d.resolveDeclarationBindings(ctx, inv, response, stepEvidence, dir)
 		if err == nil {
@@ -406,28 +411,9 @@ func (d *Driver) verifyArtifacts(response workcycle.Response, outputDir string) 
 		d.artifacts = map[string]string{}
 	}
 	for _, ref := range refs {
-		if !filepath.IsAbs(ref) {
-			return doccycle.Reject(doccycle.RejectedEvidenceRelative, fmt.Errorf("evidence path must be absolute: %s", ref))
-		}
-		path, err := filepath.EvalSymlinks(ref)
+		path, err := resolveEvidenceFile(ref, outputDir)
 		if err != nil {
-			if os.IsNotExist(err) {
-				return doccycle.Reject(doccycle.RejectedEvidenceMissing, fmt.Errorf("evidence file is missing: %q: %w", ref, err))
-			}
-			return fmt.Errorf("resolve evidence path %q: %w", ref, err)
-		}
-		if !inside(outputDir, path) {
-			return doccycle.Reject(doccycle.RejectedEvidenceScope, errors.New("result evidence must be produced by the current invocation"))
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return fmt.Errorf("inspect evidence file %q: %w", ref, err)
-		}
-		if !info.Mode().IsRegular() {
-			return doccycle.Reject(doccycle.RejectedEvidenceFileType, fmt.Errorf("evidence path is not a regular file: %q", ref))
-		}
-		if info.Size() == 0 {
-			return doccycle.Reject(doccycle.RejectedEvidenceEmpty, fmt.Errorf("evidence file is empty: %q", ref))
+			return err
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -441,6 +427,33 @@ func (d *Driver) verifyArtifacts(response workcycle.Response, outputDir string) 
 		d.artifacts[path] = digest
 	}
 	return d.checkArtifacts()
+}
+
+func resolveEvidenceFile(ref, outputDir string) (string, error) {
+	if !filepath.IsAbs(ref) {
+		return "", doccycle.Reject(doccycle.RejectedEvidenceRelative, fmt.Errorf("evidence path must be absolute: %s", ref))
+	}
+	path, err := filepath.EvalSymlinks(ref)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", doccycle.Reject(doccycle.RejectedEvidenceMissing, fmt.Errorf("evidence file is missing: %q: %w", ref, err))
+		}
+		return "", fmt.Errorf("resolve evidence path %q: %w", ref, err)
+	}
+	if !inside(outputDir, path) {
+		return "", doccycle.Reject(doccycle.RejectedEvidenceScope, errors.New("result evidence must be produced by the current invocation"))
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("inspect evidence file %q: %w", ref, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", doccycle.Reject(doccycle.RejectedEvidenceFileType, fmt.Errorf("evidence path is not a regular file: %q", ref))
+	}
+	if info.Size() == 0 {
+		return "", doccycle.Reject(doccycle.RejectedEvidenceEmpty, fmt.Errorf("evidence file is empty: %q", ref))
+	}
+	return path, nil
 }
 
 func (d *Driver) checkArtifacts() error {

@@ -3,8 +3,11 @@ package localwork
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -276,5 +279,186 @@ func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
 	}
 	if _, err := declarationInventory(root, true); err == nil {
 		t.Fatal("accepted a link to untracked evidence outside the inventory")
+	}
+}
+
+func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	step := "step-0001-docs-author"
+	proof := filepath.Join(cfg.OutputDirectory, "evidence", step, "checks.txt")
+	root := filepath.Dir(cfg.OutputDirectory)
+	badRoot := filepath.Join(root, filepath.Base(root))
+	missing := filepath.Join(badRoot, filepath.Base(cfg.OutputDirectory), "evidence", step, "checks.txt")
+	link := proof + ".link"
+	want := workcycle.DocumentationDecision{
+		Decision: "no_change", Reason: "outside_help_scope", Summary: "The change affects maintainers.",
+		IssueComment: "The change affects repository maintenance and requires no product help update.",
+		Claims: []workcycle.DocClaim{{
+			ID: "maintainer-workflow", Behavior: "The automation records the result.", Attribution: "change_related",
+			SourceEvidence: []string{link, proof}, DocumentationEvidence: []string{proof}, Action: "Keep the current help.",
+		}},
+		SeparateFindings: []workcycle.DocClaim{{
+			ID: "old-link", Behavior: "An unrelated link is stale.", Attribution: "preexisting_independent", NeedsChange: true,
+			SourceEvidence: []string{proof}, DocumentationEvidence: []string{link}, Action: "Triage separately.",
+		}},
+	}
+	original, err := json.Marshal(workcycle.Response{Documentation: &want, Evidence: []string{proof, link}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := strings.ReplaceAll(string(original), `"`+proof+`"`, `"`+missing+`"`)
+	patch, err := json.Marshal(map[string]string{missing: proof})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: first, EvidenceText: "original check", ReadOnly: true, EvidenceFiles: map[string]string{
+			"node_modules/checks.txt":   "dependency file",
+			"node_modules/package.json": `{"name":"dependency"}`,
+		}},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(patch)},
+	)
+	cfg.Hosted, cfg.Workflow = true, ""
+	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+
+	report, err := Execute(t.Context(), cfg)
+
+	if err != nil || report.Status != "docs-no-change" {
+		t.Fatalf("Execute() = %q, %v, want docs-no-change", report.Status, err)
+	}
+	if !reflect.DeepEqual(report.Documentation, &want) {
+		t.Errorf("documentation = %+v, want %+v", report.Documentation, &want)
+	}
+	observation := report.Observations[0]
+	if observation.Before.ID != observation.After.ID {
+		t.Errorf("candidate after repair = %q, want %q", observation.After.ID, observation.Before.ID)
+	}
+	if !slices.Equal(observation.Declaration.Evidence, []string{proof, link}) {
+		t.Errorf("report evidence = %v, want [%q %q]", observation.Declaration.Evidence, proof, link)
+	}
+	var manifest map[string]string
+	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, step, "evidence-sha256.json"), &manifest)
+	if manifest[proof] != bytesDigest([]byte("original check")) {
+		t.Errorf("evidence digest for %q = %q, want the original check's digest", proof, manifest[proof])
+	}
+	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, step, "evidence-repair", "prompt.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialError := fmt.Sprintf("evidence file is missing: %q: lstat %s: no such file or directory", missing, badRoot)
+	if !strings.Contains(string(prompt), initialError) || !strings.Contains(string(prompt), fmt.Sprintf("%q", proof)) ||
+		strings.Contains(string(prompt), "node_modules") || strings.Contains(string(prompt), "original check") {
+		t.Errorf("repair prompt = %q, want the exact validation error and the intended path", prompt)
+	}
+}
+
+func TestDocumentationAuthorSelectsAmongMatchingEvidencePaths(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	stage := filepath.Join(cfg.OutputDirectory, "evidence", "step-0001-docs-author")
+	missing := filepath.Join(cfg.OutputDirectory, "wrong", "assessment.md")
+	second := filepath.Join(stage, "second", "assessment.md")
+	firstResponse := fmt.Sprintf(`{"evidence":[%q]}`, missing)
+	patch := fmt.Sprintf(`{%q:%q}`, missing, second)
+	runtime := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: firstResponse, EvidenceFiles: map[string]string{
+			"first/assessment.md":  "investigated the first claim",
+			"second/assessment.md": "investigated the second claim",
+			"unrelated.md":         "separate finding",
+		}},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: patch},
+	)
+	cfg.Hosted, cfg.Workflow = true, ""
+	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+	d, err := Prepare(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+	if err != nil || !slices.Equal(response.Evidence, []string{second}) {
+		t.Fatalf("Run() evidence = %v, %v, want [%q]", response.Evidence, err, second)
+	}
+	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, "step-0001-docs-author", "evidence-repair", "prompt.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prompt), fmt.Sprintf("%q", filepath.Join(stage, "first", "assessment.md"))) ||
+		!strings.Contains(string(prompt), fmt.Sprintf("%q", second)) || strings.Contains(string(prompt), "unrelated.md") {
+		t.Errorf("repair prompt = %q, want only the two matching paths", prompt)
+	}
+}
+
+func TestDocumentationAuthorRejectsInvalidEvidenceCorrections(t *testing.T) {
+	for _, tc := range []struct {
+		name, patch, evidenceText, session, wantError string
+		changeCandidate                               bool
+	}{
+		{name: "missing replacement", patch: `{}`, wantError: "must cover every missing reference"},
+		{name: "nonexistent replacement", patch: `{"$missing":"$stage/absent.txt"}`, wantError: "invalid evidence replacement"},
+		{name: "outside stage replacement", patch: `{"$missing":"$outside"}`, wantError: "invalid evidence replacement"},
+		{name: "existing reference rewritten", patch: `{"$proof":"$proof"}`, wantError: "invalid evidence replacement"},
+		{name: "decision rewritten", patch: `{"$missing":"$proof","documentation":{"decision":"needed"}}`, wantError: "decode evidence replacements"},
+		{name: "evidence rewritten", patch: `{"$missing":"$proof"}`, evidenceText: "new evidence", wantError: "evidence changed"},
+		{name: "candidate rewritten", patch: `{"$missing":"$proof"}`, changeCandidate: true, wantError: "candidate changed"},
+		{name: "different session", patch: `{"$missing":"$proof"}`, session: "ses_0123456789abOTHERX12345678", wantError: "original documentation author session"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+			stage := filepath.Join(cfg.OutputDirectory, "evidence", "step-0001-docs-author")
+			proof := filepath.Join(stage, "checks.txt")
+			missing := filepath.Join(cfg.OutputDirectory, "wrong", "checks.txt")
+			outside := filepath.Join(cfg.Workspace, "engine", "code.txt")
+			first := fmt.Sprintf(`{"evidence":[%q,%q]}`, missing, proof)
+			session := tc.session
+			if session == "" {
+				session = hostedFixtureSession
+			}
+			patch := strings.NewReplacer("$missing", missing, "$proof", proof, "$outside", outside, "$stage", stage).Replace(tc.patch)
+			runtime := hostedContinuationFixture(t,
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: first, EvidenceText: "original check"},
+				hostedAuthorTurn{Session: session, Text: patch, EvidenceText: tc.evidenceText, ChangeCandidate: tc.changeCandidate},
+			)
+			cfg.Hosted, cfg.Workflow = true, ""
+			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+			d, err := Prepare(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+			if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceMissing) || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Run() error = %v, want evidence-file-missing with %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	stage := filepath.Join(cfg.OutputDirectory, "step-0001-docs-author")
+	missing := filepath.Join(cfg.OutputDirectory, "wrong", "checks.txt")
+	correctedFormat := fmt.Sprintf(`{"evidence":[%q]}`, missing)
+	runtime := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: correctedFormat + " {}", EvidenceText: "original check"},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: correctedFormat},
+	)
+	cfg.Hosted, cfg.Workflow = true, ""
+	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+	d, err := Prepare(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+	if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceMissing) {
+		t.Errorf("Run() error = %v, want evidence-file-missing", err)
+	}
+	repairs, err := filepath.Glob(filepath.Join(stage, "*-repair", "stdout.jsonl"))
+	want := filepath.Join(stage, "format-repair", "stdout.jsonl")
+	if err != nil || !slices.Equal(repairs, []string{want}) {
+		t.Errorf("repair invocations = %v, %v, want only %q", repairs, err, want)
 	}
 }
