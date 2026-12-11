@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ChainRuntimeConfigurationServiceTest {
     private static final String SETTINGS_KEY = "/config/test/cip-engine-configurations/runtime-configurations/chains";
+    private static final String LOOKUP_ID = "lookup-id";
     private static final String CHAIN_ID = "chain";
 
     @Mock
@@ -80,19 +81,19 @@ class ChainRuntimeConfigurationServiceTest {
 
     @Test
     void storesAnExplicitlyEmptyMaskedFieldList() {
-        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
         var configuration = ChainRuntimeConfigurationImpl.builder().maskedFields(List.of()).build();
 
-        service.updateRuntimeConfiguration(CHAIN_ID, configuration);
+        service.updateRuntimeConfiguration(LOOKUP_ID, configuration);
 
         verify(consulClient).createOrUpdateKV(SETTINGS_KEY + "/" + CHAIN_ID, configuration);
     }
 
     @Test
     void deletesTheOverrideWhenTheChainInheritsEverySetting() {
-        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
 
-        service.updateRuntimeConfiguration(CHAIN_ID, new ChainRuntimeConfigurationImpl());
+        service.updateRuntimeConfiguration(LOOKUP_ID, new ChainRuntimeConfigurationImpl());
 
         verify(consulClient).deleteKey(SETTINGS_KEY + "/" + CHAIN_ID);
     }
@@ -144,7 +145,7 @@ class ChainRuntimeConfigurationServiceTest {
 
     @Test
     void createsLegacyLoggingSettingsWithVersionZero() {
-        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
         var logging = DeploymentRuntimeProperties.builder()
             .sessionsLoggingLevel(SessionsLoggingLevel.DEBUG)
             .logLoggingLevel(LogLoggingLevel.INFO)
@@ -154,7 +155,7 @@ class ChainRuntimeConfigurationServiceTest {
             .maskingEnabled(false)
             .build();
 
-        service.updateLoggingSettings(CHAIN_ID, logging);
+        service.updateLoggingSettings(LOOKUP_ID, logging);
 
         var expected = ChainRuntimeConfigurationImpl.builder()
             .sessionsLoggingLevel(SessionsLoggingLevel.DEBUG)
@@ -171,9 +172,9 @@ class ChainRuntimeConfigurationServiceTest {
     @Test
     void legacyLoggingUpdatePreservesMaskedFieldsAndUsesTheKeysModifyIndex() {
         cacheLoggingSettingsWithMaskedField();
-        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
 
-        service.updateLoggingSettings(CHAIN_ID, DeploymentRuntimeProperties.builder().maskingEnabled(true).build());
+        service.updateLoggingSettings(LOOKUP_ID, DeploymentRuntimeProperties.builder().maskingEnabled(true).build());
 
         var expected = ChainRuntimeConfigurationImpl.builder()
             .sessionsLoggingLevel(SessionsLoggingLevel.OFF)
@@ -190,9 +191,9 @@ class ChainRuntimeConfigurationServiceTest {
     @Test
     void removingLegacyLoggingSettingsKeepsOnlyTheMaskedFields() {
         cacheLoggingSettingsWithMaskedField();
-        when(chainFinderService.findById(CHAIN_ID)).thenReturn(new Chain());
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
 
-        service.removeLoggingSettings(CHAIN_ID);
+        service.removeLoggingSettings(LOOKUP_ID);
 
         var expected = ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(new MaskedFieldImpl("token"))).build();
         verify(consulClient).checkAndSetKV(SETTINGS_KEY + "/" + CHAIN_ID, expected, 7L);

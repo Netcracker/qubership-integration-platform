@@ -103,10 +103,10 @@ public class ChainRuntimeConfigurationService {
     ) {
         Chain chain = chainFinderService.findById(chainId);
         if (chainRuntimeConfiguration.isEmpty()) {
-            deleteRuntimeConfiguration(chainId);
+            deleteRuntimeConfiguration(chain.getId());
             logAction(chain, LogOperation.DELETE);
         } else {
-            writeConfiguration(chainId, chainRuntimeConfiguration);
+            writeConfiguration(chain.getId(), chainRuntimeConfiguration);
             logAction(chain, LogOperation.CREATE_OR_UPDATE);
         }
     }
@@ -143,12 +143,12 @@ public class ChainRuntimeConfigurationService {
     public void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
         Chain chain = chainFinderService.findById(chainId);
         Optional<VersionedValue<ChainRuntimeConfiguration>> versionedValue =
-            Optional.ofNullable(cache.value().get(chainId));
+            Optional.ofNullable(cache.value().get(chain.getId()));
         long version = versionedValue.map(VersionedValue::version).orElse(0L);
         ChainRuntimeConfiguration chainRuntimeConfiguration = versionedValue.map(VersionedValue::value)
             .orElseGet(ChainRuntimeConfigurationImpl::new);
         ChainRuntimeConfiguration value = modifier.apply(chainRuntimeConfiguration);
-        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chainId), value, version);
+        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chain.getId()), value, version);
         logAction(chain, version == 0 ? LogOperation.CREATE : LogOperation.UPDATE);
     }
 
