@@ -416,6 +416,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 
 	landedDiffComplete := p.Complete
+	var unmappedSources int
 	var screenMappings []DocMapping
 	docPaths := append([]string{}, c.DocsPaths...)
 	if c.AutoRetrieve {
@@ -453,7 +454,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 				continue
 			}
 			if (strings.HasPrefix(changed, "ui/src/pages/") || strings.HasPrefix(changed, "ui/src/components/admin_tools/") || strings.HasPrefix(changed, "ui/src/components/services/") || strings.HasPrefix(changed, "ui/src/components/dev_tools/") || strings.HasPrefix(changed, "ui/src/components/testing/") || (len(mapped) == 0 && !buildOnly(p.ChangedPaths) && !strings.HasPrefix(changed, "help/docs/") && !compressed(changed))) && !mapped[changed] {
-				p.Complete = false
+				unmappedSources++
 				p.Limitations = append(p.Limitations, "Automatic retrieval has no documentation mapping for changed source: "+changed)
 			}
 		}
@@ -558,7 +559,8 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			p.Limitations = append(p.Limitations, "Selected source has no included content: "+source)
 		}
 	}
-	p.Complete = p.Complete && helpComplete
+	p.OnlyMissingMappings = p.Complete && helpComplete && unmappedSources > 0 && unmappedSources == len(p.Limitations)
+	p.Complete = p.Complete && helpComplete && unmappedSources == 0
 	p.PartialContext = !p.Complete && landedDiffComplete && helpComplete
 	if p.PartialContext {
 		p.HelpExcerpts = selectHelpSections(c.Issue, p.Diff, screenMappings, r.DocumentationMappings, p.Documentation)

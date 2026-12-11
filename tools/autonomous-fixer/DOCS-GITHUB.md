@@ -144,8 +144,8 @@ packet. A reopened issue invalidates a plan prepared while it was closed.
 `docs-agent work` uses the prepared packet. If issue or patch evidence is missing, the workflow skips Jev and
 starts assessment. When only supplementary retrieval is incomplete, Jev can classify a verified diff of up to
 128 KiB (131072 bytes) with a usable current help page or excerpt. The request includes the retrieval
-limitations. A confident positive result can start a documentation draft. Automatic closure on this path
-requires every changed path to be one of the following: files under `.github/workflows/`,
+limitations. A confident positive result can start a documentation draft. A confident negative result can close the issue when the only limitation is a missing source-to-help mapping.
+For other supplementary gaps, automatic closure requires every changed path to be one of the following: files under `.github/workflows/`,
 `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Completed output includes an immutable feedback
 record. A result that still needs an owner decision is preserved as an unresolved run and cannot publish
 completion.

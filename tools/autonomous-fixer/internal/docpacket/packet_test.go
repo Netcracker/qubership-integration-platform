@@ -146,11 +146,19 @@ func TestBuildEvidence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if packet.OnlyMissingMappings != mixed {
+				t.Fatalf("only missing mappings = %t, limitations = %v", packet.OnlyMissingMappings, packet.Limitations)
+			}
 			if !packet.CanClassify() || !slices.Contains(packet.ChangedPaths, lock) || strings.Contains(packet.Diff, "lock-only-content") ||
 				len(report.OmittedBodies) != 1 || report.OmittedBodies[0].Path != lock {
 				t.Fatalf("lockfile evidence: paths %v, omissions %v, limitations %v, diff %q", packet.ChangedPaths, report.OmittedBodies, packet.Limitations, packet.Diff)
 			}
 			if mixed {
+				cfg.MaxSourceBytes = 1
+				truncated, _, err := Build(t.Context(), cfg)
+				if err != nil || truncated.OnlyMissingMappings {
+					t.Fatalf("truncated source: only missing mappings = %t, err = %v", truncated.OnlyMissingMappings, err)
+				}
 				if !strings.Contains(packet.Diff, "+manifest-content") || len(packet.Sources) != 1 || packet.Sources[0].Content != "manifest-content\n" {
 					t.Fatalf("missing manifest after lockfile: diff %q, sources %v", packet.Diff, packet.Sources)
 				}

@@ -38,6 +38,7 @@ Provide a JSON packet containing:
 - `search_evidence`: searches actually performed and their results;
 - `limitations`: missing context, narrow scope, or synthetic modifications;
 - `partial_context` (optional): the builder verified the patch and current help, but supplementary retrieval is incomplete. Set `complete` to `false` in this mode.
+- `only_missing_mappings` (optional): the only retrieval limitation is a missing source-to-help mapping. The controller checks this flag when routing a negative recommendation.
 - `help_excerpts` (optional): up to three current Markdown sections with their paths, each up to 16 KiB (16384 bytes). On the partial-context path they replace whole pages in the classifier request.
 - `complete`: whether the input contains the evidence needed for its declared scope.
 
@@ -124,7 +125,7 @@ Each new output directory stores the exact `request.json` and a `report.json` wi
 | `no_change` | `already_covered`, `restored_behavior`, `no_explanation_needed`, `internal_only`, `outside_help_scope`, `preexisting_only` |
 | `investigate` | `insufficient_evidence`, `scope_unclear` |
 
-Attribution is `change_related` for a required correction, `preexisting_independent` for an unrelated older error, `unchanged` when no necessary help work remains, or `unclear`. A `needed` answer without `change_related` attribution requires investigation. With partial retrieval, a negative recommendation can close an issue only when all changed paths are files under `.github/workflows/`, `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Other negative recommendations go to assessment.
+Attribution is `change_related` for a required correction, `preexisting_independent` for an unrelated older error, `unchanged` when no necessary help work remains, or `unclear`. A `needed` answer without `change_related` attribution requires investigation. With partial retrieval, a confident negative recommendation can close an issue if the only limitation is a missing source-to-help mapping. For other supplementary gaps, closure requires all changed paths to be files under `.github/workflows/`, `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Other negative recommendations go to assessment.
 
 `recommendation` contains the validated action, reason, and attribution. `assessment_notes` explains conflicts or missing evidence. The raw answers, probabilities, hashes, and provider usage remain available for evaluation. The selected branch is recorded with its evidence and policy. Negative outcomes need no mandatory second reviewer. A documentation patch retains the existing independent review and final checks.
 
