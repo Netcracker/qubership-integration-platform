@@ -228,7 +228,6 @@ class DeploymentBuilderServiceTest {
         Chain chain = Chain.builder().build();
         chain.setId(chainId);
         chain.setName("chain-name");
-        chain.setMaskedFields(Set.of());
 
         Deployment deployment = new Deployment();
         deployment.setId(deploymentId);
