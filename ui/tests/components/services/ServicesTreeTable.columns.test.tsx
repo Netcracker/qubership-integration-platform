@@ -20,6 +20,10 @@ jest.mock("../../../src/hooks/useSyntaxHighlighterTheme", () => ({
   useSyntaxHighlighterTheme: () => ({}),
 }));
 
+jest.mock("../../../src/hooks/useNotificationService", () => ({
+  useNotificationService: () => ({ error: jest.fn() }),
+}));
+
 jest.mock("../../../src/icons/IconProvider.tsx", () => ({
   OverridableIcon: ({ name }: { name: string }) => (
     <span data-testid={`icon-${name}`}>{name}</span>
