@@ -67,15 +67,19 @@ class KafkaCustomProducerTest {
 
     @Test
     void shouldApplyLegacyKeyAndTopicOverridesToSingleRecord() {
-        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC"));
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
         Exchange exchange = exchange("body");
         exchange.getMessage().setHeader("kafka.KEY", "legacy-key");
         exchange.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "legacy-topic");
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
 
         ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
 
         assertEquals("legacy-topic", record.topic());
         assertEquals("legacy-key", record.key());
+        assertEquals(123456L, record.timestamp());
+        assertNull(exchange.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(exchange.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
     }
 
     @Test
@@ -92,10 +96,11 @@ class KafkaCustomProducerTest {
 
     @Test
     void shouldApplyLegacyOverridesToBatchRecords() {
-        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC"));
+        configureLegacyHeaders(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "kafka.OVERRIDE_TIMESTAMP"));
         Exchange item = exchange("batch-body");
         item.getMessage().setHeader("kafka.KEY", "batch-key");
         item.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "batch-topic");
+        item.getMessage().setHeader("kafka.OVERRIDE_TIMESTAMP", 123456L);
         Exchange batch = exchange(List.of(item));
 
         Iterator<org.apache.camel.util.KeyValueHolder<Object, ProducerRecord<Object, Object>>> records =
@@ -105,6 +110,9 @@ class KafkaCustomProducerTest {
         assertEquals("batch-topic", record.topic());
         assertEquals("batch-key", record.key());
         assertEquals("batch-body", record.value());
+        assertEquals(123456L, record.timestamp());
+        assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
+        assertNull(item.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
         assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
     }
 

@@ -169,7 +169,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         String topic = evaluateTopic(message);
 
         Long timeStamp = null;
-        Object overrideTimeStamp = message.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(message, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
             LOG.debug("Using override TimeStamp: {}", overrideTimeStamp);

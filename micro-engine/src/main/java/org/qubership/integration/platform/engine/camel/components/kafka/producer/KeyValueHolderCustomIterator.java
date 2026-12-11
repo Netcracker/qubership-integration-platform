@@ -102,7 +102,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
 
     private Long getOverrideTimestamp(Message innerMessage) {
         Long timeStamp = null;
-        Object overrideTimeStamp = innerMessage.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(innerMessage, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
         }
