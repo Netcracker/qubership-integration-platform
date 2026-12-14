@@ -198,10 +198,12 @@ public class ChainRuntimeConfigurationService {
 
     private VersionedValue<Supplier<Map<String, VersionedValue<ChainRuntimeConfiguration>>>> readRuntimeConfigurations(
             long index, String waitTimeout) {
+        String prefix = buildRuntimeConfigKeyPrefix();
         Pair<Long, List<KeyResponse>> response;
         try {
-            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(), false, index, waitTimeout);
+            response = consulClient.waitForKVChanges(prefix, false, index, waitTimeout);
         } catch (KVNotFoundException e) {
+            log.debug("Consul has no chain runtime configurations under {}", prefix);
             return new VersionedValue<>(Collections::emptyMap, 0L);
         }
         return new VersionedValue<>(

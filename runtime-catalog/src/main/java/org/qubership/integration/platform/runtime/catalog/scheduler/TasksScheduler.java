@@ -124,8 +124,6 @@ public class TasksScheduler {
     public void checkRuntimeDeploymentProperties() {
         try {
             chainRuntimeConfigurationService.updateRuntimeConfigurationCache();
-        } catch (KVNotFoundException kvnfe) {
-            log.debug("Runtime chain configuration KV is empty. {}", kvnfe.getMessage());
         } catch (Exception e) {
             log.error("Failed to get chain runtime configuration from consul", e);
         }
