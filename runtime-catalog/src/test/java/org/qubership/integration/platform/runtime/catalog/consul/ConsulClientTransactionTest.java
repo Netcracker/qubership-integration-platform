@@ -92,13 +92,20 @@ class ConsulClientTransactionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"ACCEPTED, true", "OK, false"})
-    void reportsRejectedKeyUpdates(HttpStatus status, String body) {
+    @CsvSource({
+        "ACCEPTED, true, HTTP 202",
+        "OK, false, changed since it was read. Refresh the configuration and try again.",
+        "OK, invalid, unexpected response"
+    })
+    void reportsRejectedKeyUpdates(HttpStatus status, String body, String reason) {
         server.expect(requestTo(CONSUL_URL + "/v1/kv/config/test/key?cas=7"))
                 .andRespond(withStatus(status).body(body));
 
         assertThatThrownBy(() -> client.checkAndSetKV("/config/test/key", JSON, 7L))
-                .isInstanceOf(ConsulClientException.class);
+                .isInstanceOf(ConsulClientException.class)
+                .hasMessageContaining("/config/test/key")
+                .hasMessageContaining(reason)
+                .hasMessageNotContaining(body);
         server.verify();
     }
 

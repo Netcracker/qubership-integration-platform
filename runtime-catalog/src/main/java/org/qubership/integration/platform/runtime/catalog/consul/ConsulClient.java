@@ -161,11 +161,16 @@ public class ConsulClient {
         if (response.getStatusCode() != HttpStatus.OK) {
             log.error("Failed to update KV in consul, code: {}, body: {}",
                 response.getStatusCode(), response.getBody());
-            throw new ConsulClientException("Failed to update KV in consul, response with non 2xx code");
+            throw new ConsulClientException("Consul returned HTTP " + response.getStatusCode().value()
+                + " for the update to key " + key);
         }
 
+        if ("false".equalsIgnoreCase(response.getBody())) {
+            throw new ConsulClientException("Consul rejected the update because key " + key
+                + " changed since it was read. Refresh the configuration and try again.");
+        }
         if (!"true".equalsIgnoreCase(response.getBody())) {
-            throw new ConsulClientException("Failed update KV in consul, response: " + response);
+            throw new ConsulClientException("Consul returned an unexpected response for the update to key " + key);
         }
     }
 
