@@ -277,8 +277,13 @@ func TestDocumentationAuthorRepairsWrongCheckType(t *testing.T) {
 	step := "step-0001-docs-author"
 	proof := filepath.Join(cfg.OutputDirectory, "evidence", step, "checks.txt")
 	check := fmt.Sprintf(`{"id":"diff_scope","outcome":"pass","evidence":[%q]}`, proof)
+	malformed := `{"checks":` + check + `}`
+	_, decodeErr := decodeDocumentationResponse(malformed)
+	if decodeErr == nil {
+		t.Fatal("Expected the decoder to reject an object in the checks field.")
+	}
 	runtime := hostedContinuationFixture(t,
-		hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"checks":` + check + `}`, EvidenceText: "original check"},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: malformed, EvidenceText: "original check"},
 		hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"checks":[` + check + `]}`},
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
@@ -295,7 +300,7 @@ func TestDocumentationAuthorRepairsWrongCheckType(t *testing.T) {
 		t.Fatalf("Run() checks = %+v, %v, want %+v", got.Checks, err, want)
 	}
 	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, step, "format-repair", "prompt.txt"))
-	if err != nil || !strings.Contains(string(prompt), "Response.checks") {
+	if err != nil || !strings.Contains(string(prompt), decodeErr.Error()) {
 		t.Fatalf("format repair prompt = %q, %v, want the check type error", prompt, err)
 	}
 }
