@@ -331,7 +331,7 @@ func (c *Client) readRelatedDocumentation(ctx context.Context, ref relatedIssue,
 		if !pr.Merged || latest.Status != "completed" || latest.Decision != "needed" || latest.MergedHeadSHA != pr.Head.SHA {
 			return nil, 0, nil
 		}
-		if err := verifyDocumentationHead(ctx, c, pr, latest.CommitSHA); err != nil {
+		if err := verifyDocumentationHead(ctx, c, pr, latest); err != nil {
 			return nil, 0, err
 		}
 		ancestor, err = c.documentationMergeCommit(ctx, pr)

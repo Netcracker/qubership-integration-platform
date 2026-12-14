@@ -18,7 +18,7 @@ type ScheduleStop struct {
 	Reason             string
 	PublicationFailure PublicationFailure
 	PublicationAttempt int
-	Signature          agentsignature.Signature
+	Signature          agentsignature.DocumentationUsage
 }
 
 func RecordScheduleStop(ctx context.Context, c *Client, plan Plan, stop ScheduleStop) (bool, error) {
@@ -30,7 +30,7 @@ func RecordScheduleStop(ctx context.Context, c *Client, plan Plan, stop Schedule
 		plan.Repository != c.Repository || stop.Basis != scheduleBasis(plan) {
 		return false, fmt.Errorf("documentation stop does not match the claimed run and basis")
 	}
-	if err := stop.Signature.Validate(); err != nil {
+	if err := errors.Join(stop.Signature.Validate(), stop.Signature.Classifier.Validate()); err != nil {
 		return false, err
 	}
 	message, err := stopMessage(stop.Reason, stop.PublicationFailure)

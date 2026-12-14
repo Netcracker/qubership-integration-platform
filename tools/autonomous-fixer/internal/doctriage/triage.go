@@ -43,12 +43,15 @@ type Packet struct {
 	Complete            bool            `json:"complete"`
 	OnlyMissingMappings bool            `json:"only_missing_mappings,omitempty"`
 	PartialContext      bool            `json:"partial_context,omitempty"`
+
+	OnlyOptionalRetrievalGaps bool `json:"only_optional_retrieval_gaps,omitempty"`
 }
 
 // MarkImplementationIncomplete records missing PR evidence and requires assessment.
 func (p *Packet) MarkImplementationIncomplete(reasons ...string) {
 	p.Complete = false
 	p.OnlyMissingMappings = false
+	p.OnlyOptionalRetrievalGaps = false
 	p.PartialContext = false
 	p.HelpExcerpts = nil
 	p.Limitations = append(p.Limitations, reasons...)
@@ -299,8 +302,9 @@ func normalize(packet Packet, response jev.Response) (Recommendation, []string, 
 	if !attributionOK {
 		record(RouteAnswersConflict, answersConflictNote)
 	}
+	optionalRetrievalGaps := packet.OnlyOptionalRetrievalGaps && (rec.Reason == "internal_only" || rec.Reason == "outside_help_scope")
 	if !packet.CanClassify() || strings.TrimSpace(packet.Diff) == "" ||
-		(!packet.Complete && !packet.OnlyMissingMappings && rec.Action == "no_change" && !onlyWorkflowOrReleaseFiles(packet.ChangedPaths)) {
+		(!packet.Complete && !packet.OnlyMissingMappings && !optionalRetrievalGaps && rec.Action == "no_change" && !onlyWorkflowOrReleaseFiles(packet.ChangedPaths)) {
 		record(RouteIncompleteEvidence, incompleteEvidenceNote)
 	}
 	if len(packet.Documentation) == 0 && (rec.Action == "needed" || rec.Reason == "already_covered" || rec.Reason == "restored_behavior" || rec.Reason == "preexisting_only" || rec.Reason == "no_explanation_needed") {

@@ -416,6 +416,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 
 	landedDiffComplete := p.Complete
+	var localLinksCapped bool
 	var unmappedSources int
 	var screenMappings []DocMapping
 	docPaths := append([]string{}, c.DocsPaths...)
@@ -444,6 +445,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 					seenLimit[limitation] = true
 				}
 			}
+			localLinksCapped = seenLimit[localLinkPageLimit]
 		}
 		mapped := map[string]bool{}
 		for _, candidate := range screenMappings {
@@ -546,6 +548,11 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			p.Limitations = append(p.Limitations, "Inspect binary source separately: "+source)
 			continue
 		}
+		if len(b) > c.MaxSourceBytes {
+			p.Complete = false
+			p.Limitations = append(p.Limitations, "Source exceeds the full source budget: "+source)
+			continue
+		}
 		if len(b) > sourceRemaining {
 			p.Complete = false
 			p.Limitations = append(p.Limitations, "Source budget truncated "+source+"; increase MaxSourceBytes and rebuild.")
@@ -560,6 +567,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		}
 	}
 	p.OnlyMissingMappings = p.Complete && helpComplete && unmappedSources > 0 && unmappedSources == len(p.Limitations)
+	p.OnlyOptionalRetrievalGaps = landedDiffComplete && helpComplete && localLinksCapped && unmappedSources+1 == len(p.Limitations)
 	p.Complete = p.Complete && helpComplete && unmappedSources == 0
 	p.PartialContext = !p.Complete && landedDiffComplete && helpComplete
 	if p.PartialContext {

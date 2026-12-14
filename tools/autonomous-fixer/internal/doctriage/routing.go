@@ -127,8 +127,8 @@ func ReplayRoute(packet Packet, report Report, policy RoutingPolicy, version str
 	if version != legacyRoutingVersion && version != previousRoutingVersion && version != sectionRoutingVersion && version != routingVersion {
 		return Routing{}, fmt.Errorf("unsupported documentation routing version %q", version)
 	}
-	if packet.OnlyMissingMappings && version != routingVersion {
-		return Routing{}, fmt.Errorf("routing version %q predates the missing mapping exception", version)
+	if (packet.OnlyMissingMappings || packet.OnlyOptionalRetrievalGaps) && version != routingVersion {
+		return Routing{}, fmt.Errorf("routing version %q predates the optional retrieval exception", version)
 	}
 	routing, err := SelectRoute(packet, report, policy)
 	if version == legacyRoutingVersion && report.PolicyVersion == previousPolicyVersion {

@@ -32,7 +32,34 @@ type runSource struct {
 var stageName = regexp.MustCompile(`^step-[0-9]{4,}-[a-z-]+$`)
 var helperName = regexp.MustCompile(`^helper-[0-9]{4,}$`)
 
+type DocumentationUsage struct {
+	Signature
+	Classifier Signature `json:"classifier"`
+}
+
+func (u DocumentationUsage) Line() string {
+	return strings.TrimSpace(u.Classifier.Line() + "\n\n" + u.Signature.Line())
+}
+
+func (u DocumentationUsage) Append(body string) string {
+	if lines := u.Line(); lines != "" {
+		return body + "\n\n" + lines
+	}
+	return body
+}
+
+func ReadDocumentationUsage(dir string) (DocumentationUsage, error) {
+	var usage DocumentationUsage
+	var err error
+	usage.Signature, err = readRun(dir, &usage.Classifier)
+	return usage, err
+}
+
 func ReadRun(dir string) (Signature, error) {
+	return readRun(dir, nil)
+}
+
+func readRun(dir string, classifier *Signature) (Signature, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return Signature{}, err
@@ -46,12 +73,12 @@ func ReadRun(dir string) (Signature, error) {
 	}
 	runs, complete := priorRuns(runSource{dir, config})
 	if config.Hosted {
-		return readHosted(dir, config)
+		return readHosted(dir, config, classifier)
 	}
-	return readLocal(runs, complete)
+	return readLocal(runs, complete, classifier)
 }
 
-func readHosted(dir string, config runConfig) (Signature, error) {
+func readHosted(dir string, config runConfig, classifier *Signature) (Signature, error) {
 	stages, err := stagePaths(dir)
 	if err != nil {
 		return Signature{}, err
@@ -85,6 +112,12 @@ func readHosted(dir string, config runConfig) (Signature, error) {
 		response, attempted, err := readDocumentationJev(dir)
 		if err != nil {
 			return Signature{}, err
+		}
+		if classifier != nil {
+			if response != nil {
+				*classifier = FromJev(*response)
+			}
+			return s, nil
 		}
 		if attempted && response != nil && len(stages) == 0 {
 			return FromJev(*response), nil
@@ -121,7 +154,7 @@ func readDocumentationJev(dir string) (*jev.Response, bool, error) {
 	return route.Report.Response, true, nil
 }
 
-func readLocal(runs []runSource, complete bool) (Signature, error) {
+func readLocal(runs []runSource, complete bool, classifier *Signature) (Signature, error) {
 	s := Signature{Input: new(int64), Cached: new(int64), Output: new(int64), USD: new(float64)}
 	var native bool
 	var jevAttempted bool
@@ -195,7 +228,12 @@ func readLocal(runs []runSource, complete bool) (Signature, error) {
 		s.Output = add(s.Output, add(row.Output, row.Reasoning))
 		s.USD = addUSD(s.USD, row.Cost)
 	}
-	if jevAttempted {
+	if classifier != nil && jevAttempted {
+		*classifier = FromJev(responses...)
+		if missingJev || !complete {
+			classifier.Output, classifier.USD = nil, nil
+		}
+	} else if jevAttempted {
 		decision := FromJev(responses...)
 		s.Input, s.Cached = nil, nil
 		s.Output = add(s.Output, decision.Output)

@@ -11,8 +11,9 @@ import (
 
 var validCommitSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
-func verifyDocumentationHead(ctx context.Context, c *Client, pr pullRequest, originalSHA string) error {
-	if err := validateDocumentationPRBody(pr.Body); err != nil {
+func verifyDocumentationHead(ctx context.Context, c *Client, pr pullRequest, state Publication) error {
+	originalSHA := state.CommitSHA
+	if err := validateDocumentationPRBody(pr.Body, *state.Plan); err != nil {
 		return err
 	}
 	if !validCommitSHA.MatchString(originalSHA) || !validCommitSHA.MatchString(pr.Head.SHA) {

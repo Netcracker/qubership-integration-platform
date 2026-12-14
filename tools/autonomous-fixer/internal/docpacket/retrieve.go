@@ -16,6 +16,8 @@ type rankedPage struct {
 	matches []string
 }
 
+const localLinkPageLimit = "Local links exceeded the page limit."
+
 var words = regexp.MustCompile(`[A-Za-z][A-Za-z0-9]{3,}`)
 var links = regexp.MustCompile(`\]\(([^)#?]+)(?:[?#][^)]*)?\)`)
 var stopWords = map[string]bool{"this": true, "that": true, "with": true, "from": true, "when": true, "then": true, "into": true, "have": true, "should": true, "using": true, "user": true, "issue": true, "change": true, "changes": true, "the": true, "file": true, "src": true, "components": true, "component": true, "schemas": true, "runtime": true, "catalog": true, "help": true, "docs": true, "readme": true, "main": true, "java": true, "tsx": true, "json": true, "typescript": true, "function": true, "const": true, "return": true, "import": true, "export": true, "class": true, "public": true, "private": true, "string": true, "boolean": true, "false": true, "true": true}
@@ -197,7 +199,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 			}
 			if len(result.docs) >= 20 {
 				result.evidence = append(result.evidence, fmt.Sprintf("Local link from %s omitted: %s exceeds the 20-page candidate limit.", p, target))
-				result.limitations = append(result.limitations, "Local links exceeded the page limit.")
+				result.limitations = append(result.limitations, localLinkPageLimit)
 				continue
 			}
 			result.docs = append(result.docs, target)
