@@ -295,7 +295,8 @@ def render(api, start, end, collected, summary_url=None):
         (issue, version) for issue, entries in tasks.items() for version, *_ in entries
     }
     lines.append(
-        f"| Issues | Issue and requirement-version pairs | Hosted work attempts | Repeat attempts on the same version |\n"
+        f"| Issues | Issue and requirement-version pairs | Hosted work attempts | "
+        "Repeat attempts on the same version |\n"
         f"| ---: | ---: | ---: | ---: |\n"
         f"| {len(tasks)} | {len(versions)} | {len(attempts)} | {len(attempts) - len(versions)} |"
     )
@@ -341,7 +342,8 @@ def render(api, start, end, collected, summary_url=None):
     work = [(run, step) for run, step in work_steps if did_run(step)]
     work_failures = [run for run, step in work if step["conclusion"] in RUN_FAILURES]
     lines.append(
-        f"- {len(discoveries)} queue runs reached discovery. {len(work)} queue or command jobs reached documentation work."
+        f"- {len(discoveries)} queue runs reached discovery. "
+        f"{len(work)} queue or command jobs reached documentation work."
     )
     if work_failures:
         lines.append(
@@ -353,7 +355,8 @@ def render(api, start, end, collected, summary_url=None):
         )
     queue_receipts = [item for run in publishing for item in receipts[run["id"]]]
     lines.append(
-        f"- {len(publishing)} queue or command runs reached publication. {len(queue_receipts)} publication receipts are available."
+        f"- {len(publishing)} queue or command runs reached publication. "
+        f"{len(queue_receipts)} publication receipts are available."
     )
     applied = [
         item
@@ -367,7 +370,8 @@ def render(api, start, end, collected, summary_url=None):
     )
     awaiting = sum(item.get("status") == "awaiting-merge" for item in applied)
     lines.append(
-        f"- Applied receipts. No-change decisions completed ({completed}). Awaiting a PR merge at publication time ({awaiting})."
+        f"- Applied receipts. No-change decisions completed ({completed}). "
+        f"Awaiting a PR merge at publication time ({awaiting})."
     )
     manual = runs["agent-docs.yaml"]
     prepares = sum(run["display_title"].endswith("|prepare") for run in manual)
@@ -393,7 +397,8 @@ def render(api, start, end, collected, summary_url=None):
         if step["conclusion"] == "success"
     )
     lines.append(
-        f"- {triage_steps['Read the issue']} issue reads, {triage_steps['Classify the issue']} successful classifications, "
+        f"- {triage_steps['Read the issue']} issue reads, "
+        f"{triage_steps['Classify the issue']} successful classifications, "
         f"and {triage_steps['Update the issue triage comment']} successful comment steps after issue-open events."
     )
 
@@ -427,7 +432,12 @@ def render(api, start, end, collected, summary_url=None):
     lines.extend(
         [
             "",
-            "Run counts use the latest workflow conclusion for runs created in the week. Runner job minutes sum completed job elapsed time across available attempts for those runs. Standalone documentation dispatches have run counts only. Times can include overlapping jobs.",
+            (
+                "Run counts use the latest workflow conclusion for runs created in the week. "
+                "Runner job minutes sum completed job elapsed time across available attempts for those runs. "
+                "Standalone documentation dispatches have run counts only. "
+                "Times can include overlapping jobs."
+            ),
             "",
         ]
     )
