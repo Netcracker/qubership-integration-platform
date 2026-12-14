@@ -9,6 +9,13 @@ The `e2e` instruction covers the suite's layout, commands, provisioning, and dat
 loaded whenever you work under `e2e/`. This skill holds the rules for changing the suite. The rules
 for `specs/ui/` and `specs/vscode/` are in `browser.md` beside this file.
 
+## Excluding paths from pull request checks
+
+Before excluding a path in `support/pr-changes.mjs`, trace the check's imports, files read at
+runtime, and build inputs. Keep the check if any of them depend on that path.
+In `specs/harness/pr-changes.spec.ts`, test the path alone and in a diff with a file that
+requires the check. The mixed diff must still select that check.
+
 ## Projects and dependencies
 
 **A flag lands in the config together with the project that reads it, never ahead of one.**
