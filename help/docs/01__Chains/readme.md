@@ -156,6 +156,8 @@ From the Chains and Folders View, click the action menu ![more](img/more.svg) of
 
 Under the "Chains" section, right-click the chain and select **Duplicate Chain**. A notification in the bottom-right corner names the copy. The extension writes the copy to a new `<id>/<id>.chain.cip.yaml` folder beside the folder of the source chain, or under the workspace root when the source chain is stored there. Resource files, such as the `.groovy` files of Script elements, are copied under the new element IDs.
 
+> ⚠️ The VS Code extension cannot duplicate a chain when a [Service Call](1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) uses the deprecated Mapper type in **Prepare Request** or **Handle Response**; the current **Mapping** option is supported.
+
 In both clients, the copy:
 
 - stays in the folder of the source chain;
