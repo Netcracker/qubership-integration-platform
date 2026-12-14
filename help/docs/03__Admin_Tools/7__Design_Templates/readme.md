@@ -34,10 +34,10 @@ At the top of the table the following options are available:
   - ![delete](img/delete.svg)- deletes selected templates.
   - ![setting](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
   - ![cloud-download](img/cloud-download.svg) - exports selected templates in Markdown.
-  - ![plus](img/plus.svg) - initiates new template uploading.
+  - **Create Template** - opens the template creation dialog.
 
 ### Add Template
-To upload new template, simply click ![plus](img/plus.svg) button, available on the control panel of the table on "**Design Templates**" tab, drag and drop template in **.md** format into specialized area and confirm operation. Uploaded template will be presented in the table and be available for selection during document generation for any chain.
+Click **Create Template** on the table control panel to open the dialog. Drag a template file into the upload area and select **Create**. The template appears in the table and is available for selection during document generation for any chain.
 
 ## Data Storage
 
