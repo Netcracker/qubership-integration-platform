@@ -21,7 +21,7 @@ spec:
       serviceAccountName: {{ .Release.Name }}-service-account
       containers:
         - args:
-            - /usr/lib/jvm/java-21-openjdk/bin/java
+            - java
             - -Xmx{{ .Values.jvm.maxHeap }}
             - -XX:MetaspaceSize={{ .Values.jvm.metaspaceSize }}
             - -XX:MaxMetaspaceSize={{ .Values.jvm.maxMetaspaceSize }}
