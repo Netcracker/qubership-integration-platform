@@ -15,7 +15,7 @@ public class ConsulKeysProperties {
     private String chains;
 
     /**
-     * Use keyCommonVariablesV2
+     * @deprecated Use {@link #commonVariablesV2} instead.
      */
     @Deprecated(since = "24.1")
     public String keyCommonVariablesV1;
