@@ -68,6 +68,14 @@ It defaults to `true`. If deferred, the migration runs on a later startup with t
 **Warning:** The classic engine and the micro-engine read masked field names from Consul.
 If you defer migration, neither engine masks fields listed only in PostgreSQL until the migration completes.
 
+If you roll back to a version that predates the migration, Runtime Catalog reads masked fields from PostgreSQL again.
+Changes made in Consul after migration do not sync back to PostgreSQL.
+
+`cip.import.update-masked-fields-in-consul` defaults to `true`. After the chain import commits, Runtime Catalog
+replaces the chain's masked fields in Consul with the archive's `content.maskedFields` list.
+An empty list clears the masked fields. Omitting `content.maskedFields` preserves them.
+Set the property to `false` to preserve the chain's masked fields on every import.
+
 Application has 'development' Spring profile to run service locally with minimum dependencies.
 
 ## Dependencies
