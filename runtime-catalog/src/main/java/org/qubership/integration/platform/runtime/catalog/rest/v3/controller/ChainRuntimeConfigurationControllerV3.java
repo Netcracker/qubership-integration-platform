@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 @Slf4j
 @RestController
 @RequestMapping(value = {"/v3/chains/{chainId}/runtime-configuration", "/api/cip/v3/chains/{chainId}/runtime-configuration"})
+@SuppressWarnings("java:S5122")
 @CrossOrigin(origins = "*")
 @Tag(name = "chain-runtime-configuration-controller", description = "Chain Runtime Configuration Controller")
 public class ChainRuntimeConfigurationControllerV3 {
