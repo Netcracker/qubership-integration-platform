@@ -1,4 +1,4 @@
-FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.3.7
+FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.5.8
 
 USER root
 # The Protobuf toolchain for gRPC specification import comes from target/, where Maven resolves it
@@ -22,4 +22,4 @@ VOLUME /tmp
 
 EXPOSE 8080
 COPY --chown=10001:0 target/qip-runtime-catalog-*-exec.jar /app/qip-runtime-catalog.jar
-CMD ["/usr/lib/jvm/java-21-openjdk/bin/java", "-Xmx512m", "-Djava.security.egd=file:/dev/./urandom", "-Dfile.encoding=UTF-8", "-jar", "/app/qip-runtime-catalog.jar"]
+CMD ["java", "-Xmx512m", "-Djava.security.egd=file:/dev/./urandom", "-Dfile.encoding=UTF-8", "-jar", "/app/qip-runtime-catalog.jar"]
