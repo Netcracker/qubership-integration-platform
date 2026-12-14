@@ -76,6 +76,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
       title: "Field",
       dataIndex: "name",
       key: "name",
+      width: "100%",
       sorter: (a, b) => a.name.localeCompare(b.name),
       filterDropdown: (props) => <TextColumnFilterDropdown {...props} />,
       onFilter: getTextColumnFilterFn((snapshot) => snapshot.name),
@@ -92,7 +93,12 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
               editor={<TextValueEdit name={"name"} />}
               viewer={field.name}
               onSubmit={({ name }) => {
-                updateMaskedField(field.key, name);
+                if (
+                  field.key !== name &&
+                  !value?.some((f) => f.name === name)
+                ) {
+                  updateMaskedField(field.key, name);
+                }
               }}
             />
           )}
@@ -187,7 +193,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
         className="flex-table"
         style={{ flex: 1, minHeight: 0 }}
         locale={{ emptyText: tableEmpty("No masked fields") }}
-        scroll={{ y: '' }}
+        scroll={{ y: "" }}
       />
     </TablePageLayout>
   );

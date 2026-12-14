@@ -185,30 +185,34 @@ describe("LoggingSettings", () => {
     );
   });
 
-  it("should reject a new duplicate name and allow a case-sensitive correction", async () => {
+  it("should ignore a rename onto an existing name and allow a case-sensitive correction", async () => {
     renderSettings();
     await screen.findByText("Custom");
     fireEvent.click(screen.getByTestId("masking-create"));
     await renameMaskedField("", "token");
     fireEvent.click(apply());
-    await screen.findByText('Masked field "token" already exists.');
-    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        ...configuration,
+        maskedFields: [{ name: "" }, { name: "password" }, { name: "token" }],
+      }),
+    );
 
     await renameMaskedField("token", "Token");
     fireEvent.click(apply());
     await waitFor(() =>
-      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
-        ...configuration,
-        maskedFields: [
-          { name: "Token" },
-          { name: "password" },
-          { name: "token" },
-        ],
-      }),
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenNthCalledWith(
+        2,
+        "chain-1",
+        {
+          ...configuration,
+          maskedFields: [{ name: "" }, { name: "password" }, { name: "Token" }],
+        },
+      ),
     );
   });
 
-  it("should reject a rename that duplicates a hidden field and still allow resetting overrides", async () => {
+  it("should ignore a rename that would duplicate a hidden field and still allow resetting overrides", async () => {
     renderSettings();
     await screen.findByText("Custom");
     fireEvent.change(screen.getByPlaceholderText("Search masked fields..."), {
@@ -216,8 +220,12 @@ describe("LoggingSettings", () => {
     });
     await renameMaskedField("password", "token");
     fireEvent.click(apply());
-    await screen.findByText('Masked field "token" already exists.');
-    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith(
+        "chain-1",
+        configuration,
+      ),
+    );
 
     fireEvent.click(override());
     fireEvent.click(apply());
@@ -227,6 +235,20 @@ describe("LoggingSettings", () => {
         {},
       ),
     );
+  });
+
+  it("should reject saving a configuration that loads with duplicate masked field names", async () => {
+    mockGetRuntimeConfigurations.mockResolvedValue({
+      custom: {
+        maskingEnabled: true,
+        maskedFields: [{ name: "password" }, { name: "password" }],
+      },
+    });
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.click(apply());
+    await screen.findByText('Masked field "password" already exists.');
+    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
   });
 
   it("should preserve hidden masked fields when renaming a search result", async () => {
