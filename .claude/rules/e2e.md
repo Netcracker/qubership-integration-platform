@@ -68,8 +68,16 @@ in the suite that writes it.
 ### CI
 
 `.github/workflows/e2e-k8s.yaml` runs the full suite on a kind cluster, nightly on `main` and on
-manual dispatch. `.github/workflows/e2e-pr.yaml` runs `schema`, `harness`, and `ai-tests` on Linux
-for both target selections without a product stack. For local Windows and macOS runs, follow
+manual dispatch. `.github/workflows/e2e-pr.yaml` always runs `schema` and `harness` on
+Linux with the Compose target. When `host-platforms` runs, it checks both projects on Kubernetes
+and `ai-tests` on both targets. These projects need no product stack.
+
+Before excluding a path from a PR check in `support/pr-changes.mjs`, verify that the check uses
+none of the files under that path. Trace imports, files read at runtime, and build inputs.
+Add harness cases for the path alone and in a diff with a file that needs the check.
+Keep the check when the dependency is unclear.
+
+For local Windows and macOS runs, follow
 `e2e/README.md`. Run `npm run check-types`
 and `npm test -- --project=schema --project=harness` locally before pushing a change to `e2e/`
 or to a tree the two projects read:

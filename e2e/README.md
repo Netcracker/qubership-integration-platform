@@ -644,14 +644,21 @@ more, and the case passes.
 
 ### The pull request jobs
 
-`.github/workflows/e2e-pr.yaml` runs these jobs on every pull request:
+`.github/workflows/e2e-pr.yaml` selects jobs for each pull request.
 
 - `stack-free` runs `npm run check-types` and the `schema` and `harness` projects, and annotates
   each failed case at its line.
 - `changes` lists the files the pull request's merge commit changes against its first parent, the
   base branch, with rename detection off, so a moved file lists its old path too.
   `support/pr-changes.mjs` reads the list and prints one `<job>=true` or `<job>=false` line for
-  each of `vscode`, `classic`, `micro`, and `ui`.
+  each of `vscode`, `classic`, `micro`, `ui`, and `host`. Open the **Changed paths** summary to
+  see which files selected each job. The last rule (`**`) selects all three kind jobs.
+- `host-platforms` runs the local AI test UI on both Compose and Kubernetes. The Compose job
+  also checks the Python test processes and the installed npm package. The Kubernetes job runs
+  `schema` and `harness` on that target. The stack-free job already runs both on Compose.
+  Changes confined to `tools/autonomous-fixer/`, `.github/linters/`, `.codex/`, and
+  `apm.lock.yaml` skip the host and kind jobs. Any other file enables host checks and selects
+  kind jobs according to its own path.
 - `vscode` runs when `changes` printed `vscode=true`: `--project=vscode --max-failures=1`, then
   `npm run reconcile -- --only=vscode-messages` after a green run. It caches
   `vscode-extension/.vscode-test-web/` under a key built from the hash of `support/vscode-server.ts`,
@@ -660,8 +667,8 @@ more, and the case passes.
   ends with the result of the last scheduled `e2e-k8s.yaml` run on `main`.
 - `classic`, `micro`, and `ui` each run one lane of the suite on a kind cluster, through
   `_e2e-kind.yaml`, when `changes` printed `true` for them.
-- `kind-result` runs on every pull request and fails when `changes` or one of the three kind jobs
-  failed or was cancelled.
+- `kind-result` runs on every pull request and fails if `changes`, a host check, or a kind job
+  fails or gets cancelled.
 
 A skipped job counts as passed, which is why the workflow sets no `paths` filter: a required check
 that never starts blocks the merge. A failed `changes` job skips `vscode` and the kind jobs, so a
