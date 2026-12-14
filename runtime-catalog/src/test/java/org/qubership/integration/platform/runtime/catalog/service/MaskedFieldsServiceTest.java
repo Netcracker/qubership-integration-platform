@@ -75,6 +75,23 @@ class MaskedFieldsServiceTest {
     }
 
     @Test
+    void rejectsRenamingAFieldToAnExistingName() {
+        applyUpdatesTo(ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(TOKEN, PIN)).build());
+
+        assertThatThrownBy(() -> service.update(CHAIN_ID, "token", "pin"))
+            .isInstanceOf(EntityExistsException.class).hasMessageContaining("pin");
+        assertThat(current.getMaskedFields()).containsExactly(TOKEN, PIN);
+    }
+
+    @Test
+    void allowsAFieldToKeepItsName() {
+        applyUpdatesTo(ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(TOKEN, PIN)).build());
+
+        assertThat(service.update(CHAIN_ID, "token", "token")).isEqualTo(TOKEN);
+        assertThat(current.getMaskedFields()).containsExactly(TOKEN, PIN);
+    }
+
+    @Test
     void rejectsRenamingAMissingField() {
         applyUpdatesTo(ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(TOKEN)).build());
 

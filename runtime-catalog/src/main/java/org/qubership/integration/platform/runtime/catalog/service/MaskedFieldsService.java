@@ -91,6 +91,9 @@ public class MaskedFieldsService {
             if (!maskedFieldExists(chainRuntimeConfiguration, oldName)) {
                 throw new EntityNotFoundException(MASKED_FIELD_NOT_FOUND_MESSAGE + oldName);
             }
+            if (!Objects.equals(oldName, newName) && maskedFieldExists(chainRuntimeConfiguration, newName)) {
+                throw new EntityExistsException(MASKED_FIELD_EXISTS_MESSAGE + newName);
+            }
             return chainRuntimeConfiguration.toBuilder()
                 .maskedFields(Optional.ofNullable(chainRuntimeConfiguration.getMaskedFields())
                     .orElse(Collections.emptyList())

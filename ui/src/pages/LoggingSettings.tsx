@@ -46,6 +46,19 @@ type ChainRuntimeConfigurationFormState = Omit<
   custom: boolean;
 };
 
+function validateMaskedFieldNames(_: unknown, fields: MaskedFieldRow[] = []) {
+  const names = new Set<string>();
+  for (const { name } of fields) {
+    if (names.has(name)) {
+      return Promise.reject(
+        new Error(`Masked field "${name}" already exists.`),
+      );
+    }
+    names.add(name);
+  }
+  return Promise.resolve();
+}
+
 export const LoggingSettings: React.FC = () => {
   const { chainId } = useParams<{ chainId: string }>();
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -294,6 +307,8 @@ export const LoggingSettings: React.FC = () => {
           <Col span={18} style={{ display: "flex", flexDirection: "column" }}>
             <Form.Item
               name={"maskedFields"}
+              dependencies={["custom"]}
+              rules={isCustom ? [{ validator: validateMaskedFieldNames }] : []}
               className={"flex-form-item flex-form-item-h100"}
               style={{ height: "0" }}
             >

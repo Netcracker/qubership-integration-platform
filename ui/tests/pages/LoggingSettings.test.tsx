@@ -93,6 +93,15 @@ function renderSettings(userPermissions = permissions) {
   );
 }
 
+async function renameMaskedField(name: string, newName: string) {
+  const table = within(screen.getByRole("table"));
+  fireEvent.click(table.getAllByRole("button", { name })[0]);
+  const editor = table.getByRole("textbox");
+  fireEvent.change(editor, { target: { value: newName } });
+  fireEvent.blur(editor);
+  await waitFor(() => expect(table.queryByRole("textbox")).toBeNull());
+}
+
 describe("LoggingSettings", () => {
   beforeEach(() => {
     mockGetRuntimeConfigurations.mockResolvedValue({ custom: configuration });
@@ -176,16 +185,57 @@ describe("LoggingSettings", () => {
     );
   });
 
+  it("should reject a new duplicate name and allow a case-sensitive correction", async () => {
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.click(screen.getByTestId("masking-create"));
+    await renameMaskedField("", "token");
+    fireEvent.click(apply());
+    await screen.findByText('Masked field "token" already exists.');
+    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
+
+    await renameMaskedField("token", "Token");
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith("chain-1", {
+        ...configuration,
+        maskedFields: [
+          { name: "Token" },
+          { name: "password" },
+          { name: "token" },
+        ],
+      }),
+    );
+  });
+
+  it("should reject a rename that duplicates a hidden field and still allow resetting overrides", async () => {
+    renderSettings();
+    await screen.findByText("Custom");
+    fireEvent.change(screen.getByPlaceholderText("Search masked fields..."), {
+      target: { value: "pass" },
+    });
+    await renameMaskedField("password", "token");
+    fireEvent.click(apply());
+    await screen.findByText('Masked field "token" already exists.');
+    expect(mockUpdateRuntimeConfiguration).not.toHaveBeenCalled();
+
+    fireEvent.click(override());
+    fireEvent.click(apply());
+    await waitFor(() =>
+      expect(mockUpdateRuntimeConfiguration).toHaveBeenCalledWith(
+        "chain-1",
+        {},
+      ),
+    );
+  });
+
   it("should preserve hidden masked fields when renaming a search result", async () => {
     renderSettings();
     await screen.findByText("Custom");
     const search = screen.getByPlaceholderText("Search masked fields...");
     fireEvent.change(search, { target: { value: "PASS" } });
     expect(screen.queryByText("token")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "password" }));
-    const editor = within(screen.getByRole("table")).getByRole("textbox");
-    fireEvent.change(editor, { target: { value: "passphrase" } });
-    fireEvent.blur(editor);
+    await renameMaskedField("password", "passphrase");
     await screen.findByRole("button", { name: "passphrase" });
     fireEvent.click(apply());
     await waitFor(() =>
