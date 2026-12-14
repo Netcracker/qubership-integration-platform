@@ -125,11 +125,13 @@ Each new output directory stores the exact `request.json` and a `report.json` wi
 | `no_change` | `already_covered`, `restored_behavior`, `no_explanation_needed`, `internal_only`, `outside_help_scope`, `preexisting_only` |
 | `investigate` | `insufficient_evidence`, `scope_unclear` |
 
-Attribution is `change_related` for a required correction, `preexisting_independent` for an unrelated older error, `unchanged` when no necessary help work remains, or `unclear`. A `needed` answer without `change_related` attribution requires investigation. With partial retrieval, a confident negative recommendation can close an issue if the only limitation is a missing source-to-help mapping. For other supplementary gaps, closure requires all changed paths to be files under `.github/workflows/`, `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Other negative recommendations go to assessment.
+Attribution is `change_related` for a required correction, `preexisting_independent` for an unrelated older error, `unchanged` when no necessary help work remains, or `unclear`. A `needed` answer without `change_related` attribution requires investigation.
+With partial retrieval, a confident negative recommendation can close an issue if the only limitation is a missing source-to-help mapping. For other supplementary gaps, closure requires all changed paths to be files under `.github/workflows/`, `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Other negative recommendations go to assessment.
 
 `recommendation` contains the validated action, reason, and attribution. `assessment_notes` explains conflicts or missing evidence. The raw answers, probabilities, hashes, and provider usage remain available for evaluation. The selected branch is recorded with its evidence and policy. Negative outcomes need no mandatory second reviewer. A documentation patch retains the existing independent review and final checks.
 
-New evaluations record `docs-impact-v7` and `docs-routing-v3`. Replay uses the original request instructions for v5 and v6 reports. Archived v5 reports retain their v1 or v2 routing identity during replay.
+New evaluations record `docs-impact-v7` and `docs-routing-v4`. Routing v4 allows automatic closure when a missing source-to-help mapping is the only retrieval limitation.
+Replay preserves the recorded routing version, including v3 for earlier v7 reports. It uses the original request instructions for v5 and v6 reports.
 
 The v4 schema replaced v3's mixed impact categories. The v5 request adds general decision examples and makes each question self-contained, since questions are evaluated independently. Archived v3 reports remain unchanged. Re-evaluation creates a new output directory and records the new policy version; it does not reinterpret or overwrite earlier predictions.
 

@@ -104,6 +104,17 @@ func TestNoChangeWithOnlyMissingMappings(t *testing.T) {
 		}
 	}
 	check("docs-no-change")
+	report, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, err := SelectRoute(p, report, DefaultRoutingPolicy())
+	if err != nil || route.Version != "docs-routing-v4" {
+		t.Fatalf("mapping exception uses routing version %q, err = %v", route.Version, err)
+	}
+	if _, err := ReplayRoute(p, report, DefaultRoutingPolicy(), "docs-routing-v3"); err == nil {
+		t.Fatal("v3 accepted a packet with the v4 mapping exception")
+	}
 	p.MarkImplementationIncomplete("Missing linked PR.")
 	check("docs-assess")
 }
