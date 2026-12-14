@@ -98,6 +98,9 @@ data: [DONE]
 		t.Errorf("Trace() first generation = %+v, want the observed model and usage", first.Generation)
 	}
 	raw, err := json.Marshal(trace)
+	if !strings.Contains(string(raw), `"provider_error_code":502`) {
+		t.Error("missing provider code for HTTP 200 stream error")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,4 +187,33 @@ func relayFixtureRequest(ctx context.Context, payload string) *http.Request {
 	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/v1/chat/completions", strings.NewReader(payload))
 	r.Header.Set("Authorization", "Bearer "+experimentruntime.OpenRouterRelayKey)
 	return r
+}
+
+func TestRelayDistinguishesCreditReservations(t *testing.T) {
+	for _, tc := range []struct{ message, want string }{
+		{"This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.", "credits_in_flight"},
+		{"Insufficient credits", "http_error"},
+	} {
+		var obs openrouterusage.ResponseObservation
+		body := openrouterusage.Observe(io.NopCloser(strings.NewReader(`{"error":{"code":402,"message":"`+tc.message+`"}}`)), "application/json", "", &openrouterusage.Generation{}, &obs)
+		if _, err := io.Copy(io.Discard, body); err != nil {
+			t.Fatal(err)
+		}
+		if got := relayOutcome(openrouterusage.RequestResult{HTTPStatus: 402}, obs, false, false); got != tc.want {
+			t.Errorf("got %s, want %s", got, tc.want)
+		}
+	}
+}
+
+func TestRelayReadAfterStreamCompletion(t *testing.T) {
+	for _, tc := range []struct {
+		done bool
+		want string
+	}{{true, "completed"}, {false, "read_error"}} {
+		obs := openrouterusage.ResponseObservation{Stream: true, Done: tc.done, ReadFailed: true}
+		got := relayOutcome(openrouterusage.RequestResult{HTTPStatus: 200, StreamOutcome: streamOutcome(true, obs)}, obs, false, false)
+		if got != tc.want {
+			t.Errorf("done=%t: got %s, want %s", tc.done, got, tc.want)
+		}
+	}
 }

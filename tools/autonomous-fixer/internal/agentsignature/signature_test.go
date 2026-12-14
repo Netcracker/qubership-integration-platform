@@ -232,3 +232,14 @@ func write(t *testing.T, dir, name, text string) {
 		t.Fatal(err)
 	}
 }
+
+func TestPartialDocumentationUsage(t *testing.T) {
+	u := DocumentationUsage{Signature: Signature{Model: "author"}, Models: []Signature{{Model: "author", USD: pointer(.02)}}}
+	for _, n := range []int{1, 2} {
+		body := u.Append("Done.")
+		if !strings.Contains(body, "Partial model usage") || !strings.Contains(body, "usd=0.02") || Strip(body) != "Done." || u.Append(body) != body {
+			t.Errorf("%d models: %s", n, body)
+		}
+		u.Models = append(u.Models, Signature{Model: "classifier", USD: pointer(.001)})
+	}
+}

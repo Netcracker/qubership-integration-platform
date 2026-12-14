@@ -578,3 +578,18 @@ func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testin
 		t.Errorf("repair invocations = %v, %v, want only %q", repairs, err, want)
 	}
 }
+
+func TestDocumentationSingleDecision(t *testing.T) {
+	const result = `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`
+	for _, input := range []string{result, "```json\n" + result + "\n```", result + "\n" + result} {
+		got, err := decodeDocumentationResponse(input)
+		if err != nil || got.Documentation == nil || got.Documentation.IssueComment != "Covered." {
+			t.Errorf("input %q: %v", input, err)
+		}
+	}
+	for _, input := range []string{result + " {}", result + " trailing", result + strings.Replace(result, "Covered.", "Changed.", 1), result + result + " {}", "null"} {
+		if _, err := decodeDocumentationResponse(input); err == nil {
+			t.Errorf("accepted %q", input)
+		}
+	}
+}

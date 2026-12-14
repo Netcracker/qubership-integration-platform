@@ -149,9 +149,16 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+config)
 		defer func() {
 			stopRelay()
+			trace := providerUsage.Trace()
+			for _, r := range trace.Requests {
+				if r.Outcome != "completed" {
+					fmt.Fprintf(os.Stderr, "OpenRouter request %d: outcome=%s http_status=%d stream=%s provider_error_code=%d\n", r.Sequence, r.Outcome, r.HTTPStatus, r.StreamOutcome, r.ProviderErrorCode)
+				}
+			}
 			observed, _ := agentsignature.ReadIdentity(dir, runtimeConfig.Profile.Runtime)
 			err = errors.Join(err,
-				writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), providerUsage.Report()),
+				writeJSON(filepath.Join(d.Config.OutputDirectory, openrouterusage.Filename), trace.Report()),
+				writeJSON(filepath.Join(dir, openrouterusage.TraceFilename), trace),
 				writeJSON(filepath.Join(dir, agentsignature.IdentityFilename), observed),
 			)
 		}()
@@ -276,12 +283,22 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 }
 
 func decodeDocumentationResponse(raw string) (workcycle.Response, error) {
+	raw, _ = unwrapJSONFence(raw)
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(raw, "{") {
+		return workcycle.Response{}, errors.New("expected a documentation result object")
+	}
 	var wire struct {
 		workcycle.Response
 		RootComment json.RawMessage `json:"issue_comment"`
 	}
-	if err := Decode(strings.NewReader(raw), &wire); err != nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&wire); err != nil {
 		return workcycle.Response{}, err
+	}
+	if tail := strings.TrimSpace(raw[dec.InputOffset():]); tail != "" && tail != raw[:dec.InputOffset()] {
+		return workcycle.Response{}, errors.New("expected one JSON value")
 	}
 	if wire.RootComment == nil {
 		return wire.Response, nil

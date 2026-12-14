@@ -60,7 +60,11 @@ func describeWorkStop(report workcycle.Report, outcome string, authorRan bool) (
 		stop.Detail = "The controller rejected the documentation result."
 		stop.NextStep = "Inspect the workflow logs for the rejection."
 		code := doccycle.RejectionCode(report.RejectionCode)
-		if explanation, found := rejectionDetails[code]; found {
+		if code == "" && strings.HasPrefix(report.Error, "exit status ") {
+			stop.Reason = "runtime-exit"
+			stop.Detail = "The author process exited before the controller could validate its response."
+			stop.NextStep = "Check the last OpenRouter request and the process exit status in the work log."
+		} else if explanation, found := rejectionDetails[code]; found {
 			stop.Reason, stop.Detail, stop.NextStep = string(code), explanation.detail, explanation.nextStep
 		} else if code == "" && strings.HasPrefix(report.Error, "documentation author observation does not match the final candidate and evidence") {
 			stop.Reason = "author-observation-mismatch"

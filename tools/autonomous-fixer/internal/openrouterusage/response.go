@@ -20,12 +20,14 @@ var (
 )
 
 type ResponseObservation struct {
-	Provider      string
-	Stream        bool
-	Done          bool
-	ProviderError bool
-	EOF           bool
-	ReadFailed    bool
+	CreditsInFlight   bool
+	Provider          string
+	Stream            bool
+	Done              bool
+	ProviderError     bool
+	ProviderErrorCode int
+	EOF               bool
+	ReadFailed        bool
 }
 
 type responseReader struct {
@@ -190,6 +192,14 @@ func (r *responseReader) observeProviderError(value, choices json.RawMessage) {
 	}
 	if len(value) != 0 && !bytes.Equal(value, []byte("null")) {
 		r.observation.ProviderError = true
+		var failure struct {
+			Message string `json:"message"`
+			Code    int    `json:"code"`
+		}
+		if json.Unmarshal(value, &failure) == nil && failure.Code >= 400 && failure.Code <= 599 {
+			r.observation.ProviderErrorCode = failure.Code
+			r.observation.CreditsInFlight = failure.Code == 402 && strings.Contains(failure.Message, "in-flight requests")
+		}
 		return
 	}
 	var finishes []struct {
