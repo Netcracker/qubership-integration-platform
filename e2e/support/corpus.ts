@@ -16,10 +16,9 @@ import { platformFetch as fetch } from "../env/platform-http.js";
  *    chains are present passes whether the import created them or found them already there. The
  *    fixture documents carry fixed ids, so the previous run's corpus is exactly what would be
  *    updated.
- * 2. **Raise the session logging level.** `DeploymentRuntimeProperties` defaults to
- *    `SessionsLoggingLevel.OFF` and `SessionsService` writes nothing at that level, so a corpus
- *    deployed without this step records no trace at all — and every trace assertion in the suite
- *    reads that trace. The engines read the logging level and masked fields from Consul per exchange.
+ * 2. **Raise the session logging level.** At the default level, `SessionsLoggingLevel.OFF`,
+ *    `SessionsService` records no trace for the suite to check. For each exchange, both engines
+ *    resolve the logging level and masked fields from an in-memory cache refreshed from Consul.
  *    A spec that changes these settings builds its own chain.
  * 3. **Gate on the route, not on the status.** `DEPLOYED` means the catalog accepted and dispatched
  *    the deployment; it is not a readiness signal. A chain whose listener never connects reports
