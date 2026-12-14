@@ -106,7 +106,7 @@ const KIND_ENTRY_POINTS = [
   "support/run-email.mjs",
 ].map((file) => path.join(E2E, file));
 
-type Step = { id?: string; run?: string; env?: Record<string, string> };
+type Step = { if?: string; id?: string; run?: string; env?: Record<string, string> };
 type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; steps?: Step[] };
 
 test.describe("pr-changes", () => {
@@ -289,6 +289,23 @@ test.describe("pr-changes", () => {
       expect(jobs[job]?.if, job).toBe(`needs.changes.outputs.${name} == 'true'`);
     }
     expect(jobs["stack-free"]?.needs, "stack-free runs on every pull request").toBeUndefined();
+  });
+
+  test("host checks run AI tests on both targets and the Python suite once", () => {
+    const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+    const steps = jobs["host-platforms"].steps ?? [];
+    const commands = (target: string) => steps
+      .filter((step) => !step.if || step.if === `matrix.target == '${target}'`)
+      .map((step) => step.run)
+      .filter((command) => command?.includes("--project=") || command?.includes("python -m unittest"));
+    expect(commands("compose")).toEqual([
+      expect.stringContaining("python -m unittest"),
+      expect.stringContaining("npm run test:compose -- --project=ai-tests"),
+    ]);
+    expect(commands("k8s")).toEqual([
+      expect.stringContaining("npm run test:k8s -- --project=schema --project=harness --project=ai-tests"),
+    ]);
+    expect(jobs["stack-free"].steps?.some((step) => step.run?.includes("--project=schema --project=harness"))).toBe(true);
   });
 
   test("the result gate checks host and kind failures", () => {

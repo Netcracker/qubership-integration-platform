@@ -89,6 +89,7 @@ jobs:
         run: npm ci
 
       - name: Check local AI test processes
+        if: matrix.target == 'compose'
         working-directory: ai-service/e2e
         run: python -m unittest test_system.tests.test_host test_system.tests.test_runs test_system.tests.test_server test_system.tests.test_acceptance
 
@@ -99,9 +100,14 @@ jobs:
         if: matrix.target == 'compose'
         run: npm run build && npm run test:package -- --browser
 
-      - name: Check host processes for the target
-        run: >-
-          npm run test:${{ matrix.target }} -- --project=schema --project=harness --project=ai-tests --workers=2
+      # Stack-free checks already run schema and harness on the default Compose target.
+      - name: Check the local AI test UI on Compose
+        if: matrix.target == 'compose'
+        run: npm run test:compose -- --project=ai-tests --workers=2
+
+      - name: Check host processes on Kubernetes
+        if: matrix.target == 'k8s'
+        run: npm run test:k8s -- --project=schema --project=harness --project=ai-tests --workers=2
 
   changes:
     name: Changed paths
