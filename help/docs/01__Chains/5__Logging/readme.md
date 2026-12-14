@@ -28,31 +28,39 @@ In the <ins>Web UI</ins>: once the chain is created, configurations of its loggi
 
 ---
 ### View & Adjust Logging Settings
-User is able to navigate to the **"Logging Settings"** tab under the chain and view/correct logging settings for the chain.
-It shall be noted that Cloud Integration Platform will always attempt to use the settings that are available in the Consul, which plays the role of the main source of such data.
-When no settings available in the Consul for a given chain and there are no even default settings available there,
-Cloud Integration Platform will apply its own default hardcoded option and notify the user via message on top of the screen. Please view detailed description for each particular setting below:
+
+Choose the setting for the information you need.
+
+- **Session level** controls the execution details you can inspect in [Sessions](../4__Sessions/readme.md).
+- **Session log details** controls session start and step entries in JSON service logs.
+- **Log level** controls application logging. See [Platform Logging](../../06__Observability/1__Platform_Logging/readme.md) for both types of service log entries.
+
+On the chain's **Logging** tab, check **Logging settings source**. CIP uses the chain's custom
+settings in Consul when available, then the defaults in Consul. If neither is available, CIP uses
+its built-in defaults and displays a warning.
 
 - **Override default properties** switcher - allows to enable other fields and specify own settings for current chain.
 - **Logging settings source** - label, that shows the source of the settings. Possible values:
   - **Default (Consul)** - when default settings from Consul are applied.
   - **Custom** - when chain's custom settings from Consul are applied.
   - **Default (Fallback)** - when Consul has no settings available, and system applied its own default values. In this case, system will also show a proper warning message.
-- **Sessions Level** - level of logs for chain [sessions](../../01__Chains/4__Sessions/readme.md). Possible values:
+- **Session level** - level of logs for chain [sessions](../../01__Chains/4__Sessions/readme.md). Possible values:
   - **Off** _(Default value)_ - logging is fully turned off.
   - **Error** - only sessions failed with errors are going to be logged. If failed elements are part of sub-chain(s), session will also show Chain Call(s) to maintain proper structure.
   This level of logging has a low effect on performance, as it handles only failed sessions and considers writing the data, related to the failed element only. Memory and storage capacity consumption is also considered to be on low level.
   - **Info** - only completed inbound/outbound communications, as well as failed sessions are going to be logged. When mentioned elements are part of sub-chain(s), session will also contain Chain Call(s) to maintain proper structure. This level of logging has a medium effect on performance in general, as well as on memory and storage capacity consumption.
   - **Debug** - all available parameters will be logged: session status, status of each chain element, headers, body (request and response). This level of logging _drastically_ increases the consumption of memory and storage capacity, as well as negatively affects the performance in general, hence shall be used carefully.
 
-> ℹ️ You can also log a particular transaction with a **Debug** session level by sending **"TraceMe"** header with "true" value in the HTTP request, which will make all available session parameters logged at **Debug level**, regardless of the current state of chain's logging settings.
+> ℹ️ To request **Debug** detail for one HTTP call, send `TraceMe: true` after checking
+> [Masking](../6__Masking/readme.md). Session sampling still applies. The header leaves the chain's
+> settings unchanged and cannot recover details from an earlier call.
 
 - **Session log details** - controls session entries written to JSON microservice logs. Possible values:
   - **Off** _(Default value)_ - no session start or session step entries are written.
   - **Senders** - writes a session start entry and session step entries for triggers, senders, service calls, checkpoints, and chain calls.
   - **Full** - writes a session start entry and session step entries for every processed chain element.
 
-- **Log Level** - supported log levels. For proper logging, it should not be higher than logging level, globally specified for microservice. Possible values:
+- **Log level** - supported log levels. For proper logging, it should not be higher than logging level, globally specified for microservice. Possible values:
   - **Error** _(Default value)_ - logging of Integrations with Exceptions. Log levels - ERROR, FATAL.
   - **Warning** - logging of Integrations with Warnings. Log level - WARNING, ERROR, FATAL.
   - **Info** - log only external communications (sending and receiving external messages by any protocol, incoming and outgoing). Used for investigation of production incidents.

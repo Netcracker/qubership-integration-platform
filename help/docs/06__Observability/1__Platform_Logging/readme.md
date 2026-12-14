@@ -110,13 +110,13 @@ The following example contains every field emitted by the JSON session-step logg
 **Message sample for successful REST inbound call:**
 
 ```text
-2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {}
+2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://engine.example.org:8080/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for successful REST inbound call (with exchange properties):**
 
 ```text
-2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://localhost:8092/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {x-property-3={java.math.BigInteger, 10000}, x-property-1={java.lang.String, prop_value_1}, x-property-2={java.lang.String, prop_value_2}}
+2022-08-17T10:11:07.129388551Z [2022-08-17T10:11:07.129][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logBeforeProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=54b43763-8338-4a6a-80ea-2a60d3ae412c] [chain_element=HTTP Trigger ] [log_type=int] Get request from trigger. Headers: {CamelHttpUrl=http://engine.example.org:8080/routes/test1, X-Request-Id=1660731067128.0.7228021061350399}, body: <body not logged>, exchange properties: {x-property-3={java.math.BigInteger, 10000}, x-property-1={java.lang.String, prop_value_1}, x-property-2={java.lang.String, prop_value_2}}
 ```
 
 **Message sample for successful REST inbound call (with body):**
@@ -128,13 +128,13 @@ The following example contains every field emitted by the JSON session-step logg
 **Message sample for successful REST outbound call (direction = request):**
 
 ```text
-2022-08-17T10:11:07.130189723Z [2022-08-17T10:11:07.130][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logHttpRequest ][session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://host.docker.internal:8080 ] [responseCode=- ] [responseTime=- ] [direction=request ] Send HTTP request. Headers: {X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
+2022-08-17T10:11:07.130189723Z [2022-08-17T10:11:07.130][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logHttpRequest ][session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://orders.example.org:8080 ] [responseCode=- ] [responseTime=- ] [direction=request ] Send HTTP request. Headers: {X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for successful REST inbound call (direction = response):**
 
 ```text
-2022-08-17T10:11:07.147800591Z [2022-08-17T10:11:07.147][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logAfterProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://host.docker.internal:8080 ] [responseCode=200] [responseTime=17 ] [direction=response] HTTP request completed. Headers: {CamelHttpResponseCode=200, Server=nginx/1.11.4, X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
+2022-08-17T10:11:07.147800591Z [2022-08-17T10:11:07.147][INFO ] [request_id=1660731067128.0.7228021061350399] [tenant_id=cloud-common ] [traceId=- ] [spanId=- ] [originating_bi_id=- ] [business_identifiers=- ] [thread=0.0-8080-exec-8] [class=o.q.i.platform.engine.service.debugger.CamelDebugger        ] [method=logAfterProcessByType ] [session_id=b702f2b9-58fa-4f24-8ccb-f7c9a59ad329] [chain_id=ff3ecdb8-1907-4435-8aa1-32061b341ecc] [chain=New Chain ] [chain_element_id=a28b854c-e172-40a1-a2c1-830160b8f3c3] [chain_element=HTTP Sender ] [log_type=int] [url=http://orders.example.org:8080 ] [responseCode=200] [responseTime=17 ] [direction=response] HTTP request completed. Headers: {CamelHttpResponseCode=200, Server=nginx/1.11.4, X-Request-Id=1660731067128.0.7228021061350399, postman-token=d3d8e262-5fab-494d-9c05-094f28639fa2}, body: <body not logged>, exchange properties: {}
 ```
 
 **Message sample for inbound Kafka message:**
@@ -342,17 +342,20 @@ When [Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__
 Sample:
 
 ```text
-[2024-09-04T11:20:02.088][WARN ] [request_id=1725448801924.0.8564590952947392] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logRetryRequestAttempt        ] [error_code=-               ] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                  ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] [log_type=int] Request failed and will be retried after 5000ms delay (retries left: 2): HTTP operation failed invoking http://host.docker.internal:8092/system/74d903fa-a7f7-4c0d-acf5-42ddd3c76757/d73108b16614c919c6a03b3f87884e4ce4e19b5d/pet/findByTags with statusCode: 503
+[2024-09-04T11:20:02.088][WARN ] [request_id=1725448801924.0.8564590952947392] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logRetryRequestAttempt        ] [error_code=-               ] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                  ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] [log_type=int] Request failed and will be retried after 5000ms delay (retries left: 2): HTTP operation failed invoking http://catalog.example.org:8080/system/74d903fa-a7f7-4c0d-acf5-42ddd3c76757/d73108b16614c919c6a03b3f87884e4ce4e19b5d/pet/findByTags with statusCode: 503
 [2024-09-04T11:20:02.089][INFO ] [request_id=1725448801924.0.8564590952947392] [tenant_id=00000000-0000-0000-0000-000000000000] [traceId=-               ] [spanId=-               ] [correlation_id=-       ] [originating_bi_id=-                                   ] [business_identifiers=-                                   ] [thread=.0-8080-exec-10] [class=o.q.i.platform.engine.service.debugger.logging.ChainLogger  ] [method=logRequestAttempt             ] [error_code=-               ] [session_id=24f27b8c-fb28-4058-a118-9f111df95c54] [chain_id=349d27bd-a78b-4fe9-8057-0044505e4037] [chain=myChainName                  ] [chain_element_id=74d903fa-a7f7-4c0d-acf5-42ddd3c76757] [chain_element=Service Call   ] [log_type=int] Request attempt: 2 (max 4).
 ```
 
 ### Session Logs
 
-This type of logs is being gathered during session processing and catered to OpenSearch. Every inbound and outbound transactions are going to be captured according to the logging level, specified during the [chain deployment].
+The engine records session details in OpenSearch according to the chain's **Session level**.
+The engine setting `SESSION_SAMPLER_PROBABILISTIC` controls the probability of recording a session.
+The default value of `1` selects every session for which logging is enabled.
 
-> Note
-> - There is an option (configurable via [Deployment]) to enable temporal sessions buffering in a dedicated Kafka topic, decoupling the process from direct OpenSearch writes and mitigating performance issues
-> - You can also set session level by sending HTTP header ***TraceMe*** in HTTP request. When header value is **"true"**, all available session parameters will be logged (as for session logging level "*Debug*") regardless of chain deployment configuration settings.
+> ℹ️ **Notes:**
+>
+> - You can configure a dedicated Kafka topic to buffer session records before writing them to OpenSearch.
+> - The HTTP header `TraceMe: true` requests **Debug** session detail for one call. Session sampling still applies. See [Logging](../../01__Chains/5__Logging/readme.md).
 
 ****Message format:****
 

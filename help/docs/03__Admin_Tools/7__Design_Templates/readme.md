@@ -37,7 +37,14 @@ At the top of the table the following options are available:
   - ![plus](img/plus.svg) - initiates new template uploading.
 
 ### Add Template
-To upload new template, simply click ![plus](img/plus.svg) button, available on the control panel of the table on "**Design Templates**" tab, drag and drop template in **.md** format into specialized area and confirm operation. Uploaded template will be presented in the table and be available for selection during document generation for any chain.
+
+When preparing your Markdown template, use the
+[list of supported operators and functions](1__List_of_supported_operators_and_functions/readme.md)
+to choose expressions for the content you want to generate.
+
+On the **Design Templates** tab, click ![plus](img/plus.svg), drag the `.md` file into the upload area
+and confirm the upload. The template appears in the table and becomes available when you generate
+a document for any chain.
 
 ## Data Storage
 
