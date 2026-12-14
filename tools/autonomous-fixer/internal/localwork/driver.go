@@ -199,9 +199,10 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	canRepairDocumentation := inv.Request.Kind == "documentation" && inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode"
 	if inv.Request.Kind == "documentation" {
 		response, err = decodeDocumentationResponse(final)
-		if err != nil && canRepairDocumentation && !json.Valid([]byte(final)) {
+		var typeErr *json.UnmarshalTypeError
+		if err != nil && canRepairDocumentation && (!json.Valid([]byte(final)) || errors.As(err, &typeErr)) {
 			canRepairDocumentation = false
-			response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath)
+			response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, err)
 		}
 	} else {
 		if err = os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(final), 0600); err != nil {
@@ -241,7 +242,8 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 
 	if inv.Request.Kind == "documentation" {
 		err = d.verifyArtifacts(response, stepEvidence)
-		if canRepairDocumentation && doccycle.RejectionCodeOf(err) == string(doccycle.RejectedEvidenceMissing) {
+		code := doccycle.RejectionCodeOf(err)
+		if canRepairDocumentation && (code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)) {
 			response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
 		}
 	} else {
@@ -289,7 +291,10 @@ func decodeDocumentationResponse(raw string) (workcycle.Response, error) {
 		return workcycle.Response{}, errors.New("top-level issue_comment requires a no_change documentation decision")
 	}
 	var comment string
-	if err := json.Unmarshal(wire.RootComment, &comment); err != nil || strings.TrimSpace(comment) == "" {
+	if err := json.Unmarshal(wire.RootComment, &comment); err != nil {
+		return workcycle.Response{}, fmt.Errorf("decode top-level issue_comment: %w", err)
+	}
+	if strings.TrimSpace(comment) == "" {
 		return workcycle.Response{}, errors.New("top-level issue_comment must contain a nonempty string")
 	}
 	if doc.IssueComment != "" && doc.IssueComment != comment {
@@ -331,13 +336,24 @@ func normalizeDocumentationResponse(r workcycle.Response, candidate string) work
 }
 
 func runtimeCommand(cfg Config, prompt, promptPath string) (experimentruntime.Command, error) {
+	return buildPromptCommand(cfg, prompt, promptPath, "Execute the complete stage assignment in the attached prompt.txt. Return the requested JSON object.", "", "")
+}
+
+func buildPromptCommand(cfg Config, prompt, promptPath, message, agent, session string) (experimentruntime.Command, error) {
 	command, err := experimentruntime.BuildCommand(cfg.Profile, cfg.Workspace, prompt)
 	if err != nil {
 		return command, err
 	}
 	command.Program = cfg.RuntimeBinary
 	if cfg.Profile.Runtime == "opencode" {
-		command.Args = append(command.Args[:len(command.Args)-2], "--file", promptPath, "--", "Execute the complete stage assignment in the attached prompt.txt. Return the requested JSON object.")
+		command.Args = command.Args[:len(command.Args)-2]
+		if agent != "" {
+			command.Args = append(command.Args, "--agent", agent)
+		}
+		if session != "" {
+			command.Args = append(command.Args, "--session", session)
+		}
+		command.Args = append(command.Args, "--file", promptPath, "--", message)
 	}
 	return command, nil
 }

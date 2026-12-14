@@ -272,6 +272,65 @@ func TestDocumentationAuthorRepairsTrailingOutput(t *testing.T) {
 	}
 }
 
+func TestDocumentationAuthorRepairsWrongCheckType(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	step := "step-0001-docs-author"
+	proof := filepath.Join(cfg.OutputDirectory, "evidence", step, "checks.txt")
+	check := fmt.Sprintf(`{"id":"diff_scope","outcome":"pass","evidence":[%q]}`, proof)
+	runtime := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"checks":` + check + `}`, EvidenceText: "original check"},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"checks":[` + check + `]}`},
+	)
+	cfg.Hosted, cfg.Workflow = true, ""
+	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+	d, err := Prepare(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+	want := []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{proof}}}
+	if err != nil || !reflect.DeepEqual(got.Checks, want) {
+		t.Fatalf("Run() checks = %+v, %v, want %+v", got.Checks, err, want)
+	}
+	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, step, "format-repair", "prompt.txt"))
+	if err != nil || !strings.Contains(string(prompt), "Response.checks") {
+		t.Fatalf("format repair prompt = %q, %v, want the check type error", prompt, err)
+	}
+}
+
+func TestDocumentationAuthorRejectsInvalidContentWithoutFormatRepair(t *testing.T) {
+	for _, tc := range []struct{ name, response, wantError string }{
+		{"conflicting comments", `{"issue_comment":"A","documentation":{"decision":"no_change","issue_comment":"B"}}`, "conflicting issue_comment"},
+		{"unknown field", `{"documentation":{"decision":"no_change","issue_comment":"B","typo":1}}`, `unknown field "typo"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+			runtime := hostedContinuationFixture(t,
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: tc.response},
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"documentation":{"decision":"no_change","issue_comment":"B"}}`},
+			)
+			cfg.Hosted, cfg.Workflow = true, ""
+			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+			d, err := Prepare(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+			if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedResultFormat) || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("Run() error = %v, want result format rejection with %q", err, tc.wantError)
+			}
+			_, err = os.Stat(filepath.Join(cfg.OutputDirectory, "step-0001-docs-author", "format-repair"))
+			if !os.IsNotExist(err) {
+				t.Fatalf("format repair directory stat error = %v, want no repair directory", err)
+			}
+		})
+	}
+}
+
 func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "external")); err != nil {
@@ -349,6 +408,58 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 	if !strings.Contains(string(prompt), initialError) || !strings.Contains(string(prompt), fmt.Sprintf("%q", proof)) ||
 		strings.Contains(string(prompt), "node_modules") || strings.Contains(string(prompt), "original check") {
 		t.Errorf("repair prompt = %q, want the exact validation error and the intended path", prompt)
+	}
+}
+
+func TestDocumentationAuthorRepairsUnambiguousRelativeEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, ref, file string
+		evidenceFiles   map[string]string
+		wantRejection   bool
+	}{
+		{name: "unique file", ref: "checks.txt", file: "checks.txt"},
+		{name: "unique nested file", ref: "checks.txt", file: "logs/checks.txt"},
+		{name: "nested path", ref: "logs/checks.txt", file: "logs/checks.txt", evidenceFiles: map[string]string{"other/checks.txt": "other check"}},
+		{name: "ambiguous basename", ref: "checks.txt", file: "logs/checks.txt", evidenceFiles: map[string]string{"other/checks.txt": "other check"}, wantRejection: true},
+		{name: "parent traversal", ref: "../checks.txt", file: "checks.txt", wantRejection: true},
+		{name: "traversal within stage", ref: "logs/../checks.txt", file: "checks.txt", wantRejection: true},
+		{name: "different directory", ref: "other/checks.txt", file: "logs/checks.txt", wantRejection: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+			step := "step-0001-docs-author"
+			proof := filepath.Join(cfg.OutputDirectory, "evidence", step, tc.file)
+			files := map[string]string{tc.file: "original check"}
+			for path, content := range tc.evidenceFiles {
+				files[path] = content
+			}
+			first := fmt.Sprintf(`{"checks":[{"id":"diff_scope","outcome":"pass","evidence":[%q]}]}`, tc.ref)
+			replacement := fmt.Sprintf(`{%q:%q}`, tc.ref, proof)
+			runtime := hostedContinuationFixture(t,
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: first, EvidenceFiles: files},
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: replacement},
+			)
+			cfg.Hosted, cfg.Workflow = true, ""
+			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+			d, err := Prepare(t.Context(), cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request})
+
+			_, archiveErr := os.Stat(filepath.Join(cfg.OutputDirectory, step, "evidence-repair", "stdout.jsonl"))
+			if tc.wantRejection {
+				if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceRelative) || !os.IsNotExist(archiveErr) {
+					t.Fatalf("Run() error = %v, archive error = %v, want relative path rejection without a repair", err, archiveErr)
+				}
+				return
+			}
+			want := []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{proof}}}
+			if err != nil || !reflect.DeepEqual(got.Checks, want) || archiveErr != nil {
+				t.Fatalf("Run() checks = %+v, %v, archive error = %v, want %+v from same-session repair", got.Checks, err, archiveErr, want)
+			}
+		})
 	}
 }
 

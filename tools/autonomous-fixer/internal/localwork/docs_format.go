@@ -11,8 +11,8 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-func (d *Driver) repairDocumentationFormat(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string) (workcycle.Response, error) {
-	const prompt = "Your previous response could not be decoded as a single JSON object. Return the final documentation result as one JSON object with no surrounding text. Preserve the decision, claims, evidence paths, check results, and publication drafts from your completed work. Do not use tools, edit files, or repeat checks."
+func (d *Driver) repairDocumentationFormat(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, initialErr error) (workcycle.Response, error) {
+	prompt := fmt.Sprintf("The controller could not decode your documentation result.\n%s\nReturn the final documentation result as one JSON object with no surrounding text. Preserve the decision, claims, evidence paths, check results, and publication drafts from your completed work. Do not use tools, edit files, or repeat checks.", initialErr)
 	return d.withImmutableDeclarationInputs(ctx, evidence, func(workcycle.Snapshot, map[string]string) (workcycle.Response, map[string]string, error) {
 		text, err := continueDocumentationAuthor(ctx, cfg, stageDir, env, stdout, "format-repair", prompt)
 		if err != nil {
@@ -50,12 +50,10 @@ func continueDocumentationAuthor(ctx context.Context, cfg Config, stageDir strin
 	if err := os.WriteFile(promptPath, []byte(prompt), 0600); err != nil {
 		return "", err
 	}
-	cmd, err := experimentruntime.BuildCommand(cfg.Profile, cfg.Workspace, "")
+	cmd, err := buildPromptCommand(cfg, "", promptPath, "Follow the attached correction instructions and return the requested JSON object.", "", id)
 	if err != nil {
 		return "", err
 	}
-	cmd.Program = cfg.RuntimeBinary
-	cmd.Args = append(cmd.Args[:len(cmd.Args)-2], "--session", id, "--file", promptPath, "--", "Follow the attached correction instructions and return the requested JSON object.")
 	process, err := experimentruntime.RunWithProgress(ctx, cmd, dir, env, nil, nil, experimentruntime.ProgressOptions{Runtime: "opencode", Stage: "docs-" + repair, LatestPath: filepath.Join(cfg.OutputDirectory, "runtime-progress.json")})
 	if err != nil {
 		return "", err

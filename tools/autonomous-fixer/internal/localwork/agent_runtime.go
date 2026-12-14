@@ -494,24 +494,14 @@ func openCodeSessionAvailable(ctx context.Context, cfg Config, env []string, id 
 }
 
 func agentRuntimeCommand(cfg Config, profile experimentruntime.Profile, prompt, promptPath, session string) (experimentruntime.Command, error) {
-	command, err := experimentruntime.BuildCommand(profile, cfg.Workspace, prompt)
-	if err != nil {
+	cfg.Profile = profile
+	agent := ""
+	if cfg.Hosted {
+		agent = experimentruntime.HostedOpenCodeAuthor
+	}
+	command, err := buildPromptCommand(cfg, prompt, promptPath, "Complete the assignment in the attached prompt.txt.", agent, session)
+	if err != nil || profile.Runtime == "opencode" || session == "" {
 		return command, err
-	}
-	command.Program = cfg.RuntimeBinary
-	if profile.Runtime == "opencode" {
-		command.Args = command.Args[:len(command.Args)-2]
-		if cfg.Hosted {
-			command.Args = append(command.Args, "--agent", experimentruntime.HostedOpenCodeAuthor)
-		}
-		if session != "" {
-			command.Args = append(command.Args, "--session", session)
-		}
-		command.Args = append(command.Args, "--file", promptPath, "--", "Complete the assignment in the attached prompt.txt.")
-		return command, nil
-	}
-	if session == "" {
-		return command, nil
 	}
 	// exec resume has its own CLI options; --cd, --sandbox, and --color belong to exec.
 	args := []string{"--no-daemon", "exec", "resume", "--dangerously-bypass-approvals-and-sandbox"}

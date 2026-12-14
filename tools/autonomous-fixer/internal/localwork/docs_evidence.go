@@ -35,12 +35,20 @@ func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evi
 	missing := map[string]bool{}
 	for _, list := range evidenceLists(&original) {
 		for _, ref := range *list {
-			if _, err := resolveEvidenceFile(ref, evidence); err != nil {
-				if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceMissing) {
+			_, err := resolveEvidenceFile(ref, evidence)
+			if err == nil {
+				continue
+			}
+			switch doccycle.RejectionCodeOf(err) {
+			case string(doccycle.RejectedEvidenceMissing):
+			case string(doccycle.RejectedEvidenceRelative):
+				if !filepath.IsLocal(ref) || filepath.Clean(ref) != ref {
 					return original, err
 				}
-				missing[ref] = true
+			default:
+				return original, err
 			}
+			missing[ref] = true
 		}
 	}
 	choices := map[string][]string{}
@@ -56,15 +64,25 @@ func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evi
 		}
 	}
 	options := map[string][]string{}
-	sep := string(filepath.Separator)
-	marker := sep + filepath.Join(filepath.Base(filepath.Dir(evidence)), filepath.Base(evidence)) + sep
+	marker := stageEvidenceMarker(evidence)
 	for ref := range missing {
 		paths := choices[filepath.Base(ref)]
+		if !filepath.IsAbs(ref) {
+			if filepath.Base(ref) != ref {
+				exact := filepath.Join(evidence, ref)
+				if !slices.Contains(paths, exact) {
+					return original, fmt.Errorf("no existing stage evidence matches %q", ref)
+				}
+				paths = []string{exact}
+			}
+			if len(paths) != 1 {
+				return original, fmt.Errorf("relative reference %q matches %d stage evidence files", ref, len(paths))
+			}
+		} else if exact := existingEvidenceWithCorrectPrefix(ref, evidence, marker); slices.Contains(paths, exact) {
+			paths = []string{exact}
+		}
 		if len(paths) == 0 {
 			return original, fmt.Errorf("no existing stage evidence matches %q", ref)
-		}
-		if exact := existingEvidenceWithCorrectPrefix(ref, evidence, marker); slices.Contains(paths, exact) {
-			paths = []string{exact}
 		}
 		slices.Sort(paths)
 		options[ref] = paths
