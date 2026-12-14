@@ -254,13 +254,17 @@ jobs:
   classic:
     needs: changes
     if: needs.changes.outputs.classic == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [base, no-root, no-browser, parallel]
     permissions:
       actions: read
       contents: read
       packages: read
     uses: ./.github/workflows/_e2e-kind.yaml
     with:
-      name: classic
+      name: classic-${{ matrix.trial }}
       lane: classic
       build: runtime-catalog,engine,sessions-management,testing-service
       pull-request: true
@@ -272,13 +276,17 @@ jobs:
   micro:
     needs: changes
     if: needs.changes.outputs.micro == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [base, no-root, no-browser, parallel]
     permissions:
       actions: read
       contents: read
       packages: read
     uses: ./.github/workflows/_e2e-kind.yaml
     with:
-      name: micro
+      name: micro-${{ matrix.trial }}
       lane: micro
       pull-request: true
       timeout-minutes: 60
@@ -289,13 +297,17 @@ jobs:
   ui:
     needs: changes
     if: needs.changes.outputs.ui == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [base, parallel]
     permissions:
       actions: read
       contents: read
       packages: read
     uses: ./.github/workflows/_e2e-kind.yaml
     with:
-      name: ui
+      name: ui-${{ matrix.trial }}
       lane: ui
       build: runtime-catalog,engine,sessions-management,testing-service
       brokers: false
