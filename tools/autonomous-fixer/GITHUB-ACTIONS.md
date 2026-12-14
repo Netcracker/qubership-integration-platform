@@ -173,3 +173,16 @@ To inspect the footer before delivery or recover it from a downloaded evidence a
 ```bash
 go -C tools/autonomous-fixer run ./cmd/agent-signature /absolute/path/to/result
 ```
+
+## Weekly report
+
+The Monday **QIP agent CI observation** run at 04:23 UTC summarizes the previous Monday through Sunday in UTC.
+It writes the report to the Actions summary and emails the recipients in `EMAIL_TO` on the first attempt.
+The email step uses the same SMTP settings as the scheduled E2E run. An empty recipient list skips delivery.
+
+To preview the report, run **QIP agent CI observation** with `weekly_report_preview` selected and leave the pull request field blank.
+A preview skips PR observation and email delivery. A rerun also skips delivery.
+
+The report counts engineering issues separately from attempts and lists PRs opened or merged during the week.
+It distinguishes available documentation publication receipts from dry runs. Missing receipts leave the outcome unknown.
+Reported costs cover engineering attempts with available usage data. Runner minutes sum job durations, so parallel jobs count separately.
