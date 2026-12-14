@@ -11,7 +11,7 @@ import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfi
 @Builder(toBuilder = true)
 public class ChainExecutionContext {
     private DeploymentInfo deploymentInfo;
-    private ChainRuntimeConfiguration chainRuntimeProperties;
+    private ChainRuntimeConfiguration chainRuntimeConfiguration;
     private String stepId;
     private String stepName;
     private ElementInfo elementInfo;

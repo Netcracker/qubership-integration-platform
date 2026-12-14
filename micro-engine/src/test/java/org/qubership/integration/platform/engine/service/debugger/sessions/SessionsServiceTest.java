@@ -31,7 +31,7 @@ import org.qubership.integration.platform.engine.model.logging.SessionLogDetails
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.model.opensearch.SessionElementElastic;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
@@ -83,7 +83,7 @@ class SessionsServiceTest {
     @Mock
     private PayloadExtractor extractor;
     @Mock
-    private ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     private TestOpenSearchWriter writer;
 
@@ -94,15 +94,15 @@ class SessionsServiceTest {
                 .domain(DOMAIN)
                 .host(ENGINE)
                 .build();
-        sessionsService = new SessionsService(extractor, writer, engineInfo, chainRuntimePropertiesService);
+        sessionsService = new SessionsService(extractor, writer, engineInfo, chainRuntimeConfigurationService);
     }
 
     @Test
     void shouldStartSessionAndPutItToCacheWhenSessionLoggingIsEnabled() {
         Exchange exchange = exchange();
         exchange.getMessage().setHeader(Headers.EXTERNAL_SESSION_CIP_ID, EXTERNAL_SESSION_ID);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class))
@@ -127,8 +127,8 @@ class SessionsServiceTest {
     @Test
     void shouldStartSessionWithoutCachingWhenSessionLoggingIsOff() {
         Exchange exchange = exchange();
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.OFF));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.OFF));
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class))
@@ -155,8 +155,8 @@ class SessionsServiceTest {
                 CamelConstants.SYSTEM_PROPERTY_PREFIX + "executionStatus",
                 ExecutionStatus.COMPLETED_WITH_WARNINGS
         );
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
 
         sessionsService.finishSession(exchange, ExecutionStatus.COMPLETED_NORMALLY, finishTime, 123L, 45L);
 
@@ -189,8 +189,8 @@ class SessionsServiceTest {
         Exchange exchange = exchange();
         writer.putSessionToCache(session());
         writer.putSessionElementToCacheForTest(cachedElement(ELEMENT_ID, ExecutionStatus.IN_PROGRESS));
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.OFF));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.OFF));
 
         sessionsService.finishSession(exchange, ExecutionStatus.COMPLETED_NORMALLY, "2026-06-22T12:15:30", 1L, 1L);
 
@@ -210,8 +210,8 @@ class SessionsServiceTest {
                 Map.of("context-a", "context-value-a"),
                 Map.of("property-a", SessionElementProperty.builder().type("string").value("value-a").build())
         );
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         when(extractor.convertToJson(payload.getHeaders())).thenReturn("headers-before-json");
         when(extractor.convertToJson(payload.getProperties())).thenReturn("properties-before-json");
         when(extractor.convertToJson(payload.getContext())).thenReturn("context-before-json");
@@ -258,8 +258,8 @@ class SessionsServiceTest {
                 Map.of("context-a", "value-a"),
                 Map.of("property-a", SessionElementProperty.builder().type("string").value("value-a").build())
         );
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "headers-before-json", "properties-before-json", "context-before-json");
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
@@ -319,8 +319,8 @@ class SessionsServiceTest {
                 Map.of("context-a", "value-a"),
                 Map.of("property-a", SessionElementProperty.builder().type("string").value("value-a").build())
         );
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.ERROR));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.ERROR));
         stubPayloadJson(payload, "headers-before-json", "properties-before-json", "context-before-json");
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
@@ -512,8 +512,8 @@ class SessionsServiceTest {
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         Session session = session();
         writer.putSessionToCache(session);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         exchange.setProperty(
                 CamelConstants.SYSTEM_PROPERTY_PREFIX + "executionStatus",
                 ExecutionStatus.COMPLETED_WITH_ERRORS
@@ -530,8 +530,8 @@ class SessionsServiceTest {
         writer.putSessionToCache(session());
         elementExecutionMap(exchange).put(PARENT_ELEMENT_ID, PARENT_ELEMENT_ID + "-session");
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
         ElementInfo info = ElementInfo.builder()
                 .id(NODE_ID)
@@ -560,8 +560,8 @@ class SessionsServiceTest {
         Exchange exchange = exchange();
         writer.putSessionToCache(session());
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.ERROR));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.ERROR));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
         ElementInfo info = ElementInfo.builder()
                 .id(NODE_ID)
@@ -611,8 +611,8 @@ class SessionsServiceTest {
         writer.putSessionElementToCacheForTest(intermediateElement);
 
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
 
         ElementInfo info = ElementInfo.builder()
@@ -809,13 +809,13 @@ class SessionsServiceTest {
         lenient().when(instance.stream()).thenReturn(Stream.of(logger));
 
         TestOpenSearchWriter localWriter = new TestOpenSearchWriter();
-        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimePropertiesService, instance);
+        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimeConfigurationService, instance);
 
         Exchange exchange = exchange();
         exchange.getMessage().setHeader(Headers.EXTERNAL_SESSION_CIP_ID, EXTERNAL_SESSION_ID);
-        ChainRuntimeConfiguration props = runtimeProperties(SessionsLoggingLevel.DEBUG);
-        props.setSessionLogDetails(SessionLogDetails.FULL);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
+        ChainRuntimeConfiguration configuration = runtimeConfiguration(SessionsLoggingLevel.DEBUG);
+        configuration.setSessionLogDetails(SessionLogDetails.FULL);
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange)).thenReturn(configuration);
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class))
@@ -838,12 +838,12 @@ class SessionsServiceTest {
         lenient().when(instance.stream()).thenReturn(Stream.of(logger));
 
         TestOpenSearchWriter localWriter = new TestOpenSearchWriter();
-        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimePropertiesService, instance);
+        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimeConfigurationService, instance);
 
         Exchange exchange = exchange();
-        ChainRuntimeConfiguration props = runtimeProperties(SessionsLoggingLevel.OFF);
-        props.setSessionLogDetails(SessionLogDetails.OFF);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
+        ChainRuntimeConfiguration configuration = runtimeConfiguration(SessionsLoggingLevel.OFF);
+        configuration.setSessionLogDetails(SessionLogDetails.OFF);
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange)).thenReturn(configuration);
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class))
@@ -867,12 +867,12 @@ class SessionsServiceTest {
         lenient().when(instance.stream()).thenReturn(Stream.of(logger));
 
         TestOpenSearchWriter localWriter = new TestOpenSearchWriter();
-        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimePropertiesService, instance);
+        SessionsService serviceWithLogger = new SessionsService(extractor, localWriter, engineInfo, chainRuntimeConfigurationService, instance);
 
         Exchange exchange = exchange();
-        ChainRuntimeConfiguration props = runtimeProperties(details == SessionLogDetails.OFF ? SessionsLoggingLevel.OFF : SessionsLoggingLevel.DEBUG);
-        props.setSessionLogDetails(details);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(props);
+        ChainRuntimeConfiguration configuration = runtimeConfiguration(details == SessionLogDetails.OFF ? SessionsLoggingLevel.OFF : SessionsLoggingLevel.DEBUG);
+        configuration.setSessionLogDetails(details);
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange)).thenReturn(configuration);
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class))
@@ -892,7 +892,7 @@ class SessionsServiceTest {
         lenient().when(instance.isAmbiguous()).thenReturn(false);
         lenient().when(instance.stream()).thenReturn(Stream.of(logger));
         EngineInfo engineInfo = EngineInfo.builder().domain(DOMAIN).host(ENGINE).build();
-        SessionsService serviceWithLogger = new SessionsService(extractor, writer, engineInfo, chainRuntimePropertiesService, instance);
+        SessionsService serviceWithLogger = new SessionsService(extractor, writer, engineInfo, chainRuntimeConfigurationService, instance);
         Exchange exchange = exchange();
         SessionStepLogContext ctx = new SessionStepLogContext(exchange, SESSION_ID, ELEMENT_ID, NODE_ID, null, null,
                 "body", Map.of(), Map.of(), Map.of(), DOMAIN, DomainType.MICRO);
@@ -910,7 +910,7 @@ class SessionsServiceTest {
         lenient().when(instance.isAmbiguous()).thenReturn(false);
         lenient().when(instance.stream()).thenReturn(Stream.of(logger));
         EngineInfo engineInfo = EngineInfo.builder().domain(DOMAIN).host(ENGINE).build();
-        SessionsService serviceWithLogger = new SessionsService(extractor, writer, engineInfo, chainRuntimePropertiesService, instance);
+        SessionsService serviceWithLogger = new SessionsService(extractor, writer, engineInfo, chainRuntimeConfigurationService, instance);
         Exchange exchange = exchange();
         SessionStepLogContext ctx = new SessionStepLogContext(exchange, SESSION_ID, ELEMENT_ID, null, "stepName", "stepChainId",
                 "body", Map.of(), Map.of(), Map.of(), DOMAIN, DomainType.MICRO);
@@ -966,8 +966,8 @@ class SessionsServiceTest {
         Exchange exchange = exchange();
         writer.putSessionToCache(session());
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
         ElementInfo info = ElementInfo.builder()
                 .id(NODE_ID)
@@ -995,8 +995,8 @@ class SessionsServiceTest {
         writer.putSessionToCache(session());
         exchange.setProperty(CamelConstants.Properties.IS_CHAIN_CALL_TRIGGERED_SESSION, true);
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
         ElementInfo info = ElementInfo.builder()
                 .id(NODE_ID)
@@ -1026,8 +1026,8 @@ class SessionsServiceTest {
         writer.putSessionToCache(session());
         elementExecutionMap(exchange).clear();
         TestPayload payload = payload("body", Map.of(), Map.of(), Map.of());
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(runtimeProperties(SessionsLoggingLevel.DEBUG));
+        when(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
+                .thenReturn(runtimeConfiguration(SessionsLoggingLevel.DEBUG));
         stubPayloadJson(payload, "h-json", "p-json", "c-json");
         ElementInfo info = ElementInfo.builder()
                 .id(NODE_ID)
@@ -1118,7 +1118,7 @@ class SessionsServiceTest {
                 .build();
     }
 
-    private ChainRuntimeConfiguration runtimeProperties(SessionsLoggingLevel sessionsLoggingLevel) {
+    private ChainRuntimeConfiguration runtimeConfiguration(SessionsLoggingLevel sessionsLoggingLevel) {
         return ChainRuntimeConfiguration.builder()
                 .sessionsLoggingLevel(sessionsLoggingLevel)
                 .build();

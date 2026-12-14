@@ -37,7 +37,7 @@ import static java.util.Objects.isNull;
 
 @Slf4j
 @ApplicationScoped
-public class ChainRuntimePropertiesService {
+public class ChainRuntimeConfigurationService {
     private static final ChainRuntimeConfiguration DEFAULT_CHAIN_RUNTIME_CONFIGURATION =
         ChainRuntimeConfiguration.builder()
             .sessionsLoggingLevel(SessionsLoggingLevel.OFF)
@@ -49,46 +49,46 @@ public class ChainRuntimePropertiesService {
             .maskedFields(Collections.emptySet())
             .build();
 
-    private final AtomicReference<Map<String, ChainRuntimeConfiguration>> propertiesMap =
+    private final AtomicReference<Map<String, ChainRuntimeConfiguration>> cache =
         new AtomicReference<>(Collections.emptyMap());
 
     private final ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner;
 
     @Inject
-    public ChainRuntimePropertiesService(
+    public ChainRuntimeConfigurationService(
         ChainRuntimeConfigurationCombiner chainRuntimeConfigurationCombiner
     ) {
         this.chainRuntimeConfigurationCombiner = chainRuntimeConfigurationCombiner;
     }
 
-    public ChainRuntimeConfiguration getRuntimeProperties(final Exchange exchange) {
-        ChainRuntimeConfiguration runtimeProperties = exchange.getProperty(
-                Properties.CHAIN_RUNTIME_PROPERTIES_PROP, ChainRuntimeConfiguration.class);
+    public ChainRuntimeConfiguration getRuntimeConfiguration(final Exchange exchange) {
+        ChainRuntimeConfiguration runtimeConfiguration = exchange.getProperty(
+                Properties.CHAIN_RUNTIME_CONFIGURATION_PROP, ChainRuntimeConfiguration.class);
 
-        if (isNull(runtimeProperties)) {
+        if (isNull(runtimeConfiguration)) {
             DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
             String chainId = deploymentInfo.getChain().getId();
-            runtimeProperties = getActualProperties(chainId);
-            exchange.setProperty(Properties.CHAIN_RUNTIME_PROPERTIES_PROP, runtimeProperties);
+            runtimeConfiguration = getEffectiveRuntimeConfiguration(chainId);
+            exchange.setProperty(Properties.CHAIN_RUNTIME_CONFIGURATION_PROP, runtimeConfiguration);
         }
 
-        return runtimeProperties;
+        return runtimeConfiguration;
     }
 
-    public ChainRuntimeConfiguration getActualProperties(final String chainId) {
-        Map<String, ChainRuntimeConfiguration> propMap = propertiesMap.get();
+    public ChainRuntimeConfiguration getEffectiveRuntimeConfiguration(final String chainId) {
+        Map<String, ChainRuntimeConfiguration> configurations = cache.get();
         return chainRuntimeConfigurationCombiner.merge(
             ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.defaultLevel())
                 .build(),
             DEFAULT_CHAIN_RUNTIME_CONFIGURATION,
-            propMap.get(ConsulConstants.DEFAULT_CONSUL_SETTING_KEY),
-            propMap.get(chainId)
+            configurations.get(ConsulConstants.DEFAULT_CONSUL_SETTING_KEY),
+            configurations.get(chainId)
         );
     }
 
-    public void updateRuntimeProperties(Map<String, ChainRuntimeConfiguration> configurations) {
-        propertiesMap.updateAndGet(previous -> {
+    public void updateRuntimeConfigurations(Map<String, ChainRuntimeConfiguration> configurations) {
+        cache.updateAndGet(previous -> {
             Map<String, ChainRuntimeConfiguration> next = new HashMap<>(configurations);
             // A null value marks a Consul entry whose configuration could not be parsed.
             next.values().removeIf(Objects::isNull);

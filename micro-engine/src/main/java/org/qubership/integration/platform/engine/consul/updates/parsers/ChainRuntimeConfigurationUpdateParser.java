@@ -21,7 +21,7 @@ import static java.util.Objects.nonNull;
 
 @Slf4j
 @ApplicationScoped
-public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValue>, Map<String, ChainRuntimeConfiguration>> {
+public class ChainRuntimeConfigurationUpdateParser implements Function<List<KeyValue>, Map<String, ChainRuntimeConfiguration>> {
     @ConfigProperty(name = "consul.keys.runtime-configurations")
     String keyRuntimeConfigurations;
 
@@ -49,7 +49,7 @@ public class ChainRuntimePropertiesUpdateParser implements Function<List<KeyValu
                 kv.getValue(), ChainRuntimeConfiguration.class);
             return Pair.of(chainId, chainRuntimeConfiguration);
         } catch (Exception e) {
-            log.error("Failed to deserialize runtime properties update for chain: {}, error: {}",
+            log.error("Failed to deserialize the runtime configuration for chain {}. {}",
                 chainId, e.getMessage());
             return Pair.of(chainId, null);
         }

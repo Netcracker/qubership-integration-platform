@@ -27,7 +27,7 @@ import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
@@ -37,15 +37,15 @@ import org.qubership.integration.platform.engine.service.debugger.util.PayloadEx
 @Named("httpTriggerFinishProcessor")
 public class HttpTriggerFinishProcessor implements Processor {
 
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService configurationService;
     private final AbstractChainLogger chainLogger;
     private final MetricsService metricsService;
 
     @Inject
-    public HttpTriggerFinishProcessor(ChainRuntimePropertiesService propertiesService,
+    public HttpTriggerFinishProcessor(ChainRuntimeConfigurationService configurationService,
                                       AbstractChainLogger chainLogger,
                                       MetricsService metricsService) {
-        this.propertiesService = propertiesService;
+        this.configurationService = configurationService;
         this.chainLogger = chainLogger;
         this.metricsService = metricsService;
     }
@@ -73,8 +73,8 @@ public class HttpTriggerFinishProcessor implements Processor {
             Exchange exchange,
             Exception exception
     ) {
-        ChainRuntimeConfiguration runtimeProperties = propertiesService.getRuntimeProperties(exchange);
-        if (!runtimeProperties.getLogLoggingLevel().isInfoLevel()
+        ChainRuntimeConfiguration runtimeConfiguration = configurationService.getRuntimeConfiguration(exchange);
+        if (!runtimeConfiguration.getLogLoggingLevel().isInfoLevel()
                 && exception == null) {
             return; // Log only if it is info level OR session is failed
         }

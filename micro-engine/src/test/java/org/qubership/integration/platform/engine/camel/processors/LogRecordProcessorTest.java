@@ -14,7 +14,7 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
@@ -48,14 +48,14 @@ class LogRecordProcessorTest {
     @Mock
     ChainLogger chainLogger;
     @Mock
-    ChainRuntimePropertiesService propertiesService;
+    ChainRuntimeConfigurationService configurationService;
     @Mock
     Exchange exchange;
 
     @BeforeEach
     void setUp() {
         exchange = MockExchanges.defaultExchange();
-        processor = new LogRecordProcessor(chainLogger, simpleInterpreter, propertiesService);
+        processor = new LogRecordProcessor(chainLogger, simpleInterpreter, configurationService);
         givenChainLogLevel(LogLoggingLevel.INFO);
     }
 
@@ -159,7 +159,7 @@ class LogRecordProcessorTest {
     }
 
     private void givenChainLogLevel(LogLoggingLevel level) {
-        when(propertiesService.getRuntimeProperties(exchange))
+        when(configurationService.getRuntimeConfiguration(exchange))
                 .thenReturn(ChainRuntimeConfiguration.builder().logLoggingLevel(level).build());
     }
 

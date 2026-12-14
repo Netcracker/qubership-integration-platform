@@ -36,7 +36,7 @@ import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCo
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
@@ -54,18 +54,18 @@ class PayloadExtractorTest {
     private PayloadExtractor extractor(
             MaskingService maskingService,
             ObjectMapper mapper,
-            ChainRuntimePropertiesService runtimePropertiesService,
+            ChainRuntimeConfigurationService runtimeConfigurationService,
             CamelExchangeContextPropagation propagation
     ) {
-        return new PayloadExtractor(maskingService, mapper, runtimePropertiesService, propagation);
+        return new PayloadExtractor(maskingService, mapper, runtimeConfigurationService, propagation);
     }
 
-    private ChainRuntimePropertiesService runtimeService(Exchange exchange, boolean maskingEnabled) {
-        ChainRuntimePropertiesService service = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeConfiguration props = ChainRuntimeConfiguration.builder()
+    private ChainRuntimeConfigurationService runtimeService(Exchange exchange, boolean maskingEnabled) {
+        ChainRuntimeConfigurationService service = mock(ChainRuntimeConfigurationService.class);
+        ChainRuntimeConfiguration configuration = ChainRuntimeConfiguration.builder()
                 .maskingEnabled(maskingEnabled)
                 .build();
-        when(service.getRuntimeProperties(exchange)).thenReturn(props);
+        when(service.getRuntimeConfiguration(exchange)).thenReturn(configuration);
         return service;
     }
 
@@ -325,7 +325,7 @@ class PayloadExtractorTest {
     @Test
     void shouldConvertToJsonWhenMapperWorks() throws Exception {
         ObjectMapper mapper = mock(ObjectMapper.class);
-        PayloadExtractor pe = extractor(mock(MaskingService.class), mapper, mock(ChainRuntimePropertiesService.class), mock(CamelExchangeContextPropagation.class));
+        PayloadExtractor pe = extractor(mock(MaskingService.class), mapper, mock(ChainRuntimeConfigurationService.class), mock(CamelExchangeContextPropagation.class));
 
         Map<String, Object> map = new HashMap<>();
         map.put("a", 1);
@@ -338,7 +338,7 @@ class PayloadExtractorTest {
     @Test
     void shouldReturnNullWhenConvertToJsonFails() throws Exception {
         ObjectMapper mapper = mock(ObjectMapper.class);
-        PayloadExtractor pe = extractor(mock(MaskingService.class), mapper, mock(ChainRuntimePropertiesService.class), mock(CamelExchangeContextPropagation.class));
+        PayloadExtractor pe = extractor(mock(MaskingService.class), mapper, mock(ChainRuntimeConfigurationService.class), mock(CamelExchangeContextPropagation.class));
 
         Map<String, Object> map = new HashMap<>();
         map.put("a", 1);
@@ -350,7 +350,7 @@ class PayloadExtractorTest {
 
     @Test
     void shouldReturnNullWhenConvertToJsonInputNull() {
-        PayloadExtractor pe = extractor(mock(MaskingService.class), mock(ObjectMapper.class), mock(ChainRuntimePropertiesService.class), mock(CamelExchangeContextPropagation.class));
+        PayloadExtractor pe = extractor(mock(MaskingService.class), mock(ObjectMapper.class), mock(ChainRuntimeConfigurationService.class), mock(CamelExchangeContextPropagation.class));
         assertNull(pe.convertToJson(null));
     }
 

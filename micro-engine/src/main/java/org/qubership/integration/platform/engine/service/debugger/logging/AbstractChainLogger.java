@@ -27,7 +27,7 @@ import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.logging.*;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.VariablesService;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
@@ -54,21 +54,21 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     private final TracingService tracingService;
     private final Optional<OriginatingBusinessIdProvider> originatingBusinessIdProvider;
     private final PayloadExtractor payloadExtractor;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final VariablesService variablesService;
 
     protected AbstractChainLogger(
             TracingService tracingService,
             Instance<OriginatingBusinessIdProvider> originatingBusinessIdProvider,
             PayloadExtractor payloadExtractor,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             VariablesService variablesService
     ) {
         this.tracingService = tracingService;
         this.originatingBusinessIdProvider = originatingBusinessIdProvider == null ? Optional.empty()
                 : InjectUtil.injectOptional(originatingBusinessIdProvider);
         this.payloadExtractor = payloadExtractor;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.variablesService = variablesService;
     }
 
@@ -98,11 +98,11 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
 
     public void logBeforeProcess(
             Exchange exchange,
-            ChainRuntimeConfiguration runtimeProperties,
+            ChainRuntimeConfiguration runtimeConfiguration,
             String nodeId,
             Payload payload) {
 
-        LogLoggingLevel logLoggingLevel = runtimeProperties.getLogLoggingLevel();
+        LogLoggingLevel logLoggingLevel = runtimeConfiguration.getLogLoggingLevel();
         if (!logLoggingLevel.isInfoLevel()) {
             return;
         }
@@ -112,7 +112,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             return;
         }
         ChainElementType type = ChainElementType.fromString(elementInfoOpt.get().getType());
-        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeProperties);
+        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeConfiguration);
 
         switch (type) {
             case SCHEDULER, QUARTZ_SCHEDULER -> chainLogger.info("Scheduled chain trigger started");
@@ -138,18 +138,18 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
 
     public void logAfterProcess(
             Exchange exchange,
-            ChainRuntimeConfiguration runtimeProperties,
+            ChainRuntimeConfiguration runtimeConfiguration,
             Payload payload,
             String nodeId,
             long timeTaken) {
         boolean failedOperation = DebuggerUtils.isFailedOperation(exchange);
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() || failedOperation) {
+        if (runtimeConfiguration.getLogLoggingLevel().isInfoLevel() || failedOperation) {
             java.util.Optional<ElementInfo> elementInfoOpt2 = MetadataUtil.lookupBeanForElement(exchange, nodeId, ElementInfo.class);
             if (elementInfoOpt2.isEmpty()) {
                 return;
             }
             ChainElementType type = ChainElementType.fromString(elementInfoOpt2.get().getType());
-            LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeProperties);
+            LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeConfiguration);
 
             switch (type) {
                 case HTTP_SENDER, SERVICE_CALL:
@@ -217,9 +217,9 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             long duration) {
         executionStatus = ExchangeUtil.getEffectiveExecutionStatus(exchange, executionStatus);
 
-        ChainRuntimeConfiguration chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
         Payload payload = payloadExtractor.extractPayload(exchange);
-        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, chainRuntimeProperties);
+        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, chainRuntimeConfiguration);
 
         logExchange(String.format("Session %s. Duration %dms.", ExecutionStatus.formatToLogStatus(executionStatus),
                 duration), loggedPayloadValues);
@@ -230,9 +230,9 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
         String nodeId,
         long timeTaken,
         Exception exception) {
-        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
         Payload payload = payloadExtractor.extractPayload(exchange);
-        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeProperties);
+        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeConfiguration);
 
         String requestUrl = (String) exchange.getProperty(Properties.SERVLET_REQUEST_URL);
 
@@ -304,14 +304,14 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             String externalServiceName,
             String externalServiceEnvName
     ) {
-        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        LogLoggingLevel logLoggingLevel = runtimeProperties.getLogLoggingLevel();
+        ChainRuntimeConfiguration runtimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        LogLoggingLevel logLoggingLevel = runtimeConfiguration.getLogLoggingLevel();
         if (!logLoggingLevel.isInfoLevel()) {
             return;
         }
 
         Payload payload = payloadExtractor.extractPayload(exchange);
-        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeProperties);
+        LoggedPayloadValues loggedPayloadValues = getLoggedPayloadValues(payload, runtimeConfiguration);
         logRequest(exchange, loggedPayloadValues, externalServiceName, externalServiceEnvName);
     }
 
@@ -343,8 +343,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logRequestAttempt(
             Exchange exchange,
             String elementId) {
-        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        LogLoggingLevel logLoggingLevel = runtimeProperties.getLogLoggingLevel();
+        ChainRuntimeConfiguration runtimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        LogLoggingLevel logLoggingLevel = runtimeConfiguration.getLogLoggingLevel();
         if (!logLoggingLevel.isInfoLevel()) {
             return;
         }
@@ -355,8 +355,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logRetryRequestAttempt(
             Exchange exchange,
             String elementId) {
-        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        LogLoggingLevel logLoggingLevel = runtimeProperties.getLogLoggingLevel();
+        ChainRuntimeConfiguration runtimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        LogLoggingLevel logLoggingLevel = runtimeConfiguration.getLogLoggingLevel();
         if (!logLoggingLevel.isWarnLevel()) {
             return;
         }
@@ -421,9 +421,9 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
 
     public static LoggedPayloadValues getLoggedPayloadValues(
             Payload payload,
-            ChainRuntimeConfiguration chainRuntimeProperties
+            ChainRuntimeConfiguration chainRuntimeConfiguration
     ) {
-        Set<LogPayload> loggedParts = Optional.ofNullable(chainRuntimeProperties.getLogPayload())
+        Set<LogPayload> loggedParts = Optional.ofNullable(chainRuntimeConfiguration.getLogPayload())
                 .orElse(Collections.emptySet());
         String body = loggedParts.contains(LogPayload.BODY)
                 ? payload.getBody()

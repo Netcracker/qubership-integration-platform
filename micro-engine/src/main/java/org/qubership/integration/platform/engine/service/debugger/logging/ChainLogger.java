@@ -24,7 +24,7 @@ import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.model.logging.LoggedPayloadValues;
 import org.qubership.integration.platform.engine.service.VariablesService;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 
@@ -41,9 +41,9 @@ public class ChainLogger extends AbstractChainLogger {
     public ChainLogger(TracingService tracingService,
             Instance<OriginatingBusinessIdProvider> originatingBusinessIdProvider,
             PayloadExtractor payloadExtractor,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             VariablesService variablesService) {
-        super(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimePropertiesService,
+        super(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimeConfigurationService,
                 variablesService);
     }
 

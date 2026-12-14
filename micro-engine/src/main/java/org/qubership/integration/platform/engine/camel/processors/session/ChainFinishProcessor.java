@@ -35,7 +35,7 @@ import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLe
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.SdsService;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.kafkareporting.SessionsKafkaReportingService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
@@ -62,7 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ChainFinishProcessor implements Processor {
 
     private final MetricsService metricsService;
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService configurationService;
     private final Optional<SessionsService> sessionsService;
     private final Optional<SessionsKafkaReportingService> sessionsKafkaReportingService;
     private final Optional<SdsService> sdsService;
@@ -72,13 +72,13 @@ public class ChainFinishProcessor implements Processor {
 
     @Inject
     public ChainFinishProcessor(MetricsService metricsService,
-                                ChainRuntimePropertiesService propertiesService,
+                                ChainRuntimeConfigurationService configurationService,
                                 Instance<SessionsService> sessionsService,
                                 Instance<SessionsKafkaReportingService> sessionsKafkaReportingService,
                                 Instance<SdsService> sdsService,
                                 AbstractChainLogger chainLogger, PayloadExtractor payloadExtractor) {
         this.metricsService = metricsService;
-        this.propertiesService = propertiesService;
+        this.configurationService = configurationService;
         this.sessionsService = InjectUtil.injectOptional(sessionsService);
         this.sessionsKafkaReportingService = InjectUtil.injectOptional(sessionsKafkaReportingService);
         this.sdsService = InjectUtil.injectOptional(sdsService);
@@ -137,13 +137,13 @@ public class ChainFinishProcessor implements Processor {
     private void finishLastThread(Exchange exchange, String sessionId,
             Map<Long, ExecutionStatus> threadsStatuses, ChainInfo chainInfo) {
         CamelDebugger camelDebugger = ((CamelDebugger) exchange.getContext().getDebugger());
-        ChainRuntimeConfiguration runtimeProperties = propertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeConfiguration = configurationService.getRuntimeConfiguration(exchange);
 
         ExecutionStatus executionStatus = aggregateExecutionStatus(threadsStatuses);
 
         String started = exchange.getProperty(CamelConstants.Properties.START_TIME, String.class);
         String finished = LocalDateTime.now(ZoneId.systemDefault()).toString();
-        SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
+        SessionsLoggingLevel sessionLevel = runtimeConfiguration.calculateSessionLevel(exchange);
         Long startedMs = exchange.getProperty(CamelConstants.Properties.START_TIME_MS, Long.class);
         long duration;
         if (startedMs != null) {
@@ -160,8 +160,8 @@ public class ChainFinishProcessor implements Processor {
         sessionsService.ifPresent(svc -> svc.finishSession(exchange, finalExecutionStatus, finished, duration,
                 syncDurationMap.getOrDefault(sessionId, 0L)));
         syncDurationMap.remove(sessionId);
-        handleExchangeLogging(exchange, runtimeProperties, executionStatus, duration);
-        handleDptEvents(exchange, sessionId, runtimeProperties, executionStatus);
+        handleExchangeLogging(exchange, runtimeConfiguration, executionStatus, duration);
+        handleDptEvents(exchange, sessionId, runtimeConfiguration, executionStatus);
         handleMetrics(exchange, chainInfo, executionStatus, duration);
         handleSds(exchange, executionStatus);
     }
@@ -191,20 +191,20 @@ public class ChainFinishProcessor implements Processor {
     }
 
     private void handleExchangeLogging(Exchange exchange,
-            ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus, long duration) {
-        org.qubership.integration.platform.engine.model.logging.SessionLogDetails details = runtimeProperties.getSessionLogDetails();
+            ChainRuntimeConfiguration runtimeConfiguration, ExecutionStatus executionStatus, long duration) {
+        org.qubership.integration.platform.engine.model.logging.SessionLogDetails details = runtimeConfiguration.getSessionLogDetails();
         if (details == null) {
             details = org.qubership.integration.platform.engine.model.logging.SessionLogDetails.OFF;
         }
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel()
+        if (runtimeConfiguration.getLogLoggingLevel().isInfoLevel()
                 || details.isExchangeLogEnabled()) {
             chainLogger.logExchangeFinished(exchange, executionStatus, duration);
         }
     }
 
     private void handleDptEvents(Exchange exchange, String sessionId,
-            ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus) {
-        if (runtimeProperties.isDptEventsEnabled() && sessionsKafkaReportingService.isPresent()) {
+            ChainRuntimeConfiguration runtimeConfiguration, ExecutionStatus executionStatus) {
+        if (runtimeConfiguration.isDptEventsEnabled() && sessionsKafkaReportingService.isPresent()) {
             try {
                 String parentSessionId = exchange.getProperty(
                     CamelConstants.Properties.CHECKPOINT_INTERNAL_PARENT_SESSION_ID, String.class);

@@ -21,7 +21,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameUtils.ReplaceCamelCase.class)
-class ChainRuntimePropertiesListenerTest {
+class ChainRuntimeConfigurationListenerTest {
 
     @Mock
     private Runtime runtime;
@@ -35,10 +35,10 @@ class ChainRuntimePropertiesListenerTest {
     @Mock
     private TasksScheduler scheduler;
 
-    private final ChainRuntimePropertiesListener listener = new ChainRuntimePropertiesListener();
+    private final ChainRuntimeConfigurationListener listener = new ChainRuntimeConfigurationListener();
 
     @Test
-    void shouldReadRuntimePropertiesInStartingPhase() {
+    void shouldReadRuntimeConfigurationInStartingPhase() {
         when(cdi.select(TasksScheduler.class)).thenReturn(schedulerInstance);
         when(schedulerInstance.get()).thenReturn(scheduler);
         try (MockedStatic<CDI> cdiStatic = mockStatic(CDI.class)) {
@@ -47,12 +47,12 @@ class ChainRuntimePropertiesListenerTest {
             assertTrue(listener.accept(Runtime.Phase.Starting, runtime));
         }
 
-        verify(scheduler).checkRuntimeDeploymentProperties();
+        verify(scheduler).checkChainRuntimeConfiguration();
     }
 
     @Test
     void shouldBeRegisteredWithCamelK() {
         assertTrue(ServiceLoader.load(Runtime.Listener.class).stream()
-                .anyMatch(provider -> provider.type() == ChainRuntimePropertiesListener.class));
+                .anyMatch(provider -> provider.type() == ChainRuntimeConfigurationListener.class));
     }
 }

@@ -38,7 +38,7 @@ import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLe
 import org.qubership.integration.platform.engine.model.opensearch.ExceptionInfo;
 import org.qubership.integration.platform.engine.model.opensearch.SessionElementElastic;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.qubership.integration.platform.engine.util.ExchangeUtil;
@@ -60,7 +60,7 @@ public class SessionsService {
     private final PayloadExtractor extractor;
     private final OpenSearchWriter writer;
     private final EngineInfo engineInfo;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final Optional<SessionStepLogger> sessionStepLogger;
     private final Random random = new Random();
 
@@ -71,9 +71,9 @@ public class SessionsService {
             PayloadExtractor extractor,
             OpenSearchWriter writer,
             EngineInfo engineInfo,
-            ChainRuntimePropertiesService chainRuntimePropertiesService
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService
     ) {
-        this(extractor, writer, engineInfo, chainRuntimePropertiesService, (Instance<SessionStepLogger>) null);
+        this(extractor, writer, engineInfo, chainRuntimeConfigurationService, (Instance<SessionStepLogger>) null);
     }
 
     @Inject
@@ -81,13 +81,13 @@ public class SessionsService {
             PayloadExtractor extractor,
             OpenSearchWriter writer,
             EngineInfo engineInfo,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             Instance<SessionStepLogger> sessionStepLoggerInstance
     ) {
         this.extractor = extractor;
         this.writer = writer;
         this.engineInfo = engineInfo;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.sessionStepLogger = sessionStepLoggerInstance == null ? Optional.empty() : InjectUtil.injectOptional(sessionStepLoggerInstance);
     }
 
@@ -99,8 +99,8 @@ public class SessionsService {
         DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
         ChainInfo chainInfo = deploymentInfo.getChain();
         SnapshotInfo snapshotInfo = deploymentInfo.getSnapshot();
-        ChainRuntimeConfiguration runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
+        ChainRuntimeConfiguration runtimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        SessionsLoggingLevel sessionLevel = runtimeConfiguration.calculateSessionLevel(exchange);
         Session session = Session.builder()
             .id(sessionId)
             .externalId(
@@ -121,7 +121,7 @@ public class SessionsService {
             writer.putSessionToCache(session);
         }
         sessionStepLogger.ifPresent(logger ->
-            logger.logSessionStart(session, runtimeProperties.getSessionLogDetails()));
+            logger.logSessionStart(session, runtimeConfiguration.getSessionLogDetails()));
         return session;
     }
 
@@ -136,8 +136,8 @@ public class SessionsService {
         boolean cacheCleared = false;
 
         try {
-            SessionsLoggingLevel sessionLevel = chainRuntimePropertiesService
-                    .getRuntimeProperties(exchange).calculateSessionLevel(exchange);
+            SessionsLoggingLevel sessionLevel = chainRuntimeConfigurationService
+                    .getRuntimeConfiguration(exchange).calculateSessionLevel(exchange);
             if (sessionLevel != SessionsLoggingLevel.OFF) {
                 Pair<ReadWriteLock, Session> sessionPair = writer.getSessionFromCache(sessionId);
 
@@ -276,7 +276,7 @@ public class SessionsService {
             .actualElementChainId(elementInfo.getChainId())
             .sessionId(sessionId)
             .parentElementId(
-                SessionsLoggingLevel.ERROR == chainRuntimePropertiesService.getRuntimeProperties(exchange)
+                SessionsLoggingLevel.ERROR == chainRuntimeConfigurationService.getRuntimeConfiguration(exchange)
                     .calculateSessionLevel(exchange) ? null : parentElementId)
             .started(LocalDateTime.now().toString())
             .bodyBefore(payload.getBody())

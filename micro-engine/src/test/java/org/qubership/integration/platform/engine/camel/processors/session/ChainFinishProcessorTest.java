@@ -25,7 +25,7 @@ import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLe
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.SdsService;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.kafkareporting.SessionsKafkaReportingService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
@@ -93,7 +93,7 @@ class ChainFinishProcessorTest {
     @Mock
     private MetricsService metricsService;
     @Mock
-    private ChainRuntimePropertiesService propertiesService;
+    private ChainRuntimeConfigurationService configurationService;
     @Mock
     private SessionsService sessionsService;
     @Mock
@@ -107,7 +107,7 @@ class ChainFinishProcessorTest {
     @Mock
     private CamelDebugger camelDebugger;
     @Mock
-    private ChainRuntimeConfiguration runtimeProperties;
+    private ChainRuntimeConfiguration runtimeConfiguration;
 
     private final ChainInfo chainInfo = ChainInfo.builder()
             .id("c4f2ab78-9d93-4f0f-8f79-2d55d9d4e125")
@@ -158,7 +158,7 @@ class ChainFinishProcessorTest {
         assertTrue(getSyncDurationMap(processor).containsKey(SESSION_ID_1));
         assertTrue(getSyncDurationMap(processor).get(SESSION_ID_1) > 0);
 
-        verifyNoInteractions(metricsService, propertiesService, chainLogger, payloadExtractor);
+        verifyNoInteractions(metricsService, configurationService, chainLogger, payloadExtractor);
     }
 
     @Test
@@ -720,7 +720,7 @@ class ChainFinishProcessorTest {
 
             return new ChainFinishProcessor(
                     metricsService,
-                    propertiesService,
+                    configurationService,
                     sessionsServiceInstance,
                     sessionsKafkaReportingServiceInstance,
                     sdsServiceInstance,
@@ -753,19 +753,19 @@ class ChainFinishProcessorTest {
             Exchange exchange,
             LogLoggingLevel logLevel
     ) {
-        when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
-        when(runtimeProperties.getLogLoggingLevel()).thenReturn(logLevel);
+        when(configurationService.getRuntimeConfiguration(exchange)).thenReturn(runtimeConfiguration);
+        when(runtimeConfiguration.getLogLoggingLevel()).thenReturn(logLevel);
     }
 
     private void mockSessionLevel(
             Exchange exchange,
             SessionsLoggingLevel sessionLevel
     ) {
-        when(runtimeProperties.calculateSessionLevel(exchange)).thenReturn(sessionLevel);
+        when(runtimeConfiguration.calculateSessionLevel(exchange)).thenReturn(sessionLevel);
     }
 
     private void mockDptEventsEnabled(boolean enabled) {
-        when(runtimeProperties.isDptEventsEnabled()).thenReturn(enabled);
+        when(runtimeConfiguration.isDptEventsEnabled()).thenReturn(enabled);
     }
 
     private void mockDeploymentInfo(MockedStatic<MetadataUtil> metadataUtil, Exchange exchange) {

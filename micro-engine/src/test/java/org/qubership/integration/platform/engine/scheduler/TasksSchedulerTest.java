@@ -11,7 +11,7 @@ import org.qubership.integration.platform.engine.consul.updates.UpdateGetterHelp
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.Map;
@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 
-// ChainRuntimePropertiesListener runs this read before the routes start, so a failure must not stop the engine.
+// ChainRuntimeConfigurationListener runs this read before the routes start, so a failure must not stop the engine.
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameUtils.ReplaceCamelCase.class)
 class TasksSchedulerTest {
@@ -29,34 +29,34 @@ class TasksSchedulerTest {
     private final TasksScheduler scheduler = new TasksScheduler();
 
     @Mock
-    private UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> runtimePropertiesGetter;
+    private UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> runtimeConfigurationGetter;
 
-    private final ChainRuntimePropertiesService runtimePropertiesService =
-            new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
+    private final ChainRuntimeConfigurationService runtimeConfigurationService =
+            new ChainRuntimeConfigurationService(new ChainRuntimeConfigurationCombiner());
 
     @BeforeEach
     void setUp() {
-        scheduler.chainRuntimePropertiesUpdateGetter = runtimePropertiesGetter;
-        scheduler.chainRuntimePropertiesService = runtimePropertiesService;
+        scheduler.chainRuntimeConfigurationUpdateGetter = runtimeConfigurationGetter;
+        scheduler.chainRuntimeConfigurationService = runtimeConfigurationService;
     }
 
     @Test
-    void shouldNotThrowWhenRuntimePropertiesReadFails() {
-        doThrow(new RuntimeException("Consul is unreachable")).when(runtimePropertiesGetter).checkForUpdates(any());
+    void shouldNotThrowWhenRuntimeConfigurationReadFails() {
+        doThrow(new RuntimeException("Consul is unreachable")).when(runtimeConfigurationGetter).checkForUpdates(any());
 
-        assertDoesNotThrow(scheduler::checkRuntimeDeploymentProperties);
+        assertDoesNotThrow(scheduler::checkChainRuntimeConfiguration);
     }
 
     @Test
     void shouldRestoreBuiltInSettingsWhenConsulPrefixBecomesEmpty() {
-        runtimePropertiesService.updateRuntimeProperties(Map.of("chain", ChainRuntimeConfiguration.builder()
+        runtimeConfigurationService.updateRuntimeConfigurations(Map.of("chain", ChainRuntimeConfiguration.builder()
                 .sessionsLoggingLevel(SessionsLoggingLevel.DEBUG)
                 .build()));
-        doThrow(new KVNotFoundException()).when(runtimePropertiesGetter).checkForUpdates(any());
+        doThrow(new KVNotFoundException()).when(runtimeConfigurationGetter).checkForUpdates(any());
 
-        scheduler.checkRuntimeDeploymentProperties();
+        scheduler.checkChainRuntimeConfiguration();
 
         assertEquals(SessionsLoggingLevel.OFF,
-                runtimePropertiesService.getActualProperties("chain").getSessionsLoggingLevel());
+                runtimeConfigurationService.getEffectiveRuntimeConfiguration("chain").getSessionsLoggingLevel());
     }
 }

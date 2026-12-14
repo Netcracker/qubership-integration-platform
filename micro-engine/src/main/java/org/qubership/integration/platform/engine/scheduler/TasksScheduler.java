@@ -28,7 +28,7 @@ import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfi
 import org.qubership.integration.platform.engine.service.CheckpointSessionService;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.contextstorage.ContextStorageService;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 
 import java.util.Map;
 
@@ -42,11 +42,11 @@ public class TasksScheduler {
     CheckpointSessionService checkpointSessionService;
 
     @Inject
-    @Named("chainRuntimePropertiesUpdateGetter")
-    UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> chainRuntimePropertiesUpdateGetter;
+    @Named("chainRuntimeConfigurationUpdateGetter")
+    UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> chainRuntimeConfigurationUpdateGetter;
 
     @Inject
-    ChainRuntimePropertiesService chainRuntimePropertiesService;
+    ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @ConfigProperty(name = "cip.sessions.checkpoints.cleanup.interval")
     String checkpointsInterval;
@@ -102,15 +102,15 @@ public class TasksScheduler {
             skipExecutionIf = Scheduled.ApplicationNotRunning.class,
             executeWith = Scheduled.SIMPLE
     )
-    public void checkRuntimeDeploymentProperties() {
+    public void checkChainRuntimeConfiguration() {
         try {
-            chainRuntimePropertiesUpdateGetter.checkForUpdates(
-                    chainRuntimePropertiesService::updateRuntimeProperties);
+            chainRuntimeConfigurationUpdateGetter.checkForUpdates(
+                    chainRuntimeConfigurationService::updateRuntimeConfigurations);
         } catch (KVNotFoundException e) {
-            chainRuntimePropertiesService.updateRuntimeProperties(Map.of());
-            log.debug("Chain runtime properties KV is empty. {}", e.getMessage());
+            chainRuntimeConfigurationService.updateRuntimeConfigurations(Map.of());
+            log.debug("Consul has no chain runtime configuration. {}", e.getMessage());
         } catch (Exception e) {
-            log.error("Failed to get chain runtime properties from consul", e);
+            log.error("Failed to read chain runtime configuration from Consul", e);
         }
     }
 }

@@ -14,7 +14,7 @@ import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
@@ -38,13 +38,13 @@ class HttpTriggerFinishProcessorTest {
             .build();
 
     @Mock
-    ChainRuntimePropertiesService propertiesService;
+    ChainRuntimeConfigurationService configurationService;
     @Mock
     ChainLogger chainLogger;
     @Mock
     MetricsService metricsService;
     @Mock
-    ChainRuntimeConfiguration runtimeProperties;
+    ChainRuntimeConfiguration runtimeConfiguration;
 
     Exchange exchange;
 
@@ -52,7 +52,7 @@ class HttpTriggerFinishProcessorTest {
     void setUp() {
         exchange = mock(Exchange.class);
         processor = new HttpTriggerFinishProcessor(
-                propertiesService,
+                configurationService,
                 chainLogger,
                 metricsService
         );
@@ -211,7 +211,7 @@ class HttpTriggerFinishProcessorTest {
     }
 
     private void mockDebuggerProperties(Exchange exchange, LogLoggingLevel logLevel) {
-        when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
-        when(runtimeProperties.getLogLoggingLevel()).thenReturn(logLevel);
+        when(configurationService.getRuntimeConfiguration(exchange)).thenReturn(runtimeConfiguration);
+        when(runtimeConfiguration.getLogLoggingLevel()).thenReturn(logLevel);
     }
 }

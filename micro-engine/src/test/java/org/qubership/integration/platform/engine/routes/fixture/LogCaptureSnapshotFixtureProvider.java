@@ -13,7 +13,7 @@ import org.qubership.integration.platform.engine.routes.entrypoint.execution.Sna
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureLogExpectation;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.logging.ChainLogger;
 import org.slf4j.MDC;
 
@@ -104,14 +104,14 @@ class LogCaptureSnapshotFixtureProvider implements SnapshotFixtureProvider {
         public void configure(CamelContext camelContext, List<RouteDefinition> routes) {
             camelContext.getGlobalOptions().put(JacksonConstants.ENABLE_TYPE_CONVERTER, Boolean.TRUE.toString());
             SimpleLanguage simpleLanguage = (SimpleLanguage) camelContext.resolveLanguage("simple");
-            ChainRuntimePropertiesService propertiesService = new ChainRuntimePropertiesService(new ChainRuntimeConfigurationCombiner());
-            propertiesService.updateRuntimeProperties(Map.of(
+            ChainRuntimeConfigurationService configurationService = new ChainRuntimeConfigurationService(new ChainRuntimeConfigurationCombiner());
+            configurationService.updateRuntimeConfigurations(Map.of(
                     DEFAULT_CONSUL_SETTING_KEY,
                     ChainRuntimeConfiguration.builder().logLoggingLevel(LogLoggingLevel.WARN).build()
             ));
             SnapshotFixtureRouteScope.bind(camelContext, routes, deploymentId + ':' + fixtureId, Map.of(
                     LOG_RECORD_PROCESSOR_BEAN_NAME, new LogRecordProcessor(
-                            recordingChainLogger, simpleLanguage, propertiesService)
+                            recordingChainLogger, simpleLanguage, configurationService)
             ));
         }
 
