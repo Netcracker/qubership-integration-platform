@@ -240,6 +240,10 @@ After configuring all actions, click **Import** at the bottom right. Wait for th
 
 The final step shows the import results. In each tab, the **Status** field is populated with the outcome, as described at the end of each table.
 
+#### Rollout import API
+
+For `PUT /v3/rollout-import/{snapshotId}`, set `metaInfo.group` on each chain configuration to its slash-separated folder path. The catalog creates missing folders and imports the chain under that path. If you omit `metaInfo.group` or set it to an empty value, the chain is placed at the catalog root.
+
 ### Export Chain(s)
 **`⛔ Not available via the VS Code extension`**
 
