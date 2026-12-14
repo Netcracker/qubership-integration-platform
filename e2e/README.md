@@ -650,9 +650,11 @@ more, and the case passes.
   each failed case at its line.
 - `changes` lists the files the pull request's merge commit changes against its first parent, the
   base branch, with rename detection off, so a moved file lists its old path too.
+  Git and the script both use `-z` to preserve non-ASCII names and embedded line breaks.
   `support/pr-changes.mjs` reads the list and prints one `<job>=true` or `<job>=false` line for
   each of `vscode`, `classic`, `micro`, `ui`, and `host`. Open the **Changed paths** summary to
-  see which files selected each job. The last rule (`**`) selects all three kind jobs.
+  see the kind, host, and VS Code decisions for each group of paths. The last kind rule
+  (`**`) selects all three kind jobs.
 - `host-platforms` runs the local AI test UI on both Compose and Kubernetes. The Compose job
   also checks the Python test processes and the installed npm package. The Kubernetes job runs
   `schema` and `harness` on that target. The stack-free job already runs both on Compose.

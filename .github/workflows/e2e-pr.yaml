@@ -1,7 +1,7 @@
 ---
 
-# Every pull request runs stack-free and changes. The diff selects the host, VS Code and kind jobs.
-# kind-result fails if changes, a host check or a kind job fails or gets cancelled.
+# Every pull request runs stack-free and changes. The diff selects the host, VS Code, and kind jobs.
+# kind-result fails if changes, a host check, or a kind job fails or gets cancelled.
 # A workflow path filter can leave a required check pending. A skipped job counts as passed.
 
 name: E2E PR
@@ -140,7 +140,7 @@ jobs:
       - name: Decide which jobs run
         id: paths
         # --no-renames lists a moved file under its old path too, which may be a watched one.
-        run: git diff --name-only --no-renames HEAD^1 HEAD | node support/pr-changes.mjs | tee -a "$GITHUB_OUTPUT"
+        run: git diff --name-only -z --no-renames HEAD^1 HEAD | node support/pr-changes.mjs -z | tee -a "$GITHUB_OUTPUT"
 
   vscode:
     name: VS Code editors

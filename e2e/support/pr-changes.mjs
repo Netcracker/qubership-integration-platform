@@ -2,8 +2,9 @@
  * Which gated jobs of `.github/workflows/e2e-pr.yaml` a pull request needs, from the paths it
  * changes. The `changes` job pipes the diff in and appends the output to `$GITHUB_OUTPUT`:
  *
- *     git diff --name-only --no-renames HEAD^1 HEAD | node support/pr-changes.mjs
+ *     git diff --name-only -z --no-renames HEAD^1 HEAD | node support/pr-changes.mjs -z
  *
+ * With `-z`, the script reads NUL-separated paths. Otherwise it reads one path per line.
  * It prints one `<job>=true` or `<job>=false` line per job including the host matrix.
  */
 import fs from "node:fs";
@@ -134,14 +135,14 @@ export function globRegExp(glob) {
         .join("[^/]*"),
     )
     .join(".*");
-  return new RegExp(`^${source}$`);
+  return new RegExp(`^${source}$`, "s");
 }
 
 const rules = KIND_RULES.flatMap(({ paths, jobs }) =>
   paths.map((glob) => ({ glob, pattern: globRegExp(glob), jobs })),
 );
-const isToolPath = matching(TOOL_PATHS);
-const selectors = Object.entries(JOB_PATHS).map(([job, paths]) => ({ job, matches: matching(paths) }));
+const toolRule = firstMatch(TOOL_PATHS);
+const selectors = Object.entries(JOB_PATHS).map(([job, paths]) => ({ job, match: firstMatch(paths) }));
 
 /** @param {string[]} files paths relative to the repository root */
 function decide(files) {
@@ -151,13 +152,20 @@ function decide(files) {
   for (const file of files) {
     const rule = rules.find(({ pattern }) => pattern.test(file));
     if (!rule) throw new Error(`No kind rule matches ${file}`);
-    const jobs = [...rule.jobs];
-    if (!isToolPath(file)) jobs.push("host");
-    for (const { job, matches } of selectors) {
-      if (matches(file)) jobs.push(job);
+    for (const job of rule.jobs) selected.add(job);
+    const kind = rule.glob === "**" ? "Fallback **" : rule.glob;
+    const tool = toolRule(file);
+    if (!tool) selected.add("host");
+    const reasons = [
+      `kind: ${kind} -> ${rule.jobs.join(", ") || "skip"}`,
+      `host: ${tool ? `skip (${tool})` : "run (outside tooling exclusions)"}`,
+    ];
+    for (const { job, match } of selectors) {
+      const glob = match(file);
+      if (glob) selected.add(job);
+      reasons.push(`${job}: ${glob ?? "skip"}`);
     }
-    for (const job of jobs) selected.add(job);
-    const label = `${rule.glob === "**" ? "Fallback **" : rule.glob} -> ${jobs.join(", ") || "skip"}`;
+    const label = reasons.join(" | ");
     const examples = groups.get(label) ?? [];
     examples.push(file);
     groups.set(label, examples);
@@ -173,13 +181,14 @@ export function jobsFor(files) {
 }
 
 /** @param {string[]} globs */
-function matching(globs) {
-  const patterns = globs.map(globRegExp);
-  return (/** @type {string} */ file) => patterns.some((pattern) => pattern.test(file));
+function firstMatch(globs) {
+  const patterns = globs.map((glob) => ({ glob, pattern: globRegExp(glob) }));
+  return (/** @type {string} */ file) => patterns.find(({ pattern }) => pattern.test(file))?.glob;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const files = fs.readFileSync(0, "utf-8").split("\n").filter(Boolean);
+  const separator = process.argv.includes("-z") ? "\0" : "\n";
+  const files = fs.readFileSync(0, "utf-8").split(separator).filter(Boolean);
   const { jobs, groups } = decide(files);
   for (const [job, runs] of Object.entries(jobs)) console.log(`${job}=${runs}`);
 
@@ -190,14 +199,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       "",
       `Changed files: ${files.length} · Selected kind jobs: ${kind.length}`,
       "",
-      ...Object.entries(jobs).map(([name, runs]) => `- ${name} — ${runs ? "run" : "skip"}`),
+      "| Job | Decision |",
+      "| --- | --- |",
+      ...Object.entries(jobs).map(([name, runs]) => `| ${name} | ${runs ? "run" : "skip"} |`),
       "",
-      "First matching kind rule and all jobs selected for each path",
+      "Matching rules and sample paths",
       "",
     ];
     // Keep file names inside an indented Markdown code block.
     for (const [label, paths] of groups) {
-      lines.push(`    ${label}`, ...paths.slice(0, 5).map((file) => `      ${file}`));
+      lines.push(`    ${label}`, ...paths.slice(0, 5).map((file) => `      ${JSON.stringify(file)}`));
       if (paths.length > 5) lines.push(`      ${paths.length - 5} more`);
     }
     fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");

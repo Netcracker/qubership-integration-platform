@@ -109,6 +109,18 @@ const KIND_ENTRY_POINTS = [
 type Step = { if?: string; id?: string; run?: string; env?: Record<string, string> };
 type Job = { strategy?: { matrix: { target: string[] } }; if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; steps?: Step[] };
 
+function workflowJobs() {
+  return (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+}
+
+function runChanges(files: string[], summary = "") {
+  return spawnSync(process.execPath, [SCRIPT, "-z"], {
+    input: files.map((file) => file + "\0").join(""),
+    encoding: "utf-8",
+    env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+  });
+}
+
 test.describe("pr-changes", () => {
   test("every path matches a tracked file", () => {
     const files = tracked(repoRoot());
@@ -238,51 +250,66 @@ test.describe("pr-changes", () => {
     expect(jobsFor([...tools, "ui/src/index.ts"])).toEqual({ ...skipped, host: true, vscode: true, ui: true });
   });
 
+  test("Git paths keep non-ASCII characters and line breaks", async ({}, testInfo) => {
+    const summary = testInfo.outputPath("summary.md");
+    const result = runChanges(["tools/autonomous-fixer/tests/café.json", ".codex/one\ntwo.toml"], summary);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe("vscode=false\nclassic=false\nmicro=false\nui=false\nhost=false\n");
+    const text = fs.readFileSync(summary, "utf8");
+    expect(text).toContain("café.json");
+    expect(text).toContain("one\\ntwo.toml");
+  });
+
+  test("the summary identifies separate kind and VS Code rules", async ({}, testInfo) => {
+    const summary = testInfo.outputPath("summary.md");
+    const result = runChanges(["e2e/specs/harness/vscode-messages.spec.ts"], summary);
+    expect(result.status, result.stderr).toBe(0);
+    const text = fs.readFileSync(summary, "utf8");
+    expect(text).toContain("kind: e2e/specs/harness/** -> skip");
+    expect(text).toContain("vscode: e2e/specs/harness/vscode-*.spec.ts");
+    expect(text).toContain("host: run");
+    expect(text).toContain("| vscode | run |");
+    expect(text).toContain("| micro | skip |");
+  });
+
   test("the summary explains the fallback outside job outputs", async ({}, testInfo) => {
     const summary = testInfo.outputPath("summary.md");
     const files = [".codex/config.toml", "ui/src/index.ts", ...Array.from({ length: 7 }, (_, i) => `new dir/file|${i}.ts`)];
-    const result = spawnSync(process.execPath, [SCRIPT], {
-      input: files.join("\n"), encoding: "utf-8", env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
-    });
+    const result = runChanges(files, summary);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("vscode=true\nclassic=true\nmicro=true\nui=true\nhost=true\n");
     const text = fs.readFileSync(summary, "utf8");
     expect(text).toContain("Changed files: 9 · Selected kind jobs: 3");
-    expect(text).toContain(".codex/** -> skip");
-    expect(text).toContain("ui/** -> ui, host, vscode");
-    expect(text).toContain("Fallback ** -> classic, micro, ui, host");
+    expect(text).toContain("host: skip (.codex/**)");
+    expect(text).toContain("kind: ui/** -> ui");
+    expect(text).toContain("Fallback ** -> classic, micro, ui");
     expect(text).toContain("new dir/file|0.ts");
     expect(text).toContain("2 more");
     expect(text).not.toContain("new dir/file|6.ts");
   });
 
   test("the script prints one output per job", () => {
-    const run = (input: string) => spawnSync(process.execPath, [SCRIPT], {
-      input,
-      encoding: "utf-8",
-      env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
-    });
-    expect(run("docs/README.md\nui/src/index.ts\n")).toMatchObject({
+    expect(runChanges(["docs/README.md", "ui/src/index.ts"])).toMatchObject({
       status: 0,
       stdout: "vscode=true\nclassic=false\nmicro=false\nui=true\nhost=true\n",
     });
-    expect(run("docs/README.md\n")).toMatchObject({
+    expect(runChanges(["docs/README.md"])).toMatchObject({
       status: 0,
       stdout: "vscode=false\nclassic=false\nmicro=false\nui=false\nhost=true\n",
     });
-    expect(run("engine/pom.xml\n")).toMatchObject({
+    expect(runChanges(["engine/pom.xml"])).toMatchObject({
       status: 0,
       stdout: "vscode=false\nclassic=true\nmicro=true\nui=true\nhost=true\n",
     });
   });
 
   test("the workflow gates each job on its output", () => {
-    const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+    const jobs = workflowJobs();
     const changes = jobs["changes"];
     const step = changes.steps?.find((each) => each.run?.includes("support/pr-changes.mjs"));
     expect(step?.id, "the changes job runs the script in a step with an id").toBeTruthy();
     // With rename detection a file moved out of a watched tree lists only its new path.
-    expect(step?.run).toMatch(/git diff --name-only --no-renames HEAD\^1 HEAD \|/);
+    expect(step?.run).toMatch(/git diff --name-only -z --no-renames HEAD\^1 HEAD \| node support\/pr-changes\.mjs -z /);
     const names = [...Object.keys(JOB_PATHS), ...KIND_JOBS, "host"];
     const outputs = Object.fromEntries(names.map((name) => [name, `\${{ steps.${step?.id}.outputs.${name} }}`]));
     expect(changes.outputs).toEqual(outputs);
@@ -296,7 +323,7 @@ test.describe("pr-changes", () => {
   });
 
   test("both targets run AI tests and only Compose runs Python", () => {
-    const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+    const jobs = workflowJobs();
     expect(jobs["host-platforms"].strategy?.matrix.target).toEqual(["compose", "k8s"]);
     const steps = jobs["host-platforms"].steps ?? [];
     const commands = (target: string) => steps
@@ -314,7 +341,7 @@ test.describe("pr-changes", () => {
   });
 
   test("the result gate checks host and kind failures", () => {
-    const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+    const jobs = workflowJobs();
     const result = jobs["kind-result"];
     // A failed `changes` skips every kind job, and a skipped job passes.
     expect(result?.needs).toEqual(["changes", "host-platforms", ...KIND_JOBS]);
