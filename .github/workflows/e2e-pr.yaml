@@ -53,6 +53,8 @@ jobs:
         run: npx playwright test --project=schema --project=harness
 
   host-platforms:
+    needs: changes
+    if: needs.changes.outputs.host == 'true'
     name: Host checks (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -108,6 +110,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      host: ${{ steps.paths.outputs.host }}
       vscode: ${{ steps.paths.outputs.vscode }}
       classic: ${{ steps.paths.outputs.classic }}
       micro: ${{ steps.paths.outputs.micro }}

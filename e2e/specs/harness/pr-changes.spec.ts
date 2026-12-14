@@ -170,7 +170,7 @@ test.describe("pr-changes", () => {
       ".github/workflows/e2e-k8s.yaml",
     ];
     expect(changed.filter((file) => jobsFor([file]).vscode)).toEqual([]);
-    expect(jobsFor([])).toEqual({ vscode: false, classic: false, micro: false, ui: false });
+    expect(jobsFor([])).toEqual({ host: false, vscode: false, classic: false, micro: false, ui: false });
   });
 
   test("a change to any file a kind job loads runs that job", () => {
@@ -224,19 +224,51 @@ test.describe("pr-changes", () => {
     expect(decide([]), "no change").toEqual(none);
   });
 
+  test("tool changes skip host and kind jobs only when no other path needs them", () => {
+    const tools = ["tools/autonomous-fixer/scripts/weekly_report.py", ".github/linters/actionlint.yml", ".codex/config.toml", "apm.lock.yaml"];
+    const skipped = { vscode: false, classic: false, micro: false, ui: false, host: false };
+    for (const file of tools) expect(jobsFor([file]), file).toEqual(skipped);
+    expect(jobsFor(tools)).toEqual(skipped);
+    for (const file of [".github/workflows/agent-ci.yaml", "ai-service/e2e/run.py", "e2e/specs/harness/example.spec.ts"]) {
+      expect(jobsFor([...tools, file]), file).toEqual({ ...skipped, host: true });
+    }
+    for (const file of ["engine/src/test/java/ExampleTest.java", "tools/other/run.py", ".github/linters-old/check.yml", "apm.lock.yaml.bak"]) {
+      expect(jobsFor([file, ...tools]), file).toEqual({ vscode: false, classic: true, micro: true, ui: true, host: true });
+    }
+    expect(jobsFor([...tools, "ui/src/index.ts"])).toEqual({ ...skipped, host: true, vscode: true, ui: true });
+  });
+
+  test("the summary explains the fallback without adding paths to the job outputs", async ({}, testInfo) => {
+    const summary = testInfo.outputPath("summary.md");
+    const files = [".codex/config.toml", "ui/src/index.ts", ...Array.from({ length: 7 }, (_, i) => `new dir/file|${i}.ts`)];
+    const result = spawnSync(process.execPath, [SCRIPT], {
+      input: files.join("\n"), encoding: "utf-8", env: { ...process.env, GITHUB_STEP_SUMMARY: summary },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe("vscode=true\nclassic=true\nmicro=true\nui=true\nhost=true\n");
+    const text = fs.readFileSync(summary, "utf8");
+    expect(text).toContain("9 changed files");
+    expect(text).toContain(".codex/**");
+    expect(text).toContain("ui/**");
+    expect(text).toContain("Fallback **");
+    expect(text).toContain("new dir/file|0.ts");
+    expect(text).toContain("2 more");
+    expect(text).not.toContain("new dir/file|6.ts");
+  });
+
   test("the script prints one output per job", () => {
-    const run = (input: string) => spawnSync(process.execPath, [SCRIPT], { input, encoding: "utf-8" });
+    const run = (input: string) => spawnSync(process.execPath, [SCRIPT], { input, encoding: "utf-8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
     expect(run("docs/README.md\nui/src/index.ts\n")).toMatchObject({
       status: 0,
-      stdout: "vscode=true\nclassic=false\nmicro=false\nui=true\n",
+      stdout: "vscode=true\nclassic=false\nmicro=false\nui=true\nhost=true\n",
     });
     expect(run("docs/README.md\n")).toMatchObject({
       status: 0,
-      stdout: "vscode=false\nclassic=false\nmicro=false\nui=false\n",
+      stdout: "vscode=false\nclassic=false\nmicro=false\nui=false\nhost=true\n",
     });
     expect(run("engine/pom.xml\n")).toMatchObject({
       status: 0,
-      stdout: "vscode=false\nclassic=true\nmicro=true\nui=true\n",
+      stdout: "vscode=false\nclassic=true\nmicro=true\nui=true\nhost=true\n",
     });
   });
 
@@ -247,13 +279,14 @@ test.describe("pr-changes", () => {
     expect(step?.id, "the changes job runs the script in a step with an id").toBeTruthy();
     // With rename detection a file moved out of a watched tree lists only its new path.
     expect(step?.run).toMatch(/git diff --name-only --no-renames HEAD\^1 HEAD \|/);
-    const names = [...Object.keys(JOB_PATHS), ...KIND_JOBS];
+    const names = [...Object.keys(JOB_PATHS), ...KIND_JOBS, "host"];
     const outputs = Object.fromEntries(names.map((name) => [name, `\${{ steps.${step?.id}.outputs.${name} }}`]));
     expect(changes.outputs).toEqual(outputs);
     expect(changes.permissions).toEqual({ contents: "read" });
-    for (const job of names) {
+    for (const name of names) {
+      const job = name === "host" ? "host-platforms" : name;
       expect(jobs[job]?.needs, job).toContain("changes");
-      expect(jobs[job]?.if, job).toBe(`needs.changes.outputs.${job} == 'true'`);
+      expect(jobs[job]?.if, job).toBe(`needs.changes.outputs.${name} == 'true'`);
     }
     expect(jobs["stack-free"]?.needs, "stack-free runs on every pull request").toBeUndefined();
   });

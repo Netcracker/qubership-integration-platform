@@ -4,7 +4,7 @@
  *
  *     git diff --name-only --no-renames HEAD^1 HEAD | node support/pr-changes.mjs
  *
- * It prints one `<job>=true` or `<job>=false` line per job in `JOB_PATHS` and `KIND_JOBS`.
+ * It prints one `<job>=true` or `<job>=false` line per job including the host matrix.
  */
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -75,6 +75,9 @@ export const JOB_PATHS = {
 /** The jobs that call `_e2e-kind.yaml`, each with the lane of its name in `support/lanes.mjs`. */
 export const KIND_JOBS = ["classic", "micro", "ui"];
 
+// Host checks read files outside e2e/, including workflows and schema samples.
+const TOOL_PATHS = ["tools/autonomous-fixer/**", ".github/linters/**", ".codex/**", "apm.lock.yaml"];
+
 /**
  * The kind jobs a changed path runs. The first rule with a matching path decides, and the last
  * matches every path. `specs/harness/pr-changes.spec.ts` checks that a rule naming fewer jobs than
@@ -84,6 +87,7 @@ export const KIND_JOBS = ["classic", "micro", "ui"];
  * @type {{ paths: string[]; jobs: string[] }[]}
  */
 export const KIND_RULES = [
+  { paths: TOOL_PATHS, jobs: [] },
   // `specs/api/extension-output.spec.ts` reads the extension's goldens and its test workspace.
   { paths: ["vscode-extension/src/web/test/golden/**", "vscode-extension/src/web/test/workspace/**"], jobs: ["classic"] },
   // The UI bundle copies the help pages, and `specs/ui/doc.spec.ts` reads their headings. They are
@@ -133,16 +137,39 @@ export function globRegExp(glob) {
   return new RegExp(`^${source}$`);
 }
 
-/**
- * @param {string[]} files paths relative to the repository root
- * @returns {Record<string, boolean>}
- */
+const rules = KIND_RULES.flatMap(({ paths, jobs }) =>
+  paths.map((glob) => ({ glob, pattern: globRegExp(glob), jobs })),
+);
+const tool = matching(TOOL_PATHS);
+const selectors = Object.entries(JOB_PATHS).map(([job, paths]) => ({ job, matches: matching(paths) }));
+
+/** @param {string[]} files paths relative to the repository root */
+function decide(files) {
+  const selected = new Set();
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  for (const file of files) {
+    const rule = rules.find(({ pattern }) => pattern.test(file));
+    if (!rule) throw new Error(`No kind rule matches ${file}`);
+    const jobs = [...rule.jobs];
+    if (!tool(file)) jobs.push("host");
+    for (const { job, matches } of selectors) {
+      if (matches(file)) jobs.push(job);
+    }
+    for (const job of jobs) selected.add(job);
+    const label = `${rule.glob === "**" ? "Fallback **" : rule.glob} -> ${jobs.join(", ") || "skip"}`;
+    const examples = groups.get(label) ?? [];
+    examples.push(file);
+    groups.set(label, examples);
+  }
+  const names = [...Object.keys(JOB_PATHS), ...KIND_JOBS, "host"];
+  const jobs = Object.fromEntries(names.map((name) => [name, selected.has(name)]));
+  return { jobs, groups };
+}
+
+/** @param {string[]} files paths relative to the repository root */
 export function jobsFor(files) {
-  const kindJobs = new Set(files.flatMap(kindRule));
-  return {
-    ...Object.fromEntries(Object.entries(JOB_PATHS).map(([job, globs]) => [job, files.some(matching(globs))])),
-    ...Object.fromEntries(KIND_JOBS.map((job) => [job, kindJobs.has(job)])),
-  };
+  return decide(files).jobs;
 }
 
 /** @param {string[]} globs */
@@ -151,16 +178,28 @@ function matching(globs) {
   return (/** @type {string} */ file) => patterns.some((pattern) => pattern.test(file));
 }
 
-/**
- * The jobs of the first rule in `KIND_RULES` that matches `file`.
- *
- * @param {string} file
- */
-function kindRule(file) {
-  return KIND_RULES.find((rule) => matching(rule.paths)(file))?.jobs ?? [];
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const files = fs.readFileSync(0, "utf-8").split("\n").filter(Boolean);
-  for (const [job, runs] of Object.entries(jobsFor(files))) console.log(`${job}=${runs}`);
+  const { jobs, groups } = decide(files);
+  for (const [job, runs] of Object.entries(jobs)) console.log(`${job}=${runs}`);
+
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const kind = KIND_JOBS.filter((job) => jobs[job]);
+    const lines = [
+      "## Changed paths",
+      "",
+      `${files.length} changed files, ${kind.length} kind jobs`,
+      "",
+      ...Object.entries(jobs).map(([name, runs]) => `- ${name} — ${runs ? "run" : "skip"}`),
+      "",
+      "First matching kind rule and all jobs selected for each path",
+      "",
+    ];
+    // Keep file names inside an indented Markdown code block.
+    for (const [label, paths] of groups) {
+      lines.push(`    ${label}`, ...paths.slice(0, 5).map((file) => `      ${file}`));
+      if (paths.length > 5) lines.push(`      ${paths.length - 5} more`);
+    }
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+  }
 }
