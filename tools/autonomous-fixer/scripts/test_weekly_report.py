@@ -63,7 +63,26 @@ class WeeklyReportTest(unittest.TestCase):
         }
         api = GitHub("example/repository")
         start, end = previous_week(date(2026, 12, 14))
-        report = render(api, start, end, (runs, [], jobs, metrics, [], receipts))
+        prs = [
+            (
+                "fix",
+                42,
+                {
+                    "title": "A < B & C",
+                    "number": 123,
+                    "html_url": api.url + "/pull/123",
+                    "merged_at": "2026-12-10",
+                    "created_at": "2026-12-09",
+                },
+            )
+        ]
+        report, email = render(
+            api, start, end, (runs, prs, jobs, metrics, [], receipts)
+        )
+        self.assertIn("A &lt; B &amp; C", email)
+        self.assertIn("$1.25", email)
+        self.assertIn("https://github.com/actions/runs/2/attempts/1", email)
+        self.assertNotIn("A < B", email)
         self.assertIn("| 1 | 2 | 3 | 1 |", report)
         self.assertIn("v1, run 1 attempt 2", report)
         self.assertIn("Automatic revision attempts (1)", report)
@@ -74,6 +93,16 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertIn("No-change decisions completed (1)", report)
         self.assertIn("dry-run publication receipts (1)", report)
         self.assertNotIn("Issue #43", report)
+
+    def test_empty_week_has_no_cost_estimate_and_links_to_summary(self):
+        api = GitHub("example/repository")
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        start, end = previous_week(date(2026, 12, 14))
+        url = api.url + "/actions/runs/123"
+        _, email = render(api, start, end, (runs, [], {}, {}, [], {}), url)
+        self.assertIn("No fixer PRs merged this week.", email)
+        self.assertIn(url, email)
+        self.assertNotIn("$0.00", email)
 
     def test_job_duration_needs_an_assigned_runner_and_timestamps(self):
         job = {

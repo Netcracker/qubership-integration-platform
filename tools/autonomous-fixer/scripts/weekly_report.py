@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zipfile import BadZipFile, ZipFile
 
+from weekly_email import render_email
+
 WORKFLOWS = {
     "agent-work.yaml": "Engineering work",
     "agent-control.yaml": "Controller",
@@ -264,7 +266,7 @@ def collect(api, start, end):
     return runs, prs, jobs, metrics, publishing, receipts
 
 
-def render(api, start, end, collected):
+def render(api, start, end, collected, summary_url=None):
     runs, prs, jobs, metrics, publishing, receipts = collected
     lines = [
         "# Autonomous fixer weekly report",
@@ -404,11 +406,15 @@ def render(api, start, end, collected):
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
+    operations = []
     for workflow, label in WORKFLOWS.items():
         group = runs[workflow]
         counts = Counter(run["conclusion"] for run in group)
         failed = sum(counts[status] for status in RUN_FAILURES)
         other = len(group) - counts["skipped"] - counts["success"] - failed
+        operations.append(
+            (workflow, label, (counts["success"], counts["skipped"], failed, other))
+        )
         minutes = (
             sum(job_seconds(job) for run in group for job in jobs.get(run["id"], []))
             / 60
@@ -467,7 +473,23 @@ def render(api, start, end, collected):
         lines.append(
             "- OpenRouter usage receipts are unavailable for the hosted work attempts in this report."
         )
-    return "\n".join(lines) + "\n"
+    email = render_email(
+        url=api.url,
+        start=start,
+        end=end,
+        tasks=tasks,
+        attempts=len(attempts),
+        merged=[row for row in prs if in_week(row[2]["merged_at"], start, end)],
+        triage=triage_steps,
+        completed=completed,
+        awaiting=awaiting,
+        previews=previews,
+        operations=operations,
+        usage=usage,
+        measured=len(measured_attempts),
+        summary_url=summary_url,
+    )
+    return "\n".join(lines) + "\n", email
 
 
 def main():
@@ -479,13 +501,18 @@ def main():
         default=datetime.now(UTC).date(),
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--html", type=Path)
+    parser.add_argument("--summary-url")
     parser.add_argument("--subject-file", type=Path)
     args = parser.parse_args()
     start, end = previous_week(args.reference_date)
     api = GitHub(args.repository)
-    args.output.write_text(
-        render(api, start, end, collect(api, start, end)), encoding="utf-8"
+    markdown, email = render(
+        api, start, end, collect(api, start, end), args.summary_url
     )
+    args.output.write_text(markdown, encoding="utf-8")
+    if args.html:
+        args.html.write_text(email, encoding="utf-8")
     if args.subject_file:
         with args.subject_file.open("a", encoding="utf-8") as output:
             output.write(

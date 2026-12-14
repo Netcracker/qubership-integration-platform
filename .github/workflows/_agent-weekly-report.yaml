@@ -31,6 +31,7 @@ jobs:
           created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[0:10]')
           python3 -B tools/autonomous-fixer/scripts/weekly_report.py \
             --repository "$GITHUB_REPOSITORY" --reference-date "$created" \
+            --html "$RUNNER_TEMP/agent-weekly-report.html" --summary-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --output "$RUNNER_TEMP/agent-weekly-report.md" --subject-file "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/agent-weekly-report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Read the email recipients
@@ -51,5 +52,6 @@ jobs:
         with:
           to: ${{ steps.recipients.outputs.to }}
           subject: ${{ steps.report.outputs.subject }}
-          html-body: file://${{ runner.temp }}/agent-weekly-report.md
-          convert-markdown: 'true'
+          body: file://${{ runner.temp }}/agent-weekly-report.md
+          html-body: file://${{ runner.temp }}/agent-weekly-report.html
+          convert-markdown: ""
