@@ -148,8 +148,8 @@ those settings instead of carrying its own connection configuration. See
 
 ### Masking
 
-Log masking applied to named fields so that their values are not exposed in session logs. Configure the fields on a
-chain's **Masking** tab, and enable **"Enable logging masking"** on its **Logging** tab. See
+Masking hides the values of specified fields in session logs. On the chain's **Logging** tab, select
+**Enable logging masking** and specify the field names to mask. See
 [Masking](../../01__Chains/6__Masking/readme.md).
 
 ### Operation
