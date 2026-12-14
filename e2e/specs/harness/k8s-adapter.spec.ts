@@ -28,6 +28,7 @@ import {
   checkPrerequisites,
   clusterChoice,
   helmArguments,
+  buildMissingImages,
   imagesToBuild,
   imageTags,
   mavenReactor,
@@ -442,6 +443,42 @@ test.describe("k8s adapter", () => {
       });
       // The Go service's Dockerfile builds it, so Maven has nothing to do.
       expect(mavenReactor(pick("testing-service"))).toBeNull();
+    });
+
+    test("only the Go build overlaps Maven on PR runners", async () => {
+      const images = suiteImages().filter((image) => ["engine", "testing-service"].includes(image.name));
+      const order: string[] = [];
+      const install = async () => {
+        order.push("start");
+        await Promise.resolve();
+        order.push("finish");
+      };
+      const build = async (image: { name: string }) => { order.push(image.name); };
+      await buildMissingImages(images, true, install, build);
+      expect(order.splice(0)).toEqual(["start", "testing-service", "finish", "engine"]);
+      await buildMissingImages(images, false, install, build);
+      expect(order.splice(0)).toEqual(["start", "finish", "engine", "testing-service"]);
+      await buildMissingImages(images.slice(1), true, install, build);
+      expect(order.splice(0)).toEqual(["testing-service"]);
+      await buildMissingImages(images.slice(0, 1), true, install, build);
+      expect(order.splice(0)).toEqual(["start", "finish", "engine"]);
+      await buildMissingImages([], true, install, build);
+      expect(order).toEqual([]);
+    });
+
+    test("both builds finish before a failure stops provisioning", async () => {
+      for (const fail of ["maven", "go", "both"]) {
+        const finished: string[] = [];
+        const task = async (name: string) => {
+          if (fail === name || fail === "both") throw new Error(`${name} failed`);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          finished.push(name);
+        };
+        const building = buildMissingImages(suiteImages(), true, () => task("maven"), (image) =>
+          task(image.name === "testing-service" ? "go" : image.name));
+        await expect(building).rejects.toThrow(fail === "both" ? /maven failed.*go failed/s : `${fail} failed`);
+        expect(finished).toEqual(fail === "both" ? [] : [fail === "go" ? "maven" : "go"]);
+      }
     });
 
     test("a micro project refuses a build without micro-engine", () => {
