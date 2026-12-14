@@ -451,31 +451,6 @@ export function mavenReactor(images: readonly SuiteImage[]): { modules: string[]
   return { modules, args: ["-T", "1C", ...args] };
 }
 
-/** Only the Go image can build before Maven writes the jars that the Java images copy. */
-export async function buildMissingImages(
-  missing: SuiteImage[],
-  parallel: boolean,
-  install: typeof mavenInstall,
-  build: (image: SuiteImage) => Promise<void>,
-): Promise<void> {
-  const reactor = mavenReactor(missing);
-  const go = parallel && reactor ? missing.find((image) => image.name === "testing-service") : undefined;
-  if (reactor) {
-    const maven = install(reactor.modules, reactor.args);
-    if (go) {
-      // Wait for both processes so a failed build cannot outlive the provisioner.
-      const results = await Promise.allSettled([maven, build(go)]);
-      const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
-      if (failures.length) throw new Error(failures.join("\n"));
-    } else {
-      await maven;
-    }
-  }
-  for (const image of missing) {
-    if (image !== go) await build(image);
-  }
-}
-
 async function imageExists(reference: string): Promise<boolean> {
   return answers((args) => capture("docker", args), ["image", "inspect", reference]);
 }
@@ -662,13 +637,18 @@ export async function provisionK8s(
     if (!(await imageExists(`${image.repository}:${tags[image.name]}`))) missing.push(image);
   }
 
-  await buildMissingImages(missing, process.env.E2E_PARALLEL_GO === "1", mavenInstall, async (image) => {
+  // The Dockerfiles copy what `target/` holds, so the jars are built first.
+  const reactor = mavenReactor(missing);
+  if (reactor) {
+    await mavenInstall(reactor.modules, reactor.args);
+    report.built.push(...reactor.modules);
+  }
+  for (const image of missing) {
     const reference = `${image.repository}:${tags[image.name]}`;
     console.log(`[provision] docker build: ${reference}`);
     await stream("docker", ["build", "-t", reference, path.join(root, image.context)], root);
-  });
-  report.built.push(...missing.flatMap((image) => image.mavenModule ?? []));
-  report.rebuilt.push(...missing.map((image) => image.name));
+    report.rebuilt.push(image.name);
+  }
   cluster ??= await readyCluster(bootstrapLog);
   const { choice, devServerHost } = cluster;
   // kind skips an image the node already holds; k3d imports it again, which costs seconds.

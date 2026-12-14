@@ -174,7 +174,7 @@ jobs:
 
       - name: Install root dependencies
         id: root-deps
-        if: ${{ !inputs.pull-request || !(endsWith(inputs.name, '-no-root') || endsWith(inputs.name, '-minimal')) }}
+        if: ${{ !inputs.pull-request || !endsWith(inputs.name, '-no-root') }}
         run: npm ci
 
       - name: Install e2e dependencies
@@ -184,7 +184,6 @@ jobs:
 
       - name: Install Chromium
         id: chromium
-        if: ${{ !inputs.pull-request || !(endsWith(inputs.name, '-no-browser') || endsWith(inputs.name, '-minimal')) }}
         working-directory: e2e
         run: npx playwright install --with-deps chromium
 
@@ -197,7 +196,6 @@ jobs:
         env:
           E2E_WORKERS: ${{ inputs.workers || '4' }}
           E2E_BUILD: ${{ inputs.build }}
-          E2E_PARALLEL_GO: ${{ inputs.pull-request && endsWith(inputs.name, '-parallel') && '1' || '0' }}
           E2E_BROKERS: ${{ inputs.brokers && '1' || '0' }}
           E2E_KEEP: ${{ inputs.pull-request && '1' || '' }}
           GLOBAL_TIMEOUT_MINUTES: ${{ inputs.global-timeout }}
