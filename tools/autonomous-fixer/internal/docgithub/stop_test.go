@@ -30,7 +30,7 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 				t.Fatal(claimed, hold, err)
 			}
 			original := a.comments[0]
-			signature := agentsignature.DocumentationUsage{Signature: agentsignature.Signature{Model: "observed-model", Effort: "high"}, Classifier: agentsignature.Signature{Model: "jev"}}
+			signature := agentsignature.DocumentationUsage{Signature: agentsignature.Signature{Model: "observed-model", Effort: "high"}, Models: []agentsignature.Signature{{Model: "jev"}, {Model: "observed-model"}}}
 			stop := ScheduleStop{Actor: "alice", Basis: basis, Current: attempt, Reason: tc.reason, Signature: signature}
 			for _, wantUpdate := range []bool{true, false} {
 				if updated, err := RecordScheduleStop(ctx, c, plan, stop); err != nil || updated != wantUpdate {

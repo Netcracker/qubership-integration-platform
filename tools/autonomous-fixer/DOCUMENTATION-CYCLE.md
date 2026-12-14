@@ -90,7 +90,7 @@ Document the check procedures in `task.md`. For prose verified against source, n
 
 The publisher adds one `Closes #N` line for the source issue before the publication marker. It rejects other closing instructions. The merge handler also accepts older PRs with a `Related #N` line. After merge, it checks the issue state before closing the issue or moving the project card to **Done**.
 
-The issue comment and PR show separate usage lines for Jev and the documentation author when both models ran. The publisher reuses the recorded lines when it updates the comment.
+When several models run, the issue comment and PR show their individual usage above a single footer. The footer names the main agent and includes all reported usage, including Jev and reviewers. The publisher preserves the recorded totals on retries. Older PRs that signed only the PR keep their issue comments unsigned.
 
 ## Repeat only final verification
 

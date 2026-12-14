@@ -844,8 +844,13 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	if strings.Count(prBody, "\nCloses #1\n") != 1 || strings.Contains(prBody, "Related #1") {
 		t.Fatalf("expected one issue reference: %s", prBody)
 	}
-	const signature = "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.0042</sub>\n\n<sub>🤖 gpt-6.1-terra high in=180 cached=120 out=30</sub>"
-	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 2 || !strings.HasSuffix(a.comments[0].Body, signature) {
+	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
+	for _, part := range []string{"typesafe/jev-1.14 out=30 usd=0.0042", "gpt-6.1-sol in=60 cached=40 out=10", "gpt-6.1-terra in=120 cached=80 out=20"} {
+		if strings.Count(prBody, part) != 1 || strings.Count(a.comments[0].Body, part) != 1 {
+			t.Errorf("missing or repeated model usage %q in %s", part, prBody)
+		}
+	}
+	if !strings.HasSuffix(prBody, "\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 || !strings.HasSuffix(a.comments[0].Body, signature) {
 		t.Fatalf("missing author signature on the final PR line: %s", prBody)
 	}
 	a.pr.Merged = true
@@ -995,7 +1000,7 @@ func TestDryRunAndClosedUnmergedPR(t *testing.T) {
 	if e != nil || result.Status != "needs-human" || a.doneCalls != 0 {
 		t.Fatal(result, e)
 	}
-	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Count(a.comments[0].Body, "<sub>🤖") != 2 || a.commentCreates != 1 {
+	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Count(a.comments[0].Body, "<sub>🤖") != 1 || a.commentCreates != 1 {
 		t.Fatal("the closed PR status lost a run signature")
 	}
 }
@@ -1209,6 +1214,9 @@ func TestLegacyDocumentationCommentWithoutVisibleSignature(t *testing.T) {
 	state := Publication{Decision: "needed", RunSignature: "<sub>🤖 author</sub>"}
 	body := (&publisher{}).stateCommentBody(state)
 	old := strings.TrimSuffix(body, stateFooter(state))
+	if old != body {
+		t.Error("legacy comment acquired an author-only signature")
+	}
 	if _, err := decodePublicationState(old); err != nil {
 		t.Fatal(err)
 	}

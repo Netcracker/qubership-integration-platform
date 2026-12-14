@@ -142,7 +142,7 @@ func documentationStopNotice(prepared, runDir string, report workcycle.Report) *
 	}
 	notice := &workNotice{Reason: reason}
 	usage, err := agentsignature.ReadDocumentationUsage(runDir)
-	if err != nil || usage.Validate() != nil || usage.Classifier.Validate() != nil {
+	if err != nil || usage.Validate() != nil {
 		return notice
 	}
 	line := usage.Line()

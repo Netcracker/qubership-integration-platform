@@ -52,7 +52,8 @@ func TestDocumentationGateRequiresPublicationAndHelpOnlyFiles(t *testing.T) {
 			case "missing_footer":
 				body = "Closes #1\n\n" + marker(p)
 				state.Decision = "needed"
-				state.RunSignature = "<sub>🤖 jev</sub>\n\n<sub>🤖 author</sub>"
+				state.SignedComment = true
+				state.RunSignature = "<sub>🤖 author</sub>"
 				comment = strings.TrimSuffix((&publisher{plan: p}).stateCommentBody(state), stateFooter(state))
 			case "signed_pr":
 				body += "\n\n<sub>🤖 gpt-6.1-terra high in=300 out=60</sub>"

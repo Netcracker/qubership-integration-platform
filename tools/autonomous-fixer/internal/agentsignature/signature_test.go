@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doctriage"
@@ -42,6 +43,18 @@ func TestHostedUsesObservedModelsAndPartialProviderCounters(t *testing.T) {
 	value, err := ReadRun(dir)
 	if err != nil || value.Line() != "<sub>🤖 openai/observed out=100</sub>" {
 		t.Fatal(value.Line(), err)
+	}
+	usage, err := ReadDocumentationUsage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := usage.Append("Review complete.")
+	if strings.Count(body, "<sub>🤖") != 1 || !strings.Contains(body, "openai/observed in=500 cached=1k out=80 usd=0.0042") || !strings.Contains(body, "openai/reviewer out=20") || !strings.HasSuffix(body, value.Line()) || usage.Append(body) != body || Strip(body) != "Review complete." {
+		t.Fatalf("unexpected usage after a duplicate response: %s", body)
+	}
+	usage.Models[0].Model = "invalid model"
+	if usage.Validate() == nil || usage.Line() != "" {
+		t.Fatal("invalid model details passed validation")
 	}
 	b.CachedTokens, b.CostUSD = pointer(int64(0)), pointer(.0000124)
 	put(t, dir, openrouterusage.Filename, openrouterusage.Report{Attempts: 3, DuplicateResponses: 1, Generations: []openrouterusage.Generation{a, b}})

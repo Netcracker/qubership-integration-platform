@@ -90,7 +90,7 @@ func (p *publisher) checkCompletionWrite(ctx context.Context, verifyInitialState
 	if verifyInitialState {
 		return p.revalidateBeforePublicationWrite(ctx)
 	}
-	return p.checkCompetingDocumentationPR(ctx)
+	return p.checkCompetingDocumentationPR(ctx, p.state.PRNumber)
 }
 
 func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
@@ -337,6 +337,9 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 		return p.state, fmt.Errorf("documentation PR does not match the interrupted publication")
 	}
 	if err = verifyDocumentationHead(ctx, p.client, pr, p.state); err != nil {
+		return p.state, err
+	}
+	if err = p.checkCompetingDocumentationPR(ctx, pr.Number); err != nil {
 		return p.state, err
 	}
 	if apply {

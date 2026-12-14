@@ -39,7 +39,7 @@ Provide a JSON packet containing:
 - `limitations`: missing context, narrow scope, or synthetic modifications;
 - `partial_context` (optional): the builder verified the patch and current help, but supplementary retrieval is incomplete. Set `complete` to `false` in this mode.
 - `only_missing_mappings` (optional): the only retrieval limitation is a missing source-to-help mapping. The controller checks this flag when routing a negative recommendation.
-- `only_optional_retrieval_gaps` (optional): the search reached the 20-page limit while following local help links. Missing source-to-help mappings are the only other permitted gap.
+- `only_optional_retrieval_gaps` (optional): the 20-page limit prevented the search from following an eligible local link to an existing help page. Missing source-to-help mappings are the only other permitted gap.
 - `help_excerpts` (optional): up to three current Markdown sections with their paths, each up to 16 KiB (16384 bytes). On the partial-context path they replace whole pages in the classifier request.
 - `complete`: whether the input contains the evidence needed for its declared scope.
 
@@ -127,7 +127,7 @@ Each new output directory stores the exact `request.json` and a `report.json` wi
 | `investigate` | `insufficient_evidence`, `scope_unclear` |
 
 Attribution is `change_related` for a required correction, `preexisting_independent` for an unrelated older error, `unchanged` when no necessary help work remains, or `unclear`. A `needed` answer without `change_related` attribution requires investigation.
-With partial retrieval, a confident negative recommendation can close an issue if the only limitation is a missing source-to-help mapping. The same thresholds apply when the search reaches the local link limit and the only other gaps are missing mappings. In that case the reason must be `internal_only` or `outside_help_scope`.
+With partial retrieval, a confident negative recommendation can close an issue if the only limitation is a missing source-to-help mapping. The same thresholds apply when the page limit forces the search to skip an eligible local link and the only other gaps are missing mappings. In that case the reason must be `internal_only` or `outside_help_scope`.
 For other supplementary gaps, closure requires all changed paths to be files under `.github/workflows/`, `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Other negative recommendations go to assessment.
 
 `recommendation` contains the validated action, reason, and attribution. `assessment_notes` explains conflicts or missing evidence. The raw answers, probabilities, hashes, and provider usage remain available for evaluation. The selected branch is recorded with its evidence and policy. Negative outcomes need no mandatory second reviewer. A documentation patch retains the existing independent review and final checks.

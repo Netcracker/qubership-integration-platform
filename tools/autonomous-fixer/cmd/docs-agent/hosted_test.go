@@ -171,7 +171,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 			t.Fatal(err)
 		}
 		notice := documentationStopNotice(prepared, workDir, report)
-		if notice == nil || notice.Reason != "rejected" || notice.Signature.Line() != "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.004</sub>\n\n<sub>🤖 openai/gpt-6-luna medium in=100 cached=0 out=10 usd=0.001</sub>" {
+		if notice == nil || notice.Reason != "rejected" || !strings.HasSuffix(notice.Signature.Line(), "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>") || !strings.Contains(notice.Signature.Line(), "typesafe/jev-1.14 out=30 usd=0.004") {
 			t.Fatalf("unexpected stop notice: %+v", notice)
 		}
 		t.Setenv("OPENROUTER_API_KEY", "openai/gpt-6-luna")
