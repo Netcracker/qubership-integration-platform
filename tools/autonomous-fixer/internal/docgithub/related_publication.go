@@ -92,7 +92,7 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		return nil, err
 	}
 	if scope.Resolution != nil || len(scope.Ambiguous) > 0 {
-		return nil, &ReviewHold{Reason: "related-documentation-unverified", Issues: []int{issue.Number}, PullRequests: relatedPRs}
+		return nil, scope.unverifiedDocumentation(issue.Number, relatedPRs)
 	}
 	hold := &ReviewHold{Reason: "related-documentation-unverified", Issues: []int{issue.Number}, PullRequests: []int{result.PullRequest}}
 	for _, pr := range scope.PRs {
@@ -128,10 +128,7 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 		hold.PullRequests = slices.Compact(hold.PullRequests)
 		return nil, hold
 	}
-	result.ImplementingPRs = scope.PRs
-	for _, child := range scope.Children {
-		result.ImplementingPRs = append(result.ImplementingPRs, child.ImplementingPRs...)
-	}
+	result.ImplementingPRs = implementationWithChildReviews(scope.PRs, scope.Children)
 	return result, nil
 }
 

@@ -222,7 +222,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 	}
 	sort.SliceStable(sourceCandidates, func(i, j int) bool { return rankSource(sourceCandidates[i]) < rankSource(sourceCandidates[j]) })
 	for _, p := range sourceCandidates {
-		if strings.HasPrefix(p, "help/") || compressed(p) {
+		if strings.HasPrefix(p, "help/") || compressed(p) || npmLockfile(p) {
 			continue
 		}
 		if _, e := git("cat-file", "-e", sha+":"+p); e != nil {
@@ -240,6 +240,9 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 	// Find other production files that name a changed type or component.
 	identifiers := map[string]bool{}
 	for _, p := range changed {
+		if path.Base(p) == "package.json" {
+			continue
+		}
 		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
 		if len(base) >= 5 && base != "index" && base != "readme" && base != "schema" && !strings.ContainsAny(base, " .-") {
 			identifiers[base] = true
@@ -268,7 +271,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 		}
 		for _, entry := range strings.Split(string(found), "\x00") {
 			p := strings.TrimPrefix(entry, sha+":")
-			if p == "" || seenSources[p] || compressed(p) {
+			if p == "" || seenSources[p] || compressed(p) || npmLockfile(p) {
 				continue
 			}
 			seenSources[p] = true

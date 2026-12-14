@@ -117,13 +117,35 @@ func (c *Client) relatedIssue(ctx context.Context, ref relatedIssue) (issueInfo,
 type relationshipEvidence struct {
 	Resolution *IntakeResolution
 	Children   []docpacket.RelatedDocumentation
-	PRs        []docpacket.PR
-	Excluded   []int
-	Ambiguous  []int
+	implementationLinks
+}
+
+func implementationWithChildReviews(prs []docpacket.PR, children []docpacket.RelatedDocumentation) []docpacket.PR {
+	covered := slices.Clone(prs)
+	for _, child := range children {
+		covered = append(covered, child.ImplementingPRs...)
+	}
+	return covered
+}
+
+func (e relationshipEvidence) unverifiedDocumentation(issue int, docsPRs []int) *ReviewHold {
+	hold := &ReviewHold{
+		Reason: "related-documentation-unverified", Issues: []int{issue}, PullRequests: docsPRs,
+		ImplementationPRs: implementationNumbers(e.PRs, nil), AmbiguousPRs: e.Ambiguous,
+	}
+	return hold.withReferences(e.References)
 }
 
 func (c *Client) reviewRelationships(ctx context.Context, issue issueInfo, project Project, sha string) (relationshipEvidence, error) {
 	return c.reviewRelationshipScope(ctx, issue, project, sha, map[string]bool{})
+}
+
+func (c *Client) reviewRelatedIssueScope(ctx context.Context, ref relatedIssue, project Project, sha string) (relationshipEvidence, error) {
+	issue, err := c.relatedIssue(ctx, ref)
+	if err != nil {
+		return relationshipEvidence{}, err
+	}
+	return c.reviewRelationships(ctx, issue, project, sha)
 }
 
 func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, project Project, sha string, visiting map[string]bool) (relationshipEvidence, error) {
@@ -139,13 +161,14 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 	}
 	switch {
 	case relations.StateReason == "NOT_PLANNED":
-		prs, _, ambiguous, err := c.linked(ctx, issue.Number, nil)
+		links, err := c.classifyImplementationLinks(ctx, issue.Number, nil)
 		if err != nil {
 			return evidence, err
 		}
-		implementation := implementationNumbers(prs, ambiguous)
+		implementation := implementationNumbers(links.PRs, links.Ambiguous)
 		if len(implementation) > 0 || relations.DuplicateOf != nil || len(relations.SubIssues.Nodes) > 0 || issue.State != "closed" {
-			return evidence, &ReviewHold{Reason: "not-planned-conflicting-evidence", PullRequests: implementation}
+			hold := &ReviewHold{Reason: "not-planned-conflicting-evidence", PullRequests: implementation}
+			return evidence, hold.withReferences(links.References)
 		}
 		evidence.Resolution = &IntakeResolution{Kind: resolveNotPlanned}
 		return evidence, nil
@@ -164,13 +187,14 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 		if canonical == nil {
 			return evidence, &ReviewHold{Reason: "duplicate-awaiting-canonical", Issues: []int{ref.Number}, PullRequests: openPRs}
 		}
-		prs, _, ambiguous, err := c.linked(ctx, issue.Number, []docpacket.RelatedDocumentation{*canonical})
+		links, err := c.classifyImplementationLinks(ctx, issue.Number, []docpacket.RelatedDocumentation{*canonical})
 		if err != nil {
 			return evidence, err
 		}
-		prs, ambiguous = residualImplementation(prs, ambiguous, []docpacket.RelatedDocumentation{*canonical})
+		prs, ambiguous := residualImplementation(links.PRs, links.Ambiguous, []docpacket.RelatedDocumentation{*canonical})
 		if implementation := implementationNumbers(prs, ambiguous); len(implementation) > 0 {
-			return evidence, &ReviewHold{Reason: "duplicate-conflicting-evidence", Issues: []int{ref.Number}, PullRequests: implementation}
+			hold := &ReviewHold{Reason: "duplicate-conflicting-evidence", Issues: []int{ref.Number}, PullRequests: implementation}
+			return evidence, hold.withReferences(links.References)
 		}
 		evidence.Resolution = &IntakeResolution{Kind: resolveDuplicate, Canonical: canonical}
 		return evidence, nil
@@ -199,7 +223,7 @@ func (c *Client) reviewRelationshipScope(ctx context.Context, issue issueInfo, p
 			return evidence, hold
 		}
 	}
-	evidence.PRs, evidence.Excluded, evidence.Ambiguous, err = c.linked(ctx, issue.Number, evidence.Children)
+	evidence.implementationLinks, err = c.classifyImplementationLinks(ctx, issue.Number, evidence.Children)
 	if err != nil {
 		return evidence, err
 	}
@@ -336,22 +360,26 @@ func (c *Client) readRelatedDocumentation(ctx context.Context, ref relatedIssue,
 	}
 	relationships, err := c.reviewRelationshipScope(ctx, issue, project, sha, visiting)
 	var hold *ReviewHold
-	if errors.As(err, &hold) && hold.Reason != "cyclic-review-relationships" {
+	if errors.As(err, &hold) && hold.Reason != "cyclic-review-relationships" && len(hold.AmbiguousPRs) == 0 {
 		return nil, 0, nil
 	}
 	if err != nil {
 		return nil, 0, err
 	}
+	if p.Resolution == nil && len(relationships.Ambiguous) > 0 {
+		var docsPRs []int
+		if latest.PRNumber > 0 {
+			docsPRs = []int{latest.PRNumber}
+		}
+		return nil, 0, relationships.unverifiedDocumentation(ref.Number, docsPRs)
+	}
 	if !p.matchesRelationships(relationships) {
 		return nil, 0, nil
 	}
-	if p.Resolution == nil && (len(relationships.Ambiguous) != 0 || Digest(relationships.PRs) != Digest(p.ImplementingPRs)) {
+	if p.Resolution == nil && Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
 		return nil, 0, nil
 	}
-	covered := append([]docpacket.PR(nil), p.ImplementingPRs...)
-	for _, child := range relationships.Children {
-		covered = append(covered, child.ImplementingPRs...)
-	}
+	covered := implementationWithChildReviews(p.ImplementingPRs, relationships.Children)
 	if relationships.Resolution != nil && relationships.Resolution.Canonical != nil {
 		covered = append(covered, relationships.Resolution.Canonical.ImplementingPRs...)
 	}

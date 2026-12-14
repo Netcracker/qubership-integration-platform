@@ -12,6 +12,7 @@ import (
 )
 
 type pullRequest struct {
+	Labels             []fixer.Label      `json:"labels"`
 	RequestedReviewers []fixer.GitHubUser `json:"requested_reviewers"`
 	ChangedFiles       int                `json:"changed_files"`
 	User               struct {

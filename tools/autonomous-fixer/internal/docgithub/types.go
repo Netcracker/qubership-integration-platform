@@ -135,9 +135,10 @@ type Current struct {
 	IssueState    string `json:"issue_state"`
 	ProjectStatus string `json:"project_status"`
 	BaseSHA       string `json:"base_sha"`
+
+	implementingPRs []docpacket.PR
 }
 
-func decodeRaw(data json.RawMessage, target any) error { return json.Unmarshal(data, target) }
 func (c *Client) ActorIdentity(ctx context.Context) (fixer.GitHubUser, error) {
 	var d struct {
 		Viewer struct {
