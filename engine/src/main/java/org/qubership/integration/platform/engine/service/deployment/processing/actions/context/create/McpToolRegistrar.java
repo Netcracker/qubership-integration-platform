@@ -1,7 +1,7 @@
 package org.qubership.integration.platform.engine.service.deployment.processing.actions.context.create;
 
 import io.modelcontextprotocol.json.McpJsonMapper;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -45,7 +45,7 @@ public class McpToolRegistrar extends ElementProcessingAction {
 
     @Autowired
     public McpToolRegistrar(McpToolTargets toolTargets) {
-        this.mcpJsonMapper = new JacksonMcpJsonMapper(new com.fasterxml.jackson.databind.ObjectMapper());
+        this.mcpJsonMapper = new JacksonMcpJsonMapper(tools.jackson.databind.json.JsonMapper.builder().build());
         this.toolTargets = toolTargets;
     }
 
@@ -81,7 +81,8 @@ public class McpToolRegistrar extends ElementProcessingAction {
                         builder.isError(true).addTextContent(
                                 Objects.toString(exception.getMessage(), exception.getClass().getName()));
                     } else if (isNull(tool.outputSchema())) {
-                        builder.textContent(Collections.singletonList(result.getMessage().getBody(String.class)));
+                        builder.textContent(Collections.singletonList(
+                                Objects.toString(result.getMessage().getBody(String.class), "")));
                     } else {
                         builder.structuredContent(result.getMessage().getBody());
                     }

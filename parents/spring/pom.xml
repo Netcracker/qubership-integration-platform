@@ -94,7 +94,7 @@
     <reflections.version>0.10.2</reflections.version>
     <snappy-java.version>1.1.10.9</snappy-java.version>
     <soa-model-core.version>1.6.4</soa-model-core.version>
-    <spring-ai.version>1.1.6</spring-ai.version>
+    <spring-ai.version>2.0.1</spring-ai.version>
     <spring-cloud.version>2025.1.4</spring-cloud.version>
     <spring-security-web.version>7.1.1</spring-security-web.version>
     <springdoc.version>3.2.0</springdoc.version>
@@ -108,8 +108,9 @@
     <bouncycastle.version>1.86</bouncycastle.version>
     <httpclient5.version>5.6.4</httpclient5.version>
     <httpcore5.version>5.4.3</httpcore5.version>
-    <tools-jackson-core.version>3.1.7</tools-jackson-core.version>
-    <zstd-jni.version>1.5.7-4</zstd-jni.version>
+    <jackson-2-bom.version>2.21.8</jackson-2-bom.version>
+    <jackson-bom.version>3.1.8</jackson-bom.version>
+    <zstd-jni.version>1.5.7-14</zstd-jni.version>
     <commons-codec.version>1.23.0</commons-codec.version>
 
     <!-- Cloud-Core -->
@@ -283,14 +284,9 @@
         <version>${bouncycastle.version}</version>
       </dependency>
       <dependency>
-        <groupId>tools.jackson.core</groupId>
-        <artifactId>jackson-core</artifactId>
-        <version>${tools-jackson-core.version}</version>
-      </dependency>
-      <dependency>
-        <groupId>tools.jackson.core</groupId>
-        <artifactId>jackson-databind</artifactId>
-        <version>${tools-jackson-core.version}</version>
+        <groupId>org.bouncycastle</groupId>
+        <artifactId>bcutil-jdk18on</artifactId>
+        <version>${bouncycastle.version}</version>
       </dependency>
       <dependency>
         <groupId>com.github.luben</groupId>
