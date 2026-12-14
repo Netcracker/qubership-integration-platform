@@ -17,6 +17,7 @@
 package org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements;
 
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ddsgenerator.TemplateDataBuilderException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.ddsgenerator.TemplateDataEscapingException;
 import org.qubership.integration.platform.runtime.catalog.model.dds.*;
@@ -27,12 +28,14 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.converter.ElementDDSConverter;
 import org.qubership.integration.platform.runtime.catalog.service.designgenerator.DesignGeneratorService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.escaping.EscapeUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.*;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 @Slf4j
 @Component
@@ -42,10 +45,13 @@ public class TemplateDataBuilder {
     private final Map<String, ElementDDSConverter> elementConverters = new HashMap<>();
 
     private final DesignGeneratorService designGeneratorService;
+    private final ChainRuntimeConfigurationService configurationService;
 
     @Autowired
-    public TemplateDataBuilder(List<ElementDDSConverter> elementConvertersList, DesignGeneratorService designGeneratorService) {
+    public TemplateDataBuilder(List<ElementDDSConverter> elementConvertersList, DesignGeneratorService designGeneratorService,
+                               ChainRuntimeConfigurationService configurationService) {
         this.designGeneratorService = designGeneratorService;
+        this.configurationService = configurationService;
         elementConvertersList.forEach(converter -> converter.getTypes().forEach(type -> this.elementConverters.put(type, converter)));
     }
 
@@ -73,7 +79,7 @@ public class TemplateDataBuilder {
                                     .name(chain.getName())
                                     .description(chain.getDescription())
                                     .masking(TemplateChainMasking.builder()
-                                            .fields(Collections.emptyList())
+                                            .fields(getMaskedFields(chain.getId()))
                                             .build())
                                     .doc(TemplateChainDoc.builder()
                                             .businessDescription(chain.getBusinessDescription())
@@ -106,6 +112,19 @@ public class TemplateDataBuilder {
             throw new TemplateDataEscapingException("Failed to escape chain detailed design template data: " + e.getMessage(), e);
         }
         return data;
+    }
+
+    private List<TemplateChainMaskingField> getMaskedFields(String chainId) {
+        var configurations = configurationService.getRuntimeConfigurations(chainId);
+        var fields = Stream.of(configurations.getCustom(), configurations.getConsulDefault(), configurations.getFallbackDefault())
+                .filter(Objects::nonNull)
+                .map(ChainRuntimeConfiguration::getMaskedFields)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse(List.of());
+        return fields.stream()
+                .map(field -> new TemplateChainMaskingField(field.getName()))
+                .toList();
     }
 
     private TemplateSequenceDiagram buildSimpleSeqDiagram(Chain chain) {
