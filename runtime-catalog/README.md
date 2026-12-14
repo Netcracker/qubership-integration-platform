@@ -65,6 +65,9 @@ On standalone startup, Flyway migrates existing chain masked fields from Postgre
 `cip.migrations.masked-fields-to-consul.enabled` to `false` in `application.yml` to defer this migration.
 It defaults to `true`. If deferred, the migration runs on a later startup with the property enabled.
 
+**Warning:** The classic engine and the micro-engine read masked field names from Consul.
+If you defer migration, neither engine masks fields listed only in PostgreSQL until the migration completes.
+
 Application has 'development' Spring profile to run service locally with minimum dependencies.
 
 ## Dependencies
