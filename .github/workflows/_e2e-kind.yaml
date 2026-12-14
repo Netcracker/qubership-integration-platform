@@ -157,7 +157,7 @@ jobs:
           mvn -v
 
       - name: Check ambient netns preparation
-        if: ${{ inputs.lane == 'micro' }}
+        if: ${{ inputs.name == 'micro' }}
         run: node --test e2e/k8s/prepare-ambient-netns.test.mjs
 
       # Runs alongside the next steps and the suite's image builds. The exit code is written to a file
@@ -174,7 +174,7 @@ jobs:
 
       - name: Install root dependencies
         id: root-deps
-        if: ${{ !inputs.pull-request || !endsWith(inputs.name, '-no-root') }}
+        if: ${{ !inputs.pull-request || (inputs.lane != 'classic' && inputs.lane != 'micro') }}
         run: npm ci
 
       - name: Install e2e dependencies

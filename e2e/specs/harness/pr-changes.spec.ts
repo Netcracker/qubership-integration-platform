@@ -107,7 +107,7 @@ const KIND_ENTRY_POINTS = [
 ].map((file) => path.join(E2E, file));
 
 type Step = { if?: string; id?: string; run?: string; env?: Record<string, string> };
-type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; steps?: Step[] };
+type Job = { strategy?: { matrix: { target: string[] } }; if?: string; needs?: string | string[]; outputs?: Record<string, string>; permissions?: Record<string, string>; steps?: Step[] };
 
 test.describe("pr-changes", () => {
   test("every path matches a tracked file", () => {
@@ -247,17 +247,21 @@ test.describe("pr-changes", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe("vscode=true\nclassic=true\nmicro=true\nui=true\nhost=true\n");
     const text = fs.readFileSync(summary, "utf8");
-    expect(text).toContain("9 changed files");
-    expect(text).toContain(".codex/**");
-    expect(text).toContain("ui/**");
-    expect(text).toContain("Fallback **");
+    expect(text).toContain("Changed files: 9 · Selected kind jobs: 3");
+    expect(text).toContain(".codex/** -> skip");
+    expect(text).toContain("ui/** -> ui, host, vscode");
+    expect(text).toContain("Fallback ** -> classic, micro, ui, host");
     expect(text).toContain("new dir/file|0.ts");
     expect(text).toContain("2 more");
     expect(text).not.toContain("new dir/file|6.ts");
   });
 
   test("the script prints one output per job", () => {
-    const run = (input: string) => spawnSync(process.execPath, [SCRIPT], { input, encoding: "utf-8", env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+    const run = (input: string) => spawnSync(process.execPath, [SCRIPT], {
+      input,
+      encoding: "utf-8",
+      env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+    });
     expect(run("docs/README.md\nui/src/index.ts\n")).toMatchObject({
       status: 0,
       stdout: "vscode=true\nclassic=false\nmicro=false\nui=true\nhost=true\n",
@@ -293,6 +297,7 @@ test.describe("pr-changes", () => {
 
   test("both targets run AI tests and only Compose runs Python", () => {
     const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
+    expect(jobs["host-platforms"].strategy?.matrix.target).toEqual(["compose", "k8s"]);
     const steps = jobs["host-platforms"].steps ?? [];
     const commands = (target: string) => steps
       .filter((step) => !step.if || step.if === `matrix.target == '${target}'`)

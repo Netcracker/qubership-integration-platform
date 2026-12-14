@@ -140,7 +140,7 @@ export function globRegExp(glob) {
 const rules = KIND_RULES.flatMap(({ paths, jobs }) =>
   paths.map((glob) => ({ glob, pattern: globRegExp(glob), jobs })),
 );
-const tool = matching(TOOL_PATHS);
+const isToolPath = matching(TOOL_PATHS);
 const selectors = Object.entries(JOB_PATHS).map(([job, paths]) => ({ job, matches: matching(paths) }));
 
 /** @param {string[]} files paths relative to the repository root */
@@ -152,7 +152,7 @@ function decide(files) {
     const rule = rules.find(({ pattern }) => pattern.test(file));
     if (!rule) throw new Error(`No kind rule matches ${file}`);
     const jobs = [...rule.jobs];
-    if (!tool(file)) jobs.push("host");
+    if (!isToolPath(file)) jobs.push("host");
     for (const { job, matches } of selectors) {
       if (matches(file)) jobs.push(job);
     }
@@ -188,7 +188,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const lines = [
       "## Changed paths",
       "",
-      `${files.length} changed files, ${kind.length} kind jobs`,
+      `Changed files: ${files.length} · Selected kind jobs: ${kind.length}`,
       "",
       ...Object.entries(jobs).map(([name, runs]) => `- ${name} — ${runs ? "run" : "skip"}`),
       "",

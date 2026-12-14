@@ -666,7 +666,8 @@ more, and the case passes.
   `e2e-report-vscode`, which holds `test-results/` and `.e2e-vscode-server.log`. The step summary
   ends with the result of the last scheduled `e2e-k8s.yaml` run on `main`.
 - `classic`, `micro`, and `ui` each run one lane of the suite on a kind cluster, through
-  `_e2e-kind.yaml`, when `changes` printed `true` for them.
+  `_e2e-kind.yaml`, when `changes` printed `true` for them. All three install the dependencies
+  in `e2e/`. Only the UI lane also runs `npm ci` at the repository root to build the UI bundle.
 - `kind-result` runs on every pull request and fails if `changes`, a host check, or a kind job
   fails or gets cancelled.
 

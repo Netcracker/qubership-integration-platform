@@ -1,10 +1,8 @@
 ---
 
-# The e2e checks of a pull request. `stack-free` runs on every one; `changes` reads the paths the
-# pull request changes, and each job after it runs only when its paths changed. `kind-result` runs
-# on every pull request and fails when a kind job failed.
-# No `paths` filter: the projects read trees outside `e2e/`, and a required check that never starts
-# blocks the merge, where a skipped job counts as passed.
+# Every pull request runs stack-free and changes. The diff selects the host, VS Code and kind jobs.
+# kind-result fails if changes, a host check or a kind job fails or gets cancelled.
+# A workflow path filter can leave a required check pending. A skipped job counts as passed.
 
 name: E2E PR
 
@@ -254,18 +252,13 @@ jobs:
   classic:
     needs: changes
     if: needs.changes.outputs.classic == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [base, no-root]
-        sample: [2, 3]
     permissions:
       actions: read
       contents: read
       packages: read
     uses: ./.github/workflows/_e2e-kind.yaml
     with:
-      name: classic-${{ matrix.sample }}-${{ matrix.trial }}
+      name: classic
       lane: classic
       build: runtime-catalog,engine,sessions-management,testing-service
       pull-request: true
@@ -277,18 +270,13 @@ jobs:
   micro:
     needs: changes
     if: needs.changes.outputs.micro == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [base, no-root]
-        sample: [2, 3]
     permissions:
       actions: read
       contents: read
       packages: read
     uses: ./.github/workflows/_e2e-kind.yaml
     with:
-      name: micro-${{ matrix.sample }}-${{ matrix.trial }}
+      name: micro
       lane: micro
       pull-request: true
       timeout-minutes: 60
