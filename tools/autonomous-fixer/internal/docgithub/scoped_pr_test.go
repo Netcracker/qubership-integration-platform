@@ -167,13 +167,13 @@ func TestLinkedScopesADirectlyClosingPRWithSharedCommitEvidence(t *testing.T) {
 					"number": 1, "id": "ISSUE", "timelineItems": map[string]any{"nodes": nodes},
 				}}}})
 			})
-			links, err := client.linked(t.Context(), 1, nil)
+			links, err := client.classifyImplementationLinks(t.Context(), 1, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(links.PRs) != 1 || links.PRs[0].Number != 2 || links.PRs[0].MergeSHA != merge ||
 				!slices.Equal(links.PRs[0].Commits, tc.wantScope) || len(links.Excluded) != 0 || len(links.Ambiguous) != 0 {
-				t.Errorf("linked(1) = %+v, want directly closing PR #2 at %s with commit scope %v", links, merge, tc.wantScope)
+				t.Errorf("classifyImplementationLinks(1) = %+v, want directly closing PR #2 at %s with commit scope %v", links, merge, tc.wantScope)
 			}
 		})
 	}

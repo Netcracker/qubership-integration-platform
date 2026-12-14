@@ -63,6 +63,57 @@ func TestSharedDocumentationPRRequiresAnOverlappingPageAndImplementation(t *test
 	}
 }
 
+func TestOverlappingDocumentationPRIncludesVerifiedChildImplementation(t *testing.T) {
+	for _, scenario := range []string{"manual sibling", "bot sibling", "candidate"} {
+		t.Run(scenario, func(t *testing.T) {
+			c, a := relatedReviewFixture(t)
+			a.completeManualParentDocumentation(t, false)
+			a.reason, a.canonical, a.manualDocumentation = "COMPLETED", 0, false
+			a.independentImplementation = true
+			if scenario == "candidate" {
+				a.children = []int{20}
+				a.rootImplementation = false
+				a.relatedImplementation = 7
+			}
+			prepared, err := Prepare(t.Context(), c, 1, 12)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := prepared.Plan
+			if scenario == "bot sibling" {
+				issue, err := c.relatedIssue(t.Context(), relatedIssue{Number: 10, ID: "ISSUE-10"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				scope, err := c.reviewRelationships(t.Context(), issue, plan.Project, plan.BaseSHA)
+				if err != nil {
+					t.Fatal(err)
+				}
+				sibling := plan
+				sibling.IssueNumber, sibling.IssueNodeID = issue.Number, issue.NodeID
+				sibling.IssueTitle, sibling.IssueBodyHash = issue.Title, Digest(issue.Body)
+				sibling.ImplementingPRs, sibling.RelatedDocumentation = scope.PRs, scope.Children
+				sibling.PacketSHA256 = strings.Repeat("b", 64)
+				sibling.compactRelationshipEvidence()
+				sibling = bindRelationshipPlan(sibling)
+				state := Publication{PlanID: sibling.ID, Plan: &sibling, Status: "awaiting-merge", Applied: true, CandidateDigest: strings.Repeat("d", 64)}
+				a.pr = a.completeDocumentationPR(&state, 3)
+				a.relatedComments = []issueComment{a.completedReceipt(t, state)}
+			} else {
+				a.pr.Head.Ref, a.pr.User.Login = "manual-help", "alice"
+			}
+			a.pr.State, a.pr.Merged, a.openDocumentation = "open", false, true
+			current, err := Revalidate(t.Context(), c, plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := publisher{client: c, plan: plan}
+			err = p.checkOverlappingDocumentationPRs(t.Context(), current, []CandidateFile{{Path: "help/docs/readme.md"}})
+			wantReviewHold(t, err, OverlappingDocsPR, nil, []int{3})
+		})
+	}
+}
+
 func TestUnverifiedAgentPRStopsPublicationOnlyForAnOverlappingPage(t *testing.T) {
 	for _, path := range []string{"help/docs/other.md", "help/docs/readme.md"} {
 		t.Run(path, func(t *testing.T) {
@@ -203,7 +254,7 @@ func sharedDocumentationFixture(t *testing.T, plan Plan, setup siblingDocumentat
 				if other.State == "open" {
 					var issues []any
 					if setup.linked {
-						issues = append(issues, map[string]any{"number": 3, "repository": map[string]string{"nameWithOwner": plan.Repository}})
+						issues = append(issues, map[string]any{"number": 3, "id": "SIBLING", "repository": map[string]string{"nameWithOwner": plan.Repository}})
 					}
 					nodes = append(nodes, map[string]any{
 						"number": other.Number, "headRefName": other.Head.Ref,

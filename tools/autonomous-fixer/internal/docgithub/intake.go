@@ -238,7 +238,7 @@ type implementationLinks struct {
 	References []pullRequestReference
 }
 
-func (c *Client) linked(ctx context.Context, number int, related []docpacket.RelatedDocumentation) (implementationLinks, error) {
+func (c *Client) classifyImplementationLinks(ctx context.Context, number int, related []docpacket.RelatedDocumentation) (implementationLinks, error) {
 	refs, strong, err := c.linkedReferences(ctx, number)
 	if err != nil {
 		return implementationLinks{}, err
@@ -306,20 +306,11 @@ func (c *Client) linked(ctx context.Context, number int, related []docpacket.Rel
 			}
 			agentOnly = agentOnly && len(files) > 0 && (implementation || len(files) == pr.ChangedFiles)
 			for _, raw := range files {
-				var file struct {
-					Filename         string `json:"filename"`
-					PreviousFilename string `json:"previous_filename"`
+				names, err := changedFileNames(raw)
+				if err != nil {
+					return implementationLinks{}, fmt.Errorf("read changed file for PR #%d: %w", n, err)
 				}
-				if err := decodeRaw(raw, &file); err != nil {
-					return implementationLinks{}, err
-				}
-				if file.Filename == "" {
-					return implementationLinks{}, fmt.Errorf("PR #%d has a changed file with no name", n)
-				}
-				for _, name := range []string{file.Filename, file.PreviousFilename} {
-					if name == "" {
-						continue
-					}
+				for _, name := range names {
 					agentOnly = agentOnly && agentInstructionPath(name)
 					isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
 					includesTests = includesTests || isTest
@@ -554,5 +545,6 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 	if len(relationships.Ambiguous) > 0 || Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
 		return current, fmt.Errorf("implementing pull requests changed or require review")
 	}
+	current.implementingPRs = implementationWithChildReviews(relationships.PRs, relationships.Children)
 	return current, nil
 }

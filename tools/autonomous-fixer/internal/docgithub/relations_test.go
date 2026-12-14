@@ -116,20 +116,28 @@ func TestMixedManualPRDoesNotCertifyCanonicalDocumentation(t *testing.T) {
 }
 
 func TestParentHoldExplainsAmbiguousChildReference(t *testing.T) {
-	c, a := relatedReviewFixture(t)
-	a.children = []int{10}
-	a.completeManualDocumentation(t)
-	a.ambiguousChildReference = true
-	_, err := Prepare(t.Context(), c, 1, 12)
-	h := AsReviewHold(err)
-	if h == nil || h.Reason != "related-documentation-unverified" {
-		t.Fatalf("Prepare() error = %v, want a related documentation hold", err)
-	}
-	for _, want := range []string{"Implementation PR #2", "Documentation PR #3", "Check whether PR #7 implements issue #10",
-		"Add deployment checks", "Uses the failure reported in #10 as an example.", "GitHub has no closing link from this PR to issue #10."} {
-		if !strings.Contains(h.Message(""), want) {
-			t.Errorf("hold %q omits %q", h.Message(""), want)
-		}
+	for _, publisher := range []string{"manual", "bot"} {
+		t.Run(publisher, func(t *testing.T) {
+			c, a := relatedReviewFixture(t)
+			a.children = []int{10}
+			if publisher == "manual" {
+				a.completeManualDocumentation(t)
+			} else {
+				a.completeRelatedPublication(t, true)
+			}
+			a.ambiguousChildReference = true
+			_, err := Prepare(t.Context(), c, 1, 12)
+			h := AsReviewHold(err)
+			if h == nil || h.Reason != "related-documentation-unverified" {
+				t.Fatalf("Prepare() error = %v, want a related documentation hold", err)
+			}
+			for _, want := range []string{"Implementation PR #2", "Documentation PR #3", "Check whether PR #7 implements issue #10",
+				"Add deployment checks", "Uses the failure reported in #10 as an example.", "GitHub has no closing link from this PR to issue #10."} {
+				if !strings.Contains(h.Message(""), want) {
+					t.Errorf("hold %q omits %q", h.Message(""), want)
+				}
+			}
+		})
 	}
 }
 
@@ -379,6 +387,8 @@ type relatedReviewAPI struct {
 	descendantComments         []issueComment
 	descendantPR               *pullRequest
 	descendantBaseComparison   string
+	openDocumentation          bool
+	relatedImplementation      int
 }
 
 func relatedReviewFixture(t *testing.T) (*Client, *relatedReviewAPI) {
@@ -547,6 +557,21 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = json.Unmarshal(body, &request)
+		if a.openDocumentation && strings.Contains(request.Query, "pullRequests(first:") {
+			row := map[string]any{
+				"number": a.pr.Number, "headRefName": a.pr.Head.Ref,
+				"headRepository": map[string]string{"nameWithOwner": a.pr.Head.Repo.FullName},
+				"files":          map[string]any{"nodes": []any{map[string]string{"path": a.prFiles[0]["filename"]}}},
+			}
+			if a.pr.User.Login != a.viewerLogin {
+				row["closingIssuesReferences"] = map[string]any{"nodes": []any{map[string]any{
+					"number": 10, "id": "ISSUE-10", "repository": map[string]string{"nameWithOwner": "org/repo"},
+					"subIssues": map[string]int{"totalCount": 1},
+				}}}
+			}
+			graph(map[string]any{"repository": map[string]any{"pullRequests": map[string]any{"nodes": []any{row}}}})
+			return
+		}
 		if request.Variables.Number == 4 && strings.Contains(request.Query, "pullRequest(number:") {
 			pr := a.descendantPR
 			graph(map[string]any{"repository": map[string]any{"pullRequest": map[string]any{
@@ -616,6 +641,9 @@ func (a *relatedReviewAPI) serve(w http.ResponseWriter, r *http.Request) {
 				number := 2
 				if request.Variables.Number == 20 || issueNode == "ISSUE" && a.independentImplementation {
 					number = 7
+				}
+				if request.Variables.Number == 10 && a.relatedImplementation != 0 {
+					number = a.relatedImplementation
 				}
 				pr := a.implementationPR(number)
 				if a.scopedSharedImplementation {

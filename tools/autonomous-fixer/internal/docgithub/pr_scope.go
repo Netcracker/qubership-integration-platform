@@ -57,20 +57,11 @@ func documentationFiles(files []json.RawMessage) ([]string, bool, error) {
 	var helpFiles []string
 	helpOnly := len(files) > 0
 	for _, raw := range files {
-		var file struct {
-			Filename         string `json:"filename"`
-			PreviousFilename string `json:"previous_filename"`
-		}
-		if err := json.Unmarshal(raw, &file); err != nil {
+		names, err := changedFileNames(raw)
+		if err != nil {
 			return nil, false, err
 		}
-		if file.Filename == "" {
-			return nil, false, fmt.Errorf("PR file has no name")
-		}
-		for _, name := range []string{file.Filename, file.PreviousFilename} {
-			if name == "" {
-				continue
-			}
+		for _, name := range names {
 			if strings.HasPrefix(name, "help/docs/") && path.Clean(name) == name && !strings.ContainsAny(name, "\\\x00") {
 				helpFiles = append(helpFiles, name)
 			} else {
@@ -79,4 +70,21 @@ func documentationFiles(files []json.RawMessage) ([]string, bool, error) {
 		}
 	}
 	return helpFiles, helpOnly, nil
+}
+
+func changedFileNames(raw json.RawMessage) ([]string, error) {
+	var file struct {
+		Filename         string `json:"filename"`
+		PreviousFilename string `json:"previous_filename"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		return nil, err
+	}
+	if file.Filename == "" {
+		return nil, fmt.Errorf("PR file has no name")
+	}
+	if file.PreviousFilename == "" {
+		return []string{file.Filename}, nil
+	}
+	return []string{file.Filename, file.PreviousFilename}, nil
 }

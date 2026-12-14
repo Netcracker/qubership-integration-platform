@@ -2,6 +2,7 @@ package docgithub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -12,12 +13,12 @@ import (
 
 const OverlappingDocsPR = "overlapping-docs-pr"
 
-func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files []CandidateFile) error {
-	if len(p.plan.ImplementingPRs) == 0 || len(files) == 0 {
+func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, current Current, files []CandidateFile) error {
+	if len(current.implementingPRs) == 0 || len(files) == 0 {
 		return nil
 	}
-	numbers := make(map[int]bool, len(p.plan.ImplementingPRs))
-	for _, pr := range p.plan.ImplementingPRs {
+	numbers := make(map[int]bool, len(current.implementingPRs))
+	for _, pr := range current.implementingPRs {
 		numbers[pr.Number] = true
 	}
 	isShared := func(pr docpacket.PR) bool { return numbers[pr.Number] }
@@ -50,7 +51,8 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 		if pr.State != "open" || pr.Base.Ref != p.plan.DefaultBranch {
 			continue
 		}
-		var ownPublication bool
+		var publisherOwned, sharedRecordedImplementation bool
+		var state Publication
 		var receiptErr error
 		if agentBranch {
 			if publisherLogin == "" {
@@ -60,14 +62,17 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 				}
 			}
 			if strings.EqualFold(pr.User.Login, publisherLogin) {
-				ownPublication = true
+				publisherOwned = true
 				if branch[1] == strconv.Itoa(p.plan.IssueNumber) {
 					continue
 				}
-				var state Publication
 				state, receiptErr = readDocumentationPRState(ctx, p.client, pr, publisherLogin)
-				if receiptErr == nil && !slices.ContainsFunc(state.Plan.ImplementingPRs, isShared) {
-					continue
+				if receiptErr == nil {
+					covered := implementationWithChildReviews(state.Plan.ImplementingPRs, state.Plan.RelatedDocumentation)
+					sharedRecordedImplementation = slices.ContainsFunc(covered, isShared)
+					if !sharedRecordedImplementation && !state.Plan.hasChildReviews() {
+						continue
+					}
 				}
 			}
 		}
@@ -85,11 +90,24 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 		if !onlyHelp || !slices.ContainsFunc(help, func(path string) bool { return paths[path] }) {
 			continue
 		}
-		if ownPublication {
+		if publisherOwned {
 			if receiptErr != nil {
 				return fmt.Errorf("read publication state for overlapping PR #%d: %w", pr.Number, receiptErr)
 			}
-			blocking = append(blocking, pr.Number)
+			if !sharedRecordedImplementation && state.Plan.RelationshipBasis != "" {
+				ref := relatedIssue{Number: state.Plan.IssueNumber, ID: state.Plan.IssueNodeID}
+				scope, err := p.client.reviewRelatedIssueScope(ctx, ref, state.Plan.Project, current.BaseSHA)
+				var hold *ReviewHold
+				if err != nil && !errors.As(err, &hold) {
+					return err
+				}
+				if err == nil && state.Plan.matchesRelationships(scope) {
+					sharedRecordedImplementation = slices.ContainsFunc(implementationWithChildReviews(nil, scope.Children), isShared)
+				}
+			}
+			if sharedRecordedImplementation {
+				blocking = append(blocking, pr.Number)
+			}
 			continue
 		}
 		if row.ClosingIssuesReferences.PageInfo.HasNextPage {
@@ -99,11 +117,11 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 			if issue.Repository.NameWithOwner != p.plan.Repository || issue.Number == p.plan.IssueNumber {
 				continue
 			}
-			links, err := p.client.linked(ctx, issue.Number, nil)
+			covered, err := p.implementationClosedByDocumentationPR(ctx, issue, current.BaseSHA)
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(links.PRs, isShared) {
+			if slices.ContainsFunc(covered, isShared) {
 				blocking = append(blocking, pr.Number)
 				break
 			}
@@ -116,22 +134,44 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, files 
 	return nil
 }
 
+func (p *publisher) implementationClosedByDocumentationPR(ctx context.Context, ref documentationClosingIssue, sha string) ([]docpacket.PR, error) {
+	var children []docpacket.RelatedDocumentation
+	if ref.SubIssues.TotalCount > 0 {
+		scope, err := p.client.reviewRelatedIssueScope(ctx, ref.relatedIssue, p.plan.Project, sha)
+		if err == nil {
+			return implementationWithChildReviews(scope.PRs, scope.Children), nil
+		}
+		var hold *ReviewHold
+		if !errors.As(err, &hold) {
+			return nil, err
+		}
+		children = scope.Children
+	}
+	links, err := p.client.classifyImplementationLinks(ctx, ref.Number, nil)
+	if err != nil {
+		return nil, err
+	}
+	return implementationWithChildReviews(links.PRs, children), nil
+}
+
+type documentationClosingIssue struct {
+	relatedIssue
+	SubIssues struct{ TotalCount int }
+}
+
 type openDocumentationPR struct {
 	Number                  int
 	HeadRefName             string
 	HeadRepository          struct{ NameWithOwner string }
 	Files                   struct{ Nodes []struct{ Path string } }
 	ClosingIssuesReferences struct {
-		Nodes []struct {
-			Number     int
-			Repository struct{ NameWithOwner string }
-		}
+		Nodes    []documentationClosingIssue
 		PageInfo struct{ HasNextPage bool }
 	}
 }
 
 func (c *Client) openPRsForDocumentation(ctx context.Context, base string) ([]openDocumentationPR, error) {
-	const query = `query($owner:String!,$repo:String!,$base:String!,$cursor:String){repository(owner:$owner,name:$repo){pullRequests(first:100,states:[OPEN],baseRefName:$base,after:$cursor){nodes{number headRefName headRepository{nameWithOwner} files(first:1){nodes{path}} closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}`
+	const query = `query($owner:String!,$repo:String!,$base:String!,$cursor:String){repository(owner:$owner,name:$repo){pullRequests(first:100,states:[OPEN],baseRefName:$base,after:$cursor){nodes{number headRefName headRepository{nameWithOwner} files(first:1){nodes{path}} closingIssuesReferences(first:100){nodes{id number repository{nameWithOwner} subIssues(first:1){totalCount}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}`
 	owner, repo, _ := strings.Cut(c.Repository, "/")
 	var rows []openDocumentationPR
 	var cursor any
