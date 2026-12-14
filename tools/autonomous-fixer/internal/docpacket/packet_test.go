@@ -97,6 +97,18 @@ func TestBuildEvidence(t *testing.T) {
 				packet.Scope, packet.CanClassify(), report.PRs, packet.Issue)
 		}
 	})
+	t.Run("oversized source leaves room for the next file", func(t *testing.T) {
+		cfg := c
+		cfg.SourcePaths = []string{"src/main/run.go", "unrelated.txt"}
+		cfg.MaxSourceBytes = len("parallel main change\n")
+		packet, _, err := Build(t.Context(), cfg)
+		if err != nil || packet.Complete || packet.OnlyMissingMappings || packet.OnlyOptionalRetrievalGaps ||
+			!packet.CanClassify() || packet.Diff != p.Diff || !slices.Contains(packet.ChangedPaths, "src/main/run.go") ||
+			len(packet.Sources) != 1 || packet.Sources[0].Path != "unrelated.txt" || packet.Sources[0].Content != "parallel main change\n" ||
+			!strings.Contains(strings.Join(packet.Limitations, " "), "src/main/run.go") {
+			t.Fatalf("sources %v, limitations %v, error %v", packet.Sources, packet.Limitations, err)
+		}
+	})
 	t.Run("manual help with a truncated supplementary source", func(t *testing.T) {
 		manual := c
 		manual.SourcePaths = []string{"src/main/run.go"}

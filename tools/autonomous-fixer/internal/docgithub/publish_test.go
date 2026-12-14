@@ -335,7 +335,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Draft            bool
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.Draft || hasClosingKeyword(body.Body) {
+		if body.Draft {
 			w.WriteHeader(400)
 			write(map[string]string{})
 			return
@@ -841,11 +841,16 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 		t.Fatalf("review requests = %d, label requests = %d, want one of each", a.reviewRequests, a.labelRequests)
 	}
 	prBody := a.pr.Body
-	if strings.Count(prBody, "\nRelated #1\n") != 1 {
+	if strings.Count(prBody, "\nCloses #1\n") != 1 || strings.Contains(prBody, "Related #1") {
 		t.Fatalf("expected one issue reference: %s", prBody)
 	}
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
-	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 {
+	for _, part := range []string{"typesafe/jev-1.14 out=30 usd=0.0042", "gpt-6.1-sol in=60 cached=40 out=10", "gpt-6.1-terra in=120 cached=80 out=20"} {
+		if strings.Count(prBody, part) != 1 || strings.Count(a.comments[0].Body, part) != 1 {
+			t.Errorf("missing or repeated model usage %q in %s", part, prBody)
+		}
+	}
+	if !strings.HasSuffix(prBody, "\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 || !strings.HasSuffix(a.comments[0].Body, signature) {
 		t.Fatalf("missing author signature on the final PR line: %s", prBody)
 	}
 	a.pr.Merged = true
@@ -858,8 +863,8 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 			t.Fatal(result, e)
 		}
 	}
-	if a.doneCalls != 1 || a.pr.Body != prBody || strings.Contains(a.comments[0].Body, "<sub>🤖") {
-		t.Fatal("merge completion repeated the signature or updated the PR")
+	if a.doneCalls != 1 || a.pr.Body != prBody || !strings.HasSuffix(a.comments[0].Body, signature) {
+		t.Fatal("merge completion lost the signatures or updated the PR")
 	}
 }
 
@@ -995,8 +1000,8 @@ func TestDryRunAndClosedUnmergedPR(t *testing.T) {
 	if e != nil || result.Status != "needs-human" || a.doneCalls != 0 {
 		t.Fatal(result, e)
 	}
-	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Contains(a.comments[0].Body, "<sub>🤖") || a.commentCreates != 1 {
-		t.Fatal("the closed PR status repeated or replaced the run signature")
+	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Count(a.comments[0].Body, "<sub>🤖") != 1 || a.commentCreates != 1 {
+		t.Fatal("the closed PR status lost a run signature")
 	}
 }
 
@@ -1202,5 +1207,20 @@ func TestRecoverPlanRejectsAppliedStateWithoutPacketBinding(t *testing.T) {
 	a.comments = []issueComment{comment}
 	if _, err = RecoverPlan(context.Background(), c, 1); err == nil {
 		t.Fatal("recovered an applied plan without trusted preparation binding")
+	}
+}
+
+func TestLegacyDocumentationCommentWithoutVisibleSignature(t *testing.T) {
+	state := Publication{Decision: "needed", RunSignature: "<sub>🤖 author</sub>"}
+	body := (&publisher{}).stateCommentBody(state)
+	old := strings.TrimSuffix(body, stateFooter(state))
+	if old != body {
+		t.Error("legacy comment acquired an author-only signature")
+	}
+	if _, err := decodePublicationState(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodePublicationState(old + "\n\n<sub>🤖 other</sub>"); err == nil {
+		t.Fatal("accepted a different author")
 	}
 }

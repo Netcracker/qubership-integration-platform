@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 )
 
 const deferredDocumentationPrefix = "<!-- qip-docs-deferred:v1 "
 
-func (p *publisher) deferScheduledPublication(ctx context.Context, hold *ReviewHold, candidate Candidate) error {
+func (p *publisher) deferScheduledPublication(ctx context.Context, hold *ReviewHold) error {
 	if p.claim.ID == 0 || p.attempt.RunID == 0 {
 		return nil
 	}
@@ -17,7 +19,7 @@ func (p *publisher) deferScheduledPublication(ctx context.Context, hold *ReviewH
 	if !ok || p.attempt.RunID != first.RunID || p.attempt.Attempt < first.Attempt {
 		return fmt.Errorf("documentation hold does not match the scheduled claim")
 	}
-	signature, err := documentationSignature(p.runDir, candidate)
+	signature, err := agentsignature.ReadDocumentationUsage(p.runDir)
 	if err != nil {
 		return fmt.Errorf("read documentation run usage: %w", err)
 	}

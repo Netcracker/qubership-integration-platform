@@ -306,6 +306,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		}
 	}
 	var patch strings.Builder
+	var uninspectedAssets bool
 	for _, change := range verified {
 		base, tip := change.base, change.tip
 		if p.BaseSHA == "" {
@@ -393,6 +394,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if historicalCount > 0 || assetCount > 0 {
 			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d: omitted %d historical documentation patches in favor of current pages and %d documentation asset bodies; exact identities are archived in BuildReport.", change.prNumber, historicalCount, assetCount))
 			if assetCount > 0 {
+				uninspectedAssets = true
 				p.Limitations = append(p.Limitations, fmt.Sprintf("PR #%d documentation asset visual content was not inspected (%d assets); assess text-based behavior using current pages.", change.prNumber, assetCount))
 			}
 		}
@@ -416,7 +418,9 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 
 	landedDiffComplete := p.Complete
-	var unmappedSources int
+	var localLinksCapped bool
+	var missingMappings bool
+
 	var screenMappings []DocMapping
 	docPaths := append([]string{}, c.DocsPaths...)
 	if c.AutoRetrieve {
@@ -445,6 +449,10 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 				}
 			}
 		}
+		localLinksCapped = retrieved.localLinksCapped
+		if localLinksCapped {
+			p.Limitations = append(p.Limitations, "Local links exceeded the page limit.")
+		}
 		mapped := map[string]bool{}
 		for _, candidate := range screenMappings {
 			mapped[candidate.ChangedPath] = true
@@ -454,7 +462,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 				continue
 			}
 			if (strings.HasPrefix(changed, "ui/src/pages/") || strings.HasPrefix(changed, "ui/src/components/admin_tools/") || strings.HasPrefix(changed, "ui/src/components/services/") || strings.HasPrefix(changed, "ui/src/components/dev_tools/") || strings.HasPrefix(changed, "ui/src/components/testing/") || (len(mapped) == 0 && !buildOnly(p.ChangedPaths) && !strings.HasPrefix(changed, "help/docs/") && !compressed(changed))) && !mapped[changed] {
-				unmappedSources++
+				missingMappings = true
 				p.Limitations = append(p.Limitations, "Automatic retrieval has no documentation mapping for changed source: "+changed)
 			}
 		}
@@ -546,6 +554,11 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			p.Limitations = append(p.Limitations, "Inspect binary source separately: "+source)
 			continue
 		}
+		if len(b) > c.MaxSourceBytes {
+			p.Complete = false
+			p.Limitations = append(p.Limitations, "Source exceeds the full source budget: "+source)
+			continue
+		}
 		if len(b) > sourceRemaining {
 			p.Complete = false
 			p.Limitations = append(p.Limitations, "Source budget truncated "+source+"; increase MaxSourceBytes and rebuild.")
@@ -559,8 +572,10 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			p.Limitations = append(p.Limitations, "Selected source has no included content: "+source)
 		}
 	}
-	p.OnlyMissingMappings = p.Complete && helpComplete && unmappedSources > 0 && unmappedSources == len(p.Limitations)
-	p.Complete = p.Complete && helpComplete && unmappedSources == 0
+	evidenceComplete := p.Complete && helpComplete && !uninspectedAssets
+	p.OnlyMissingMappings = evidenceComplete && missingMappings && !localLinksCapped
+	p.OnlyOptionalRetrievalGaps = evidenceComplete && localLinksCapped
+	p.Complete = p.Complete && helpComplete && !missingMappings && !localLinksCapped
 	p.PartialContext = !p.Complete && landedDiffComplete && helpComplete
 	if p.PartialContext {
 		p.HelpExcerpts = selectHelpSections(c.Issue, p.Diff, screenMappings, r.DocumentationMappings, p.Documentation)

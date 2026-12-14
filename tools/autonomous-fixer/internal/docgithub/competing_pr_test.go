@@ -24,10 +24,7 @@ func TestPublishWaitsForDocumentationPROpenedBeforeFinalWrite(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			plan, run, source := publicationFixture(t, tc.needed)
-			api := &publicationAPI{
-				viewerLogin: "agent-bot", orgBotLogin: "agent-bot", plan: plan, state: "closed",
-				project: "REVIEW", head: plan.BaseSHA,
-			}
+			_, api := apiFixture(t, plan)
 			var opened, competing atomic.Bool
 			api.publicationWrite = func(state Publication) {
 				if tc.beforeWrite(state) && !opened.Swap(true) {
@@ -61,12 +58,16 @@ func TestPublishWaitsForDocumentationPROpenedBeforeFinalWrite(t *testing.T) {
 	}
 }
 
-func writeLinkedTestPRs(w http.ResponseWriter, t *testing.T, id string, merged, open map[string]any) {
+func writeLinkedTestPRs(w http.ResponseWriter, t *testing.T, id string, merged map[string]any, open ...map[string]any) {
 	t.Helper()
+	nodes := []any{map[string]any{"closer": merged}}
+	for _, pr := range open {
+		nodes = append(nodes, map[string]any{"source": pr})
+	}
 	if err := json.NewEncoder(w).Encode(map[string]any{
 		"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
 			"id": id, "timelineItems": map[string]any{
-				"nodes": []any{map[string]any{"closer": merged}, map[string]any{"source": open}},
+				"nodes": nodes,
 			},
 		}}},
 	}); err != nil {
@@ -85,7 +86,8 @@ func competingPRClient(t *testing.T, api *publicationAPI, competing *atomic.Bool
 		}
 	}
 	return projectClientFixture(t, api.plan.Repository, func(w http.ResponseWriter, r *http.Request) {
-		if competing.Load() {
+		own := api.pr != nil && !api.hidePR && api.pr.State == "open" && strings.Contains(api.pr.Body, "Closes #1")
+		if competing.Load() || own {
 			if r.URL.Path == "/repos/org/repo/pulls/4/files" {
 				_ = json.NewEncoder(w).Encode([]map[string]string{{"filename": "help/docs/readme.md"}})
 				return
@@ -99,7 +101,14 @@ func competingPRClient(t *testing.T, api *publicationAPI, competing *atomic.Bool
 				}
 				r.Body = io.NopCloser(bytes.NewReader(body))
 				if bytes.Contains(body, []byte("CROSS_REFERENCED_EVENT,CLOSED_EVENT")) {
-					writeLinkedTestPRs(w, t, api.plan.IssueNodeID, pr(2, "MERGED", true), pr(4, "OPEN", false))
+					var open []map[string]any
+					if own {
+						open = append(open, pr(api.pr.Number, "OPEN", false))
+					}
+					if competing.Load() {
+						open = append(open, pr(4, "OPEN", false))
+					}
+					writeLinkedTestPRs(w, t, api.plan.IssueNodeID, pr(2, "MERGED", true), open...)
 					return
 				}
 			}
@@ -148,5 +157,29 @@ func TestMergedDocumentationPRWaitsForCompetingPR(t *testing.T) {
 				t.Errorf("after competing PR closed: %d issue closes, %d project updates", api.closeCalls, api.doneCalls)
 			}
 		})
+	}
+}
+
+func TestRetryFindsLinkedPRBeforeTreatingItAsACompetitor(t *testing.T) {
+	plan, run, _ := publicationFixture(t, true)
+	_, api := apiFixture(t, plan)
+	var competing atomic.Bool
+	c := competingPRClient(t, api, &competing)
+	api.hidePR, api.uncertainPR = true, true
+	options := PublishOptions{Actor: "alice", Apply: true}
+	result, err := Publish(t.Context(), c, plan, run, options)
+	if err == nil || result.PRNumber != 0 || api.prCreates != 1 {
+		t.Fatal(err)
+	}
+	api.hidePR = false
+	competing.Store(true)
+	_, err = Publish(t.Context(), c, plan, run, options)
+	wantReviewHold(t, err, "existing-docs-pr", nil, []int{4})
+	competing.Store(false)
+	for range 2 {
+		result, err = Publish(t.Context(), c, plan, run, options)
+		if err != nil || result.PRNumber != 3 || result.Status != "awaiting-merge" || api.prCreates != 1 || api.reviewRequests != 1 {
+			t.Fatalf("retry status=%s PR=%d writes=%d error=%v", result.Status, result.PRNumber, api.prCreates, err)
+		}
 	}
 }

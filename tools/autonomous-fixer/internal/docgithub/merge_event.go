@@ -60,7 +60,7 @@ func RouteDocumentationMerge(ctx context.Context, c *Client, event Documentation
 	if err != nil {
 		return DocumentationMergeRoute{}, err
 	}
-	if err = verifyDocumentationHead(ctx, c, merge.pr, merge.publication.CommitSHA); err != nil {
+	if err = verifyDocumentationHead(ctx, c, merge.pr, merge.publication); err != nil {
 		return DocumentationMergeRoute{}, err
 	}
 	if _, err = c.documentationMergeCommit(ctx, merge.pr); err != nil {

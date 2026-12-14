@@ -43,6 +43,7 @@ type Publication struct {
 	PRURL                   string `json:"pr_url,omitempty"`
 	CommentID               int64  `json:"comment_id,omitempty"`
 	IssueComment            string `json:"issue_comment,omitempty"`
+	SignedComment           bool   `json:"signed_comment,omitempty"`
 	RunSignature            string `json:"run_signature,omitempty"`
 	WorkflowAttempt         int    `json:"workflow_attempt,omitempty"`
 	Applied                 bool   `json:"applied"`
@@ -142,7 +143,7 @@ func (state Publication) terminal() bool {
 }
 
 func stateFooter(state Publication) string {
-	if state.Decision == "no_change" && state.RunSignature != "" {
+	if (state.Decision == "no_change" || state.SignedComment) && state.RunSignature != "" {
 		return "\n\n" + state.RunSignature
 	}
 	return ""
@@ -163,7 +164,8 @@ func decodePublicationState(body string) (Publication, error) {
 	if err != nil || json.Unmarshal(data, &state) != nil {
 		return state, fmt.Errorf("invalid documentation state")
 	}
-	if strings.TrimRight(tail, " \t\r\n") != stateFooter(state) {
+	footer := strings.TrimRight(tail, " \t\r\n")
+	if footer != stateFooter(state) {
 		return state, fmt.Errorf("documentation state footer differs from the recorded signature")
 	}
 	return state, nil
@@ -385,13 +387,6 @@ func samePublicationState(a, b Publication) bool {
 
 func notFound(err error) bool { var h *fixer.HTTPError; return errors.As(err, &h) && h.Status == 404 }
 
-func documentationSignature(runDir string, candidate Candidate) (agentsignature.Signature, error) {
-	if candidate.Report.Request.DocumentationEntry.Route == "docs-no-change" && candidate.jev != nil {
-		return agentsignature.FromJev(*candidate.jev), nil
-	}
-	return agentsignature.ReadRun(runDir)
-}
-
 func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options PublishOptions) (Publication, error) {
 	p := &publisher{client: c, plan: plan, runDir: runDir, attempt: options.Attempt}
 	p.state = Publication{PlanID: plan.ID, Status: "planned"}
@@ -455,14 +450,17 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if found && p.state.Status == "completed" {
 		return p.state, fmt.Errorf("completed documentation task was reopened or moved back; prepare a new plan")
 	}
-	if e = p.checkCompetingDocumentationPR(ctx); e != nil {
+	if found && p.state.PRAttempted && p.state.PRNumber == 0 {
+		return p.recoverInterruptedPR(ctx, true)
+	}
+	if e = p.checkCompetingDocumentationPR(ctx, p.state.PRNumber); e != nil {
 		return p.state, e
 	}
 	if !p.state.PRAttempted && p.state.PRNumber == 0 {
 		if e = p.checkOverlappingDocumentationPRs(ctx, current, candidate.Files); e != nil {
 			var hold *ReviewHold
 			if !found && errors.As(e, &hold) {
-				if err := p.deferScheduledPublication(ctx, hold, candidate); err != nil {
+				if err := p.deferScheduledPublication(ctx, hold); err != nil {
 					return p.state, publicationFailed(PublicationFailedSaveState, err)
 				}
 			}
@@ -490,11 +488,12 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 			}
 		}
 		if plan.Resolution == nil {
-			signature, err := documentationSignature(runDir, candidate)
+			signature, err := agentsignature.ReadDocumentationUsage(runDir)
 			if err != nil {
 				return p.state, fmt.Errorf("read documentation run usage: %w", err)
 			}
 			p.state.RunSignature = signature.Line()
+			p.state.SignedComment = p.state.RunSignature != ""
 		}
 		p.state.InitialIssueState = current.IssueState
 		p.state.Status = "publishing"
@@ -603,11 +602,11 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 			return fmt.Errorf("documentation PR creation is unresolved for branch %s", state.Branch)
 		}
 		lines, _ := relatedIssueLines(agentsignature.Strip(candidate.Report.Documentation.PRBody), p.plan.IssueNumber)
-		body := strings.TrimRight(strings.Join(lines, "\n"), " \t\r\n") + fmt.Sprintf("\n\nRelated #%d\n\n%s", p.plan.IssueNumber, marker(p.plan))
+		body := strings.TrimRight(strings.Join(lines, "\n"), " \t\r\n") + "\n\n" + documentationLink(p.plan)
 		if state.RunSignature != "" {
 			body += "\n\n" + state.RunSignature
 		}
-		if e = validateDocumentationPRBody(body); e != nil {
+		if e = validateDocumentationPRBody(body, p.plan); e != nil {
 			return e
 		}
 		prNumber, e = p.createDocumentationPR(ctx, candidate.Report.Documentation.PRTitle, body)
@@ -623,7 +622,7 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 		pr.Head.Repo.FullName != p.plan.Repository || pr.Base.Repo.FullName != p.plan.Repository || !strings.Contains(pr.Body, marker(p.plan)) {
 		return fmt.Errorf("existing PR does not match publication intent")
 	}
-	if e = validateDocumentationPRBody(pr.Body); e != nil {
+	if e = validateDocumentationPRBody(pr.Body, p.plan); e != nil {
 		return e
 	}
 	if pr.State != "open" {
@@ -792,18 +791,23 @@ func (p *publisher) revalidateBeforePublicationWrite(ctx context.Context) error 
 	if current.ProjectStatus != p.plan.Project.ReviewOptionID || current.IssueState != p.state.InitialIssueState {
 		return fmt.Errorf("issue or project status changed during documentation publication")
 	}
-	return p.checkCompetingDocumentationPR(ctx)
+	return p.checkCompetingDocumentationPR(ctx, p.state.PRNumber)
 }
 
 var closingKeyword = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)(?:#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^\s]+/issues/[0-9]+)`)
 
-func hasClosingKeyword(body string) bool {
-	return closingKeyword.MatchString(body)
+func documentationLink(plan Plan) string {
+	return fmt.Sprintf("Closes #%d\n\n%s", plan.IssueNumber, marker(plan))
 }
 
-func validateDocumentationPRBody(body string) error {
-	if hasClosingKeyword(body) {
-		return fmt.Errorf("documentation PR contains an issue-closing keyword")
+func validateDocumentationPRBody(body string, plan Plan) error {
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	rest := strings.Replace("\n"+body, "\n"+documentationLink(plan), "", 1)
+	if match := closingKeyword.FindString(rest); match != "" {
+		return fmt.Errorf("documentation PR contains an unexpected issue-closing keyword %q, keep only the generated Closes #%d line", match, plan.IssueNumber)
+	}
+	if _, count := relatedIssueLines(body, plan.IssueNumber); count != 1 {
+		return fmt.Errorf("expected one standalone Closes #%d or legacy Related #%d line, found %d", plan.IssueNumber, plan.IssueNumber, count)
 	}
 	return nil
 }

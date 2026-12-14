@@ -14,13 +14,14 @@ func VerifyDocumentationPR(ctx context.Context, c *Client, number int, publisher
 	if err != nil {
 		return err
 	}
-	return verifyDocumentationHead(ctx, c, pr, state.CommitSHA)
+	return verifyDocumentationHead(ctx, c, pr, state)
 }
 
 var documentationBranch = regexp.MustCompile(`^agent/docs/([1-9][0-9]*)/([a-f0-9]{12})$`)
 
 func relatedIssueLines(body string, issue int) ([]string, int) {
 	reference := fmt.Sprintf("Related #%d", issue)
+	closing := fmt.Sprintf("Closes #%d", issue)
 	lines := strings.Split(body, "\n")
 	kept := lines[:0]
 	count := 0
@@ -38,7 +39,8 @@ func relatedIssueLines(body string, issue int) ([]string, int) {
 				fence = ""
 			}
 		}
-		if fence == "" && strings.TrimRight(line, " \t\r") == reference {
+		trimmed := strings.TrimRight(line, " \t\r")
+		if fence == "" && (trimmed == reference || trimmed == closing) {
 			count++
 			continue
 		}

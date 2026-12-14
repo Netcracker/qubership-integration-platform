@@ -9,12 +9,17 @@ import (
 	"unicode"
 )
 
-type retrievalResult struct{ docs, sources, evidence, limitations []string }
+type retrievalResult struct {
+	docs, sources, evidence, limitations []string
+	localLinksCapped                     bool
+}
 type rankedPage struct {
 	path    string
 	score   int
 	matches []string
 }
+
+const localLinkPageLimit = 20
 
 var words = regexp.MustCompile(`[A-Za-z][A-Za-z0-9]{3,}`)
 var links = regexp.MustCompile(`\]\(([^)#?]+)(?:[?#][^)]*)?\)`)
@@ -195,9 +200,9 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 				result.limitations = append(result.limitations, fmt.Sprintf("Local link from %s is unresolved: %s.", p, target))
 				continue
 			}
-			if len(result.docs) >= 20 {
-				result.evidence = append(result.evidence, fmt.Sprintf("Local link from %s omitted: %s exceeds the 20-page candidate limit.", p, target))
-				result.limitations = append(result.limitations, "Local links exceeded the page limit.")
+			if len(result.docs) >= localLinkPageLimit {
+				result.evidence = append(result.evidence, fmt.Sprintf("Local link from %s omitted: %s exceeds the %d-page candidate limit.", p, target, localLinkPageLimit))
+				result.localLinksCapped = true
 				continue
 			}
 			result.docs = append(result.docs, target)

@@ -32,7 +32,70 @@ type runSource struct {
 var stageName = regexp.MustCompile(`^step-[0-9]{4,}-[a-z-]+$`)
 var helperName = regexp.MustCompile(`^helper-[0-9]{4,}$`)
 
+const modelUsagePrefix = "Model usage (included in total) "
+
+type DocumentationUsage struct {
+	Signature
+	Models []Signature `json:"models,omitempty"`
+}
+
+func (u DocumentationUsage) Validate() error {
+	for _, model := range u.Models {
+		if err := model.Validate(); err != nil {
+			return err
+		}
+	}
+	return u.Signature.Validate()
+}
+
+func (u DocumentationUsage) Line() string {
+	if u.Validate() != nil {
+		return ""
+	}
+	footer := u.Signature.Line()
+	if len(u.Models) < 2 || footer == "" {
+		return footer
+	}
+	parts := make([]string, 0, len(u.Models))
+	for _, model := range u.Models {
+		parts = append(parts, "`"+model.fields()+"`")
+	}
+	return modelUsagePrefix + strings.Join(parts, " · ") + "\n\n" + footer
+}
+
+func (u DocumentationUsage) Append(body string) string {
+	return appendUsage(body, u.Line())
+}
+
+func (u *DocumentationUsage) record(row Signature) {
+	if u == nil || row.Model == "" || row.Validate() != nil {
+		return
+	}
+	for i := range u.Models {
+		m := &u.Models[i]
+		if m.Model == row.Model {
+			m.Input = add(m.Input, row.Input)
+			m.Cached = add(m.Cached, row.Cached)
+			m.Output = add(m.Output, row.Output)
+			m.USD = addUSD(m.USD, row.USD)
+			return
+		}
+	}
+	u.Models = append(u.Models, row)
+}
+
+func ReadDocumentationUsage(dir string) (DocumentationUsage, error) {
+	var usage DocumentationUsage
+	var err error
+	usage.Signature, err = readRun(dir, &usage)
+	return usage, err
+}
+
 func ReadRun(dir string) (Signature, error) {
+	return readRun(dir, nil)
+}
+
+func readRun(dir string, details *DocumentationUsage) (Signature, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return Signature{}, err
@@ -46,12 +109,12 @@ func ReadRun(dir string) (Signature, error) {
 	}
 	runs, complete := priorRuns(runSource{dir, config})
 	if config.Hosted {
-		return readHosted(dir, config)
+		return readHosted(dir, config, details)
 	}
-	return readLocal(runs, complete)
+	return readLocal(runs, complete, details)
 }
 
-func readHosted(dir string, config runConfig) (Signature, error) {
+func readHosted(dir string, config runConfig, details *DocumentationUsage) (Signature, error) {
 	stages, err := stagePaths(dir)
 	if err != nil {
 		return Signature{}, err
@@ -77,7 +140,7 @@ func readHosted(dir string, config runConfig) (Signature, error) {
 	var report openrouterusage.Report
 	s := Signature{Model: author.Model, Effort: author.Effort}
 	if err := readFile(dir, openrouterusage.Filename, &report); err == nil {
-		s = signatureFromOpenRouter(report, config.Profile.Model, author.Model, author.Effort)
+		s = signatureFromOpenRouter(report, config.Profile.Model, author.Model, author.Effort, details)
 	} else if !os.IsNotExist(err) {
 		return Signature{}, err
 	}
@@ -95,6 +158,7 @@ func readHosted(dir string, config runConfig) (Signature, error) {
 				s.Output, s.USD = nil, nil
 			} else {
 				decision := FromJev(*response)
+				details.record(decision)
 				s.Output = add(s.Output, decision.Output)
 				s.USD = addUSD(s.USD, decision.USD)
 			}
@@ -121,7 +185,7 @@ func readDocumentationJev(dir string) (*jev.Response, bool, error) {
 	return route.Report.Response, true, nil
 }
 
-func readLocal(runs []runSource, complete bool) (Signature, error) {
+func readLocal(runs []runSource, complete bool, details *DocumentationUsage) (Signature, error) {
 	s := Signature{Input: new(int64), Cached: new(int64), Output: new(int64), USD: new(float64)}
 	var native bool
 	var jevAttempted bool
@@ -166,6 +230,9 @@ func readLocal(runs []runSource, complete bool) (Signature, error) {
 				s.Input, s.Cached, s.Output = nil, nil, nil
 				continue
 			}
+			for _, m := range usage.Models {
+				details.record(Signature{Model: m.Model, Input: subtract(m.Tokens.Input, m.Tokens.CachedInput), Cached: m.Tokens.CachedInput, Output: m.Tokens.Output})
+			}
 			s.Input = add(s.Input, subtract(usage.Tokens.Input, usage.Tokens.CachedInput))
 			s.Cached = add(s.Cached, usage.Tokens.CachedInput)
 			s.Output = add(s.Output, usage.Tokens.Output)
@@ -190,6 +257,7 @@ func readLocal(runs []runSource, complete bool) (Signature, error) {
 	sort.Strings(sqlIDs)
 	for _, id := range sqlIDs {
 		row := sqlSessions[id]
+		details.record(Signature{Model: row.identity().Model, Input: add(row.Input, row.Write), Cached: row.Cached, Output: add(row.Output, row.Reasoning), USD: row.Cost})
 		s.Input = add(s.Input, add(row.Input, row.Write))
 		s.Cached = add(s.Cached, row.Cached)
 		s.Output = add(s.Output, add(row.Output, row.Reasoning))
@@ -197,17 +265,21 @@ func readLocal(runs []runSource, complete bool) (Signature, error) {
 	}
 	if jevAttempted {
 		decision := FromJev(responses...)
+		if missingJev {
+			decision.Output, decision.USD = nil, nil
+		}
+		details.record(decision)
 		s.Input, s.Cached = nil, nil
 		s.Output = add(s.Output, decision.Output)
 		s.USD = addUSD(s.USD, decision.USD)
 		if !native {
 			s.Model = decision.Model
 		}
-		if missingJev {
-			s.Output, s.USD = nil, nil
-		}
 	}
 	if !complete {
+		if details != nil {
+			details.Models = nil
+		}
 		s.Input, s.Cached, s.Output, s.USD = nil, nil, nil, nil
 	}
 	if s.Model == "" {

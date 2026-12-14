@@ -248,26 +248,31 @@ func readOpenCodeStage(dir, id string) (Identity, []nativeSession, error) {
 		if id == "" && !data.ParentKnown && len(data.Sessions) != 1 {
 			continue
 		}
-		var model struct {
-			Provider string `json:"providerID"`
-			ID       string `json:"id"`
-			Model    string `json:"modelID"`
-			Variant  string `json:"variant"`
-		}
-		identity := Identity{}
-		if json.Unmarshal(session.Model, &model) == nil {
-			if model.ID == "" {
-				model.ID = model.Model
-			}
-			if strings.TrimSpace(model.Provider) != "" && model.ID != "" {
-				model.ID = model.Provider + "/" + model.ID
-			}
-			identity = cleanIdentity(Identity{Model: model.ID, Effort: model.Variant})
-		}
+		identity := session.identity()
 		match = append(match, identity)
 	}
 	if len(match) == 1 {
 		return match[0], data.Sessions, nil
 	}
 	return Identity{}, data.Sessions, nil
+}
+
+func (session nativeSession) identity() Identity {
+	var model struct {
+		Provider string `json:"providerID"`
+		ID       string `json:"id"`
+		Model    string `json:"modelID"`
+		Variant  string `json:"variant"`
+	}
+	identity := Identity{}
+	if json.Unmarshal(session.Model, &model) == nil {
+		if model.ID == "" {
+			model.ID = model.Model
+		}
+		if strings.TrimSpace(model.Provider) != "" && model.ID != "" {
+			model.ID = model.Provider + "/" + model.ID
+		}
+		identity = cleanIdentity(Identity{Model: model.ID, Effort: model.Variant})
+	}
+	return identity
 }

@@ -90,7 +90,7 @@ func (p *publisher) checkCompletionWrite(ctx context.Context, verifyInitialState
 	if verifyInitialState {
 		return p.revalidateBeforePublicationWrite(ctx)
 	}
-	return p.checkCompetingDocumentationPR(ctx)
+	return p.checkCompetingDocumentationPR(ctx, p.state.PRNumber)
 }
 
 func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
@@ -243,7 +243,7 @@ func (p *publisher) reconcilePR(ctx context.Context, apply bool, merge *document
 		!strings.EqualFold(pr.User.Login, merge.pr.User.Login)) {
 		return p.state, fmt.Errorf("documentation merge changed after admission")
 	}
-	if e := verifyDocumentationHead(ctx, c, pr, p.state.CommitSHA); e != nil {
+	if e := verifyDocumentationHead(ctx, c, pr, p.state); e != nil {
 		return p.state, e
 	}
 	adjusted := pr.Head.SHA != p.state.CommitSHA
@@ -336,7 +336,10 @@ func (p *publisher) recoverInterruptedPR(ctx context.Context, apply bool) (Publi
 	if publication.PlanID != p.plan.ID || publication.CommitSHA != p.state.CommitSHA || publication.CandidateDigest != p.state.CandidateDigest {
 		return p.state, fmt.Errorf("documentation PR does not match the interrupted publication")
 	}
-	if err = verifyDocumentationHead(ctx, p.client, pr, p.state.CommitSHA); err != nil {
+	if err = verifyDocumentationHead(ctx, p.client, pr, p.state); err != nil {
+		return p.state, err
+	}
+	if err = p.checkCompetingDocumentationPR(ctx, pr.Number); err != nil {
 		return p.state, err
 	}
 	if apply {
