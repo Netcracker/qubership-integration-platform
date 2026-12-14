@@ -26,6 +26,7 @@ permissions:
 jobs:
   linked-issue:
     name: Verify linked issue
+    if: github.event.pull_request.user.login != 'renovate[bot]'
     runs-on: ubuntu-latest
     env:
       DOCS_PUBLISHER: >-

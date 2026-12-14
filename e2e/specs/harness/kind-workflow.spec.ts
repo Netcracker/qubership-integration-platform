@@ -208,6 +208,14 @@ test.describe("kind workflow", () => {
     expect(run("")).toEqual({ status: 0, stdout: "The run email is not sent.\n", output: "to=\n" });
   });
 
+  test("only classic and micro PR jobs skip the root install", () => {
+    expect(step("Install root dependencies").if).toBe(
+      "${{ !inputs.pull-request || (inputs.lane != 'classic' && inputs.lane != 'micro') }}",
+    );
+    expect(step("Install e2e dependencies").if).toBeUndefined();
+    expect(step("Install Chromium").if).toBeUndefined();
+  });
+
   test("the suite waits for the bootstrap it started", () => {
     const steps = kindJob().steps ?? [];
     const at = (name: string) => steps.findIndex((each) => each.name === name);

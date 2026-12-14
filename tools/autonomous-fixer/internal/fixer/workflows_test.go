@@ -296,3 +296,15 @@ func TestManualRevisionRunsThroughTheCommentController(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkedIssueCheckExemptsOnlyPullRequestsOpenedByRenovate(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "pr-linked-issue.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, job, _ := strings.Cut(string(data), "\n  linked-issue:\n")
+	settings, _, _ := strings.Cut(job, "\n    steps:")
+	if !strings.Contains(settings, "\n    if: github.event.pull_request.user.login != 'renovate[bot]'\n") {
+		t.Fatal("the linked issue check must exempt Renovate by pull request author")
+	}
+}
