@@ -224,7 +224,7 @@ test.describe("pr-changes", () => {
     expect(decide([]), "no change").toEqual(none);
   });
 
-  test("tool changes skip host and kind jobs only when no other path needs them", () => {
+  test("tool changes preserve checks for other files", () => {
     const tools = ["tools/autonomous-fixer/scripts/weekly_report.py", ".github/linters/actionlint.yml", ".codex/config.toml", "apm.lock.yaml"];
     const skipped = { vscode: false, classic: false, micro: false, ui: false, host: false };
     for (const file of tools) expect(jobsFor([file]), file).toEqual(skipped);
@@ -238,7 +238,7 @@ test.describe("pr-changes", () => {
     expect(jobsFor([...tools, "ui/src/index.ts"])).toEqual({ ...skipped, host: true, vscode: true, ui: true });
   });
 
-  test("the summary explains the fallback without adding paths to the job outputs", async ({}, testInfo) => {
+  test("the summary explains the fallback outside job outputs", async ({}, testInfo) => {
     const summary = testInfo.outputPath("summary.md");
     const files = [".codex/config.toml", "ui/src/index.ts", ...Array.from({ length: 7 }, (_, i) => `new dir/file|${i}.ts`)];
     const result = spawnSync(process.execPath, [SCRIPT], {
@@ -291,7 +291,7 @@ test.describe("pr-changes", () => {
     expect(jobs["stack-free"]?.needs, "stack-free runs on every pull request").toBeUndefined();
   });
 
-  test("host checks run AI tests on both targets and the Python suite once", () => {
+  test("both targets run AI tests and only Compose runs Python", () => {
     const jobs = (yaml.load(fs.readFileSync(WORKFLOW, "utf-8")) as { jobs: Record<string, Job> }).jobs;
     const steps = jobs["host-platforms"].steps ?? [];
     const commands = (target: string) => steps
