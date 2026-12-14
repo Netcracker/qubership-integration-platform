@@ -120,6 +120,76 @@ class ChainRuntimeConfigurationServiceTest {
         assertTrue(effective.getMaskedFields().isEmpty());
     }
 
+    @Test
+    void discardsWatchSnapshotWhenDeploymentRefreshedTheCache() {
+        KeyResponse chain = settings(CHAIN_ID, "{\"maskedFields\":[{\"name\":\"customerToken\"}]}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenAnswer(invocation -> {
+                service.refreshForDeployment();
+                return Pair.of(9L, List.of());
+            })
+            .thenReturn(Pair.of(10L, List.of(chain)));
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 10, "20s"))
+            .thenReturn(Pair.of(11L, List.of()));
+
+        service.updateRuntimeConfigurationCache();
+
+        assertEquals(List.of(new MaskedField("customerToken")),
+            List.copyOf(service.getEffectiveRuntimeConfiguration(CHAIN_ID).getMaskedFields()));
+
+        service.updateRuntimeConfigurationCache();
+
+        assertTrue(service.getEffectiveRuntimeConfiguration(CHAIN_ID).getMaskedFields().isEmpty());
+    }
+
+    @Test
+    void appliesNewerDeploymentSettingsWhenTheWatchFinishesFirst() {
+        KeyResponse chain = settings(CHAIN_ID, "{\"maskedFields\":[{\"name\":\"customerToken\"}]}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(8L, List.of()))
+            .thenAnswer(invocation -> {
+                service.updateRuntimeConfigurationCache();
+                return Pair.of(10L, List.of(chain));
+            });
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 8, "20s"))
+            .thenReturn(Pair.of(9L, List.of()));
+        service.updateRuntimeConfigurationCache();
+
+        service.refreshForDeployment();
+
+        assertEquals(List.of(new MaskedField("customerToken")),
+            List.copyOf(service.getEffectiveRuntimeConfiguration(CHAIN_ID).getMaskedFields()));
+    }
+
+    @Test
+    void keepsNewerSettingsWhenAnEarlierDeploymentReadFinishesLast() {
+        KeyResponse chain = settings(CHAIN_ID, "{\"maskedFields\":[{\"name\":\"customerToken\"}]}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenAnswer(invocation -> {
+                service.refreshForDeployment();
+                return Pair.of(9L, List.of());
+            })
+            .thenReturn(Pair.of(10L, List.of(chain)));
+
+        service.refreshForDeployment();
+
+        assertEquals(List.of(new MaskedField("customerToken")),
+            List.copyOf(service.getEffectiveRuntimeConfiguration(CHAIN_ID).getMaskedFields()));
+    }
+
+    @Test
+    void keepsCachedSettingsWhenDeploymentRefreshFails() {
+        KeyResponse chain = settings(CHAIN_ID, "{\"sessionsLoggingLevel\":\"DEBUG\"}");
+        when(client.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(chain)))
+            .thenThrow(new IllegalStateException("Consul unavailable"));
+        service.updateRuntimeConfigurationCache();
+
+        service.refreshForDeployment();
+
+        assertEquals(SessionsLoggingLevel.DEBUG, service.getEffectiveRuntimeConfiguration(CHAIN_ID).getSessionsLoggingLevel());
+    }
+
     private static KeyResponse settings(String key, String json) {
         return KeyResponse.builder()
             .key(SETTINGS_KEY + "/" + key)

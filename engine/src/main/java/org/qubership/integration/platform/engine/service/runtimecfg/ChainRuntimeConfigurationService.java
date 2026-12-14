@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static java.util.Objects.isNull;
@@ -38,8 +39,8 @@ public class ChainRuntimeConfigurationService {
 
     private record VersionedValue<T>(T value, long version) {}
 
-    private VersionedValue<Map<String, VersionedValue<ChainRuntimeConfiguration>>> cache
-        = new VersionedValue<>(Collections.emptyMap(), 0L);
+    private final AtomicReference<VersionedValue<Map<String, VersionedValue<ChainRuntimeConfiguration>>>> cache
+        = new AtomicReference<>(new VersionedValue<>(Collections.emptyMap(), 0L));
 
     private final ConsulClient consulClient;
     private final ObjectMapper objectMapper;
@@ -60,37 +61,53 @@ public class ChainRuntimeConfigurationService {
     }
 
     public ChainRuntimeConfiguration getEffectiveRuntimeConfiguration(String chainId) {
+        var configurations = cache.get().value();
         return chainRuntimeConfigurationCombiner.merge(
             ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(LogLoggingLevel.defaultLevel())
                 .build(),
             DEFAULT_CHAIN_RUNTIME_CONFIGURATION,
-            getFromCache(DEFAULT_CONSUL_SETTING_KEY),
-            getFromCache(chainId)
+            getFromCache(configurations, DEFAULT_CONSUL_SETTING_KEY),
+            getFromCache(configurations, chainId)
         );
     }
 
-    public void updateRuntimeConfigurationCache() {
-        Pair<Long, List<KeyResponse>> response = Pair.of(0L, Collections.emptyList());
+    public void refreshForDeployment() {
         try {
-            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(),
-                false, cache.version(), WAIT_TIMEOUT_STRING);
+            refreshCache(false);
+        } catch (Exception e) {
+            log.warn("Failed to refresh runtime configuration from Consul before deployment. Using cached settings.", e);
+        }
+    }
+
+    public void updateRuntimeConfigurationCache() {
+        refreshCache(true);
+    }
+
+    private void refreshCache(boolean waitForChanges) {
+        var previous = cache.get();
+        Pair<Long, List<KeyResponse>> response;
+        try {
+            response = consulClient.waitForKVChanges(buildRuntimeConfigKeyPrefix(), false,
+                waitForChanges ? previous.version() : 0L, WAIT_TIMEOUT_STRING);
         } catch (KVNotFoundException e) {
-            cache = new VersionedValue<>(Collections.emptyMap(), 0L);
-            return;
+            response = Pair.of(0L, Collections.emptyList());
         }
         long version = response.getLeft();
-        boolean hasChanges = version != cache.version();
-        if (!hasChanges) {
+        if (waitForChanges && version == previous.version()) {
             return;
         }
-        cache = new VersionedValue<>(
-            response.getRight().stream()
-                .map(this::processKeyResponse)
-                .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
-                .collect(Collectors.toMap(Pair::getKey, Pair::getValue)),
-            version
-        );
+        var configurations = response.getRight().stream()
+            .map(this::processKeyResponse)
+            .filter(p -> nonNull(p.getKey()) && nonNull(p.getValue()))
+            .collect(Collectors.toMap(Pair::getKey, Pair::getValue));
+        var updated = new VersionedValue<>(configurations, version);
+        if (waitForChanges) {
+            cache.compareAndSet(previous, updated);
+        } else {
+            // Consul can reset its index, so compare versions only when another refresh published first.
+            cache.updateAndGet(current -> current == previous || version > current.version() ? updated : current);
+        }
     }
 
     private Pair<String, VersionedValue<ChainRuntimeConfiguration>> processKeyResponse(KeyResponse keyResponse) {
@@ -136,7 +153,8 @@ public class ChainRuntimeConfigurationService {
             + consulKeysProperties.getChains();
     }
 
-    private ChainRuntimeConfiguration getFromCache(String chainId) {
-        return Optional.ofNullable(cache.value().get(chainId)).map(VersionedValue::value).orElse(null);
+    private ChainRuntimeConfiguration getFromCache(Map<String, VersionedValue<ChainRuntimeConfiguration>> configurations,
+                                                   String chainId) {
+        return Optional.ofNullable(configurations.get(chainId)).map(VersionedValue::value).orElse(null);
     }
 }

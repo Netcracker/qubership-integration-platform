@@ -69,6 +69,10 @@ public class CamelDebuggerPropertiesService {
         return deployProperties;
     }
 
+    public void refreshRuntimePropertiesForDeployment() {
+        chainRuntimeConfigurationService.refreshForDeployment();
+    }
+
     public void putDeployProperties(CamelDebuggerProperties deployProperties) {
         String deploymentId = deployProperties.getDeploymentInfo().getDeploymentId();
         getOrCreateDeploymentPair(deploymentId).set(deployProperties);
