@@ -20,7 +20,7 @@ Create a snapshot manually in the CIP UI in one of two ways:
 ---
 ### Snapshot Table View
 There is a **"Snapshots"** tab, available for each particular chain. By navigating to this tab user will be presented with a table, that contains next info and control elements:
-- **Name** - snapshot's name. The first snapshot is automatically named "**V1**". Every subsequent snapshot is named with an incremented number (**V2**, **V3**, etc.), unless you enter a name in the **Save and Deploy** dialog.
+- **Name** - snapshot's name. The platform names a snapshot automatically: the first one "**V1**", then **V2**, **V3**, etc. A snapshot created in the **Save and Deploy** dialog can have a custom name instead, and it still counts toward the numbering (e.g. if the first snapshot is named **Release**, the next automatically named one is **V2**).
     > ℹ️ To change a snapshot's name, click its **Name** cell, enter a new name, and press **`Enter`** or click outside the cell.
 - **Labels** - list of colored snapshot labels, unique within particular snapshot. It might contain **custom** labels, entered on the snapshot by user via Cloud Integration Platform UI or **technical** labels, populated as part of the deployment via Samples Repository. **Custom** labels can be added or removed by clicking the cell. Click outside the cell to submit the changes. **Technical** labels cannot be updated manually.
 - **Created By** - username of snapshot creation.
