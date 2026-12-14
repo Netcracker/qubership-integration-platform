@@ -74,10 +74,10 @@ const permissions: UserPermissions = {
 };
 
 const override = () =>
-  screen.getByRole("checkbox", { name: "Override default properties" });
+  screen.getByRole("switch", { name: "Use custom settings" });
 const apply = () =>
   within(screen.getByTestId("chain-header-slot")).getByRole("button", {
-    name: "Apply",
+    name: "Save",
   });
 const fields = () => [
   ...screen.getAllByRole("combobox"),
@@ -108,7 +108,7 @@ describe("LoggingSettings", () => {
     mockUpdateRuntimeConfiguration.mockResolvedValue(undefined);
   });
 
-  it("should save masked fields and logging options together when Apply is clicked", async () => {
+  it("should save masked fields and logging options together when Save is clicked", async () => {
     renderSettings();
     await screen.findByText("Custom");
     expect(mockGetRuntimeConfigurations).toHaveBeenCalledWith("chain-1");
@@ -299,7 +299,7 @@ describe("LoggingSettings", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByTestId("masking-create")).toBeDisabled();
     expect(
-      screen.queryByRole("button", { name: "Apply" }),
+      screen.queryByRole("button", { name: "Save" }),
     ).not.toBeInTheDocument();
   });
 
@@ -346,7 +346,7 @@ describe("LoggingSettings", () => {
     );
   });
 
-  it("should ignore another click when Apply shows the saving indicator", async () => {
+  it("should ignore another click when Save shows the saving indicator", async () => {
     let finishSave!: () => void;
     mockUpdateRuntimeConfiguration.mockReturnValue(
       new Promise((resolve) => (finishSave = resolve)),

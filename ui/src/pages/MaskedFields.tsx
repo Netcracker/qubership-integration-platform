@@ -1,4 +1,4 @@
-import { Table } from "antd";
+import { Table, Typography } from "antd";
 import React, { useCallback, useMemo, useState } from "react";
 import { MaskedFieldV3 } from "../api/apiTypes.ts";
 import {
@@ -7,21 +7,14 @@ import {
 } from "../components/table/TextColumnFilterDropdown.tsx";
 import { TableRowSelection } from "antd/lib/table/interface";
 import { TextValueEdit } from "../components/table/TextValueEdit.tsx";
-import { tableScroll } from "../components/table/tableScroll.ts";
 import { InlineEdit } from "../components/InlineEdit.tsx";
 import { TableProps } from "antd/lib/table";
 import { TablePageLayout } from "../components/TablePageLayout.tsx";
 import { v4 as uuidv4 } from "uuid";
 import { Require } from "../permissions/Require.tsx";
-import { useColumnSettingsBasedOnColumnsType } from "../components/table/useColumnSettingsButton.tsx";
-import {
-  SELECTION_COLUMN_WIDTH,
-  useTableConfiguration,
-} from "../components/table/useTableConfiguration.tsx";
 import { tableEmpty } from "../components/table/tableEmpty.tsx";
 import { matchesByFields } from "../components/table/tableSearch.ts";
 import { ProtectedButton } from "../permissions/ProtectedButton.tsx";
-import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
 import { TableToolbar } from "../components/table/TableToolbar.tsx";
 
 function maskedFieldMatchesSearch(field: MaskedFieldV3, term: string): boolean {
@@ -108,30 +101,6 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
     },
   ];
 
-  const { orderedColumns, columnSettingsButton } =
-    useColumnSettingsBasedOnColumnsType<MaskedFieldRow>(
-      "maskingTable",
-      columns,
-    );
-
-  const {
-    columnsWithResize,
-    scrollX,
-    components,
-    handleTableChange: handleConfiguredTableChange,
-  } = useTableConfiguration(
-    orderedColumns,
-    {
-      name: 220,
-      createdBy: 120,
-      createdWhen: 168,
-      modifiedBy: 120,
-      modifiedWhen: 168,
-    },
-    { selectionColumnWidth: SELECTION_COLUMN_WIDTH },
-    "maskingTable",
-  );
-
   const onSelectChange = useCallback((newSelectedRowKeys: React.Key[]) => {
     setSelectedRowKeys(newSelectedRowKeys);
   }, []);
@@ -157,6 +126,11 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
   const chainTabToolbar = useMemo(
     () => (
       <TableToolbar
+        leading={
+          <Typography.Title level={5} style={{ marginTop: 8 }}>
+            Masked fields
+          </Typography.Title>
+        }
         variant="chain-tab"
         search={{
           value: searchTerm,
@@ -164,19 +138,8 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
           placeholder: "Search masked fields...",
           style: { minWidth: 160, maxWidth: 360, flex: "0 1 auto" },
         }}
-        columnSettingsButton={columnSettingsButton}
         actions={
           <>
-            <ProtectedButton
-              require={{ maskedField: ["delete"] }}
-              tooltipProps={{ title: "Delete selected masked fields" }}
-              buttonProps={{
-                iconName: "delete",
-                onClick: () => void onDeleteBtnClick(),
-                disabled: selectedRowKeys.length === 0 || disabled,
-                "data-testid": "masking-delete",
-              }}
-            />
             <ProtectedButton
               require={{ maskedField: ["create"] }}
               tooltipProps={{ title: "Add new masked field" }}
@@ -187,6 +150,16 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
                 "data-testid": "masking-create",
               }}
             />
+            <ProtectedButton
+              require={{ maskedField: ["delete"] }}
+              tooltipProps={{ title: "Delete selected masked fields" }}
+              buttonProps={{
+                iconName: "delete",
+                onClick: () => void onDeleteBtnClick(),
+                disabled: selectedRowKeys.length === 0 || disabled,
+                "data-testid": "masking-delete",
+              }}
+            />
           </>
         }
       />
@@ -194,7 +167,6 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
     [
       disabled,
       searchTerm,
-      columnSettingsButton,
       selectedRowKeys.length,
       onDeleteBtnClick,
       onCreateBtnClick,
@@ -203,10 +175,10 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
 
   return (
     <TablePageLayout>
-      <ChainHeaderActions>{chainTabToolbar}</ChainHeaderActions>
+      {chainTabToolbar}
       <Table<MaskedFieldRow>
         size="small"
-        columns={columnsWithResize}
+        columns={columns}
         rowSelection={rowSelection}
         dataSource={filteredMaskedFields}
         pagination={false}
@@ -215,9 +187,7 @@ export const MaskedFields: React.FC<MaskedFieldsProps> = ({
         className="flex-table"
         style={{ flex: 1, minHeight: 0 }}
         locale={{ emptyText: tableEmpty("No masked fields") }}
-        scroll={tableScroll(scrollX, filteredMaskedFields.length)}
-        components={components}
-        onChange={handleConfiguredTableChange}
+        scroll={{ y: '' }}
       />
     </TablePageLayout>
   );

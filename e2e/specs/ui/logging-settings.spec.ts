@@ -27,12 +27,12 @@ async function choose(tabs: ChainTabsPage, label: string, option: string): Promi
   await pickOption(tabs.page, option);
 }
 
-/** Clicks Apply and returns once the page has the answer, so the next change starts from the saved form. */
-async function apply(tabs: ChainTabsPage): Promise<void> {
+/** Clicks Save and returns once the page has the answer, so the next change starts from the saved form. */
+async function save(tabs: ChainTabsPage): Promise<void> {
   const answered = tabs.page.waitForResponse(
     (response) => response.request().method() === "PUT" && response.url().endsWith("/runtime-configuration"),
   );
-  await tabs.apply.click();
+  await tabs.save.click();
   expect((await answered).ok()).toBe(true);
 }
 
@@ -40,7 +40,7 @@ test.describe("logging settings", () => {
   test("an override is saved, and unchecking it drops the override", async ({ page, catalog, folder, run }) => {
     const chain = await catalog.createChain(tokenized(run, "ui-logging"), folder.id);
     const tabs = new ChainTabsPage(page);
-    const override = page.getByRole("checkbox", { name: "Override default properties" });
+    const override = page.getByRole("switch", { name: "Use custom settings" });
     const sessionLevel = tabs.field("combobox", "Session level");
 
     try {
@@ -58,7 +58,7 @@ test.describe("logging settings", () => {
       await expect(sessionLevel).toBeEnabled();
       await choose(tabs, "Session level", "Debug");
       await choose(tabs, "Log level", "Warning");
-      await apply(tabs);
+      await save(tabs);
 
       // The fields the case did not touch keep the defaults the form was filled with.
       expect(sorted(await settledCustom(catalog, chain.id, true))).toEqual(
@@ -68,7 +68,7 @@ test.describe("logging settings", () => {
 
       await override.uncheck();
       await expect(sessionLevel).toBeDisabled();
-      await apply(tabs);
+      await save(tabs);
 
       expect(await settledCustom(catalog, chain.id, false)).toBeUndefined();
       await expect(page.getByText(defaultSource, { exact: true })).toBeVisible();

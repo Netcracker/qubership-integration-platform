@@ -11,6 +11,7 @@ export const ApplyFormButton: React.FC<ApplyFormButtonProps> = ({
   formId,
   loading,
   disabled,
+  children,
   ...rest
 }) => (
   <Button
@@ -21,6 +22,6 @@ export const ApplyFormButton: React.FC<ApplyFormButtonProps> = ({
     disabled={disabled}
     {...rest}
   >
-    Apply
+    {children ?? "Apply" }
   </Button>
 );

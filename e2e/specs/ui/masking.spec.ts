@@ -33,7 +33,7 @@ test.describe("logging settings", () => {
 
       await deployAndRecord(catalog, env, sessions, chain);
       await tabs.goto(chain.id, "logging-settings");
-      await expect(page.getByRole("checkbox", { name: "Override default properties" })).toBeChecked();
+      await expect(page.getByRole("switch", { name: "Use custom settings" })).toBeChecked();
       await expect(page.getByText("No masked fields")).toBeVisible();
       await page.getByTestId("masking-create").click();
       // The new field has no name yet, so its inline editor's button is the row's only button.
@@ -46,7 +46,7 @@ test.describe("logging settings", () => {
 
       await expect(table.rows.getByRole("button", { name: MASKED_FIELD, exact: true })).toBeVisible();
       const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith("/runtime-configuration"));
-      await tabs.apply.click();
+      await tabs.save.click();
       expect((await saved).ok()).toBe(true);
       await expect.poll(async () => (await catalog.getRuntimeConfiguration(chain.id)).custom?.maskedFields).toEqual([{ name: MASKED_FIELD }]);
 

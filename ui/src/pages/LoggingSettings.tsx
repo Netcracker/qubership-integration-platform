@@ -7,7 +7,10 @@ import {
   Row,
   Select,
   SelectProps,
+  Space,
   Spin,
+  Switch,
+  Typography,
 } from "antd";
 import { useParams } from "react-router";
 import {
@@ -199,7 +202,9 @@ export const LoggingSettings: React.FC = () => {
             style={{ order: 1 }}
             formId="logging-settings-form"
             loading={isLoading || isUpdating}
-          />
+          >
+            Save
+          </ApplyFormButton>
         </Require>
       </ChainHeaderActions>
       <Form<ChainRuntimeConfigurationFormState>
@@ -217,108 +222,122 @@ export const LoggingSettings: React.FC = () => {
         onFinish={(values) => void updateChainRuntimeConfiguration(values)}
         style={{ flexGrow: 1 }}
       >
-        <Row
+        <Flex
+          vertical
           className={styles.pageContainer}
-          gutter={16}
           style={{ height: "100%" }}
+          gap={16}
         >
-          <Col span={6} style={{ display: "flex", flexDirection: "column" }}>
-            <Flex
-              vertical
-              style={{
-                height: 0,
-                flexShrink: 1,
-                flexGrow: 1,
-                minHeight: 0,
-                overflowY: "auto",
-                scrollbarGutter: "stable",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
-              {isLoading && (
-                <Spin
-                  size="large"
-                  style={{
-                    position: "absolute",
-                    left: "calc(50% - 16px)",
-                    top: "calc(50% - 16px)",
-                  }}
-                />
-              )}
-              <Form.Item label={null} name="custom" valuePropName="checked">
-                <Checkbox>Override default properties</Checkbox>
-              </Form.Item>
+          <Flex vertical={false} justify={"space-between"}>
+            <Space>
               <Form.Item
-                label="Logging settings source"
-                name="loggingSettingsSource"
-              >
-                <LoggingSettingsSourceTag
-                  isCustom={isCustom}
-                  isConsulDefault={configurations?.consulDefault !== undefined}
-                />
-              </Form.Item>
-              <Form.Item label="Session level" name="sessionsLoggingLevel">
-                <Select<SessionsLoggingLevel>
-                  disabled={formDisabled || !isCustom}
-                  options={sessionLevelOptions}
-                ></Select>
-              </Form.Item>
-              <Form.Item label="Session log details" name="sessionLogDetails">
-                <Select<SessionLogDetails>
-                  disabled={formDisabled || !isCustom}
-                  options={sessionLogDetailsOptions}
-                ></Select>
-              </Form.Item>
-              <Form.Item label="Log level" name="logLoggingLevel">
-                <Select<LogLoggingLevel>
-                  disabled={formDisabled || !isCustom}
-                  options={logLoggingLevelOptions}
-                ></Select>
-              </Form.Item>
-              <Form.Item label="Log payload" name="logPayload">
-                <Select<LogPayload[]>
-                  disabled={formDisabled || !isCustom}
-                  mode="multiple"
-                  allowClear
-                  options={logPayloadOptions}
-                ></Select>
-              </Form.Item>
-              <Form.Item
+                layout={"horizontal"}
                 label={null}
-                name="dptEventsEnabled"
+                name="custom"
                 valuePropName="checked"
+                style={{ marginBottom: 0 }}
               >
-                <Checkbox disabled={formDisabled || !isCustom}>
-                  Produce DPT Events
-                </Checkbox>
+                <Switch aria-label="Use custom settings" />
               </Form.Item>
-              <Form.Item
-                label={null}
-                name="maskingEnabled"
-                valuePropName="checked"
-              >
-                <Checkbox disabled={formDisabled || !isCustom}>
-                  Enable logging masking
-                </Checkbox>
-              </Form.Item>
-            </Flex>
-          </Col>
-          <Col span={18} style={{ display: "flex", flexDirection: "column" }}>
-            <Form.Item
-              name={"maskedFields"}
-              dependencies={["custom"]}
-              rules={isCustom ? [{ validator: validateMaskedFieldNames }] : []}
-              className={"flex-form-item flex-form-item-h100"}
-              style={{ height: "0" }}
-            >
-              <MaskedFields
-                disabled={formDisabled || !isCustom}
-                loading={isLoading}
+              <Typography.Text>Use custom settings</Typography.Text>
+            </Space>
+            <Space>
+              <Typography.Text>Settings source</Typography.Text>
+              <LoggingSettingsSourceTag
+                isCustom={isCustom}
+                isConsulDefault={configurations?.consulDefault !== undefined}
               />
-            </Form.Item>
-          </Col>
-        </Row>
+            </Space>
+          </Flex>
+          <Row gutter={16} style={{ height: "100%" }}>
+            <Col span={6} style={{ display: "flex", flexDirection: "column" }}>
+              <Flex
+                vertical
+                style={{
+                  height: 0,
+                  flexShrink: 1,
+                  flexGrow: 1,
+                  minHeight: 0,
+                  overflowY: "auto",
+                  scrollbarGutter: "stable",
+                  display: "flex",
+                  flexDirection: "column",
+                }}
+              >
+                {isLoading && (
+                  <Spin
+                    size="large"
+                    style={{
+                      position: "absolute",
+                      left: "calc(50% - 16px)",
+                      top: "calc(50% - 16px)",
+                    }}
+                  />
+                )}
+                <Form.Item label="Session level" name="sessionsLoggingLevel">
+                  <Select<SessionsLoggingLevel>
+                    disabled={formDisabled || !isCustom}
+                    options={sessionLevelOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Session log details" name="sessionLogDetails">
+                  <Select<SessionLogDetails>
+                    disabled={formDisabled || !isCustom}
+                    options={sessionLogDetailsOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Log level" name="logLoggingLevel">
+                  <Select<LogLoggingLevel>
+                    disabled={formDisabled || !isCustom}
+                    options={logLoggingLevelOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Log payload" name="logPayload">
+                  <Select<LogPayload[]>
+                    disabled={formDisabled || !isCustom}
+                    mode="multiple"
+                    allowClear
+                    options={logPayloadOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item
+                  label={null}
+                  name="dptEventsEnabled"
+                  valuePropName="checked"
+                >
+                  <Checkbox disabled={formDisabled || !isCustom}>
+                    Produce DPT Events
+                  </Checkbox>
+                </Form.Item>
+                <Form.Item
+                  label={null}
+                  name="maskingEnabled"
+                  valuePropName="checked"
+                >
+                  <Checkbox disabled={formDisabled || !isCustom}>
+                    Enable logging masking
+                  </Checkbox>
+                </Form.Item>
+              </Flex>
+            </Col>
+            <Col span={18} style={{ display: "flex", flexDirection: "column" }}>
+              <Form.Item
+                name={"maskedFields"}
+                dependencies={["custom"]}
+                rules={
+                  isCustom ? [{ validator: validateMaskedFieldNames }] : []
+                }
+                className={"flex-form-item flex-form-item-h100"}
+                style={{ height: "0" }}
+              >
+                <MaskedFields
+                  disabled={formDisabled || !isCustom}
+                  loading={isLoading}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Flex>
       </Form>
     </div>
   );
