@@ -1,5 +1,5 @@
 import type { EntityFilterModel } from "../components/table/filter/filterTypes.ts";
-import  {
+import {
   Chain,
   ChainCreationRequest,
   Connection,
@@ -13,9 +13,6 @@ import  {
   CreateDeploymentRequest,
   EngineDomain,
   EntityLabel,
-  ChainLoggingSettings,
-  ChainLoggingProperties,
-  MaskedField,
   SessionFilterAndSearchRequest,
   PaginationOptions,
   OperationListOptions,
@@ -106,7 +103,8 @@ import  {
   TestsRunSource,
   TestCaseRunView,
   TestingValidationError,
-  ChainRuntimeConfigurations, ChainRuntimeConfiguration,
+  ChainRuntimeConfigurations,
+  ChainRuntimeConfiguration,
 } from "./apiTypes.ts";
 import { RestApi } from "./rest/restApi.ts";
 import { isVsCode, VSCodeExtensionApi } from "./rest/vscodeExtensionApi.ts";
@@ -210,32 +208,6 @@ export interface Api {
   deleteDeployment(deploymentId: string): Promise<void>;
 
   getDomains(): Promise<EngineDomain[]>;
-
-  getLoggingSettings(chainId: string): Promise<ChainLoggingSettings>;
-
-  setLoggingProperties(
-    chainId: string,
-    properties: ChainLoggingProperties,
-  ): Promise<void>;
-
-  deleteLoggingSettings(chainId: string): Promise<void>;
-
-  getMaskedFields(chainId: string): Promise<MaskedField[]>;
-
-  createMaskedField(
-    chainId: string,
-    maskedField: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField>;
-
-  deleteMaskedFields(chainId: string, maskedFieldIds: string[]): Promise<void>;
-
-  deleteMaskedField(chainId: string, maskedFieldId: string): Promise<void>;
-
-  updateMaskedField(
-    chainId: string,
-    maskedFieldId: string,
-    changes: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField>;
 
   getSessions(
     chainId: string | undefined,
