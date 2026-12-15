@@ -59,7 +59,6 @@ export const messageRegistry: MessageEntry[] = [
   // specs/vscode/chain-properties.spec.ts
   covered("updateChain"),
   covered("moveChain"),
-  ...unhandled("the chain editor has no masking tab", "getMaskedFields", "createMaskedField", "updateMaskedField", "deleteMaskedFields"),
 
   // specs/vscode/element-forms.spec.ts
   covered("updateElement"),

@@ -191,7 +191,7 @@ test.describe("vscode messages", () => {
       expect(types).toEqual(expect.arrayContaining(["startup", "navigate", "comparedDocumentsRequest", "exportImagesItemWarning", "getSpecificationModelSource"]));
       expect(sourceDrift(messageRegistry, handledFromSource(), types)).toEqual([]);
       expect(messageRegistry.filter((entry) => entry.status === "unhandled").map((entry) => entry.message).sort()).toEqual(
-        ["createContextService", "createMaskedField", "deleteMaskedFields", "getMaskedFields", "importSystems", "updateMaskedField"],
+        ["createContextService", "importSystems"],
       );
     });
 
