@@ -59,7 +59,11 @@ func fixture(t *testing.T) Config {
 	if err := os.WriteFile(login, []byte(`{"auth_mode":"chatgpt","tokens":{}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	return Config{Workflow: "staged", Workspace: workspace, TaskDirectory: task, OutputDirectory: filepath.Join(root, "output"), RuntimeBinary: wrapper, RuntimeVersion: "fixture runtime", Profile: experimentruntime.Profile{Runtime: "codex", Model: "fixture", Effort: "medium"}, ModelCatalog: catalog, LoginFile: login, Context: workcontext.Selection{Attachments: []string{"policy.md"}}, TaskID: "task", RequiredCriteria: []string{"literal"}, RequiredConsumers: []string{"classic"}, RequiredCoverage: []workcycle.Coverage{{CriterionID: "literal", Consumer: "classic"}}, RequiredChecks: []workcycle.Check{{ID: "module", Scope: "engine"}}, EnvironmentID: "same-env", Environment: map[string]string{"QIP_WORK_TEST_HELPER": "1"}}
+	return Config{Workflow: "staged", Workspace: workspace, TaskDirectory: task, OutputDirectory: filepath.Join(root, "output"), RuntimeBinary: wrapper, RuntimeVersion: "fixture runtime", Profile: experimentruntime.Profile{Runtime: "codex", Model: "fixture", Effort: "medium"}, ModelCatalog: catalog, LoginFile: login, Context: workcontext.Selection{Attachments: []string{"policy.md"}}, TaskID: "task", RequiredCriteria: []string{"literal"}, RequiredConsumers: []string{"classic"}, RequiredCoverage: []workcycle.Coverage{{CriterionID: "literal", Consumer: "classic"}}, RequiredChecks: []workcycle.Check{{ID: "module", Scope: "engine"}}, EnvironmentID: "same-env", Environment: map[string]string{
+		"QIP_WORK_TEST_HELPER": "1",
+		// Skip the race detector's one-second exit delay in each mock runtime process.
+		"GORACE": "atexit_sleep_ms=0",
+	}}
 }
 
 func TestRuntimeHelper(t *testing.T) {
@@ -123,7 +127,16 @@ func TestRuntimeHelper(t *testing.T) {
 		if os.Getenv("QIP_WORK_TEST_BAD_ECHO") == "1" {
 			r.CandidateID = "mistyped-opaque-id"
 		}
-		text, _ := json.Marshal(r)
+		var declaration any = r
+		if os.Getenv("QIP_WORK_TEST_DOCS_ROOT_COMMENT") == "1" {
+			comment := r.Documentation.IssueComment
+			r.Documentation.IssueComment = ""
+			declaration = struct {
+				workcycle.Response
+				Comment string `json:"issue_comment"`
+			}{r, comment}
+		}
+		text, _ := json.Marshal(declaration)
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": string(text)}})
 		fmt.Println(`{"type":"turn.completed"}`)
 		os.Exit(0)

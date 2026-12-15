@@ -1,4 +1,5 @@
 name: QIP agent CI observation
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.weekly_report_preview && 'QIP autonomous fixer report preview' || '' }}
 
 on:
   # PR jobs run trusted code and read PR metadata or Git objects without checking out the PR head.
@@ -46,22 +47,43 @@ on:
         required: false
       GH_ACCESS_TOKEN:
         required: false
+      EMAIL_PASSWORD:
+        required: false
   schedule:
-    - cron: '23 4 * * *'
+    - cron: '23 4 * * 1'
+    - cron: '23 4 * * 0,2-6'
   workflow_dispatch:
     inputs:
       pull_request:
         description: Published engineering pull request number
-        required: true
+        required: false
         type: string
+      weekly_report_preview:
+        description: Preview the previous UTC week in the run summary
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
+  weekly-report:
+    if: >-
+      ${{ (github.event_name == 'schedule' && github.event.schedule == '23 4 * * 1') ||
+          (github.event_name == 'workflow_dispatch' && inputs.weekly_report_preview) }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/_agent-weekly-report.yaml
+    secrets:
+      EMAIL_TO: ${{ github.event_name == 'schedule' && github.run_attempt == 1 && vars.EMAIL_TO || '' }}
+      EMAIL_PASSWORD: ${{ github.event_name == 'schedule' && github.run_attempt == 1 && secrets.EMAIL_PASSWORD || '' }}
+
   observe:
     if: >-
       ${{ vars.AGENT_ENABLED == 'true' && vars.AGENT_MODE == 'hosted' &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (github.event_name != 'workflow_dispatch' || (!inputs.weekly_report_preview && inputs.pull_request != '')) &&
           (github.event_name != 'issue_comment' ||
             (inputs.pull_request != '' &&
              github.workflow_ref == format('{0}/.github/workflows/agent-control.yaml@{1}', github.repository, github.ref))) &&

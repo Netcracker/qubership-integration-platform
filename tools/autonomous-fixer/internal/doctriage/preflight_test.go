@@ -109,6 +109,9 @@ func TestRoutingVersionsDuringReplay(t *testing.T) {
 		{"docs-impact-v6", "docs-routing-v1", false},
 		{"docs-impact-v5", "docs-routing-v3", false},
 		{PolicyVersion, "docs-routing-v3", true},
+		{PolicyVersion, "docs-routing-v4", true},
+		{"docs-impact-v6", "docs-routing-v4", false},
+		{"docs-impact-v5", "docs-routing-v4", false},
 	} {
 		report := current
 		if v.classifier != PolicyVersion {

@@ -284,7 +284,11 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 		return nil, false, err
 	}
 	basis := scheduleBasis(plan)
-	var prior []ScheduledAttempt
+	type priorClaim struct {
+		attempt ScheduledAttempt
+		body    string
+	}
+	var prior []priorClaim
 	alreadyClaimed := false
 	for _, raw := range rows {
 		var comment issueComment
@@ -340,7 +344,7 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 					}
 					alreadyClaimed = true
 				} else {
-					prior = append(prior, identity)
+					prior = append(prior, priorClaim{identity, comment.Body})
 				}
 			}
 		}
@@ -352,8 +356,15 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 	if len(docsPRs) > 0 {
 		return &ReviewHold{Reason: "existing-docs-pr", PullRequests: docsPRs}, false, nil
 	}
-	for _, attempt := range prior {
-		reason, err := previousScheduleWork(ctx, actions, c.Repository, plan.IssueNumber, attempt)
+	for _, claim := range prior {
+		deferred, hold, err := scheduledPublicationHold(ctx, c, claim.body)
+		if err != nil || hold != nil {
+			return hold, false, err
+		}
+		if deferred {
+			continue
+		}
+		reason, err := previousScheduleWork(ctx, actions, c.Repository, plan.IssueNumber, claim.attempt)
 		if err != nil {
 			return nil, false, err
 		}

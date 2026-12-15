@@ -369,8 +369,8 @@ jobs:
       actions: read
       contents: read
     concurrency:
-      group: qip-docs-publish-${{ inputs.issue }}
-      cancel-in-progress: false
+      group: ${{ inputs.apply && 'qip-docs-publish' || format('qip-docs-publish-preview-{0}', inputs.issue) }}
+      queue: max
     outputs:
       failure: ${{ steps.publish.outputs.publication_failure }}
       attempt: ${{ steps.publish.outputs.attempt }}
@@ -447,6 +447,8 @@ jobs:
           if [[ "$APPLY" == true ]]; then args+=(--apply); fi
           "$RUNNER_TEMP/docs-agent" publish --prepared "$RUNNER_TEMP/prepared" --run "$RUNNER_TEMP/docs-handoff/work" \
             --source "$RUNNER_TEMP/docs-candidate" --actor "$ACTOR" "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          jq -r 'select(.status == "held") | .message' "$RUNNER_TEMP/publish.log" >> "$GITHUB_STEP_SUMMARY"
+          if jq -e '.retry_publication == true' "$RUNNER_TEMP/publish.log" > /dev/null; then exit 1; fi
       - name: Save publication evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -468,8 +470,8 @@ jobs:
     permissions:
       contents: read
     concurrency:
-      group: qip-docs-publish-${{ inputs.issue }}
-      cancel-in-progress: false
+      group: ${{ inputs.apply && 'qip-docs-publish' || format('qip-docs-publish-preview-{0}', inputs.issue) }}
+      queue: max
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -537,8 +539,8 @@ jobs:
     permissions:
       actions: read
     concurrency:
-      group: qip-docs-publish-${{ inputs.issue }}
-      cancel-in-progress: false
+      group: qip-docs-publish
+      queue: max
     steps:
       - name: Download the documentation agent
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131

@@ -128,3 +128,21 @@ func TestDocumentationPullRequestGatesUseConfiguredPublisher(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentationWorkflowRetriesSavedPublication(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-docs.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, step, _ := strings.Cut(string(data), "- name: Publish the documentation result")
+	step, _, _ = strings.Cut(step, "\n      - name:")
+	for _, command := range []string{
+		`tee "$RUNNER_TEMP/publish.log"`,
+		`jq -r 'select(.status == "held") | .message' "$RUNNER_TEMP/publish.log" >> "$GITHUB_STEP_SUMMARY"`,
+		`if jq -e '.retry_publication == true' "$RUNNER_TEMP/publish.log" > /dev/null; then exit 1; fi`,
+	} {
+		if !strings.Contains(step, command) {
+			t.Errorf("Missing publication command %q", command)
+		}
+	}
+}

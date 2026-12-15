@@ -1,8 +1,6 @@
 package docgithub
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -171,15 +169,28 @@ func TestDocumentationMergeRequiresRecordedPullRequestNumber(t *testing.T) {
 	}
 	state.PRNumber = 0
 	state.Status = "publishing"
-	body, err := json.Marshal(state)
-	if err != nil {
-		t.Fatal(err)
-	}
-	api.comments[0].Body = marker(plan) + "\n<!-- qip-docs-state:" + base64.StdEncoding.EncodeToString(body) + " -->"
+	api.comments[0].Body = (&publisher{plan: plan}).stateCommentBody(state)
 	if err = VerifyDocumentationPR(t.Context(), c, event.PullRequest.Number, "agent-bot"); err != nil {
 		t.Fatal("the regular PR gate must allow pending publication readback", err)
 	}
 	if _, err = RouteDocumentationMerge(t.Context(), c, event, "agent-bot"); err == nil || api.closeCalls+api.doneCalls != 0 {
 		t.Fatal("a merge event completed an unconfirmed publication")
+	}
+}
+
+func TestGitHubClosedIssueBeforeDocumentationMergeDelivery(t *testing.T) {
+	c, api, _, event := mergedDocumentationFixture(t)
+	api.state = "closed"
+	route, err := RouteDocumentationMerge(t.Context(), c, event, "agent-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := ReconcileDocumentationMerge(t.Context(), c, event, route); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if api.closeCalls != 0 || api.doneCalls != 1 {
+		t.Fatalf("issue writes %d, project writes %d", api.closeCalls, api.doneCalls)
 	}
 }

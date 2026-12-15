@@ -18,8 +18,8 @@ import (
 )
 
 type workNotice struct {
-	Reason    string                   `json:"reason"`
-	Signature agentsignature.Signature `json:"signature"`
+	Reason    string                            `json:"reason"`
+	Signature agentsignature.DocumentationUsage `json:"signature"`
 }
 
 type workStop struct {
@@ -141,17 +141,17 @@ func documentationStopNotice(prepared, runDir string, report workcycle.Report) *
 		return nil
 	}
 	notice := &workNotice{Reason: reason}
-	signature, err := agentsignature.ReadRun(runDir)
-	if err != nil || signature.Validate() != nil {
+	usage, err := agentsignature.ReadDocumentationUsage(runDir)
+	if err != nil || usage.Validate() != nil {
 		return notice
 	}
-	line := signature.Line()
+	line := usage.Line()
 	for _, secret := range controllerCredentials() {
 		if strings.Contains(line, string(secret)) {
 			return notice
 		}
 	}
-	notice.Signature = signature
+	notice.Signature = usage
 	return notice
 }
 

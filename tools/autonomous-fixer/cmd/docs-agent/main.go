@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -430,6 +431,9 @@ func run(ctx context.Context, args []string) error {
 			opts.Attempt = workflowAttempt(plan.Repository)
 			result, e := docgithub.Publish(ctx, client, plan, *runDir, opts)
 			if e != nil {
+				if hold := docgithub.AsReviewHold(e); hold != nil && hold.Reason == docgithub.OverlappingDocsPR {
+					return writePublicationHold(os.Stdout, plan, result, hold)
+				}
 				return reportPublicationFailure(e)
 			}
 			return json.NewEncoder(os.Stdout).Encode(result)
@@ -450,6 +454,18 @@ func main() {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
 	}
+}
+
+func writePublicationHold(out io.Writer, plan docgithub.Plan, result docgithub.Publication, hold *docgithub.ReviewHold) error {
+	retryPublication := result.Status != "planned"
+	next := "Start a fresh assessment after the blocking pull requests close."
+	if retryPublication {
+		next = "After the blocking pull requests close, use Re-run failed jobs to resume publication. If the default branch has changed, reconcile the saved publication first."
+	}
+	return json.NewEncoder(out).Encode(map[string]any{
+		"status": "held", "related": hold, "message": hold.Message(plan.Repository) + " " + next,
+		"plan_id": plan.ID, "retry_publication": retryPublication,
+	})
 }
 
 func validateActor(ctx context.Context, c *docgithub.Client, actor string) error {

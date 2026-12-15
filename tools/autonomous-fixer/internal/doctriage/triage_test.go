@@ -89,6 +89,73 @@ func TestIncompleteEvidenceCannotBecomeNoChange(t *testing.T) {
 		}
 	}
 }
+func TestNoChangeWithOnlyMissingMappings(t *testing.T) {
+	p := packet()
+	p.Complete = false
+	p.PartialContext = true
+	p.OnlyMissingMappings = true
+	p.Diff = "diff --git a/module/file b/module/file"
+	classifier := &fake{action: "no_change", reason: "internal_only", attribution: "unchanged"}
+	check := func(want string) {
+		t.Helper()
+		report, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+		if err != nil || report.SuggestedRoute != want {
+			t.Fatalf("route = %q, err = %v, want %q", report.SuggestedRoute, err, want)
+		}
+	}
+	check("docs-no-change")
+	report, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route, err := SelectRoute(p, report, DefaultRoutingPolicy())
+	if err != nil || route.Version != "docs-routing-v4" {
+		t.Fatalf("mapping exception uses routing version %q, err = %v", route.Version, err)
+	}
+	if _, err := ReplayRoute(p, report, DefaultRoutingPolicy(), "docs-routing-v3"); err == nil {
+		t.Fatal("v3 accepted a packet with the v4 mapping exception")
+	}
+	p.MarkImplementationIncomplete("Missing linked PR.")
+	check("docs-assess")
+}
+
+func TestNoChangeWithOptionalRetrievalGaps(t *testing.T) {
+	p := packet()
+	p.Complete = false
+	p.PartialContext = true
+	p.Diff = "diff --git a/module/file b/module/file"
+	p.Limitations = []string{"Local links exceeded the page limit."}
+	classifier := &fake{action: "no_change", reason: "outside_help_scope", attribution: "unchanged"}
+	archived, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldRoute, err := ReplayRoute(p, archived, DefaultRoutingPolicy(), "docs-routing-v4")
+	if err != nil || oldRoute.Route != "docs-assess" {
+		t.Fatalf("ReplayRoute() = %q, err = %v, want docs-assess", oldRoute.Route, err)
+	}
+
+	p.OnlyOptionalRetrievalGaps = true
+	report, err := Evaluate(t.Context(), p, jev.DefaultModel, classifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.InputSHA256 != archived.InputSHA256 {
+		t.Errorf("Evaluate() input digest = %q, want archived digest %q", report.InputSHA256, archived.InputSHA256)
+	}
+	route, err := ReplayRoute(p, report, DefaultRoutingPolicy(), "docs-routing-v4")
+	if err != nil || route.Route != "docs-no-change" {
+		t.Fatalf("ReplayRoute() = %q, err = %v, want docs-no-change", route.Route, err)
+	}
+	if _, err := ReplayRoute(p, report, DefaultRoutingPolicy(), "docs-routing-v3"); err == nil {
+		t.Error("ReplayRoute() accepted an optional retrieval gap with docs-routing-v3")
+	}
+	p.MarkImplementationIncomplete("Missing linked PR.")
+	if p.OnlyOptionalRetrievalGaps {
+		t.Error("MarkImplementationIncomplete() retained the optional retrieval exception")
+	}
+}
+
 func TestFailureCannotBecomeNoChange(t *testing.T) {
 	r, e := Evaluate(context.Background(), packet(), jev.DefaultModel, &fake{err: errors.New("unavailable")})
 	if e == nil || r.Recommendation.Action != "investigate" || r.Response != nil || !r.AssessmentRequired || r.Error == "" {

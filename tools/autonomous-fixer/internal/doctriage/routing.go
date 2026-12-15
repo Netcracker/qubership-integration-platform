@@ -55,7 +55,8 @@ type Routing struct {
 const (
 	legacyRoutingVersion   = "docs-routing-v1"
 	previousRoutingVersion = "docs-routing-v2"
-	routingVersion         = "docs-routing-v3"
+	sectionRoutingVersion  = "docs-routing-v3"
+	routingVersion         = "docs-routing-v4"
 )
 
 type RoutingReason string
@@ -123,13 +124,18 @@ func (r Routing) DecisionReason() RoutingReason {
 }
 
 func ReplayRoute(packet Packet, report Report, policy RoutingPolicy, version string) (Routing, error) {
-	if version != legacyRoutingVersion && version != previousRoutingVersion && version != routingVersion {
+	if version != legacyRoutingVersion && version != previousRoutingVersion && version != sectionRoutingVersion && version != routingVersion {
 		return Routing{}, fmt.Errorf("unsupported documentation routing version %q", version)
+	}
+	if (packet.OnlyMissingMappings || packet.OnlyOptionalRetrievalGaps) && version != routingVersion {
+		return Routing{}, fmt.Errorf("routing version %q predates the optional retrieval exception", version)
 	}
 	routing, err := SelectRoute(packet, report, policy)
 	if version == legacyRoutingVersion && report.PolicyVersion == previousPolicyVersion {
 		routing.Version = version
 		routing.ReasonCode = ""
+	} else if version == sectionRoutingVersion && report.PolicyVersion == PolicyVersion {
+		routing.Version = version
 	} else if err == nil && version != routing.Version {
 		return Routing{}, fmt.Errorf("routing version %q differs from the recorded classifier policy %q", version, report.PolicyVersion)
 	}
@@ -181,7 +187,10 @@ func ValidateReport(packet Packet, report Report) error {
 }
 func SelectRoute(packet Packet, report Report, policy RoutingPolicy) (Routing, error) {
 	r := Routing{Version: routingVersion, Route: "docs-assess", Notes: []string{}, Policy: policy, Recommendation: Recommendation{Action: "investigate", Reason: "insufficient_evidence", Attribution: "unclear"}}
-	if report.PolicyVersion == previousPolicyVersion {
+	switch report.PolicyVersion {
+	case sectionPolicyVersion:
+		r.Version = sectionRoutingVersion
+	case previousPolicyVersion:
 		r.Version = previousRoutingVersion
 	}
 	for _, v := range []float64{policy.NegativeProbability, policy.PositiveProbability, policy.NegativeMargin, policy.PositiveMargin, policy.ReasonProbability, policy.AttributionProbability} {

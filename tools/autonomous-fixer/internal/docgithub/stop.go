@@ -18,7 +18,7 @@ type ScheduleStop struct {
 	Reason             string
 	PublicationFailure PublicationFailure
 	PublicationAttempt int
-	Signature          agentsignature.Signature
+	Signature          agentsignature.DocumentationUsage
 }
 
 func RecordScheduleStop(ctx context.Context, c *Client, plan Plan, stop ScheduleStop) (bool, error) {

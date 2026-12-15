@@ -10,8 +10,12 @@ paths:
     ignore:
       - 'shellcheck reported issue in this script: SC2086:info.+'
       - 'shellcheck reported issue in this script: SC2002:style.+'
-  .github/workflows/agent-{ci,control,work,publish,docs,pre-ready}.yaml:
+  .github/workflows/agent-{ci,control,work,publish,docs,docs-schedule,pre-ready}.yaml:
     ignore:
       # GitHub supports queue; remove this exception when actionlint supports it.
       # Keep all other concurrency errors visible, including cancellation settings.
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/agent-pre-ready.yaml:
+    ignore:
+      # Remove this exception when the bundled actionlint recognizes environment.deployment.
+      - '^unexpected key "deployment" for "environment" section\. expected one of "name", "url"$'
