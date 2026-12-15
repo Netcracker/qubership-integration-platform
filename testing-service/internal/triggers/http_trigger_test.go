@@ -184,10 +184,21 @@ func TestActivateEscapesASlashInAPathParameterValue(t *testing.T) {
 	assert.Equal(t, "/routes/orders/a%2Fb", captured.read().escapedPath)
 }
 
+func TestActivateEscapesLiteralPathSegments(t *testing.T) {
+	triggersURL, client, captured := startEngine(t, nil)
+	settings := &dao.RequestSettings{Method: http.MethodGet}
+
+	_, err := newTrigger(t, "/orders/a b/%2F", triggersURL, client).
+		Activate(context.Background(), testSessionID, settings)
+
+	require.NoError(t, err)
+	assert.Equal(t, "/routes/orders/a%20b/%2F", captured.read().escapedPath)
+}
+
 // url.JoinPath collapses dot segments and PathEscape leaves dots alone, so a
 // value of ".." would walk the request out of the engine's trigger prefix.
 func TestActivateRejectsAPathParameterThatWalksOutOfThePrefix(t *testing.T) {
-	for _, value := range []string{"..", "."} {
+	for _, value := range []string{"..", ".", "%2e%2e", "%252e%252e", "../admin"} {
 		t.Run(value, func(t *testing.T) {
 			triggersURL, client, _ := startEngine(t, nil)
 			settings := &dao.RequestSettings{
@@ -196,6 +207,21 @@ func TestActivateRejectsAPathParameterThatWalksOutOfThePrefix(t *testing.T) {
 			}
 
 			_, err := newTrigger(t, "/orders/{id}/items", triggersURL, client).
+				Activate(context.Background(), testSessionID, settings)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "walks out of the engine prefix")
+		})
+	}
+}
+
+func TestActivateRejectsEncodedDotSegmentsInTheTriggerPath(t *testing.T) {
+	for _, path := range []string{"/orders/%2e%2e/admin", "/orders/%252e%252e/admin"} {
+		t.Run(path, func(t *testing.T) {
+			triggersURL, client, _ := startEngine(t, nil)
+			settings := &dao.RequestSettings{Method: http.MethodGet}
+
+			_, err := newTrigger(t, path, triggersURL, client).
 				Activate(context.Background(), testSessionID, settings)
 
 			require.Error(t, err)
