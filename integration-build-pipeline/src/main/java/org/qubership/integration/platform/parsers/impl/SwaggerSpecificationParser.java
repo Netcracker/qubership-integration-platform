@@ -319,14 +319,14 @@ public class SwaggerSpecificationParser implements SpecificationParser {
     }
 
     private Map<String, JsonNode> generateRequest(io.swagger.v3.oas.models.Operation operation, JsonNode importedComponents,
-                                                  com.fasterxml.jackson.databind.ObjectMapper specMapper) {
+                                                  com.fasterxml.jackson.databind.ObjectMapper specMapper) throws IOException {
         Map<String, JsonNode> result = new HashMap<>();
         if (operation.getRequestBody() != null) {
             result = generateContentMap(operation.getRequestBody().getContent(), importedComponents, specMapper);
         }
         List<Parameter> parameters = operation.getParameters();
         if (parameters != null && !parameters.isEmpty()) {
-            result.put("parameters", jsonMapper.valueToTree(parameters));
+            result.put("parameters", jsonMapper.readTree(specMapper.writeValueAsString(parameters)));
         }
         return result;
     }
