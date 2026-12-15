@@ -120,13 +120,15 @@ and nothing else.
 ```bash
 go test ./...                    # no Docker needed
 go test -tags integration ./...  # PostgreSQL through testcontainers
-golangci-lint run                # pinned to v1.64.8
+golangci-lint run                # pinned to v2.16.0
 go generate ./...                # regenerate docs/ after changing an annotation
 ```
 
 `docs/` is generated from the swagger annotations on `(*Controllers).Mount` and on the handlers around it. Edit the
 annotations, not the generated files.
 
-The `go` directive stays at 1.22, because the downstream build pins `GOTOOLCHAIN=local` to a 1.22 toolchain. That binds
-dependencies too: `github.com/uptrace/bun` is held at v1.2.1 because v1.2.18 declares `go 1.24`. Check the directive of
-anything you add or upgrade.
+The `go` directive sets the minimum Go version required by the module and its dependencies. CI selects its compiler
+from the Go version in `go.mod`; `testing-service/Dockerfile` pins the Docker builder. Keep those versions aligned.
+Downstream builds using `GOTOOLCHAIN=local` need a local Go version that meets the `go` directive.
+`github.com/uptrace/bun` remains at v1.2.11 because v1.2.18 declares `go 1.24`. Check the directive of anything you add
+or upgrade.

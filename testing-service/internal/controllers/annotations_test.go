@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"regexp"
@@ -47,26 +48,26 @@ func TestTheSortByEnumsMatchTheSortingFieldsOfTheListing(t *testing.T) {
 // this package, keyed by the route the handler is annotated with.
 func annotatedSortByEnums(t *testing.T) map[string][]string {
 	t.Helper()
-	fileSet := token.NewFileSet()
-	packages, err := parser.ParseDir(fileSet, ".", nil, parser.ParseComments)
+	pkg, err := build.Default.ImportDir(".", 0)
 	require.NoError(t, err)
 
 	enums := map[string][]string{}
-	for _, pkg := range packages {
-		for _, file := range pkg.Files {
-			for _, declaration := range file.Decls {
-				function, ok := declaration.(*ast.FuncDecl)
-				if !ok || function.Doc == nil {
-					continue
-				}
-				doc := function.Doc.Text()
-				fields := sortByEnums.FindStringSubmatch(doc)
-				route := routerPath.FindStringSubmatch(doc)
-				if fields == nil || route == nil {
-					continue
-				}
-				enums[route[1]] = splitEnums(fields[1])
+	fileSet := token.NewFileSet()
+	for _, name := range append(pkg.GoFiles, pkg.CgoFiles...) {
+		file, err := parser.ParseFile(fileSet, name, nil, parser.ParseComments)
+		require.NoError(t, err)
+		for _, declaration := range file.Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if !ok || function.Doc == nil {
+				continue
 			}
+			doc := function.Doc.Text()
+			fields := sortByEnums.FindStringSubmatch(doc)
+			route := routerPath.FindStringSubmatch(doc)
+			if fields == nil || route == nil {
+				continue
+			}
+			enums[route[1]] = splitEnums(fields[1])
 		}
 	}
 	return enums

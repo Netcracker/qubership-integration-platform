@@ -56,9 +56,8 @@ concurrency:
 permissions: {}
 
 env:
-  # `go 1.22` in go.mod is a ceiling, not a floor: the downstream build compiles
-  # this module with GOTOOLCHAIN=local, so a released tag must not depend on a
-  # newer toolchain.
+  # setup-go reads the Go version from go.mod. GOTOOLCHAIN=local keeps
+  # Go commands on the toolchain installed by setup-go.
   GOTOOLCHAIN: local
 
 jobs:
