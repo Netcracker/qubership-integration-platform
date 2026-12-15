@@ -1,10 +1,47 @@
 import * as vscode from "vscode";
-import { isMap, isScalar, isSeq, parseDocument, type Scalar } from "yaml";
+import {
+  isMap,
+  isScalar,
+  isSeq,
+  parseDocument,
+  type Scalar,
+  type YAMLMap,
+} from "yaml";
 import {
   extractFilename,
   FILE_EXTENSIONS,
   RESOURCES_FOLDER,
 } from "./file/fileExtensions";
+
+function* elementResourceFilenames(
+  type: unknown,
+  properties: YAMLMap,
+): Iterable<Scalar> {
+  const filename = properties.get("propertiesFilename", true);
+  if (
+    properties.get("propertiesToExportInSeparateFile") &&
+    isScalar(filename)
+  ) {
+    yield filename;
+  }
+
+  if (type !== "service-call") {
+    return;
+  }
+
+  const before = properties.get("before");
+  const after = properties.get("after");
+  for (const block of [before, ...(isSeq(after) ? after.items : [])]) {
+    if (!isMap(block)) {
+      continue;
+    }
+
+    const blockFilename = block.get("propertiesFilename", true);
+    if (isScalar(blockFilename)) {
+      yield blockFilename;
+    }
+  }
+}
 
 function* resourceFilenames(elements: unknown): Iterable<Scalar> {
   if (!isSeq(elements)) {
@@ -18,27 +55,7 @@ function* resourceFilenames(elements: unknown): Iterable<Scalar> {
 
     const properties = element.get("properties");
     if (isMap(properties)) {
-      if (properties.get("propertiesToExportInSeparateFile")) {
-        const filename = properties.get("propertiesFilename", true);
-        if (isScalar(filename)) {
-          yield filename;
-        }
-      }
-
-      if (element.get("type") === "service-call") {
-        const before = properties.get("before");
-        const after = properties.get("after");
-        for (const block of [before, ...(isSeq(after) ? after.items : [])]) {
-          if (!isMap(block)) {
-            continue;
-          }
-
-          const filename = block.get("propertiesFilename", true);
-          if (isScalar(filename)) {
-            yield filename;
-          }
-        }
-      }
+      yield* elementResourceFilenames(element.get("type"), properties);
     }
 
     yield* resourceFilenames(element.get("children"));

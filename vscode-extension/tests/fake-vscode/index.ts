@@ -10,7 +10,7 @@
 // `window.withProgress` with `ProgressLocation` from `apiRouter.ts:107`, and every suite over those
 // two passes its own factory to `jest.mock("vscode", …)`, so neither one reaches this module.
 //
-// The five prompts are plain `jest.fn`s resolving undefined, the answer a dismissed prompt gives; a
+// The prompts are plain `jest.fn`s resolving undefined, the answer a dismissed prompt gives; a
 // case that needs an answer stubs it with `mockResolvedValueOnce`, which `resetWorkspace` then
 // drops.
 //
@@ -19,7 +19,7 @@
 // registry, so the filesystem and the prompt answers would otherwise leak between the cases of one
 // file.
 import * as path from "path";
-import type { Uri as ApiUri } from "vscode";
+import type { OpenDialogOptions, Uri as ApiUri } from "vscode";
 import {
   allEntries,
   clearEntries,
@@ -104,12 +104,101 @@ const defaultWorkspaceFolders = () => [{ uri: workspaceRoot, name: "workspace", 
 
 type FakeWorkspaceFolder = { uri: FakeUri; name: string; index: number };
 
+type TextPosition = { line: number; character: number };
+
+export class Range {
+  constructor(
+    readonly start: TextPosition,
+    readonly end: TextPosition,
+  ) {}
+}
+
+type Replacement = { uri: ApiUri; range: Range; text: string };
+type FileCreation = {
+  uri: ApiUri;
+  options: { contents?: Uint8Array; ignoreIfExists?: boolean };
+};
+
+export class WorkspaceEdit {
+  readonly replacements: Replacement[] = [];
+  readonly files: FileCreation[] = [];
+
+  replace(uri: ApiUri, range: Range, text: string): void {
+    this.replacements.push({ uri, range, text });
+  }
+
+  createFile(uri: ApiUri, options: FileCreation["options"] = {}): void {
+    this.files.push({ uri, options });
+  }
+}
+
+class DirtyDocument {
+  readonly isDirty = true;
+
+  constructor(
+    readonly uri: ApiUri,
+    private text: string,
+  ) {}
+
+  getText(): string {
+    return this.text;
+  }
+
+  positionAt(offset: number): TextPosition {
+    const prefix = this.text.slice(0, offset);
+    return {
+      line: prefix.split("\n").length - 1,
+      character: prefix.length - prefix.lastIndexOf("\n") - 1,
+    };
+  }
+
+  apply(replacements: readonly Replacement[]): void {
+    const lines = this.text.split("\n");
+    const offsetAt = ({ line, character }: TextPosition) =>
+      lines
+        .slice(0, line)
+        .reduce((offset, text) => offset + text.length + 1, character);
+    const edits = replacements.map(({ range, text }) => ({
+      start: offsetAt(range.start),
+      end: offsetAt(range.end),
+      text,
+    }));
+    for (const { start, end, text } of edits.sort(
+      (a, b) => b.start - a.start,
+    )) {
+      this.text = this.text.slice(0, start) + text + this.text.slice(end);
+    }
+  }
+}
+
+async function applyWorkspaceEdit(edit: WorkspaceEdit): Promise<boolean> {
+  for (const { uri, options } of edit.files) {
+    if (allEntries().some(([key]) => key === uriKey(uri))) {
+      if (options.ignoreIfExists) continue;
+      return false;
+    }
+    await fileSystem.writeFile(uri, options.contents ?? new Uint8Array());
+  }
+  for (const document of workspace.textDocuments) {
+    document.apply(
+      edit.replacements.filter(
+        ({ uri }) => uriKey(uri) === uriKey(document.uri),
+      ),
+    );
+  }
+  return true;
+}
+
 export const workspace: {
   fs: typeof fileSystem;
+  applyEdit: jest.MockedFunction<typeof applyWorkspaceEdit>;
+  textDocuments: DirtyDocument[];
   workspaceFolders: FakeWorkspaceFolder[] | undefined;
   getWorkspaceFolder(uri: FakeUri): FakeWorkspaceFolder | undefined;
 } = {
   fs: fileSystem,
+  applyEdit: jest.fn(applyWorkspaceEdit),
+  textDocuments: [],
   workspaceFolders: defaultWorkspaceFolders(),
   // The host returns a folder for its own uri as well as for any uri under it.
   getWorkspaceFolder: (uri) =>
@@ -117,6 +206,12 @@ export const workspace: {
       (folder) => uri.path === folder.uri.path || uri.path.startsWith(`${folder.uri.path}/`),
     ),
 };
+
+export function openDirtyDocument(uri: ApiUri, text: string): DirtyDocument {
+  const document = new DirtyDocument(uri, text);
+  workspace.textDocuments.push(document);
+  return document;
+}
 
 // The declared answer type is `any` rather than `undefined`, so a case can stub an answer.
 export const window = {
@@ -128,6 +223,10 @@ export const window = {
     async (_message: string, ..._items: any[]): Promise<any> => undefined,
   ),
   showInputBox: jest.fn(async (_options?: any): Promise<any> => undefined),
+  showOpenDialog: jest.fn(
+    async (_options?: OpenDialogOptions): Promise<ApiUri[] | undefined> =>
+      undefined,
+  ),
   showQuickPick: jest.fn(async (_items: readonly any[], _options?: any): Promise<any> => undefined),
 };
 
@@ -136,6 +235,7 @@ const prompts: jest.Mock[] = [
   window.showInformationMessage,
   window.showWarningMessage,
   window.showInputBox,
+  window.showOpenDialog,
   window.showQuickPick,
 ];
 
@@ -222,6 +322,9 @@ export function resetWorkspace(): void {
   // still finds one.
   seedEntry(workspaceRoot, FileType.Directory);
   workspace.workspaceFolders = defaultWorkspaceFolders();
+  workspace.textDocuments = [];
+  workspace.applyEdit.mockReset();
+  workspace.applyEdit.mockImplementation(applyWorkspaceEdit);
   // `clearMocks` runs `mockClear`, which keeps a stubbed answer. Only `mockReset` drops one, and it
   // drops the implementation with it.
   for (const prompt of prompts) {

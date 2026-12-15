@@ -7,6 +7,13 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNotificationService } from "./useNotificationService.tsx";
 
+function shouldNotifyChainLoadFailure(error: unknown): boolean {
+  return (
+    !(error instanceof ResourceRecoveryCancelledError) &&
+    (!(error instanceof RestApiError) || error.responseCode !== 404)
+  );
+}
+
 export const useChain = (chainId?: string, options?: { filePath?: string }) => {
   const [isLoading, setIsLoading] = useState(Boolean(chainId));
   const [chain, setChain] = useState<Chain>();
@@ -38,6 +45,10 @@ export const useChain = (chainId?: string, options?: { filePath?: string }) => {
     async (background = false, isCurrent: () => boolean = () => true) => {
       if (!chainId) return;
       const generation = ++readGeneration.current;
+      const isCurrentRead = () =>
+        activeKeyRef.current === activeKey &&
+        generation === readGeneration.current &&
+        isCurrent();
       if (!background) {
         setIsLoading(true);
         setError(null);
@@ -47,31 +58,17 @@ export const useChain = (chainId?: string, options?: { filePath?: string }) => {
           options?.filePath && api instanceof VSCodeExtensionApi
             ? await api.getChain(chainId, options.filePath)
             : await api.getChain(chainId);
-        if (
-          activeKeyRef.current !== activeKey ||
-          generation !== readGeneration.current ||
-          !isCurrent()
-        )
-          return;
+        if (!isCurrentRead()) return;
         setError(null);
         if (!background) setChain(chainData);
         return chainData;
       } catch (error) {
-        if (
-          activeKeyRef.current !== activeKey ||
-          generation !== readGeneration.current ||
-          !isCurrent()
-        )
-          return;
+        if (!isCurrentRead()) return;
         if (background) throw error;
         setError(error as Error);
-        if (
-          error instanceof ResourceRecoveryCancelledError ||
-          (error instanceof RestApiError && error.responseCode === 404)
-        ) {
-          return;
+        if (shouldNotifyChainLoadFailure(error)) {
+          notificationService.requestFailed("Failed to load chain", error);
         }
-        notificationService.requestFailed("Failed to load chain", error);
       } finally {
         if (!background && activeKeyRef.current === activeKey)
           setIsLoading(false);

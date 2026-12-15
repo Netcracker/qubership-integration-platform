@@ -286,7 +286,7 @@ test.describe("chain editor", () => {
     await expect(vscode.lines(vscode.textEditor)).toHaveText("");
   });
 
-  test("dismissing resource recovery explains why the chain cannot open", async ({ vscode }) => {
+  test("Escape shows how to retry resource recovery", async ({ vscode }) => {
     const { graph, recovery } = await openChainWithMissingScript(vscode);
 
     await vscode.page.keyboard.press("Escape");
