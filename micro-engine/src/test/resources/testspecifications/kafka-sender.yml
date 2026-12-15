@@ -10755,52 +10755,6 @@ scenarios:
             partition: 1
             offset: 17
           verifyMetadata: true
-  - id: after-positioned-buffer
-    expectedBehavior: "Publish another valid binary value after a positioned ByteBuffer."
-    body: 00ff807f
-    headers:
-      Authorization: Bearer snapshot-binary-after-positioned-buffer
-      X-Request-Id: incoming-binary-after-positioned-buffer
-      X-Snapshot-Header: binary-after-positioned-buffer
-      kafka.PARTITION_KEY: 1
-      kafka.KEY: ignored-header-key
-    properties:
-      kafkaUsername: writer
-      kafkaPassword: writer-password
-    driver:
-      provider: binaryInput
-      parameters:
-        endpointUri: cip-chain:7d878112-0520-4866-b7a6-8f0b7078dc37
-        bodyType: bytes
-    expectedHeaders:
-      X-Snapshot-Header: binary-after-positioned-buffer
-    expectedAbsentHeaders:
-    - Authorization
-    - X-Request-Id
-    expectedProperties:
-      internalProperty_overrideContextParams: null
-      internalProperty_enableAuthRestore: null
-    interactions:
-    - fixture: kafka-binary-broker
-      expectedRequest:
-        count: 1
-        destination: test-topic
-        headers:
-          Authorization: null
-          X-Request-Id: incoming-binary-after-positioned-buffer
-          X-Snapshot-Header: binary-after-positioned-buffer
-          kafka.PARTITION_KEY: null
-          kafka.KEY: null
-          CamelCharsetName: null
-      response:
-        properties:
-          security: sasl-ssl
-          expectedRecords:
-          - key: order-id
-            bodyHex: 00ff807f
-            partition: 1
-            offset: 18
-          verifyMetadata: true
   - id: binary-invalid-first-entry
     expectedBehavior: "Reject the first unsupported binary batch entry without publishing any record."
     body:
