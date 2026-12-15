@@ -494,26 +494,45 @@ public class ChainImportService {
 
         persistImportedChainReplacingElements(currentChainState, newChainState);
 
-        if (updateMaskedFieldsInConsul && chainExternalEntity.getContent().getMaskedFields() != null) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    updateMaskedFieldsInConsul(chainExternalEntity);
-                }
-            });
-        }
-
         logImportAction(newChainState, LogOperation.CREATE_OR_UPDATE);
 
         chainService.clearContext();
 
-        return ImportChainResult.builder()
+        ImportChainResult result = ImportChainResult.builder()
                 .id(newChainState.getId())
                 .name(newChainState.getName())
                 .deployAction(chainExternalEntity.getContent().getDeployAction())
                 .deployments(chainExternalEntity.getContent().getDeployments())
                 .status(importStatus)
                 .build();
+
+        if (updateMaskedFieldsInConsul && chainExternalEntity.getContent().getMaskedFields() != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    updateMaskedFieldsAfterCommit(chainExternalEntity, result);
+                }
+            });
+        }
+        return result;
+    }
+
+    private void updateMaskedFieldsAfterCommit(ChainExternalEntity chain, ImportChainResult result) {
+        try {
+            updateMaskedFieldsInConsul(chain);
+        } catch (RuntimeException consulFailure) {
+            String message = "The chain was saved, but its masked fields could not be updated in Consul.";
+            result.setStatus(ImportEntityStatus.ERROR);
+            try {
+                chainService.invalidateImportHash(chain.getId(), chain.getContent().getLastImportHash());
+                result.setErrorMessage(message + " Import the archive again to retry.");
+            } catch (RuntimeException hashFailure) {
+                consulFailure.addSuppressed(hashFailure);
+                result.setErrorMessage(message + " The import hash could not be reset."
+                        + " Import the archive again with hash validation disabled.");
+            }
+            log.warn("Failed to update masked fields in Consul for chain {}", chain.getId(), consulFailure);
+        }
     }
 
     private void updateMaskedFieldsInConsul(ChainExternalEntity chainExternalEntity) {

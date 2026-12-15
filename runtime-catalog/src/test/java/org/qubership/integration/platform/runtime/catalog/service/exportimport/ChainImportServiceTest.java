@@ -299,22 +299,40 @@ class ChainImportServiceTest {
         verify(elementService, never()).setActualizedChainElements(any(), any());
     }
 
-    private void importMaskedFields(String content, boolean enabled, boolean rollback) throws Exception {
+    private ImportChainResult importMaskedFields(String content, boolean enabled, boolean rollback) throws Exception {
         ChainExternalEntity external = externalChain(null);
         external.setContent(new MapperAutoConfiguration().yamlExportImportMapper(true)
                 .readValue(content, ChainExternalContentEntity.class));
+        external.getContent().setLastImportHash("archive-hash");
         ReflectionTestUtils.setField(service, "updateMaskedFieldsInConsul", enabled);
         when(chainExternalEntityMapper.toInternalEntity(any())).thenReturn(Chain.builder().id("c1").build());
         DataSource dataSource = mock(DataSource.class);
         Connection connection = mock(Connection.class);
         when(dataSource.getConnection()).thenReturn(connection);
-        new TransactionTemplate(new DataSourceTransactionManager(dataSource)).executeWithoutResult(status -> {
-            service.saveImportedChain(external, null, Set.of());
+        return new TransactionTemplate(new DataSourceTransactionManager(dataSource)).execute(status -> {
+            ImportChainResult result = service.saveImportedChain(external, null, Set.of());
             verifyNoInteractions(runtimeConfigurationService);
             if (rollback) {
                 status.setRollbackOnly();
             }
+            return result;
         });
+    }
+
+    @Test
+    void advisesDisablingHashValidationWhenResettingTheImportHashFails() throws Exception {
+        var consulFailure = new IllegalStateException("Consul unavailable");
+        var hashFailure = new IllegalStateException("Database unavailable");
+        doThrow(consulFailure).when(runtimeConfigurationService).checkAndSet(eq("c1"), any());
+        doThrow(hashFailure).when(chainService).invalidateImportHash("c1", "archive-hash");
+
+        ImportChainResult result = importMaskedFields("maskedFields: []", true, false);
+
+        assertEquals(ImportEntityStatus.ERROR, result.getStatus());
+        assertEquals("The chain was saved, but its masked fields could not be updated in Consul."
+                + " The import hash could not be reset."
+                + " Import the archive again with hash validation disabled.", result.getErrorMessage());
+        assertSame(hashFailure, consulFailure.getSuppressed()[0]);
     }
 
     @ParameterizedTest

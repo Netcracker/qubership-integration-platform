@@ -151,4 +151,8 @@ public interface ChainRepository extends CommonRepository<Chain>, JpaRepository<
             """
     )
     String getChainLastImportHash(String chainId);
+
+    @Modifying
+    @Query("update chains chain set chain.lastImportHash = '0' where chain.id = :chainId and chain.lastImportHash = :hash")
+    void invalidateImportHash(String chainId, String hash);
 }
