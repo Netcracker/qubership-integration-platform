@@ -32,6 +32,7 @@ function createMockUri(p: string, scheme = "file", query?: string): any {
 jest.mock("vscode", () => {
   return {
     __esModule: true,
+    FileSystemError: jest.requireActual("../../../fake-vscode/file-system").FileSystemError,
     Uri: {
       file: jest.fn((p: string) => createMockUri(p)),
       parse: jest.fn((p: string) => createMockUri(p)),
@@ -279,10 +280,10 @@ describe("VSCodeFileApi – new functionality from 91a8a539", () => {
       expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "/workspace/chains/my-chain/toDelete.json" }));
     });
 
-    test("fallbacks to resources/ when direct missing", async () => {
+    test("removes a resource from resources/ when the direct path is missing", async () => {
       mockStat.mockImplementation(async (uri: any) => {
         if (uri.path === baseFileUri.path) return { type: 1 } as any;
-        if (uri.path === "/workspace/chains/my-chain/missing.json") throw new Error("ENOENT");
+        if (uri.path === "/workspace/chains/my-chain/missing.json") throw vscode.FileSystemError.FileNotFound(uri);
         if (uri.path === "/workspace/chains/my-chain/resources/missing.json") return { type: 1 } as any;
         // deleteFile stat on the resolved fileUri
         if (uri.path === "/workspace/chains/my-chain/resources/missing.json") return { type: 1 } as any;
@@ -296,15 +297,15 @@ describe("VSCodeFileApi – new functionality from 91a8a539", () => {
       expect(mockDelete).toHaveBeenCalledWith(expect.objectContaining({ path: "/workspace/chains/my-chain/resources/missing.json" }));
     });
 
-    test("does not fallback when filename already contains resources/", async () => {
+    test("ignores a missing resource with a resources/ prefix", async () => {
       mockStat.mockImplementation(async (uri: any) => {
         if (uri.path === baseFileUri.path) return { type: 1 } as any;
-        if (uri.path === "/workspace/chains/my-chain/resources/already.json") throw new Error("ENOENT");
+        if (uri.path === "/workspace/chains/my-chain/resources/already.json") throw vscode.FileSystemError.FileNotFound(uri);
         return { type: 1 } as any;
       });
 
-      // getFileUri does not fallback when filename already contains resources/, so it throws
-      await expect(api.removeFile(baseFileUri, "resources/already.json")).rejects.toThrow("ENOENT");
+      await expect(api.removeFile(baseFileUri, "resources/already.json")).resolves.toBeUndefined();
+      expect(mockDelete).not.toHaveBeenCalled();
 
       const statCalls = mockStat.mock.calls.filter((c: any) => c[0].path.includes("already.json"));
       expect(statCalls).toHaveLength(1);
@@ -324,13 +325,14 @@ describe("VSCodeFileApi – new functionality from 91a8a539", () => {
       consoleErrorSpy.mockRestore();
     });
 
-    test("handles both direct and fallback missing – propagates error", async () => {
+    test("ignores a resource missing at both the direct and fallback paths", async () => {
       mockStat.mockImplementation(async (uri: any) => {
         if (uri.path === baseFileUri.path) return { type: 1 } as any;
-        throw new Error("ENOENT");
+        throw vscode.FileSystemError.FileNotFound(uri);
       });
 
-      await expect(api.removeFile(baseFileUri, "notfound.json")).rejects.toThrow("ENOENT");
+      await expect(api.removeFile(baseFileUri, "notfound.json")).resolves.toBeUndefined();
+      expect(mockDelete).not.toHaveBeenCalled();
     });
   });
 

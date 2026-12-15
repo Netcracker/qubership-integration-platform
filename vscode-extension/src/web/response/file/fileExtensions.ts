@@ -1,3 +1,5 @@
+export const RESOURCES_FOLDER = "resources";
+
 export const FILE_EXTENSIONS = {
   chain: ".chain.cip.yaml",
   service: ".service.cip.yaml",

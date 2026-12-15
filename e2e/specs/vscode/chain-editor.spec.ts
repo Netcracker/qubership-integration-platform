@@ -11,7 +11,7 @@
  * `getConnections` stays uncovered: no screen calls it, since the editor reads the dependencies
  * from `getChain`.
  *
- * Shown failing, each by an edit in `vscode-extension/src/web/response/` run alone, each turning
+ * Shown failing, each by an edit in `vscode-extension/src/web/` run alone, each turning
  * only its own case red unless a line names more:
  * - `getElements` answering `[]`: the element list stayed empty;
  * - `getLibrary` with the Log Record element renamed: the drop found no Log Record to drag;
@@ -26,6 +26,13 @@
  *   `ElementId not found`;
  * - `transferElement` copying the element instead of moving it: the top level still held it;
  * - `deleteElements` leaving the resource files: Quick Open still listed the script's resource;
+ * - the rename listener passing no files to `updateRenamedResourceReferences`: both deletion
+ *   cases left the renamed resource in Explorer, and saving the script kept the old filename in YAML;
+ * - bypassing resource relinking on `getChain`: reopening the chain reported the missing resource
+ *   and showed no Relink Resource button;
+ * - opening the file picker directly on a missing resource: the recovery dialog never appeared;
+ * - using a modal warning for resource recovery: VS Code added a Cancel button;
+ * - returning the generic chain error after Escape: the webview showed no recovery instructions;
  * - `cloneElements` giving the clone the id of its source: the canvas drew two nodes, not three;
  * - `cloneElements` writing no resource for the clone: the clone kept the source's
  *   `propertiesFilename`;
@@ -38,6 +45,7 @@
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../../support/vscode-guard.js";
 import { ChainGraphPage } from "../../pages/ChainGraphPage.js";
+import type { VsCodePage } from "../../pages/VsCodePage.js";
 import { normalizeIds, readGolden } from "../../support/vscode-golden.js";
 import {
   CALLEE_CHAIN_ID,
@@ -45,8 +53,12 @@ import {
   CHAIN_CALL,
   CHAIN_TRIGGER,
   chainFile,
+  element,
+  EMPTY_CHAIN_ID,
   fixture,
+  GRAPHQL_CHAIN_ID,
   HTTP_TRIGGER,
+  MAPPER,
   MCP_TRIGGER,
   MOCHA_CHAIN_ID,
   parseChain,
@@ -63,6 +75,9 @@ const CHAIN = chainFile(MOCHA_CHAIN_ID);
 /** The file a script element's code lives in, beside the chain file. */
 const scriptResource = (elementId: string) => resourceFile(MOCHA_CHAIN_ID, elementId, "script.cip.groovy");
 const SERVICES_CHAIN = chainFile(SERVICES_CHAIN_ID);
+const SCRIPT_CHAIN = chainFile(EMPTY_CHAIN_ID);
+const ORIGINAL_SCRIPT = `${SCRIPT}.element.script.cip.groovy`;
+const RENAMED_SCRIPT = "order-resources.groovy";
 
 const ids = (elements: readonly ChainElement[]) => elements.map((each) => each.id).sort();
 const edges = (chain: ChainFile) => chain.content.dependencies.map(({ from, to }) => ({ from, to }));
@@ -72,6 +87,49 @@ async function nodeId(node: Locator): Promise<string> {
   const testId = await node.getAttribute("data-testid");
   if (!testId) throw new Error("the node carries no data-testid");
   return testId.replace(/^rf__node-/, "");
+}
+
+async function addAndRenameScript(vscode: VsCodePage) {
+  await vscode.open();
+  await vscode.openFile(SCRIPT_CHAIN);
+  const graph = new ChainGraphPage(vscode.webview);
+  await graph.dropFromLibrary("Script");
+  await expect(graph.nodes).toHaveCount(1);
+  const id = await nodeId(graph.nodes);
+  const original = `${id}.element.script.cip.groovy`;
+  const renamed = vscode.page.getByRole("treeitem", { name: RENAMED_SCRIPT, exact: true });
+  await vscode.renameResourceInExplorer(original, RENAMED_SCRIPT);
+  await expect(renamed).toBeVisible();
+  await vscode.openFile(SCRIPT_CHAIN);
+  return { graph, id, original, renamed };
+}
+
+async function openChainWithMissingScript(vscode: VsCodePage) {
+  const graph = new ChainGraphPage(vscode.webview);
+  await vscode.open();
+  await vscode.openFile(CHAIN);
+  await expect(graph.node(SCRIPT)).toBeVisible();
+
+  await test.step("Rename the file and restore the old YAML reference", async () => {
+    await vscode.renameResourceInExplorer(ORIGINAL_SCRIPT, RENAMED_SCRIPT);
+    await expect(vscode.page.getByRole("treeitem", { name: RENAMED_SCRIPT, exact: true })).toBeVisible();
+    await vscode.openFile(CHAIN);
+    await vscode.readAsText((text) => element(parseChain(text), SCRIPT)?.properties?.propertiesFilename === RENAMED_SCRIPT);
+
+    await vscode.page.evaluate((text) => navigator.clipboard.writeText(text), fixture(CHAIN));
+    await vscode.page.keyboard.press("Control+A");
+    await vscode.page.keyboard.press("Control+V");
+    await vscode.page.keyboard.press("Control+S");
+    await expect(vscode.activeTab).not.toHaveClass(/\bdirty\b/);
+    await vscode.readText((text) => element(parseChain(text), SCRIPT)?.properties?.propertiesFilename === ORIGINAL_SCRIPT);
+  });
+
+  await vscode.reopenWith("CIP Chain File Visual Editor");
+  const recovery = vscode.quickInput.filter({
+    has: vscode.page.getByText(`Resource "${ORIGINAL_SCRIPT}" for element "Script" is missing.`, { exact: true }),
+  });
+  await expect(recovery).toBeVisible();
+  return { graph, recovery };
 }
 
 test.describe("chain editor", () => {
@@ -144,6 +202,147 @@ test.describe("chain editor", () => {
     // The extension deletes the script's resource after the chain file, before it answers.
     await expect.poll(() => messages.answered()).toContain("deleteElements");
     expect(await vscode.listsFile(scriptResource(SCRIPT)), "the deleted script's resource is listed").toBe(false);
+  });
+
+  test("a renamed script resource is removed with its element", async ({ vscode, messages }) => {
+    const { graph, id, renamed } = await addAndRenameScript(vscode);
+
+    await graph.node(id).click({ button: "right" });
+    await vscode.webview.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await expect(graph.node(id)).toHaveCount(0);
+    await expect.poll(() => messages.answered()).toContain("deleteElements");
+    await expect(renamed).toHaveCount(0);
+    await vscode.readAsText((text) => !element(parseChain(text), id));
+  });
+
+  test("editing a script saves to the renamed resource", async ({ vscode, messages }) => {
+    const { graph, id, original, renamed } = await addAndRenameScript(vscode);
+
+    const form = await graph.openElement(id);
+    const editor = vscode.monaco(form, "script-editor");
+    await vscode.lines(editor).click();
+    await vscode.page.keyboard.press("Control+End");
+    const edit = "// Edited after rename";
+    await vscode.page.keyboard.type(`\n${edit}`);
+    await expect(editor).toContainText(edit);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toBeHidden();
+    await expect.poll(() => messages.answered()).toContain("updateElement");
+
+    await vscode.readAsText((text) => element(parseChain(text), id)?.properties?.propertiesFilename === RENAMED_SCRIPT);
+    await renamed.dblclick();
+    await vscode.readText((text) => text.includes(edit));
+    await expect(vscode.page.getByRole("treeitem", { name: original, exact: true })).toHaveCount(0);
+  });
+
+  test("a chain opens after relinking a missing script resource", async ({ vscode }) => {
+    const { graph, recovery } = await openChainWithMissingScript(vscode);
+    await expect(recovery.getByRole("option")).toHaveCount(3);
+    await expect(recovery.getByRole("option", { name: "Recreate Resource", exact: true })).toBeVisible();
+    await expect(recovery.getByRole("option", { name: "Delete Element", exact: true })).toBeVisible();
+    await expect(recovery.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+    const find = recovery.getByRole("option", { name: "Find Resource", exact: true });
+    const relink = vscode.quickInput.getByRole("button", { name: "Relink Resource", exact: true });
+
+    await test.step("Return to the recovery choices when the file picker closes", async () => {
+      await find.click();
+      await expect(relink).toBeVisible();
+      await vscode.page.keyboard.press("Escape");
+      await expect(relink).toBeHidden();
+      await expect(recovery).toBeVisible();
+    });
+
+    await test.step("Select the renamed file and load its script", async () => {
+      await find.click();
+      await expect(recovery).toBeHidden();
+      const renamedPath = scriptResource(SCRIPT).replace(ORIGINAL_SCRIPT, RENAMED_SCRIPT);
+      await expect(relink).toBeVisible();
+      await vscode.quickInput.getByRole("textbox").fill(`/${renamedPath}`);
+      await relink.click();
+      await expect(vscode.quickInput).toBeHidden();
+      await expect(graph.node(SCRIPT)).toBeVisible();
+      const form = await graph.openElement(SCRIPT);
+      await expect(vscode.monaco(form, "script-editor")).toContainText('exchange.getMessage().setBody("fixture")');
+      await form.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(form).toBeHidden();
+
+      const reference = `resources/${RENAMED_SCRIPT}`;
+      const relinked = await vscode.readAsText((text) => element(parseChain(text), SCRIPT)?.properties?.propertiesFilename === reference);
+      expect(relinked).toBe(fixture(CHAIN).replace(ORIGINAL_SCRIPT, reference));
+    });
+  });
+
+  test("a chain opens after recreating a missing script resource", async ({ vscode }) => {
+    const { graph, recovery } = await openChainWithMissingScript(vscode);
+
+    await recovery.getByRole("option", { name: "Recreate Resource", exact: true }).click();
+    await expect(recovery).toBeHidden();
+    await expect(graph.node(SCRIPT)).toBeVisible();
+    await expect(graph.edge(HTTP_TRIGGER, SCRIPT)).toBeAttached();
+    expect(await vscode.readAsText()).toBe(fixture(CHAIN));
+
+    await vscode.openFile(scriptResource(SCRIPT));
+    await expect(vscode.activeTab).toContainText(ORIGINAL_SCRIPT);
+    await expect(vscode.lines(vscode.textEditor)).toHaveText("");
+  });
+
+  test("dismissing resource recovery explains why the chain cannot open", async ({ vscode }) => {
+    const { graph, recovery } = await openChainWithMissingScript(vscode);
+
+    await vscode.page.keyboard.press("Escape");
+    await expect(recovery).toBeHidden();
+    await expect(vscode.webview.getByText("Failed to open chain", { exact: true })).toBeVisible();
+    await expect(
+      vscode.webview.getByText(`Resource "${ORIGINAL_SCRIPT}" is missing. Choose a recovery action to open the chain.`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(vscode.webview.getByText("Request failed", { exact: true })).toHaveCount(0);
+
+    await vscode.webview.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(recovery).toBeVisible();
+    await recovery.getByRole("option", { name: "Recreate Resource", exact: true }).click();
+    await expect(graph.node(SCRIPT)).toBeVisible();
+  });
+
+  test("a chain opens after deleting an element with a missing file", async ({ vscode }) => {
+    const { graph, recovery } = await openChainWithMissingScript(vscode);
+
+    await recovery.getByRole("option", { name: "Delete Element", exact: true }).click();
+    await expect(recovery).toBeHidden();
+    await expect(graph.node(HTTP_TRIGGER)).toBeVisible();
+    await expect(graph.node(SCRIPT)).toHaveCount(0);
+
+    const chain = parseChain(await vscode.readAsText((text) => !element(parseChain(text), SCRIPT)));
+    expect(ids(chain.content.elements)).toEqual([HTTP_TRIGGER]);
+    expect(edges(chain)).toEqual([]);
+    expect(await vscode.listsFile(scriptResource(SCRIPT))).toBe(false);
+  });
+
+  test("a renamed mapper resource is removed with its element", async ({ vscode, messages }) => {
+    await vscode.open();
+    await vscode.openFile(chainFile(GRAPHQL_CHAIN_ID));
+    const graph = new ChainGraphPage(vscode.webview);
+    const form = await graph.openElement(MAPPER);
+    await form.getByRole("tab", { name: "Text", exact: true }).click();
+    await vscode.monaco(form, "mapping-actions-editor").click();
+    await vscode.page.keyboard.type("header.e2e-in -> header.e2e-out");
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form).toBeHidden();
+
+    const newName = "custom-mapping.json";
+    const renamed = vscode.page.getByRole("treeitem", { name: newName, exact: true });
+    await vscode.renameResourceInExplorer(`${MAPPER}.element.mapper.cip.json`, newName);
+    await expect(renamed).toBeVisible();
+    await vscode.openFile(chainFile(GRAPHQL_CHAIN_ID));
+
+    await graph.node(MAPPER).click({ button: "right" });
+    await vscode.webview.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await expect(graph.node(MAPPER)).toHaveCount(0);
+    await expect.poll(() => messages.answered()).toContain("deleteElements");
+    const chain = parseChain(await vscode.readAsText((text) => !element(parseChain(text), MAPPER)));
+    expect(chain.content.dependencies).not.toContainEqual(expect.objectContaining({ to: MAPPER }));
+    await expect(renamed).toHaveCount(0);
   });
 
   test("a group holds its elements until it is ungrouped", async ({ vscode, messages }) => {

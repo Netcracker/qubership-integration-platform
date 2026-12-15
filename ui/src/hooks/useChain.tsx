@@ -1,6 +1,9 @@
 import { api } from "../api/api.ts";
 import { Chain, RestApiError } from "../api/apiTypes.ts";
-import { VSCodeExtensionApi } from "../api/rest/vscodeExtensionApi.ts";
+import {
+  ResourceRecoveryCancelledError,
+  VSCodeExtensionApi,
+} from "../api/rest/vscodeExtensionApi.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNotificationService } from "./useNotificationService.tsx";
 
@@ -62,7 +65,10 @@ export const useChain = (chainId?: string, options?: { filePath?: string }) => {
           return;
         if (background) throw error;
         setError(error as Error);
-        if (error instanceof RestApiError && error.responseCode === 404) {
+        if (
+          error instanceof ResourceRecoveryCancelledError ||
+          (error instanceof RestApiError && error.responseCode === 404)
+        ) {
           return;
         }
         notificationService.requestFailed("Failed to load chain", error);

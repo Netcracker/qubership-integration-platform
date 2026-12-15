@@ -61,6 +61,7 @@ jest.mock("../../src/hooks/useChain", () => ({
 }));
 
 jest.mock("../../src/api/rest/vscodeExtensionApi", () => ({
+  ...jest.requireActual<object>("../../src/api/rest/vscodeExtensionApi"),
   get isVsCode() {
     return mockIsVsCode;
   },
