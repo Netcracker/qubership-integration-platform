@@ -25,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.qubership.integration.platform.engine.configuration.ServerConfiguration;
+import org.qubership.integration.platform.engine.configuration.consul.ConsulKeysProperties;
 import org.qubership.integration.platform.engine.events.ConsulSessionCreatedEvent;
 import org.qubership.integration.platform.engine.model.consul.KeyResponse;
 import org.qubership.integration.platform.engine.model.deployment.engine.EngineInfo;
@@ -53,24 +54,6 @@ public class ConsulService {
     private static final long SESSION_DESTROY_TIMEOUT_SECONDS = 2;
     public static final String LOCALDEV_NODE_ID = UUID.randomUUID().toString();
 
-    @Value("${consul.keys.prefix}")
-    private String keyPrefix;
-
-    @Value("${consul.keys.engine-config-root}")
-    private String keyEngineConfigRoot;
-
-    @Value("${consul.keys.deployments-update}")
-    private String keyDeploymentsUpdate;
-
-    @Value("${consul.keys.libraries-update}")
-    private String keyLibrariesUpdate;
-
-    @Value("${consul.keys.engines-state}")
-    private String keyEnginesState;
-
-    @Value("${consul.keys.common-variables-v2}")
-    private String keyCommonVariablesV2;
-
     @Value("${consul.dynamic-state-keys.enabled:false}")
     private boolean dynamicStateKeys;
 
@@ -94,6 +77,7 @@ public class ConsulService {
     private String previousSessionId = null;
 
     private final ConsulClient client;
+    private final ConsulKeysProperties consulKeysProperties;
     private final ObjectMapper objectMapper;
 
     private final ApplicationEventPublisher applicationEventPublisher;
@@ -104,9 +88,11 @@ public class ConsulService {
             ServerConfiguration serverConfiguration,
             @Qualifier("jsonMapper") ObjectMapper objectMapper,
             ApplicationEventPublisher applicationEventPublisher,
-            ConsulKeyValidator consulKeyValidator
+            ConsulKeyValidator consulKeyValidator,
+            ConsulKeysProperties consulKeysProperties
     ) {
         this.client = client;
+        this.consulKeysProperties = consulKeysProperties;
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
 
@@ -116,6 +102,10 @@ public class ConsulService {
                         + "-" + engineInfo.getDomain()
                         + "-" + engineInfo.getHost()
                         + (dynamicStateKeys ? "-" + LOCALDEV_NODE_ID : ""));
+    }
+
+    private String buildKey(String suffix) {
+        return consulKeysProperties.getPrefix() + consulKeysProperties.getEngineConfigRoot() + suffix;
     }
 
     public synchronized void createOrRenewSession() {
@@ -168,7 +158,7 @@ public class ConsulService {
         String sessionId = activeSessionId;
         if (sessionId != null) {
             client.createOrUpdateKVWithSession(
-                keyPrefix + keyEngineConfigRoot + keyEnginesState + keyEngineName, state, sessionId);
+                buildKey(consulKeysProperties.getEnginesState()) + keyEngineName, state, sessionId);
         } else {
             throw new RuntimeException("Active consul session is not present");
         }
@@ -177,7 +167,7 @@ public class ConsulService {
     // return <index, timestamp>
     public Pair<Boolean, Long> waitForDeploymentsUpdate() throws KVNotFoundException {
         Pair<Long, List<KeyResponse>> pair =
-            client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyDeploymentsUpdate,
+            client.waitForKVChanges(buildKey(consulKeysProperties.getDeploymentsUpdate()),
                 false, deploymentsStateLastIndex, WAIT_TIMEOUT_STRING);
         boolean changesDetected = pair.getLeft() != deploymentsStateLastIndex;
         deploymentsStatePreviousIndex = deploymentsStateLastIndex;
@@ -207,7 +197,7 @@ public class ConsulService {
     public Pair<Boolean, List<CompiledLibraryUpdate>> waitForLibrariesUpdate()
         throws KVNotFoundException, JsonProcessingException {
         Pair<Long, List<KeyResponse>> pair =
-            client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyLibrariesUpdate,
+            client.waitForKVChanges(buildKey(consulKeysProperties.getLibrariesUpdate()),
                 false, librariesStateLastIndex, WAIT_TIMEOUT_STRING);
         boolean changesDetected = pair.getLeft() != librariesStateLastIndex;
         librariesPreviousIndex = librariesStateLastIndex;
@@ -240,7 +230,7 @@ public class ConsulService {
      */
     public Pair<Boolean, Map<String, String>> waitForCommonVariables()
             throws KVNotFoundException {
-        String keyPrefix = this.keyPrefix + keyEngineConfigRoot + keyCommonVariablesV2;
+        String keyPrefix = buildKey(consulKeysProperties.getCommonVariablesV2());
         Pair<Long, List<KeyResponse>> pair =
                 client.waitForKVChanges(keyPrefix,
                         false, commonVariablesLastIndex, WAIT_TIMEOUT_STRING);

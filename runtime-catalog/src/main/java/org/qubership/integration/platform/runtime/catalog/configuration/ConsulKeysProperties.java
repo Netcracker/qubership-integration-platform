@@ -18,7 +18,7 @@ public class ConsulKeysProperties {
      * @deprecated Use {@link #commonVariablesV2} instead.
      */
     @Deprecated(since = "24.1")
-    public String keyCommonVariablesV1;
+    private String commonVariablesV1;
 
     // No multitenancy
     private String commonVariablesV2;

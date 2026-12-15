@@ -17,14 +17,18 @@
 package org.qubership.integration.platform.engine.consul;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.configuration.ServerConfiguration;
+import org.qubership.integration.platform.engine.configuration.consul.ConsulKeysProperties;
 import org.qubership.integration.platform.engine.events.ConsulSessionCreatedEvent;
 import org.qubership.integration.platform.engine.model.deployment.engine.EngineInfo;
+import org.qubership.integration.platform.engine.model.deployment.engine.EngineState;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
@@ -36,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -50,12 +55,14 @@ class ConsulServiceTest {
     private static final String SECOND_SESSION_ID = "second-session-id";
 
     private ConsulClient client;
+    private ConsulKeysProperties keys;
     private ApplicationEventPublisher applicationEventPublisher;
     private ConsulService consulService;
 
     @BeforeEach
     void setUp() {
         client = mock(ConsulClient.class);
+        keys = new ConsulKeysProperties();
         ObjectMapper objectMapper = new ObjectMapper();
         applicationEventPublisher = mock(ApplicationEventPublisher.class);
 
@@ -71,7 +78,32 @@ class ConsulServiceTest {
                 serverConfiguration,
                 objectMapper,
                 applicationEventPublisher,
-                new ConsulKeyValidator());
+                new ConsulKeyValidator(),
+                keys);
+    }
+
+    @Test
+    void usesConfiguredKeysForEngineStateAndUpdates() throws Exception {
+        keys.setPrefix("/test");
+        keys.setEngineConfigRoot("/engine");
+        keys.setEnginesState("/state");
+        keys.setDeploymentsUpdate("/deployments");
+        keys.setLibrariesUpdate("/libraries");
+        keys.setCommonVariablesV2("/variables");
+        when(client.createSession(anyString(), anyString(), anyString())).thenReturn(FIRST_SESSION_ID);
+        when(client.waitForKVChanges(anyString(), eq(false), eq(0L), eq("20s"))).thenReturn(Pair.of(1L, List.of()));
+        EngineState state = new EngineState();
+
+        consulService.createOrRenewSession();
+        consulService.updateEnginesState(state);
+        consulService.waitForDeploymentsUpdate();
+        consulService.waitForLibrariesUpdate();
+        consulService.waitForCommonVariables();
+
+        verify(client).createOrUpdateKVWithSession("/test/engine/state/engine-domain-host", state, FIRST_SESSION_ID);
+        verify(client).waitForKVChanges("/test/engine/deployments", false, 0, "20s");
+        verify(client).waitForKVChanges("/test/engine/libraries", false, 0, "20s");
+        verify(client).waitForKVChanges("/test/engine/variables", false, 0, "20s");
     }
 
     @Test
