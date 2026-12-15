@@ -193,8 +193,9 @@ async function updateChainDirectory(
   }
 
   for (const [name, type] of entries) {
+    const isFile = (type & vscode.FileType.File) !== 0;
     if (
-      (type & vscode.FileType.File) !== 0 &&
+      isFile &&
       name.endsWith(FILE_EXTENSIONS.chain) &&
       (inResources || name !== newName)
     ) {
