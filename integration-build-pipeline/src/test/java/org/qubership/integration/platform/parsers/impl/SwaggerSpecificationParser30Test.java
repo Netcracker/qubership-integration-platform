@@ -20,6 +20,23 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
     private static final JsonMapper JSON_MAPPER = new JsonMapper();
 
     @Test
+    void parsesLargeJsonSpecification() {
+        String spec = largeJsonSpecification("3.0.3");
+
+        ParsedSystemModel model = parse(spec);
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals("largeDescription", model.getOperations().getFirst().getName());
+    }
+
+    protected static String largeJsonSpecification(String version) {
+        return "{\"openapi\":\"" + version + "\",\"info\":{\"title\":\"Large\",\"version\":\"1.0\"},"
+                + "\"paths\":{\"/large\":{\"get\":{\"operationId\":\"largeDescription\","
+                + "\"description\":\"" + "x".repeat(4 * 1024 * 1024)
+                + "\",\"responses\":{\"200\":{\"description\":\"OK\"}}}}}}";
+    }
+
+    @Test
     @DisplayName("OpenAPI YAML specs are parsed into operations")
     void parsesYamlSpecification() {
         String spec = """
