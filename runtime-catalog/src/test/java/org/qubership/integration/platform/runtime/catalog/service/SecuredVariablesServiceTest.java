@@ -16,6 +16,9 @@
 
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import jakarta.persistence.EntityExistsException;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +42,7 @@ import org.qubership.integration.platform.runtime.catalog.service.variables.Defa
 import org.qubership.integration.platform.runtime.catalog.service.variables.SecuredVariableService;
 import org.qubership.integration.platform.runtime.catalog.service.variables.secrets.KubeSecretSerializer;
 import org.qubership.integration.platform.runtime.catalog.service.variables.secrets.SecretService;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ContextConfiguration;
@@ -88,6 +92,27 @@ public class SecuredVariablesServiceTest {
 
     @Autowired
     private SecuredVariableService securedVariableService;
+
+    @Test
+    void malformedImportDoesNotExposeFileContents() {
+        String secret = "synthetic-secret-value";
+        MultipartFile file = new MockMultipartFile("variables", "variables.yml", "application/yaml",
+                ("password: \"" + secret).getBytes());
+        Logger logger = (Logger) LoggerFactory.getLogger(SecuredVariableService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            RuntimeException exception = assertThrows(RuntimeException.class,
+                    () -> securedVariableService.importVariablesRequest(file));
+            assertThat(exception.getMessage(), equalTo("Unable to convert file to variables"));
+            assertTrue(appender.list.stream().noneMatch(event -> event.getFormattedMessage().contains(secret)));
+            assertTrue(appender.list.stream().noneMatch(event -> event.getThrowableProxy() != null));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+    }
 
     @BeforeEach
     public void beforeEach() {
