@@ -87,7 +87,7 @@ export const LoggingSettings: React.FC = () => {
       return await api.getRuntimeConfigurations(chainId);
     } catch (error) {
       notificationService.requestFailed(
-        "Failed to get chain runtime configuration",
+        "Failed to load logging settings",
         error,
       );
       return null;
@@ -121,7 +121,7 @@ export const LoggingSettings: React.FC = () => {
         }
       } catch (error) {
         notificationService.requestFailed(
-          "Failed to update chain runtime configuration",
+          "Failed to save logging settings",
           error,
         );
       } finally {

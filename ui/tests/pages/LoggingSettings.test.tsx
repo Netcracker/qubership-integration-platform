@@ -362,7 +362,7 @@ describe("LoggingSettings", () => {
     renderSettings();
     await waitFor(() =>
       expect(mockNotificationService.requestFailed).toHaveBeenCalledWith(
-        "Failed to get chain runtime configuration",
+        "Failed to load logging settings",
         error,
       ),
     );
@@ -395,7 +395,7 @@ describe("LoggingSettings", () => {
     fireEvent.click(apply());
     await waitFor(() =>
       expect(mockNotificationService.requestFailed).toHaveBeenCalledWith(
-        "Failed to update chain runtime configuration",
+        "Failed to save logging settings",
         error,
       ),
     );
