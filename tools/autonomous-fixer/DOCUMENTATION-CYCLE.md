@@ -88,7 +88,9 @@ Paths may be absolute or relative to `task_directory`; both must resolve to sele
 
 Document the check procedures in `task.md`. For prose verified against source, no product startup or A/B dataset is required. Execute commands or capture the product when the changed claim actually needs that evidence. Existing broken links or unrelated baseline lint problems must be distinguished from new problems rather than silently repaired or reported as new regressions.
 
-The GitHub publisher removes standalone `Related #N` lines for the source issue from the draft and adds one footer before the publication marker. It preserves references in prose and fenced examples. Issue-closing keywords are prohibited because the documentation workflow completes the issue after merge.
+The publisher adds one `Closes #N` line for the source issue before the publication marker. It rejects other closing instructions. The merge handler also accepts older PRs with a `Related #N` line. After merge, it checks the issue state before closing the issue or moving the project card to **Done**.
+
+When several models run, the issue comment and PR show their individual usage above a single footer. The footer names the main agent and includes all reported usage, including Jev and reviewers. The publisher preserves the recorded totals on retries. Older PRs that signed only the PR keep their issue comments unsigned.
 
 ## Repeat only final verification
 

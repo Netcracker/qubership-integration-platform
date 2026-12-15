@@ -56,6 +56,10 @@ func decodeEngineeringDeclaration(raw string, response *workcycle.Response) (str
 }
 
 func stageEvidenceInventory(root string) (map[string]string, error) {
+	return declarationInventory(root, false)
+}
+
+func declarationInventory(root string, allowInternalLinks bool) (map[string]string, error) {
 	inventory := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -67,6 +71,18 @@ func stageEvidenceInventory(root string) (map[string]string, error) {
 		info, err := entry.Info()
 		if err != nil {
 			return err
+		}
+		if allowInternalLinks && info.Mode()&os.ModeSymlink != 0 {
+			target, err := filepath.EvalSymlinks(path)
+			if err != nil || !inside(root, target) {
+				return fmt.Errorf("documentation evidence link escapes the inventory or has no target: %s", path)
+			}
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			inventory[path] = "link:" + link
+			return nil
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("declaration repair requires regular evidence files: %s", path)
@@ -89,7 +105,7 @@ func (d *Driver) withImmutableDeclarationInputs(ctx context.Context, evidenceDir
 	if err := d.checkArtifacts(); err != nil {
 		return workcycle.Response{}, err
 	}
-	inventory, err := stageEvidenceInventory(evidenceDir)
+	inventory, err := declarationInventory(evidenceDir, d.Config.TaskKind == "documentation")
 	if err != nil {
 		return workcycle.Response{}, err
 	}
@@ -98,7 +114,7 @@ func (d *Driver) withImmutableDeclarationInputs(ctx context.Context, evidenceDir
 	if snapshotErr == nil && before.ID != after.ID {
 		snapshotErr = fmt.Errorf("candidate changed during declaration repair")
 	}
-	current, inventoryErr := stageEvidenceInventory(evidenceDir)
+	current, inventoryErr := declarationInventory(evidenceDir, d.Config.TaskKind == "documentation")
 	if inventoryErr == nil {
 		expected := make(map[string]string, len(inventory)+len(added))
 		for path, sum := range inventory {

@@ -57,10 +57,10 @@ func FromHostedProvider(report openrouterusage.Report, configuredModel string) S
 	if report.Attempts <= 0 || !identifier.MatchString(strings.TrimPrefix(configuredModel, "openrouter/")) {
 		return Signature{}
 	}
-	return signatureFromOpenRouter(report, configuredModel, "", "")
+	return signatureFromOpenRouter(report, configuredModel, "", "", nil)
 }
 
-func signatureFromOpenRouter(report openrouterusage.Report, author, observed, observedEffort string) Signature {
+func signatureFromOpenRouter(report openrouterusage.Report, author, observed, observedEffort string, details *DocumentationUsage) Signature {
 	requested := strings.TrimPrefix(author, "openrouter/")
 	if observed != "" {
 		requested = strings.TrimPrefix(observed, "openrouter/")
@@ -89,6 +89,7 @@ func signatureFromOpenRouter(report openrouterusage.Report, author, observed, ob
 			s.Input, s.Cached, s.Output, s.USD = nil, nil, nil, nil
 			continue
 		}
+		details.record(Signature{Model: g.ServedModel, Input: subtract(g.InputTokens, g.CachedTokens), Cached: g.CachedTokens, Output: g.OutputTokens, USD: g.CostUSD})
 		s.Input = add(s.Input, subtract(g.InputTokens, g.CachedTokens))
 		s.Cached = add(s.Cached, g.CachedTokens)
 		s.Output = add(s.Output, g.OutputTokens)

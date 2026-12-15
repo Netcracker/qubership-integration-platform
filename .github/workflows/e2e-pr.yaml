@@ -1,10 +1,8 @@
 ---
 
-# The e2e checks of a pull request. `stack-free` runs on every one; `changes` reads the paths the
-# pull request changes, and each job after it runs only when its paths changed. `kind-result` runs
-# on every pull request and fails when a kind job failed.
-# No `paths` filter: the projects read trees outside `e2e/`, and a required check that never starts
-# blocks the merge, where a skipped job counts as passed.
+# Every pull request runs stack-free and changes. The diff selects the host, VS Code, and kind jobs.
+# kind-result fails if changes, a host check, or a kind job fails or gets cancelled.
+# A workflow path filter can leave a required check pending. A skipped job counts as passed.
 
 name: E2E PR
 
@@ -53,6 +51,8 @@ jobs:
         run: npx playwright test --project=schema --project=harness
 
   host-platforms:
+    needs: changes
+    if: needs.changes.outputs.host == 'true'
     name: Host checks (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -87,6 +87,7 @@ jobs:
         run: npm ci
 
       - name: Check local AI test processes
+        if: matrix.target == 'compose'
         working-directory: ai-service/e2e
         run: python -m unittest test_system.tests.test_host test_system.tests.test_runs test_system.tests.test_server test_system.tests.test_acceptance
 
@@ -97,9 +98,14 @@ jobs:
         if: matrix.target == 'compose'
         run: npm run build && npm run test:package -- --browser
 
-      - name: Check host processes for the target
-        run: >-
-          npm run test:${{ matrix.target }} -- --project=schema --project=harness --project=ai-tests --workers=2
+      # Stack-free checks already run schema and harness on the default Compose target.
+      - name: Check the local AI test UI on Compose
+        if: matrix.target == 'compose'
+        run: npm run test:compose -- --project=ai-tests --workers=2
+
+      - name: Check host processes on Kubernetes
+        if: matrix.target == 'k8s'
+        run: npm run test:k8s -- --project=schema --project=harness --project=ai-tests --workers=2
 
   changes:
     name: Changed paths
@@ -108,6 +114,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      host: ${{ steps.paths.outputs.host }}
       vscode: ${{ steps.paths.outputs.vscode }}
       classic: ${{ steps.paths.outputs.classic }}
       micro: ${{ steps.paths.outputs.micro }}
@@ -133,7 +140,7 @@ jobs:
       - name: Decide which jobs run
         id: paths
         # --no-renames lists a moved file under its old path too, which may be a watched one.
-        run: git diff --name-only --no-renames HEAD^1 HEAD | node support/pr-changes.mjs | tee -a "$GITHUB_OUTPUT"
+        run: git diff --name-only -z --no-renames HEAD^1 HEAD | node support/pr-changes.mjs -z | tee -a "$GITHUB_OUTPUT"
 
   vscode:
     name: VS Code editors

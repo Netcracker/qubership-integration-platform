@@ -3,9 +3,11 @@ package docpacket
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -96,6 +98,50 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 		packet, _, err := Build(context.Background(), large)
 		if err != nil || !packet.CanClassify() || len(packet.HelpExcerpts) == 0 {
 			t.Fatalf("short section on oversized page should reach Jev: %v", err)
+		}
+	})
+	t.Run("local link limit with missing mappings", func(t *testing.T) {
+		git("switch", "-c", "many-links")
+		t.Cleanup(func() { git("switch", "main") })
+		var guide strings.Builder
+		guide.WriteString("WidgetPanel current\n")
+		for i := range 24 {
+			path := fmt.Sprintf("linked-%02d.md", i)
+			fmt.Fprintf(&guide, "[Details](%s)\n", path)
+			write("help/docs/"+path, "Supporting detail\n")
+		}
+		write("help/docs/widget.md", guide.String())
+		git("add", "help/docs")
+		git("commit", "-m", "Add links to supporting guides")
+		withLinks := c
+		withLinks.DocsRef = git("rev-parse", "HEAD")
+
+		for _, tc := range []struct {
+			name                               string
+			maxDiff, maxDoc, maxSource         int
+			wantClassifiable, wantOptionalGaps bool
+		}{
+			{"complete diff and selected evidence", 0, 0, 0, true, true},
+			{"truncated diff", 60, 0, 0, false, false},
+			{"truncated help", 0, 4, 0, false, false},
+			{"truncated source", 0, 0, 1, true, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				cfg := withLinks
+				cfg.MaxDiffBytes = tc.maxDiff
+				cfg.MaxDocBytes = tc.maxDoc
+				cfg.MaxSourceBytes = tc.maxSource
+				p, _, err := Build(t.Context(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if p.Complete || p.OnlyMissingMappings || !slices.Contains(p.Limitations, "Local links exceeded the page limit.") {
+					t.Errorf("Build() complete = %t, only missing mappings = %t, limitations = %v, want the local link limit", p.Complete, p.OnlyMissingMappings, p.Limitations)
+				}
+				if p.CanClassify() != tc.wantClassifiable || p.OnlyOptionalRetrievalGaps != tc.wantOptionalGaps {
+					t.Errorf("Build() classifiable = %t, only optional retrieval gaps = %t, want %t and %t, limitations = %v", p.CanClassify(), p.OnlyOptionalRetrievalGaps, tc.wantClassifiable, tc.wantOptionalGaps, p.Limitations)
+				}
+			})
 		}
 	})
 	// A documentation-only change with a resolved link can complete the plan.

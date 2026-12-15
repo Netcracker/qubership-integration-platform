@@ -13,7 +13,7 @@ import (
 )
 
 func TestDocumentationGateRequiresPublicationAndHelpOnlyFiles(t *testing.T) {
-	for _, damage := range []string{"", "signed_pr", "publishing_before_pr_recorded", "foreign_pr", "foreign_comment", "head", "rename_outside", "incomplete_files", "unmarked", "appended_help", "appended_outside", "rewritten_head", "closing_keyword", "closing_keyword_colon"} {
+	for _, damage := range []string{"", "signed_pr", "wrong_issue", "duplicate_link", "missing_footer", "publishing_before_pr_recorded", "foreign_pr", "foreign_comment", "head", "rename_outside", "incomplete_files", "unmarked", "appended_help", "appended_outside", "rewritten_head", "closing_keyword", "closing_keyword_colon"} {
 		t.Run(damage, func(t *testing.T) {
 			p := Plan{PacketSHA256: strings.Repeat("c", 64), Version: "docs-plan-v2", IssueState: "closed", Repository: "org/repo", IssueNumber: 1, IssueNodeID: "ISSUE", IssueTitle: "Title", IssueBodyHash: Digest("body"), DefaultBranch: "main", BaseSHA: strings.Repeat("a", 40), Project: Project{ID: "P", ItemID: "I", StatusFieldID: "F", ReviewOptionID: "R", DoneOptionID: "D"}, ImplementingPRs: []docpacket.PR{{Number: 2, MergeSHA: strings.Repeat("a", 40), Target: "main"}}}
 			p.ID = Digest(p)
@@ -45,6 +45,16 @@ func TestDocumentationGateRequiresPublicationAndHelpOnlyFiles(t *testing.T) {
 			}
 			body := "Related #1\n" + marker(p)
 			switch damage {
+			case "wrong_issue":
+				body = "Closes #2\n\n" + marker(p)
+			case "duplicate_link":
+				body = "Closes #1\n\n" + documentationLink(p)
+			case "missing_footer":
+				body = "Closes #1\n\n" + marker(p)
+				state.Decision = "needed"
+				state.SignedComment = true
+				state.RunSignature = "<sub>🤖 author</sub>"
+				comment = strings.TrimSuffix((&publisher{plan: p}).stateCommentBody(state), stateFooter(state))
 			case "signed_pr":
 				body += "\n\n<sub>🤖 gpt-6.1-terra high in=300 out=60</sub>"
 			case "closing_keyword":

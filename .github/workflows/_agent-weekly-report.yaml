@@ -1,0 +1,57 @@
+name: Autonomous fixer weekly report
+
+on:
+  workflow_call:
+    secrets:
+      EMAIL_TO:
+        required: false
+      EMAIL_PASSWORD:
+        required: false
+
+permissions: {}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Write the weekly report
+        id: report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[0:10]')
+          python3 -B tools/autonomous-fixer/scripts/weekly_report.py \
+            --repository "$GITHUB_REPOSITORY" --reference-date "$created" \
+            --html "$RUNNER_TEMP/agent-weekly-report.html" --summary-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --output "$RUNNER_TEMP/agent-weekly-report.md" --subject-file "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/agent-weekly-report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Read the email recipients
+        id: recipients
+        if: github.event_name == 'schedule' && github.run_attempt == 1
+        env:
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: node e2e/support/email-recipients.mjs
+      - name: Email the weekly report
+        if: github.event_name == 'schedule' && github.run_attempt == 1 && steps.recipients.outputs.to != ''
+        uses: netcracker/qubership-workflow-hub/actions/email-action@0eefd4976131d113c986281eed8bc642b6da303d # v2.8.1
+        env:
+          EMAIL_SMTP_HOST: ${{ vars.EMAIL_SMTP_HOST }}
+          EMAIL_SMTP_PORT: ${{ vars.EMAIL_SMTP_PORT }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_USERNAME: ${{ vars.EMAIL_FROM }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        with:
+          to: ${{ steps.recipients.outputs.to }}
+          subject: ${{ steps.report.outputs.subject }}
+          body: file://${{ runner.temp }}/agent-weekly-report.md
+          html-body: file://${{ runner.temp }}/agent-weekly-report.html
+          convert-markdown: ""

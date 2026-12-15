@@ -4,6 +4,11 @@
 
 Set the repository variable `AGENT_PRE_READY_ON_OPEN` to `true` to run **QIP issue triage** when an issue opens. Automatic triage waits until the issue is five minutes old, then skips issues with an open pull request that closes them. A plain mention in a PR does not count. The workflow checks again before posting the recommendation. Manual runs bypass the delay and the closing PR check. The workflow reads the issue from GitHub and uses code from the default branch.
 
+To avoid holding a runner during the grace period, set a five-minute wait timer on the `qip-triage-delay` GitHub environment.
+Leave its approval rules empty and allow the default branch. The wait job creates no deployment.
+If the timer is missing or shorter than five minutes, the job waits on the runner for the remaining time.
+A manual triage skips the wait job.
+
 Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable manual triage. The workflow checks both the original operator and the user requesting a rerun against that list.
 
 1. From a checkout of the default branch, capture the issue and prepare the same excerpt that Jev receives. The command prints the snapshot hash followed by the text to assess. It uses GitHub CLI credentials and requires no OpenRouter key.

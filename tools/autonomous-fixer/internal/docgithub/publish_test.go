@@ -22,6 +22,7 @@ import (
 type publicationAPI struct {
 	expectedProjectOption                            string
 	reviewRequests, reviewFailure                    int
+	labelRequests, labelFailure                      int
 	reviewed                                         bool
 	disableDocs                                      bool
 	defaultBranch                                    string
@@ -105,6 +106,8 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&request)
 		switch {
+		case strings.Contains(request.Query, "pullRequests(first:"):
+			write(map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequests": map[string]any{"nodes": []any{}}}}})
 		case strings.Contains(request.Query, "viewer"):
 			write(map[string]any{"data": map[string]any{"viewer": map[string]any{"databaseId": 99, "login": a.viewerLogin}}})
 		case strings.Contains(request.Query, "updateProjectV2ItemFieldValue"):
@@ -282,6 +285,19 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(map[string]string{"sha": strings.Repeat("c", 40)})
 	case path == "/git/commits" && r.Method == "POST":
 		write(map[string]string{"sha": strings.Repeat("d", 40)})
+	case path == "/issues/3/labels" && r.Method == "POST":
+		var body struct{ Labels []string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Labels) != 1 || body.Labels[0] != "documentation" {
+			w.WriteHeader(400)
+			return
+		}
+		a.labelRequests++
+		if a.labelFailure != 0 {
+			w.WriteHeader(a.labelFailure)
+			return
+		}
+		a.pr.Labels = append(a.pr.Labels, fixer.Label{Name: "documentation"})
+		write(a.pr.Labels)
 	case path == "/pulls/3/reviews":
 		if a.reviewed {
 			write([]any{map[string]any{"state": "APPROVED", "submitted_at": "2026-12-01T12:00:00Z", "user": map[string]string{"login": "KitsulDaniil"}}})
@@ -319,7 +335,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Draft            bool
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if body.Draft || hasClosingKeyword(body.Body) {
+		if body.Draft {
 			w.WriteHeader(400)
 			write(map[string]string{})
 			return
@@ -821,15 +837,20 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 	if a.prCreates != 1 || a.doneCalls != 0 || a.closeCalls != 0 {
 		t.Fatal("PR was duplicated or task completed before merge")
 	}
-	if a.reviewRequests != 1 {
-		t.Fatalf("review requests = %d, want 1", a.reviewRequests)
+	if a.reviewRequests != 1 || a.labelRequests != 1 {
+		t.Fatalf("review requests = %d, label requests = %d, want one of each", a.reviewRequests, a.labelRequests)
 	}
 	prBody := a.pr.Body
-	if strings.Count(prBody, "\nRelated #1\n") != 1 {
+	if strings.Count(prBody, "\nCloses #1\n") != 1 || strings.Contains(prBody, "Related #1") {
 		t.Fatalf("expected one issue reference: %s", prBody)
 	}
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
-	if !strings.HasSuffix(prBody, marker(plan)+"\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 {
+	for _, part := range []string{"typesafe/jev-1.14 out=30 usd=0.0042", "gpt-6.1-sol in=60 cached=40 out=10", "gpt-6.1-terra in=120 cached=80 out=20"} {
+		if strings.Count(prBody, part) != 1 || strings.Count(a.comments[0].Body, part) != 1 {
+			t.Errorf("missing or repeated model usage %q in %s", part, prBody)
+		}
+	}
+	if !strings.HasSuffix(prBody, "\n\n"+signature) || strings.Count(prBody, "<sub>🤖") != 1 || !strings.HasSuffix(a.comments[0].Body, signature) {
 		t.Fatalf("missing author signature on the final PR line: %s", prBody)
 	}
 	a.pr.Merged = true
@@ -842,8 +863,24 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 			t.Fatal(result, e)
 		}
 	}
-	if a.doneCalls != 1 || a.pr.Body != prBody || strings.Contains(a.comments[0].Body, "<sub>🤖") {
-		t.Fatal("merge completion repeated the signature or updated the PR")
+	if a.doneCalls != 1 || a.pr.Body != prBody || !strings.HasSuffix(a.comments[0].Body, signature) {
+		t.Fatal("merge completion lost the signatures or updated the PR")
+	}
+}
+
+func TestReconcileRecoversDocumentationLabel(t *testing.T) {
+	plan, run, _ := publicationFixture(t, true)
+	c, api := apiFixture(t, plan)
+	options := PublishOptions{Actor: "alice", Apply: true}
+	api.labelFailure = http.StatusForbidden
+	state, err := Publish(t.Context(), c, plan, run, options)
+	if err == nil || state.Status != "publishing" || state.PRNumber != 3 {
+		t.Fatalf("Publish() status = %s, PR = %d, error = %v", state.Status, state.PRNumber, err)
+	}
+	api.labelFailure = 0
+	state, err = Reconcile(t.Context(), c, plan, options)
+	if err != nil || state.Status != "awaiting-merge" || api.prCreates != 1 || api.labelRequests != 2 || api.reviewRequests != 1 {
+		t.Fatalf("Reconcile() status = %s, PRs = %d, label requests = %d, reviews = %d, error = %v", state.Status, api.prCreates, api.labelRequests, api.reviewRequests, err)
 	}
 }
 
@@ -871,7 +908,7 @@ func TestReconcileRecoversReviewRequest(t *testing.T) {
 			}
 			api.reviewed = tc.reviewed
 			state, err := Reconcile(t.Context(), c, plan, options)
-			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.prCreates != 1 || api.doneCalls != 0 {
+			if err != nil || state.Status != "awaiting-merge" || api.reviewRequests != tc.want || api.labelRequests != 1 || api.prCreates != 1 || api.doneCalls != 0 {
 				t.Fatalf("status=%s requests=%d PRs=%d completions=%d err=%v", state.Status, api.reviewRequests, api.prCreates, api.doneCalls, err)
 			}
 		})
@@ -963,8 +1000,8 @@ func TestDryRunAndClosedUnmergedPR(t *testing.T) {
 	if e != nil || result.Status != "needs-human" || a.doneCalls != 0 {
 		t.Fatal(result, e)
 	}
-	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Contains(a.comments[0].Body, "<sub>🤖") || a.commentCreates != 1 {
-		t.Fatal("the closed PR status repeated or replaced the run signature")
+	if !strings.Contains(a.pr.Body, "<sub>🤖 gpt-6.1-terra high") || strings.Count(a.comments[0].Body, "<sub>🤖") != 1 || a.commentCreates != 1 {
+		t.Fatal("the closed PR status lost a run signature")
 	}
 }
 
@@ -1170,5 +1207,20 @@ func TestRecoverPlanRejectsAppliedStateWithoutPacketBinding(t *testing.T) {
 	a.comments = []issueComment{comment}
 	if _, err = RecoverPlan(context.Background(), c, 1); err == nil {
 		t.Fatal("recovered an applied plan without trusted preparation binding")
+	}
+}
+
+func TestLegacyDocumentationCommentWithoutVisibleSignature(t *testing.T) {
+	state := Publication{Decision: "needed", RunSignature: "<sub>🤖 author</sub>"}
+	body := (&publisher{}).stateCommentBody(state)
+	old := strings.TrimSuffix(body, stateFooter(state))
+	if old != body {
+		t.Error("legacy comment acquired an author-only signature")
+	}
+	if _, err := decodePublicationState(old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decodePublicationState(old + "\n\n<sub>🤖 other</sub>"); err == nil {
+		t.Fatal("accepted a different author")
 	}
 }

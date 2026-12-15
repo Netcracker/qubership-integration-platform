@@ -470,9 +470,13 @@ func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error)
 	if err != nil {
 		return false, err
 	}
+	return openCodeSessionAvailable(ctx, d.Config, env, d.authorSessionID)
+}
+
+func openCodeSessionAvailable(ctx context.Context, cfg Config, env []string, id string) (bool, error) {
 	// OpenCode can create a session when --session names an ID absent from its store.
-	command := exec.CommandContext(ctx, d.Config.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
-	command.Dir, command.Env = d.Config.Workspace, env
+	command := exec.CommandContext(ctx, cfg.RuntimeBinary, "session", "list", "--standalone", "--format", "json")
+	command.Dir, command.Env = cfg.Workspace, env
 	output, err := command.Output()
 	if err != nil {
 		return false, err
@@ -482,7 +486,7 @@ func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error)
 		return false, err
 	}
 	for _, session := range sessions {
-		if session.ID == d.authorSessionID {
+		if session.ID == id {
 			return true, nil
 		}
 	}
@@ -490,24 +494,14 @@ func (d *Driver) hostedAuthorSessionAvailable(ctx context.Context) (bool, error)
 }
 
 func agentRuntimeCommand(cfg Config, profile experimentruntime.Profile, prompt, promptPath, session string) (experimentruntime.Command, error) {
-	command, err := experimentruntime.BuildCommand(profile, cfg.Workspace, prompt)
-	if err != nil {
+	cfg.Profile = profile
+	agent := ""
+	if cfg.Hosted {
+		agent = experimentruntime.HostedOpenCodeAuthor
+	}
+	command, err := buildPromptCommand(cfg, prompt, promptPath, "Complete the assignment in the attached prompt.txt.", agent, session)
+	if err != nil || profile.Runtime == "opencode" || session == "" {
 		return command, err
-	}
-	command.Program = cfg.RuntimeBinary
-	if profile.Runtime == "opencode" {
-		command.Args = command.Args[:len(command.Args)-2]
-		if cfg.Hosted {
-			command.Args = append(command.Args, "--agent", experimentruntime.HostedOpenCodeAuthor)
-		}
-		if session != "" {
-			command.Args = append(command.Args, "--session", session)
-		}
-		command.Args = append(command.Args, "--file", promptPath, "--", "Complete the assignment in the attached prompt.txt.")
-		return command, nil
-	}
-	if session == "" {
-		return command, nil
 	}
 	// exec resume has its own CLI options; --cd, --sandbox, and --color belong to exec.
 	args := []string{"--no-daemon", "exec", "resume", "--dangerously-bypass-approvals-and-sandbox"}

@@ -26,27 +26,32 @@ type Document struct {
 	Content string `json:"content"`
 }
 type Packet struct {
-	ID             string          `json:"id"`
-	Scope          string          `json:"scope"`
-	Issue          json.RawMessage `json:"issue"`
-	Repository     string          `json:"repository"`
-	BaseSHA        string          `json:"base_sha"`
-	HeadSHA        string          `json:"head_sha"`
-	DocsSHA        string          `json:"docs_sha"`
-	ChangedPaths   []string        `json:"changed_paths"`
-	Diff           string          `json:"diff"`
-	Sources        []Document      `json:"sources"`
-	Documentation  []Document      `json:"documentation"`
-	HelpExcerpts   []Document      `json:"help_excerpts,omitempty"`
-	SearchEvidence []string        `json:"search_evidence"`
-	Limitations    []string        `json:"limitations"`
-	Complete       bool            `json:"complete"`
-	PartialContext bool            `json:"partial_context,omitempty"`
+	ID                  string          `json:"id"`
+	Scope               string          `json:"scope"`
+	Issue               json.RawMessage `json:"issue"`
+	Repository          string          `json:"repository"`
+	BaseSHA             string          `json:"base_sha"`
+	HeadSHA             string          `json:"head_sha"`
+	DocsSHA             string          `json:"docs_sha"`
+	ChangedPaths        []string        `json:"changed_paths"`
+	Diff                string          `json:"diff"`
+	Sources             []Document      `json:"sources"`
+	Documentation       []Document      `json:"documentation"`
+	HelpExcerpts        []Document      `json:"help_excerpts,omitempty"`
+	SearchEvidence      []string        `json:"search_evidence"`
+	Limitations         []string        `json:"limitations"`
+	Complete            bool            `json:"complete"`
+	OnlyMissingMappings bool            `json:"only_missing_mappings,omitempty"`
+	PartialContext      bool            `json:"partial_context,omitempty"`
+
+	OnlyOptionalRetrievalGaps bool `json:"only_optional_retrieval_gaps,omitempty"`
 }
 
 // MarkImplementationIncomplete records missing PR evidence and requires assessment.
 func (p *Packet) MarkImplementationIncomplete(reasons ...string) {
 	p.Complete = false
+	p.OnlyMissingMappings = false
+	p.OnlyOptionalRetrievalGaps = false
 	p.PartialContext = false
 	p.HelpExcerpts = nil
 	p.Limitations = append(p.Limitations, reasons...)
@@ -297,8 +302,9 @@ func normalize(packet Packet, response jev.Response) (Recommendation, []string, 
 	if !attributionOK {
 		record(RouteAnswersConflict, answersConflictNote)
 	}
+	optionalRetrievalGaps := packet.OnlyOptionalRetrievalGaps && (rec.Reason == "internal_only" || rec.Reason == "outside_help_scope")
 	if !packet.CanClassify() || strings.TrimSpace(packet.Diff) == "" ||
-		(!packet.Complete && rec.Action == "no_change" && !onlyWorkflowOrReleaseFiles(packet.ChangedPaths)) {
+		(!packet.Complete && !packet.OnlyMissingMappings && !optionalRetrievalGaps && rec.Action == "no_change" && !onlyWorkflowOrReleaseFiles(packet.ChangedPaths)) {
 		record(RouteIncompleteEvidence, incompleteEvidenceNote)
 	}
 	if len(packet.Documentation) == 0 && (rec.Action == "needed" || rec.Reason == "already_covered" || rec.Reason == "restored_behavior" || rec.Reason == "preexisting_only" || rec.Reason == "no_explanation_needed") {

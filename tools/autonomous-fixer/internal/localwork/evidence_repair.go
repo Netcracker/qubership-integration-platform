@@ -55,7 +55,7 @@ func correctEvidencePrefixes(original workcycle.Response, outputDir string) (wor
 	if err := json.Unmarshal(data, &corrected); err != nil {
 		return original, nil, err
 	}
-	marker := string(filepath.Separator) + filepath.Base(filepath.Dir(outputDir)) + string(filepath.Separator) + filepath.Base(outputDir) + string(filepath.Separator)
+	marker := stageEvidenceMarker(outputDir)
 	var corrections []evidenceCorrection
 	seen := map[string]string{}
 	for _, list := range evidenceLists(&corrected) {
@@ -74,6 +74,11 @@ func correctEvidencePrefixes(original workcycle.Response, outputDir string) (wor
 		}
 	}
 	return corrected, corrections, nil
+}
+
+func stageEvidenceMarker(dir string) string {
+	sep := string(filepath.Separator)
+	return sep + filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir)) + sep
 }
 
 func existingEvidenceWithCorrectPrefix(ref, outputDir, marker string) string {

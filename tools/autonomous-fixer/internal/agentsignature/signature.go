@@ -42,10 +42,17 @@ func (s Signature) Validate() error {
 }
 
 func (s Signature) Line() string {
+	if text := s.fields(); text != "" {
+		return "<sub>🤖 " + text + "</sub>"
+	}
+	return ""
+}
+
+func (s Signature) fields() string {
 	if s.Model == "" || s.Validate() != nil {
 		return ""
 	}
-	fields := []string{"<sub>🤖", s.Model}
+	fields := []string{s.Model}
 	if s.Effort != "" {
 		fields = append(fields, s.Effort)
 	}
@@ -61,12 +68,15 @@ func (s Signature) Line() string {
 		rounded, _ := strconv.ParseFloat(strconv.FormatFloat(*s.USD, 'g', 2, 64), 64)
 		fields = append(fields, "usd="+strconv.FormatFloat(rounded, 'f', -1, 64))
 	}
-	return strings.Join(fields, " ") + "</sub>"
+	return strings.Join(fields, " ")
 }
 
 func (s Signature) Append(body string) string {
+	return appendUsage(body, s.Line())
+}
+
+func appendUsage(body, line string) string {
 	body = Strip(body)
-	line := s.Line()
 	if line == "" {
 		return body
 	}
@@ -84,7 +94,11 @@ func Strip(body string) string {
 		if !strings.HasPrefix(text, "<sub>🤖 ") || !strings.HasSuffix(text, "</sub>") {
 			return body
 		}
-		body = body[:i]
+		body = strings.TrimRight(body[:i], "\r\n \t")
+		start := strings.LastIndexByte(body, '\n') + 1
+		if strings.HasPrefix(body[start:], modelUsagePrefix) {
+			body = body[:start]
+		}
 	}
 }
 
