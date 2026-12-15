@@ -113,7 +113,7 @@ public class ChainRuntimeConfigurationService {
     private Pair<String, VersionedValue<ChainRuntimeConfiguration>> processKeyResponse(KeyResponse keyResponse) {
         String chainId = parseChainId(keyResponse);
         if (isNull(chainId)) {
-            log.error("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
+            log.error("Skipping Consul key {} because the engine could not extract a chain ID", keyResponse.getKey());
             return Pair.of(null, null);
         }
         String value = keyResponse.getDecodedValue();
