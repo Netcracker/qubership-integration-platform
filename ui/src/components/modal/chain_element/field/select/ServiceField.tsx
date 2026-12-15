@@ -146,6 +146,7 @@ const ServiceField: React.FC<FieldProps<string, JSONSchema7, FormContext>> = ({
       buttonDisabled={!serviceId}
       buttonOnClick={navigationPath}
       selectOptionFilterProp="labelString"
+      copyText={(formData && servicesMap.get(formData)?.name) || ""}
     />
   );
 };

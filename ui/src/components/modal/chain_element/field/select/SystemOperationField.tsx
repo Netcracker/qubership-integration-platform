@@ -171,6 +171,7 @@ const SystemOperationField: React.FC<
   useEffect(() => {
     const operationOptions: SelectProps["options"] =
       operations?.map((operation) => ({
+        labelString: operation.name,
         label: (
           <span className={styles.row}>
             <span className={styles.nameCol}>
@@ -283,6 +284,9 @@ const SystemOperationField: React.FC<
   );
 
   const isInitialLoading = isLoading && operations.length === 0;
+  const selectedOperation =
+    (formData && operationsMap.get(formData)) ||
+    (operationId && operationsMap.get(operationId));
 
   return (
     <div>
@@ -297,6 +301,8 @@ const SystemOperationField: React.FC<
         selectLoading={isLoading}
         selectOnPopupScroll={usePagination ? onPopupScroll : undefined}
         selectOptionLabelProp="selectedLabel"
+        selectOptionFilterProp="labelString"
+        copyText={selectedOperation?.path ?? ""}
         buttonTitle="Go to operation"
         buttonDisabled={
           !(systemId && specGroupId && specificationId && operationId)

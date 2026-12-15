@@ -2,8 +2,8 @@
  * @jest-environment jsdom
  */
 
-import { describe, it, expect } from "@jest/globals";
-import { render } from "@testing-library/react";
+import { describe, it, expect, beforeEach, jest } from "@jest/globals";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 // ─── Mocks ─────────────────────────────────────────────────────────────────
@@ -34,13 +34,21 @@ jest.mock("../../../../../../src/api/rest/vscodeExtensionApi", () => ({
   VSCodeExtensionApi: class MockedVSCode {},
 }));
 
+const mockCopyToClipboard = jest.fn<(text: string) => Promise<void>>();
+jest.mock("../../../../../../src/misc/clipboard-util.ts", () => ({
+  copyToClipboard: (text: string) => mockCopyToClipboard(text),
+}));
+jest.mock("../../../../../../src/misc/antd-app.ts", () => ({
+  message: { info: jest.fn() },
+}));
+
 import { SelectAndNavigateField } from "../../../../../../src/components/modal/chain_element/field/select/SelectAndNavigateField";
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
 const baseProps = {
   title: "Chain trigger",
-  selectValue: undefined,
+  selectValue: undefined as string | undefined,
   selectOptions: [{ value: "t-1", label: "Trigger" }],
   selectOnChange: jest.fn(),
   selectDisabled: false,
@@ -52,6 +60,12 @@ const baseProps = {
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
 describe("SelectAndNavigateField", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    captured = {};
+    mockCopyToClipboard.mockResolvedValue(undefined);
+  });
+
   it("should turn search on and hand a custom filter to the select", () => {
     const selectFilterOption = jest.fn(() => true);
 
@@ -85,5 +99,17 @@ describe("SelectAndNavigateField", () => {
     expect(captured.showSearch).toBeUndefined();
     expect(captured.filterOption).toBeUndefined();
     expect(captured.optionFilterProp).toBeUndefined();
+  });
+
+  it("should copy the provided text when the copy button is clicked", async () => {
+    render(
+      <SelectAndNavigateField {...baseProps} copyText="/v1/customers" />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy to clipboard" }));
+
+    await waitFor(() =>
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("/v1/customers"),
+    );
   });
 });

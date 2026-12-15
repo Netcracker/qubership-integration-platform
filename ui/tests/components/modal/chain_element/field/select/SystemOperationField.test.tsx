@@ -70,21 +70,30 @@ jest.mock(
   }),
 );
 
+type CapturedSelectAndNavigateProps = {
+  selectOnChange?: (value: string) => void;
+  selectOptionFilterProp?: string;
+  copyText?: string;
+};
+
+let capturedSelectProps: CapturedSelectAndNavigateProps = {};
+
 // Stub SelectAndNavigateField to expose its selectOnChange via a plain button,
 // so we can trigger handleChange without poking antd Select internals.
 jest.mock(
   "../../../../../../src/components/modal/chain_element/field/select/SelectAndNavigateField",
   () => ({
-    SelectAndNavigateField: (props: {
-      selectOnChange?: (value: string) => void;
-    }) => (
-      <button
-        data-testid="fake-select"
-        onClick={() => props.selectOnChange?.("op-2")}
-      >
-        select op-2
-      </button>
-    ),
+    SelectAndNavigateField: (props: CapturedSelectAndNavigateProps) => {
+      capturedSelectProps = props;
+      return (
+        <button
+          data-testid="fake-select"
+          onClick={() => props.selectOnChange?.("op-2")}
+        >
+          select op-2
+        </button>
+      );
+    },
   }),
 );
 
@@ -147,6 +156,7 @@ function flushPromises(): Promise<void> {
 describe("SystemOperationField (handleChange publishes operation identifiers)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    capturedSelectProps = {};
     mockGetOperations.mockResolvedValue([
       { id: "op-1", name: "op1", path: "/v1/foo", method: "GET" },
       { id: "op-2", name: "op2", path: "/v1/bar", method: "POST" },
@@ -241,5 +251,16 @@ describe("SystemOperationField (handleChange publishes operation identifiers)", 
       "../../../../../../src/api/api",
     );
     expect(apiModule.api).not.toHaveProperty("getOperationInfo");
+  });
+
+  it("should enable name search and expose the selected path for copying", async () => {
+    const props = makeProps({ formData: "op-1" });
+    render(<SystemOperationField {...props} />);
+    await flushPromises();
+
+    await waitFor(() => {
+      expect(capturedSelectProps.selectOptionFilterProp).toBe("labelString");
+      expect(capturedSelectProps.copyText).toBe("/v1/foo");
+    });
   });
 });

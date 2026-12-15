@@ -5,6 +5,8 @@ import React, { MouseEventHandler } from "react";
 import styles from "../../ChainElementModification.module.css";
 import { VSCodeExtensionApi } from "../../../../../api/rest/vscodeExtensionApi";
 import { api } from "../../../../../api/api";
+import { copyToClipboard } from "../../../../../misc/clipboard-util.ts";
+import { message } from "../../../../../misc/antd-app.ts";
 
 type SelectFieldProps = {
   id?: string;
@@ -20,6 +22,7 @@ type SelectFieldProps = {
   selectNotFoundMessage?: string;
   selectOptionFilterProp?: string;
   selectFilterOption?: SelectProps<string>["filterOption"];
+  copyText?: string;
   buttonTitle: string;
   buttonDisabled: boolean;
   buttonOnClick: string | MouseEventHandler<HTMLElement>;
@@ -68,6 +71,20 @@ export const SelectAndNavigateField: React.FC<SelectFieldProps> = (props) => {
             filterOption: props.selectFilterOption,
           })}
         />
+        {props.copyText !== undefined && (
+          <Tooltip title="Copy to clipboard">
+            <Button
+              icon={<OverridableIcon name="copy" />}
+              aria-label="Copy to clipboard"
+              disabled={!props.copyText}
+              onClick={() =>
+                void copyToClipboard(props.copyText!).then(() =>
+                  message.info("Copied to clipboard"),
+                )
+              }
+            />
+          </Tooltip>
+        )}
         <Tooltip title={props.buttonTitle}>
           <Button
             icon={<OverridableIcon name="send" />}
