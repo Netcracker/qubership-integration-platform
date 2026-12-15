@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.parsers.impl;
 
+import io.swagger.parser.util.DeserializationUtils;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
@@ -45,9 +46,9 @@ import org.qubership.integration.platform.parsers.schemas.Processor;
 import org.qubership.integration.platform.parsers.schemas.SchemaProcessor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
 import java.util.*;
@@ -81,7 +82,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
 
     private final SwaggerSchemaResolver swaggerSchemaResolver;
     private final OpenApiMapperResolver openApiMapperResolver;
-    private final ObjectMapper treeMapper = YAMLMapper.builder().build();
+    private final ObjectMapper jsonMapper = JsonMapper.builder().build();
 
     private final Map<String, SchemaProcessor> schemaProcessorMap = new HashMap<>();
 
@@ -120,8 +121,11 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      */
     public OpenAPI parseOpenApi(Collection<SpecificationSource> sources, Consumer<String> messageHandler) {
         String specificationText = sources.stream().map(SpecificationSource::getSource).findFirst().orElse("");
-        JsonNode specificationNode = treeMapper.readTree(specificationText);
-        String parseableText = downgradeUnsupportedOpenApiVersion(specificationNode, specificationText, messageHandler.andThen(log::warn));
+        com.fasterxml.jackson.databind.JsonNode swaggerSpecificationNode =
+                DeserializationUtils.deserializeIntoTree(specificationText, "file");
+        JsonNode specificationNode = jsonMapper.readTree(swaggerSpecificationNode.toString());
+        String parseableText = downgradeUnsupportedOpenApiVersion(
+                specificationNode, specificationText, messageHandler.andThen(log::warn));
         OpenAPI importedOpenAPI = getSwaggerParser(specificationNode).readContents(parseableText, null, new ParseOptions()).getOpenAPI();
         if (importedOpenAPI == null) {
             throw new SpecificationParserException(INVALID_SWAGGER_FILE_ERROR_MESSAGE);
@@ -195,10 +199,13 @@ public class SwaggerSpecificationParser implements SpecificationParser {
      * <p>swagger-parser 2.1.x ships no 3.2 deserializer and rejects the version outright.
      * OpenAPI 3.2 stays backward compatible with 3.1, so 3.2 documents are parsed as 3.1;
      * 3.2-only constructs (the QUERY method, {@code $self}, extended media-type keys) are
-     * dropped rather than failing the import. Only the text handed to the parser changes —
-     * the stored specification source keeps its original version.
+     * dropped rather than failing the import. The stored specification source keeps its original version.
      */
-    private String downgradeUnsupportedOpenApiVersion(JsonNode specificationNode, String specificationText, Consumer<String> messageHandler) {
+    private String downgradeUnsupportedOpenApiVersion(
+            JsonNode specificationNode,
+            String specificationText,
+            Consumer<String> messageHandler
+    ) {
         try {
             if (specificationNode == null || !specificationNode.has(OPEN_API_LABEL)) {
                 return specificationText;
@@ -248,19 +255,19 @@ public class SwaggerSpecificationParser implements SpecificationParser {
             if (importedOpenAPI.getComponents() != null) {
                 importedComponents = importedOpenAPI.getComponents();
             }
-            JsonNode importedComponentsString = treeMapper.readTree(specMapper.writeValueAsString(importedComponents));
+            JsonNode importedComponentsString = jsonMapper.readTree(specMapper.writeValueAsString(importedComponents));
             for (var pathEntry : pathItems.entrySet()) {
                 String pathName = pathEntry.getKey();
                 PathItem pathItem = pathEntry.getValue();
-                ArrayNode pathItemParams = treeMapper.createArrayNode();
+                ArrayNode pathItemParams = jsonMapper.createArrayNode();
                 if (pathItem.getParameters() != null) {
-                    pathItemParams = (ArrayNode) treeMapper.readTree(specMapper.writeValueAsString(pathItem.getParameters()));
+                    pathItemParams = (ArrayNode) jsonMapper.readTree(specMapper.writeValueAsString(pathItem.getParameters()));
                 }
                 for (var method : pathItem.readOperationsMap().entrySet()) {
                     io.swagger.v3.oas.models.Operation operation = method.getValue();
-                    ObjectNode specification = (ObjectNode) treeMapper.readTree(specMapper.writeValueAsString(operation));
+                    ObjectNode specification = (ObjectNode) jsonMapper.readTree(specMapper.writeValueAsString(operation));
                     if (!pathItemParams.isEmpty()) {
-                        ArrayNode specificationParameters = treeMapper.createArrayNode();
+                        ArrayNode specificationParameters = jsonMapper.createArrayNode();
                         if (specification.has(PARAMETERS_NODE)) {
                             specificationParameters.addAll((ArrayNode) specification.get(PARAMETERS_NODE));
                         }
@@ -319,7 +326,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
         }
         List<Parameter> parameters = operation.getParameters();
         if (parameters != null && !parameters.isEmpty()) {
-            result.put("parameters", treeMapper.valueToTree(parameters));
+            result.put("parameters", jsonMapper.valueToTree(parameters));
         }
         return result;
     }
@@ -333,10 +340,10 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                     .stream()
                     .map(responseCode -> {
                         Map responseCodeMap;
-                        JsonNode responseCodeMapNode = treeMapper.createObjectNode();
+                        JsonNode responseCodeMapNode = jsonMapper.createObjectNode();
                         if (operation.getResponses().get(responseCode).getContent() != null) {
                             responseCodeMap = generateContentMap(operation.getResponses().get(responseCode).getContent(), importedComponents, specMapper);
-                            responseCodeMapNode = treeMapper.valueToTree(responseCodeMap);
+                            responseCodeMapNode = jsonMapper.valueToTree(responseCodeMap);
                         }
                         return new MutablePair<>(responseCode, responseCodeMapNode);
                     })
@@ -352,7 +359,7 @@ public class SwaggerSpecificationParser implements SpecificationParser {
                 .map(mediaType -> {
                     Schema<?> schema = content.get(mediaType).getSchema();
                     if (schema == null) {
-                        return new MutablePair<>(mediaType, treeMapper.createObjectNode());
+                        return new MutablePair<>(mediaType, jsonMapper.createObjectNode());
                     }
                     SchemaProcessor schemaProcessor = schemaProcessorMap.getOrDefault(schema.getClass().getSimpleName(),
                             schemaProcessorMap.get(DEFAULT_SCHEMA_CLASS));

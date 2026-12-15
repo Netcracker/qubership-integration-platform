@@ -30,6 +30,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
 
     @Test
+    void parsesLargeJsonSpecification() {
+        ParsedSystemModel model = parse(SwaggerSpecificationParser30Test.largeJsonSpecification("3.1.0"));
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals("largeDescription", model.getOperations().getFirst().getName());
+    }
+
+    @Test
     @DisplayName("OpenAPI 3.1: `type` is preserved on properties and $ref is inlined into definitions")
     void openApi31PreservesTypeAndResolvesRefs() {
         String spec = """
