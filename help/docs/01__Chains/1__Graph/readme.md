@@ -106,17 +106,6 @@ To delete elements or connections from the chain graph, select them via lift-cli
 Elements may also be deleted with the "**Delete**" option from the context menu, accessed by right-clicking the element.
 For container-type elements, that have multiple elements in them, system will request to confirm delete process via dialog menu.
 
-In VS Code, you can rename a Script or Mapper resource in **Explorer**. The extension updates
-the reference in the chain YAML and removes the renamed file when you delete the element.
-If the chain YAML has unsaved edits, save it before deleting the element.
-
-If VS Code finds a missing resource file when you open a chain, choose a recovery action.
-
-- Choose **Find Resource** to select an existing file under the chain folder. Choose **Relink Resource**
-  to update the file reference in the chain YAML.
-- Choose **Recreate Resource** to create a blank replacement using the file name in the chain YAML.
-- Choose **Delete Element** to remove the element that references the missing file and its connections.
-
 ### View Table with Added Elements
 To see all elements, currently added to the chain graph, click ![insert-row-right](img/insert-row-right.svg) - opens right panel with tab displaying list of elements used within the chain. Clicking the element in the list will immediately show it on the graph. Double-click will open this element in edit mode.
 
