@@ -32,12 +32,7 @@ public interface MaskedFieldsMapper {
             .map(this::asDto).collect(Collectors.toSet()));
     }
 
-    @Mapping(source = "name", target = "name")
     @Mapping(source = "name", target = "id")
-    @Mapping(target = "createdBy", ignore = true)
-    @Mapping(target = "createdWhen", ignore = true)
-    @Mapping(target = "modifiedBy", ignore = true)
-    @Mapping(target = "modifiedWhen", ignore = true)
     MaskedFieldDTO asDto(MaskedField entity);
 
 }
