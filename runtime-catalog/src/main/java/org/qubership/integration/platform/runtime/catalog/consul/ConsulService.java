@@ -42,9 +42,6 @@ import java.util.stream.Collectors;
 public class ConsulService {
     private static final String WAIT_TIMEOUT_STRING = "20s";
 
-    @Deprecated(since = "24.2")
-    public static final String CHAINS_RUNTIME_CONFIGURATIONS_LEGACY = "/chains-runtime-configurations";
-
     @Value("${consul.keys.prefix}")
     private String keyPrefix;
 
