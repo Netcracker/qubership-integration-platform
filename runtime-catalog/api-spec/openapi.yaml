@@ -7092,17 +7092,22 @@ components:
           - DEBUG
     ChainRuntimeConfigurationsDTO:
       type: object
-      description: Chain runtime configurations
+      description: "For each property, the engine checks custom, consulDefault, and\
+        \ fallbackDefault in that order and uses the first non-null value. If maskedFields\
+        \ is missing or null, the engine inherits the next available list. An empty\
+        \ list overrides inherited masks."
       properties:
         consulDefault:
           $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
-          description: Consul default chain runtime configuration
+          description: Defaults stored in Consul that apply to all chains unless a
+            chain overrides them.
         custom:
           $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
-          description: Custom chain runtime configuration
+          description: Overrides stored in Consul for this chain.
         fallbackDefault:
           $ref: "#/components/schemas/ChainRuntimeConfigurationDTO"
-          description: Default chain runtime configuration
+          description: Built-in defaults for properties that neither Consul configuration
+            sets.
     ChainRuntimeDeployment:
       type: object
       description: Chain deployment status on engine pod
