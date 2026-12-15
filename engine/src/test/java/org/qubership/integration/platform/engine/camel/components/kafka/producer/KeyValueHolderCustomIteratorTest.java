@@ -12,9 +12,9 @@ import org.qubership.integration.platform.engine.camel.components.kafka.configur
 import java.nio.ByteBuffer;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 
 class KeyValueHolderCustomIteratorTest {
 
@@ -40,7 +40,7 @@ class KeyValueHolderCustomIteratorTest {
     }
 
     @Test
-    void shouldLeavePositionedByteBufferForByteArraySerializer() {
+    void shouldUseRemainingBytesFromPositionedByteBufferWhenUsingByteArraySerializer() {
         Exchange exchange = new DefaultExchange(new DefaultCamelContext());
         ByteBuffer body = ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xff}).position(1);
         exchange.getMessage().setBody(body);
@@ -52,6 +52,7 @@ class KeyValueHolderCustomIteratorTest {
 
         KeyValueHolder<Object, ProducerRecord<Object, Object>> record = iterator.next();
 
-        assertSame(body, record.getValue().value());
+        assertArrayEquals(new byte[] {1, (byte) 0xff}, (byte[]) record.getValue().value());
+        assertEquals(1, body.position());
     }
 }

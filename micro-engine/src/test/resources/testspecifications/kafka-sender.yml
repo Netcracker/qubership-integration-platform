@@ -10709,7 +10709,7 @@ scenarios:
           verifyMetadata: true
   - id: binary-positioned-buffer
     expectedBehavior: >-
-      Reject the positioned ByteBuffer that cannot be converted to the serializer's expected byte array.
+      Publish the remaining bytes from the positioned ByteBuffer.
     body: 0001ff
     headers:
       Authorization: Bearer snapshot-binary-positioned-buffer
@@ -10737,7 +10737,7 @@ scenarios:
     interactions:
     - fixture: kafka-binary-broker
       expectedRequest:
-        count: 0
+        count: 1
         destination: test-topic
         headers:
           Authorization: null
@@ -10749,23 +10749,19 @@ scenarios:
       response:
         properties:
           security: sasl-ssl
-          expectedRecords: []
-    expectedFailure:
-      type: org.apache.kafka.common.errors.SerializationException
-      message: Can't convert value of class java.nio.HeapByteBuffer to class org.apache.kafka.common.serialization.ByteArraySerializer
-        specified in value.serializer
-      cause:
-        type: java.lang.ClassCastException
-        message: class java.nio.HeapByteBuffer cannot be cast to class [B (java.nio.HeapByteBuffer and [B are in module java.base
-          of loader 'bootstrap')
-        cause: null
-  - id: after-byte-buffer-error
-    expectedBehavior: "Publish valid binary data after rejecting the positioned ByteBuffer."
+          expectedRecords:
+          - key: order-id
+            bodyHex: 01ff
+            partition: 1
+            offset: 17
+          verifyMetadata: true
+  - id: after-positioned-buffer
+    expectedBehavior: "Publish another valid binary value after a positioned ByteBuffer."
     body: 00ff807f
     headers:
-      Authorization: Bearer snapshot-binary-after-error
-      X-Request-Id: incoming-binary-after-error
-      X-Snapshot-Header: binary-after-error
+      Authorization: Bearer snapshot-binary-after-positioned-buffer
+      X-Request-Id: incoming-binary-after-positioned-buffer
+      X-Snapshot-Header: binary-after-positioned-buffer
       kafka.PARTITION_KEY: 1
       kafka.KEY: ignored-header-key
     properties:
@@ -10777,7 +10773,7 @@ scenarios:
         endpointUri: cip-chain:7d878112-0520-4866-b7a6-8f0b7078dc37
         bodyType: bytes
     expectedHeaders:
-      X-Snapshot-Header: binary-after-error
+      X-Snapshot-Header: binary-after-positioned-buffer
     expectedAbsentHeaders:
     - Authorization
     - X-Request-Id
@@ -10791,8 +10787,8 @@ scenarios:
         destination: test-topic
         headers:
           Authorization: null
-          X-Request-Id: incoming-binary-after-error
-          X-Snapshot-Header: binary-after-error
+          X-Request-Id: incoming-binary-after-positioned-buffer
+          X-Snapshot-Header: binary-after-positioned-buffer
           kafka.PARTITION_KEY: null
           kafka.KEY: null
           CamelCharsetName: null
@@ -10803,7 +10799,7 @@ scenarios:
           - key: order-id
             bodyHex: 00ff807f
             partition: 1
-            offset: 17
+            offset: 18
           verifyMetadata: true
   - id: binary-invalid-first-entry
     expectedBehavior: "Reject the first unsupported binary batch entry without publishing any record."
