@@ -1101,9 +1101,9 @@ precedence over the exchange property. The enabled Jackson fallback converts num
 boolean, and object bodies to JSON bytes. Ordinary batch entries bypass these conversions,
 so a String inside a batch fails serialization even though a scalar String succeeds.
 Batch cases check accepted entries, rejected entries, skipped trailing entries, and recovery.
-The buffer scenario captures an existing conversion limitation: a partially consumed
-ByteBuffer fails serialization, while a subsequent byte array succeeds through the same
-producer. Buffers at position zero and input streams are converted successfully.
+The positioned-buffer scenario sends the remaining bytes from a partially consumed ByteBuffer.
+The unit test also checks that conversion preserves the original position. Buffers at position
+zero and input streams are converted successfully.
 
 The test-only `binaryInput` driver accepts `endpointUri` and `bodyType`: `bytes`,
 `byte-buffer`, `input-stream`, or `batch`. Scalar modes decode a hex string and preserve

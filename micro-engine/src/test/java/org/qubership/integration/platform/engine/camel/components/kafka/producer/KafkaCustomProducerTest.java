@@ -39,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 
 import static org.apache.camel.component.kafka.KafkaConstants.KAFKA_RECORD_META;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -119,14 +120,15 @@ class KafkaCustomProducerTest {
     }
 
     @Test
-    void shouldLeavePositionedByteBufferForByteArraySerializer() {
+    void shouldUseRemainingBytesFromPositionedByteBufferWhenUsingByteArraySerializer() {
         configuration.setValueSerializer("org.apache.kafka.common.serialization.ByteArraySerializer");
         ByteBuffer body = ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xff}).position(1);
         Exchange exchange = exchange(body);
 
         ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
 
-        assertSame(body, record.value());
+        assertArrayEquals(new byte[] {1, (byte) 0xff}, (byte[]) record.value());
+        assertEquals(1, body.position());
     }
 
     @Test
