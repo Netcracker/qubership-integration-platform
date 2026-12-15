@@ -19,6 +19,7 @@ import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLogging
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.actionlog.LogOperation;
@@ -34,7 +35,9 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -146,6 +149,8 @@ class ChainRuntimeConfigurationServiceTest {
     @Test
     void createsLegacyLoggingSettingsWithVersionZero() {
         when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
+        when(consulClient.getKV(SETTINGS_KEY + "/" + CHAIN_ID, false))
+            .thenThrow(new KVNotFoundException());
         var logging = DeploymentRuntimeProperties.builder()
             .sessionsLoggingLevel(SessionsLoggingLevel.DEBUG)
             .logLoggingLevel(LogLoggingLevel.INFO)
@@ -171,7 +176,7 @@ class ChainRuntimeConfigurationServiceTest {
 
     @Test
     void legacyLoggingUpdatePreservesMaskedFieldsAndUsesTheKeysModifyIndex() {
-        cacheLoggingSettingsWithMaskedField();
+        consulHasLoggingSettingsWithMaskedField();
         when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
 
         service.updateLoggingSettings(LOOKUP_ID, DeploymentRuntimeProperties.builder().maskingEnabled(true).build());
@@ -190,7 +195,7 @@ class ChainRuntimeConfigurationServiceTest {
 
     @Test
     void removingLegacyLoggingSettingsKeepsOnlyTheMaskedFields() {
-        cacheLoggingSettingsWithMaskedField();
+        consulHasLoggingSettingsWithMaskedField();
         when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
 
         service.removeLoggingSettings(LOOKUP_ID);
@@ -199,11 +204,30 @@ class ChainRuntimeConfigurationServiceTest {
         verify(consulClient).checkAndSetKV(SETTINGS_KEY + "/" + CHAIN_ID, expected, 7L);
     }
 
-    private void cacheLoggingSettingsWithMaskedField() {
+    @Test
+    void createsWhenTheWatchCacheStillHoldsTheDeletedChain() {
+        cacheStaleConfiguration(7L);
+        when(chainFinderService.findById(LOOKUP_ID)).thenReturn(new Chain(CHAIN_ID));
+        when(consulClient.getKV(SETTINGS_KEY + "/" + CHAIN_ID, false))
+            .thenThrow(new KVNotFoundException());
+
+        service.updateLoggingSettings(LOOKUP_ID, DeploymentRuntimeProperties.builder().maskingEnabled(true).build());
+
+        verify(consulClient).checkAndSetKV(eq(SETTINGS_KEY + "/" + CHAIN_ID), any(), eq(0L));
+        verify(actionLogger).logAction(argThat(action -> action.getOperation() == LogOperation.CREATE));
+    }
+
+    private void consulHasLoggingSettingsWithMaskedField() {
         KeyResponse chain = settings(CHAIN_ID, """
             {"sessionsLoggingLevel":"DEBUG","maskingEnabled":false,"maskedFields":[{"name":"token"}]}
             """);
         chain.setModifyIndex(7L);
+        when(consulClient.getKV(SETTINGS_KEY + "/" + CHAIN_ID, false)).thenReturn(List.of(chain));
+    }
+
+    private void cacheStaleConfiguration(long modifyIndex) {
+        KeyResponse chain = settings(CHAIN_ID, "{\"sessionsLoggingLevel\":\"DEBUG\"}");
+        chain.setModifyIndex(modifyIndex);
         when(consulClient.waitForKVChanges(SETTINGS_KEY, false, 0, "20s")).thenReturn(Pair.of(10L, List.of(chain)));
         service.updateRuntimeConfigurationCache();
     }

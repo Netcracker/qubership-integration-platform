@@ -12,6 +12,7 @@ import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConf
 import org.qubership.integration.platform.chain.model.runtimecfg.*;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
@@ -149,19 +150,39 @@ public class ChainRuntimeConfigurationService {
 
     /**
      * @deprecated Use {@link #updateRuntimeConfiguration(String, ChainRuntimeConfiguration)}
-     *     to replace the complete configuration. That method does not check the Consul version.
+     *     to replace the complete configuration.
      */
     @Deprecated(since = "2027.1")
     public void checkAndSet(String chainId, UnaryOperator<ChainRuntimeConfiguration> modifier) {
         Chain chain = chainFinderService.findById(chainId);
-        Optional<VersionedValue<ChainRuntimeConfiguration>> versionedValue =
-            Optional.ofNullable(cache.value().get(chain.getId()));
-        long version = versionedValue.map(VersionedValue::version).orElse(0L);
-        ChainRuntimeConfiguration chainRuntimeConfiguration = versionedValue.map(VersionedValue::value)
-            .orElseGet(ChainRuntimeConfigurationImpl::new);
-        ChainRuntimeConfiguration value = modifier.apply(chainRuntimeConfiguration);
-        consulClient.checkAndSetKV(buildChainRuntimeConfigKey(chain.getId()), value, version);
-        logAction(chain, version == 0 ? LogOperation.CREATE : LogOperation.UPDATE);
+        String key = buildChainRuntimeConfigKey(chain.getId());
+        // Read the version and value from Consul, not from the watch cache: the cache lags
+        // behind writes and deletes, and CAS against a stale version is rejected.
+        VersionedValue<ChainRuntimeConfiguration> current = readCurrentConfiguration(key);
+        ChainRuntimeConfiguration value = modifier.apply(isNull(current.value())
+            ? new ChainRuntimeConfigurationImpl()
+            : current.value());
+        consulClient.checkAndSetKV(key, value, current.version());
+        logAction(chain, current.version() == 0 ? LogOperation.CREATE : LogOperation.UPDATE);
+    }
+
+    private VersionedValue<ChainRuntimeConfiguration> readCurrentConfiguration(String key) {
+        List<KeyResponse> entries;
+        try {
+            entries = consulClient.getKV(key, false);
+        } catch (KVNotFoundException e) {
+            entries = Collections.emptyList();
+        }
+        if (entries.isEmpty()) {
+            return new VersionedValue<>(null, 0L);
+        }
+        KeyResponse entry = entries.getFirst();
+        try {
+            ChainRuntimeConfiguration value = runtimeConfigurationReader.readValue(entry.getDecodedValue());
+            return new VersionedValue<>(value, entry.getModifyIndex());
+        } catch (Exception e) {
+            throw new ConsulException("Failed to deserialize chain runtime configuration for key " + key, e);
+        }
     }
 
     public void deleteRuntimeConfiguration(String chainId) {
