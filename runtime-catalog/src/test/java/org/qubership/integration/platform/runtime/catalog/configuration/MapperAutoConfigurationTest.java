@@ -5,6 +5,7 @@ import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.DeployM
 import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.DeployWithSnapshotCreationRequest;
 import org.qubership.integration.platform.runtime.catalog.model.chain.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment.bulk.BulkDeploymentRequest;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment.bulk.BulkDeploymentSnapshotAction;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.exportimport.instructions.DeleteInstructionsRequest;
 
@@ -14,6 +15,54 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class MapperAutoConfigurationTest {
+
+    @Test
+    void bulkDeploymentV1RequestUsesDefaultsForOmittedOptions() {
+        String requestBody = """
+                {"domains":["default"],"chainIds":["abc"]}
+                """;
+
+        BulkDeploymentRequest request = new MapperAutoConfiguration().primaryObjectMapper()
+                .readValue(requestBody, BulkDeploymentRequest.class);
+
+        assertThat(request.getSnapshotAction()).isEqualTo(BulkDeploymentSnapshotAction.CREATE_NEW);
+    }
+
+    @Test
+    void bulkDeploymentV1RequestUsesExplicitSnapshotAction() {
+        String requestBody = """
+                {"domains":["default"],"chainIds":["abc"],"snapshotAction":"LAST_CREATED"}
+                """;
+
+        BulkDeploymentRequest request = new MapperAutoConfiguration().primaryObjectMapper()
+                .readValue(requestBody, BulkDeploymentRequest.class);
+
+        assertThat(request.getSnapshotAction()).isEqualTo(BulkDeploymentSnapshotAction.LAST_CREATED);
+    }
+
+    @Test
+    void bulkDeploymentV1RequestUsesExplicitCreateNewSnapshotAction() {
+        String requestBody = """
+                {"domains":["default"],"chainIds":["abc"],"snapshotAction":"CREATE_NEW"}
+                """;
+
+        BulkDeploymentRequest request = new MapperAutoConfiguration().primaryObjectMapper()
+                .readValue(requestBody, BulkDeploymentRequest.class);
+
+        assertThat(request.getSnapshotAction()).isEqualTo(BulkDeploymentSnapshotAction.CREATE_NEW);
+    }
+
+    @Test
+    void bulkDeploymentV1RequestUsesEmptyChainIdsWhenOmitted() {
+        String requestBody = """
+                {"domains":["default"]}
+                """;
+
+        BulkDeploymentRequest request = new MapperAutoConfiguration().primaryObjectMapper()
+                .readValue(requestBody, BulkDeploymentRequest.class);
+
+        assertThat(request.getChainIds()).isEmpty();
+    }
 
     @Test
     void bulkDeploymentRequestUsesDefaultsForOmittedOptions() {
