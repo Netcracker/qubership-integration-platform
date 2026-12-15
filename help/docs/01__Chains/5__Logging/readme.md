@@ -64,7 +64,7 @@ its built-in defaults and displays a warning.
   - **Error** _(Default value)_ - logging of Integrations with Exceptions. Log levels - ERROR, FATAL.
   - **Warning** - logging of Integrations with Warnings. Log level - WARNING, ERROR, FATAL.
   - **Info** - log only external communications (sending and receiving external messages by any protocol, incoming and outgoing). Used for investigation of production incidents.
-- **Log Payload** - controls payload parts, which must be logged: Headers, Properties, Body. If nothing is selected - no payload data will be logged.
+- **Log payload** - select which parts of the message to include in application logs. Choose any combination of **Headers**, **Properties**, and **Body**.
 
 > ⚠️ Log format and maximum size of logged headers, body, and exchange properties are configurable before installation:
 > - Log format options: _json_ or _plain text_.

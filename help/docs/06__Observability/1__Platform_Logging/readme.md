@@ -314,7 +314,7 @@ java.lang.IllegalArgumentException: AMQP addresses has invalid format, check con
 
 #### GraphQL
 
-When chain **Log Level** is **Info** and **Log Payload** includes **Body**, the GraphQL logging processor assembles JSON for [GraphQL Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/7__GraphQL_Sender/readme.md) and [GraphQL Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) request logs.
+When the chain's **Log level** is **Info** and **Log payload** includes **Body**, the GraphQL logging processor assembles JSON for [GraphQL Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/7__GraphQL_Sender/readme.md) and [GraphQL Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) request logs.
 
 The assembled body contains `query`, `operationName`, and `variables`. The processor runs before the route applies the configured **Variables JSON**, so the logged `variables` can differ from the variables the request sends. In most cases the log records `"variables": {}`.
 
