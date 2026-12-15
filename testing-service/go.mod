@@ -1,6 +1,6 @@
 module github.com/Netcracker/qubership-integration-platform/testing-service
 
-go 1.23.0
+go 1.27.5
 
 require (
 	github.com/PaesslerAG/jsonpath v0.1.1
