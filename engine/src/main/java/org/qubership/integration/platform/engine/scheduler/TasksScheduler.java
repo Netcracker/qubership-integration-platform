@@ -175,6 +175,10 @@ public class TasksScheduler {
 
     @Scheduled(fixedDelay = 1000)
     public void checkRuntimeDeploymentProperties() {
-        chainRuntimeConfigurationService.updateRuntimeConfigurationCache();
+        try {
+            chainRuntimeConfigurationService.updateRuntimeConfigurationCache();
+        } catch (Exception e) {
+            log.error("Failed to refresh chain runtime configuration from Consul", e);
+        }
     }
 }
