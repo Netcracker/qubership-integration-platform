@@ -37,6 +37,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -304,8 +305,8 @@ public class SecuredVariableService {
         Map<String, String> importedVariables;
         try {
             importedVariables = yamlMapper.readValue(new String(file.getBytes()), new TypeReference<>() {});
-        } catch (IOException e) {
-            log.error("Unable to convert file to variables {}", e.getMessage());
+        } catch (IOException | JacksonException e) {
+            log.error("Unable to convert file to variables");
             throw new RuntimeException("Unable to convert file to variables");
         }
         String secretName = secretService.getDefaultSecretName();
