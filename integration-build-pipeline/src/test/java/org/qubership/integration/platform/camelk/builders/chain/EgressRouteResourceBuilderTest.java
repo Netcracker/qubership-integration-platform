@@ -163,6 +163,17 @@ class EgressRouteResourceBuilderTest {
     }
 
     @Test
+    void buildLowercasesOnlyTheSenderHostname() throws Exception {
+        when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
+                Route.builder().path("https://ORDERS-API:8080/Orders").gatewayPrefix("/http-sender/elem-a/hash")
+                        .type(RouteType.EXTERNAL_SENDER).build()));
+
+        JsonNode rules = httpRouteRules(builder.build(contextWithSnapshot("snap-1")));
+
+        assertEgressRule(rules.get(0), "/http-sender/elem-a/hash", "orders-api", 8080, "/Orders");
+    }
+
+    @Test
     void buildResolvesVariablesForSenderAndExternalServiceTargets() throws Exception {
         when(routesGetterService.getRoutes(any(), any())).thenReturn(List.of(
                 Route.builder().path("#{ordersBase}").gatewayPrefix("/http-sender/elem-a/hash")

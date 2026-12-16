@@ -295,7 +295,7 @@ class IstioRoutesRegistrationServiceTest {
     void postEgressGatewayRoutesCreatesHttpRouteServiceEntryAndDestinationRuleForHttpsTarget() {
         when(kubeOperator.getCustomObject(any())).thenReturn(Optional.empty());
         DeploymentRouteUpdate route =
-                egressRoute("https://api.example.com/v2", "/system/service-a", RouteType.EXTERNAL_SERVICE);
+                egressRoute("https://Api.Example.COM/V2", "/system/service-a", RouteType.EXTERNAL_SERVICE);
 
         service.postEgressGatewayRoutes(CHAIN_ID, List.of(route), CLOUD_SERVICE_NAME);
 
@@ -327,7 +327,7 @@ class IstioRoutesRegistrationServiceTest {
         assertEquals("api.example.com", spec.getRules().get(0).getBackendRefs().get(0).getName());
         assertEquals(443, spec.getRules().get(0).getBackendRefs().get(0).getPort());
         assertEquals("api.example.com", spec.getRules().get(0).getFilters().get(0).getUrlRewrite().getHostname());
-        assertEquals("/v2", spec.getRules().get(0).getFilters().get(0).getUrlRewrite().getPath().getReplacePrefixMatch());
+        assertEquals("/V2", spec.getRules().get(0).getFilters().get(0).getUrlRewrite().getPath().getReplacePrefixMatch());
         assertEquals("ReplacePrefixMatch", spec.getRules().get(0).getFilters().get(0).getUrlRewrite().getPath().getType());
     }
 
