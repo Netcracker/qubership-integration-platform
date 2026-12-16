@@ -143,15 +143,18 @@ management:
   opentelemetry:
     resource-attributes:
       "service.name": ${spring.application.name}-${NAMESPACE:local}
+    tracing:
+      export:
+        otlp:
+          endpoint: http://${TRACING_HOST:diagnostic-agent}:4318/v1/traces
   tracing:
-    enabled: ${TRACING_ENABLED:false}
+    export:
+      enabled: ${TRACING_ENABLED:false}
     propagation:
       type: B3_MULTI
     sampling:
       probability: ${TRACING_SAMPLER_PROBABILISTIC:0.01}
   otlp:
-    tracing:
-      endpoint: http://${TRACING_HOST:diagnostic-agent}:4318/v1/traces
     metrics:
       export:
         enabled: false
