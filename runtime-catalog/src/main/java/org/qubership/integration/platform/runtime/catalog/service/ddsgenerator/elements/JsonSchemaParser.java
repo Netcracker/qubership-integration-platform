@@ -177,17 +177,17 @@ public class JsonSchemaParser {
     }
 
     private @NotNull String detectPropertyBaseType(JsonNode property) {
-        String type = property.path("type").asText().toLowerCase();
-        if (!StringUtils.isEmpty(type)) {
-            return type;
-        }
-
         if (property.path("type") instanceof ArrayNode typeList) {
             try {
                 return jsonMapper.writeValueAsString(typeList).replace("\"", "");
             } catch (JacksonException e) {
                 return UNKNOWN_TYPE;
             }
+        }
+
+        String type = property.path("type").asText().toLowerCase();
+        if (!StringUtils.isEmpty(type)) {
+            return type;
         }
 
         String ref = property.path("$ref").asText();
