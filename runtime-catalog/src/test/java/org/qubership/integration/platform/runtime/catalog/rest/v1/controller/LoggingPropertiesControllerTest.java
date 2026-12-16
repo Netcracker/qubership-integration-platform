@@ -9,6 +9,9 @@ import org.qubership.integration.platform.chain.model.runtimecfg.LogLoggingLevel
 import org.qubership.integration.platform.chain.model.runtimecfg.LogPayload;
 import org.qubership.integration.platform.chain.model.runtimecfg.SessionLogDetails;
 import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulCasConflictException;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
+import org.qubership.integration.platform.runtime.catalog.exception.GlobalExceptionHandler;
 import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.model.mapper.mapping.runtimecfg.ChainLoggingPropertiesSetMapperImpl;
@@ -26,6 +29,7 @@ import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -47,7 +51,8 @@ class LoggingPropertiesControllerTest {
 
     @BeforeEach
     void setUp(@Autowired LoggingPropertiesController controller) {
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
     @Test
@@ -89,6 +94,23 @@ class LoggingPropertiesControllerTest {
         assertThat(saved.getLogPayload()).containsExactly(LogPayload.BODY);
         assertThat(saved.isDptEventsEnabled()).isTrue();
         assertThat(saved.isMaskingEnabled()).isTrue();
+    }
+
+    @Test
+    void returnsConflictWhenTheConfigurationChangesDuringRemoval() throws Exception {
+        doThrow(new ConsulCasConflictException("Configuration changed")).when(service).removeLoggingSettings(CHAIN_ID);
+
+        mockMvc.perform(delete(PATH, CHAIN_ID).accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.errorMessage").value("Configuration changed"));
+    }
+
+    @Test
+    void returnsServerErrorWhenConsulFailsDuringRemoval() throws Exception {
+        doThrow(new ConsulException("Unexpected response")).when(service).removeLoggingSettings(CHAIN_ID);
+
+        mockMvc.perform(delete(PATH, CHAIN_ID))
+            .andExpect(status().isInternalServerError());
     }
 
     @Test

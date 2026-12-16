@@ -8,7 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient.CasUpdate;
-import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulClientException;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulCasConflictException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnConflictException;
 import org.springframework.http.HttpStatus;
@@ -91,10 +91,21 @@ class ConsulClientTransactionTest {
         server.verify();
     }
 
+    @Test
+    void reportsConflictWhenTheKeyChangesAfterRead() {
+        server.expect(requestTo(CONSUL_URL + "/v1/kv/config/test/key?cas=7"))
+                .andRespond(withSuccess("false", APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.checkAndSetKV("/config/test/key", JSON, 7L))
+                .isInstanceOf(ConsulCasConflictException.class)
+                .hasMessageContaining("/config/test/key changed since it was read.")
+                .hasMessageContaining("Refresh the configuration and try again.");
+        server.verify();
+    }
+
     @ParameterizedTest
     @CsvSource({
         "ACCEPTED, true, HTTP 202",
-        "OK, false, changed since it was read. Refresh the configuration and try again.",
         "OK, invalid, unexpected response"
     })
     void reportsRejectedKeyUpdates(HttpStatus status, String body, String reason) {
@@ -102,7 +113,7 @@ class ConsulClientTransactionTest {
                 .andRespond(withStatus(status).body(body));
 
         assertThatThrownBy(() -> client.checkAndSetKV("/config/test/key", JSON, 7L))
-                .isInstanceOf(ConsulClientException.class)
+                .isExactlyInstanceOf(ConsulException.class)
                 .hasMessageContaining("/config/test/key")
                 .hasMessageContaining(reason)
                 .hasMessageNotContaining(body);

@@ -24,6 +24,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
 import org.qubership.integration.platform.io.writers.camel.xml.templates.TemplateInstantiationException;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulCasConflictException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnConflictException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.*;
@@ -227,6 +228,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ExceptionDTO> handleFolderMoveException(IllegalArgumentException exception) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(getExceptionDTO(exception));
+    }
+
+    @ExceptionHandler(ConsulCasConflictException.class)
+    public ResponseEntity<ExceptionDTO> handleConsulCasConflictException(ConsulCasConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(getExceptionDTO(exception));
     }
 
     @ExceptionHandler(TxnConflictException.class)

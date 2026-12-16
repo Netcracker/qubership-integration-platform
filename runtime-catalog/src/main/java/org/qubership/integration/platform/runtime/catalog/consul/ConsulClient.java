@@ -25,7 +25,7 @@ import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
-import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulClientException;
+import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulCasConflictException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnConflictException;
@@ -161,16 +161,16 @@ public class ConsulClient {
         if (response.getStatusCode() != HttpStatus.OK) {
             log.error("Failed to update KV in consul, code: {}, body: {}",
                 response.getStatusCode(), response.getBody());
-            throw new ConsulClientException("Consul returned HTTP " + response.getStatusCode().value()
+            throw new ConsulException("Consul returned HTTP " + response.getStatusCode().value()
                 + " for the update to key " + key);
         }
 
         if ("false".equalsIgnoreCase(response.getBody())) {
-            throw new ConsulClientException("Consul rejected the update because key " + key
+            throw new ConsulCasConflictException("Consul rejected the update because key " + key
                 + " changed since it was read. Refresh the configuration and try again.");
         }
         if (!"true".equalsIgnoreCase(response.getBody())) {
-            throw new ConsulClientException("Consul returned an unexpected response for the update to key " + key);
+            throw new ConsulException("Consul returned an unexpected response for the update to key " + key);
         }
     }
 
