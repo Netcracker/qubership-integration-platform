@@ -1323,7 +1323,8 @@ native routes call one generated business subchain, giving the SQL observer a co
 
 The `rabbitmq-sender.yml` manifest defines four scenarios and 89 invocations across three
 exported chains. Functional scenarios cover bodies, headers, context overrides,
-`propagateContext: false`, and configured routing keys. Broker failure checks cover credentials,
+`propagateContext: false`, and configured routing keys. A `ByteBuffer` with a nonzero position is
+rejected without delivery, and the next valid send succeeds. Broker failure checks cover credentials,
 vhost access, connection loss, broker restart, and channel errors. The MaaS scenario resolves
 a classifier through the production MaaS resolver and publishes with its returned credentials
 and vhost. The fixture supplies only the external MaaS client response.
