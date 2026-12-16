@@ -1,6 +1,10 @@
 package org.qubership.integration.platform.runtime.catalog.rest.v1.controller;
 
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
+import org.qubership.integration.platform.runtime.catalog.model.deployment.engine.ChainRuntimeDeployment;
+import org.qubership.integration.platform.runtime.catalog.model.deployment.engine.DeploymentStatus;
+import org.qubership.integration.platform.runtime.catalog.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.runtime.catalog.service.RuntimeDeploymentService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,29 +22,43 @@ class RuntimeDeploymentControllerTest {
     @Test
     void returnsRawJsonBytesForRuntimeDeploymentResponse() {
         RuntimeDeploymentService runtimeDeploymentService = mock(RuntimeDeploymentService.class);
-        when(runtimeDeploymentService.getChainRuntimeDeployments()).thenReturn(Map.of("chain-1", List.of()));
+        when(runtimeDeploymentService.getChainRuntimeDeployments()).thenReturn(Map.of("chain-1", List.of(deployment())));
+        JsonMapper mapper = new MapperAutoConfiguration().primaryObjectMapper();
         RuntimeDeploymentController controller = new RuntimeDeploymentController(
-                runtimeDeploymentService, JsonMapper.builder().build());
+                runtimeDeploymentService, mapper);
 
         ResponseEntity<?> response = controller.findChainRuntimeDeployments(null);
 
         assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
         assertThat(response.getBody()).isInstanceOf(byte[].class);
-        assertThat(new String((byte[]) response.getBody(), java.nio.charset.StandardCharsets.UTF_8))
-                .isEqualTo("{\"chain-1\":[]}");
+        assertThat(mapper.readTree((byte[]) response.getBody())).isEqualTo(mapper.readTree("""
+                {"chain-1":[{"host":"engine-1","status":"DEPLOYED","suspended":false,
+                "errorMessage":"example","deploymentInfo":{"deploymentId":"deployment-1","chainName":"chain"}}]}
+                """));
     }
 
     @Test
     void appliesJacksonFiltersToRuntimeDeploymentJsonBytes() {
         RuntimeDeploymentService runtimeDeploymentService = mock(RuntimeDeploymentService.class);
-        when(runtimeDeploymentService.getChainRuntimeDeployments()).thenReturn(Map.of("chain-1", List.of()));
+        when(runtimeDeploymentService.getChainRuntimeDeployments()).thenReturn(Map.of("chain-1", List.of(deployment())));
+        JsonMapper mapper = new MapperAutoConfiguration().primaryObjectMapper();
         RuntimeDeploymentController controller = new RuntimeDeploymentController(
-                runtimeDeploymentService, JsonMapper.builder().build());
+                runtimeDeploymentService, mapper);
 
-        ResponseEntity<?> response = controller.findChainRuntimeDeployments(new String[] {"missing"});
+        ResponseEntity<?> response = controller.findChainRuntimeDeployments(new String[] {"host", "deploymentInfo.deploymentId"});
 
         assertThat(response.getBody()).isInstanceOf(byte[].class);
-        assertThat(new String((byte[]) response.getBody(), java.nio.charset.StandardCharsets.UTF_8))
-                .isEqualTo("{\"chain-1\":[]}");
+        assertThat(mapper.readTree((byte[]) response.getBody())).isEqualTo(mapper.readTree("""
+                {"chain-1":[{"host":"engine-1","deploymentInfo":{"deploymentId":"deployment-1"}}]}
+                """));
+    }
+
+    private static ChainRuntimeDeployment deployment() {
+        return ChainRuntimeDeployment.builder()
+                .host("engine-1")
+                .status(DeploymentStatus.DEPLOYED)
+                .errorMessage("example")
+                .deploymentInfo(DeploymentInfo.builder().deploymentId("deployment-1").chainName("chain").build())
+                .build();
     }
 }
