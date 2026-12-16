@@ -23,6 +23,8 @@ import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.BytesSerializer;
+import org.apache.kafka.common.utils.Bytes;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomEndpoint;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
@@ -194,12 +196,13 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
 
     static Object convertValueForSerializer(Exchange exchange, Object value, String serializer) {
         if (value instanceof ByteBuffer buffer && buffer.position() > 0
-                && ByteArraySerializer.class.getName().equals(serializer)) {
+                && (ByteArraySerializer.class.getName().equals(serializer)
+                || BytesSerializer.class.getName().equals(serializer))) {
             // Camel's ByteBuffer converter ignores the position and converts the backing array.
             ByteBuffer copy = buffer.duplicate();
             byte[] bytes = new byte[copy.remaining()];
             copy.get(bytes);
-            return bytes;
+            return BytesSerializer.class.getName().equals(serializer) ? Bytes.wrap(bytes) : bytes;
         }
         return ProducerUtil.tryConvertToSerializedType(exchange, value, serializer);
     }

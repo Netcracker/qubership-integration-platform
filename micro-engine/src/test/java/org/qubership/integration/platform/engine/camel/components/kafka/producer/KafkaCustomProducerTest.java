@@ -13,6 +13,7 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.errors.TimeoutException;
+import org.apache.kafka.common.utils.Bytes;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
@@ -117,6 +118,25 @@ class KafkaCustomProducerTest {
         assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TIMESTAMP"));
         assertNull(item.getMessage().getHeader(org.apache.camel.component.kafka.KafkaConstants.OVERRIDE_TIMESTAMP));
         assertNull(item.getMessage().getHeader("kafka.OVERRIDE_TOPIC"));
+    }
+
+    @Test
+    void shouldUseRemainingBytesForPositionedKeyAndValueWithBytesSerializer() {
+        configuration.setKeySerializer("org.apache.kafka.common.serialization.BytesSerializer");
+        configuration.setValueSerializer("org.apache.kafka.common.serialization.BytesSerializer");
+        ByteBuffer key = ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xff, 2}).position(1).limit(3);
+        ByteBuffer body = ByteBuffer.wrap(new byte[] {0, 1, (byte) 0xff, 2}).position(1).limit(3);
+        Exchange exchange = exchange(body);
+        exchange.getMessage().setHeader(org.apache.camel.component.kafka.KafkaConstants.KEY, key);
+
+        ProducerRecord<Object, Object> record = producer.createRecord(exchange, exchange.getMessage());
+
+        assertArrayEquals(new byte[] {1, (byte) 0xff}, ((Bytes) record.key()).get());
+        assertArrayEquals(new byte[] {1, (byte) 0xff}, ((Bytes) record.value()).get());
+        assertEquals(1, key.position());
+        assertEquals(3, key.limit());
+        assertEquals(1, body.position());
+        assertEquals(3, body.limit());
     }
 
     @Test
