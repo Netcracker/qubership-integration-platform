@@ -198,7 +198,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         if (value instanceof ByteBuffer buffer && buffer.position() > 0
                 && (ByteArraySerializer.class.getName().equals(serializer)
                 || BytesSerializer.class.getName().equals(serializer))) {
-            // Camel's ByteBuffer converter ignores the position and converts the backing array.
+            // Camel's ByteBuffer converter reads from index zero through the buffer limit.
             ByteBuffer copy = buffer.duplicate();
             byte[] bytes = new byte[copy.remaining()];
             copy.get(bytes);

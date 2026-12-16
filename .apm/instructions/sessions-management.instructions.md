@@ -5,7 +5,7 @@ applyTo: "sessions-management/**"
 
 ### Project Overview
 
-Spring Boot 3.5 microservice that manages recorded sessions of integration flow executions stored in OpenSearch. Part of the Qubership Integration Platform (QIP). Provides REST APIs for searching, filtering, importing, and exporting session data.
+Spring Boot 4.1.1 microservice that manages recorded sessions of integration flow executions stored in OpenSearch. Part of the Qubership Integration Platform (QIP). Provides REST APIs for searching, filtering, importing, and exporting session data.
 
 ### Build & Test Commands
 
@@ -32,7 +32,7 @@ Java 21 is required. Checkstyle is enforced with zero violations allowed.
 
 ### Architecture
 
-**Stack:** Spring Boot 3.5 + OpenSearch (data store) + Consul (config) + MapStruct (DTO mapping) + Lombok
+**Stack:** Spring Boot 4.1.1 + OpenSearch (data store) + Consul (config) + MapStruct (DTO mapping) + Lombok
 
 **Entry point:** `SessionManagementRunner.java` — standard Spring Boot app with `@EnableScheduling`.
 
