@@ -179,4 +179,19 @@ public class EnvironmentPropertiesHelperTest {
 
         assertThrows(TemplateInstantiationException.class, () -> helper.asyncPropertiesJson(testData));
     }
+
+    @Test
+    public void grpcPropertiesJsonOmitsEmptyValuesAndKeepsBooleans() throws JSONException {
+        String environmentJson = """
+                {"properties": {"userAgent": "", "autoDiscoverClientInterceptors": "",
+                                "lazyStartProducer": false}}
+                """;
+        Element element = ElementBuilder.createNew()
+                .serviceEnvironment(objectMapper.readValue(environmentJson, ServiceEnvironmentImpl.class))
+                .build();
+
+        JSONAssert.assertEquals("{\"lazyStartProducer\":false}",
+                helper.grpcPropertiesJson(element).toString(), JSONCompareMode.STRICT);
+    }
+
 }
