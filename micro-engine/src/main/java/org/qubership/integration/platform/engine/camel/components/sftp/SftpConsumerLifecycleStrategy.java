@@ -51,7 +51,7 @@ public class SftpConsumerLifecycleStrategy extends LifecycleStrategySupport {
             return;
         }
 
-        String expression = cron.toString();
+        String expression = cron.toString().replace('+', ' ');
         try {
             new CronExpression(expression);
         } catch (ParseException exception) {
