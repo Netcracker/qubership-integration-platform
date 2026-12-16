@@ -173,14 +173,12 @@ async function updateChainDirectory(
   directory: vscode.Uri,
   oldName: string,
   newName: string,
-  inResources: boolean,
+  prefix = "",
 ): Promise<void> {
   const entries = await vscode.workspace.fs.readDirectory(directory);
-  const names = new Map<string, string>();
-  if (inResources) {
-    const oldPath = RESOURCES_FOLDER + "/" + oldName;
-    const newPath = RESOURCES_FOLDER + "/" + newName;
-    names.set(oldPath, newPath);
+  const newPath = prefix + newName;
+  const names = new Map([[prefix + oldName, newPath]]);
+  if (prefix === RESOURCES_FOLDER + "/") {
     // A bare filename resolves next to the chain YAML before looking in resources/.
     if (!entries.some(([name]) => name === oldName)) {
       names.set(
@@ -188,17 +186,11 @@ async function updateChainDirectory(
         entries.some(([name]) => name === newName) ? newPath : newName,
       );
     }
-  } else {
-    names.set(oldName, newName);
   }
 
   for (const [name, type] of entries) {
     const isFile = (type & vscode.FileType.File) !== 0;
-    if (
-      isFile &&
-      name.endsWith(FILE_EXTENSIONS.chain) &&
-      (inResources || name !== newName)
-    ) {
+    if (isFile && name.endsWith(FILE_EXTENSIONS.chain) && name !== newPath) {
       await rewriteChain(vscode.Uri.joinPath(directory, name), names);
     }
   }
@@ -208,19 +200,21 @@ export async function updateRenamedResourceReferences(
   files: vscode.FileRenameEvent["files"],
 ): Promise<void> {
   for (const { oldUri, newUri } of files) {
-    const directory = vscode.Uri.joinPath(oldUri, "..");
+    let directory = vscode.Uri.joinPath(oldUri, "..");
     if (directory.toString() !== vscode.Uri.joinPath(newUri, "..").toString()) {
       continue;
     }
 
     const oldName = extractFilename(oldUri);
     const newName = extractFilename(newUri);
-    if (extractFilename(directory) === RESOURCES_FOLDER) {
-      const parent = vscode.Uri.joinPath(directory, "..");
-      if (vscode.workspace.getWorkspaceFolder(parent)) {
-        await updateChainDirectory(parent, oldName, newName, true);
-      }
+    await updateChainDirectory(directory, oldName, newName);
+
+    const root = vscode.workspace.getWorkspaceFolder(directory)?.uri;
+    let prefix = "";
+    while (root && directory.path.length > root.path.length) {
+      prefix = extractFilename(directory) + "/" + prefix;
+      directory = vscode.Uri.joinPath(directory, "..");
+      await updateChainDirectory(directory, oldName, newName, prefix);
     }
-    await updateChainDirectory(directory, oldName, newName, false);
   }
 }

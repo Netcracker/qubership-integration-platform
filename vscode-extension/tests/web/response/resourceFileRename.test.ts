@@ -77,6 +77,25 @@ test("updates sibling and nested references after an Explorer rename", async () 
   expect(workspaceTree()[newPath]).toBe("println 'renamed'");
 });
 
+test.each(["docs", "docs/scripts"])(
+  "tracks Explorer renames after Find Resource selects a file in %s",
+  async (folder) => {
+    const oldPath = `chains/rename/${folder}/custom.groovy`;
+    const newPath = `chains/rename/${folder}/new.groovy`;
+    seedWorkspace({ [oldPath]: "println 'custom'" });
+    window.showOpenDialog.mockResolvedValueOnce([workspaceUri(oldPath)]);
+    await relinkMissingResource(workspaceUri(CHAIN), "old.groovy");
+
+    await workspace.fs.delete(workspaceUri(oldPath));
+    seedWorkspace({ [newPath]: "println 'custom'" });
+    await renamed(oldPath, newPath);
+
+    expect(workspaceTree()[CHAIN]).toBe(
+      chainWithUpdatedReferences(`${folder}/new.groovy`),
+    );
+  },
+);
+
 test.each([
   { sibling: "unrelated.groovy", reference: "new.groovy" },
   { sibling: "new.groovy", reference: "resources/new.groovy" },
