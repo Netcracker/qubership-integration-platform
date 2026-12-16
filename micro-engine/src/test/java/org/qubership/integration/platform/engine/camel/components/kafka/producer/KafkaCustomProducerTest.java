@@ -215,9 +215,50 @@ class KafkaCustomProducerTest {
                 "Kafka must finish metadata writes before resuming the exchange.");
     }
 
+    @Test
+    void shouldExposeLegacyMetadataAfterSynchronousScalarSend() throws Exception {
+        configureLegacyHeaders(List.of("kafka.RECORD_META", "kafka.OVERRIDE_TOPIC",
+                "kafka.OVERRIDE_TIMESTAMP", "kafka.KEY"));
+        RecordMetadata metadata = metadata(8);
+        when(kafkaProducer.send(any())).thenReturn(CompletableFuture.completedFuture(metadata));
+        Exchange exchange = exchange("body");
+
+        producer.process(exchange);
+
+        assertEquals(List.of(metadata), exchange.getMessage().getHeader("kafka.RECORD_META"));
+        assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.OVERRIDE_TOPIC"));
+        assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.OVERRIDE_TIMESTAMP"));
+        assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+    }
+
+    @Test
+    void shouldExposeLegacyMetadataBeforeAsynchronousRouteResumes() {
+        configureLegacyHeaders(List.of("kafka.RECORD_META", "kafka.OVERRIDE_TOPIC",
+                "kafka.OVERRIDE_TIMESTAMP", "kafka.KEY"));
+        stubWorkerPool();
+        Exchange exchange = exchange("body");
+        RecordMetadata metadata = metadata(8);
+        List<Object> metadataAtResume = new ArrayList<>();
+        List<Boolean> overrideTopicAtResume = new ArrayList<>();
+
+        assertFalse(producer.process(exchange, synchronous -> {
+            metadataAtResume.add(exchange.getMessage().getHeader("kafka.RECORD_META"));
+            overrideTopicAtResume.add(exchange.getMessage().getHeaders().containsKey("kafka.OVERRIDE_TOPIC"));
+            overrideTopicAtResume.add(exchange.getMessage().getHeaders().containsKey("kafka.OVERRIDE_TIMESTAMP"));
+            overrideTopicAtResume.add(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+        }));
+        verify(kafkaProducer).send(any(), callbacks.capture());
+        callbacks.getValue().onCompletion(metadata, null);
+
+        assertEquals(List.of(List.of(metadata)), metadataAtResume);
+        assertEquals(List.of(false, false, false), overrideTopicAtResume);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldCompleteBatchItemMetadataAndFailuresBeforeResumingWhenFinalAcknowledgmentArrives(boolean failure) {
+        configureLegacyHeaders(List.of("kafka.RECORD_META", "kafka.OVERRIDE_TOPIC",
+                "kafka.OVERRIDE_TIMESTAMP", "kafka.KEY"));
         stubWorkerPool();
         Exchange first = exchange("First item");
         Exchange second = exchange("Second item");
@@ -228,12 +269,18 @@ class KafkaCustomProducerTest {
         TimeoutException sendFailure = failure ? new TimeoutException("Publication timed out") : null;
         List<Boolean> completions = new ArrayList<>();
         List<Object> metadataAtResume = new ArrayList<>();
+        List<Object> legacyMetadataAtResume = new ArrayList<>();
+        List<Boolean> routingHeadersAtResume = new ArrayList<>();
         List<Exception> failuresAtResume = new ArrayList<>();
 
         assertFalse(producer.process(batch, synchronous -> {
             completion.resumed = true;
             metadataAtResume.add(first.getMessage().getHeader(KAFKA_RECORD_META));
             metadataAtResume.add(secondMessage.getHeader(KAFKA_RECORD_META));
+            legacyMetadataAtResume.add(first.getMessage().getHeader("kafka.RECORD_META"));
+            legacyMetadataAtResume.add(secondMessage.getHeader("kafka.RECORD_META"));
+            routingHeadersAtResume.add(first.getMessage().getHeaders().containsKey("kafka.OVERRIDE_TOPIC"));
+            routingHeadersAtResume.add(secondMessage.getHeaders().containsKey("kafka.OVERRIDE_TOPIC"));
             failuresAtResume.add(first.getException());
             failuresAtResume.add(batch.getException());
             completions.add(synchronous);
@@ -247,6 +294,8 @@ class KafkaCustomProducerTest {
         assertEquals(List.of(false), completions);
         assertEquals(Collections.singletonList(firstMetadata), metadataAtResume.get(0));
         assertEquals(List.of(secondMetadata), metadataAtResume.get(1));
+        assertEquals(metadataAtResume, legacyMetadataAtResume);
+        assertEquals(List.of(false, false), routingHeadersAtResume);
         assertSame(sendFailure, failuresAtResume.get(0));
         assertSame(sendFailure, failuresAtResume.get(1));
         assertEquals("First item", first.getMessage().getBody());
@@ -268,6 +317,8 @@ class KafkaCustomProducerTest {
     private void configureLegacyHeaders(List<String> names) {
         configuration.setLegacyHeaderNames(names);
         producer = new KafkaCustomProducer(endpoint);
+        producer.setKafkaProducer(kafkaProducer);
+        producer.setWorkerPool(workerPool);
     }
 
     private void stubWorkerPool() {

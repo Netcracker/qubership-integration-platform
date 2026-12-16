@@ -48,6 +48,30 @@ class KafkaLegacyHeaderCompatibilityTest {
     }
 
     @Test
+    void shouldCopyOnlyConfiguredRecordMetadataAfterSend() {
+        Message message = mock(Message.class);
+        when(message.getHeader(KafkaConstants.KAFKA_RECORD_META)).thenReturn(List.of("record-metadata"));
+        KafkaLegacyHeaderCompatibility compatibility = new KafkaLegacyHeaderCompatibility(
+                List.of("kafka.RECORD_META", "kafka.OVERRIDE_TOPIC", "kafka.KEY"));
+
+        compatibility.applyRecordMetadata(message);
+
+        verify(message).setHeader("kafka.RECORD_META", List.of("record-metadata"));
+        verify(message, times(0)).setHeader("kafka.OVERRIDE_TOPIC", null);
+        verify(message, times(0)).setHeader("kafka.KEY", null);
+    }
+
+    @Test
+    void shouldNotAddLegacyMetadataWhenItIsNotConfigured() {
+        Message message = mock(Message.class);
+        when(message.getHeader(KafkaConstants.KAFKA_RECORD_META)).thenReturn(List.of("record-metadata"));
+
+        new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY")).applyRecordMetadata(message);
+
+        verify(message, times(0)).setHeader("kafka.RECORD_META", List.of("record-metadata"));
+    }
+
+    @Test
     void shouldCopyConfiguredLegacyValuesOverCurrentHeadersBeforeSending() {
         Message message = mock(Message.class);
         when(message.getHeader("kafka.KEY")).thenReturn("legacy-key");
