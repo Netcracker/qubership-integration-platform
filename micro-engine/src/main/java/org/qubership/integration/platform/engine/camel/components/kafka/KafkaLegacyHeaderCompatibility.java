@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.engine.camel.components.kafka;
 
+import org.apache.camel.Exchange;
 import org.apache.camel.Message;
 import org.apache.camel.component.kafka.KafkaConstants;
 
@@ -34,6 +35,28 @@ public final class KafkaLegacyHeaderCompatibility {
             if (currentHeaderName != null) {
                 Object value = message.getHeader(currentHeaderName);
                 message.setHeader(legacyHeaderName, value);
+            }
+        }
+    }
+
+    public void apply(Object key) {
+        if (key instanceof Exchange exchange) {
+            apply(exchange.getMessage());
+        } else if (key instanceof Message message) {
+            apply(message);
+        }
+    }
+
+    public void applyRecordMetadata(Object key) {
+        if (!legacyHeaderNames.contains("kafka.RECORD_META")) {
+            return;
+        }
+        if (key instanceof Exchange exchange) {
+            applyRecordMetadata(exchange.getMessage());
+        } else if (key instanceof Message message) {
+            Object value = message.getHeader(KafkaConstants.KAFKA_RECORD_META);
+            if (value != null) {
+                message.setHeader("kafka.RECORD_META", value);
             }
         }
     }
