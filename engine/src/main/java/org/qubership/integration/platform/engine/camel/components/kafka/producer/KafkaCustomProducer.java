@@ -316,7 +316,10 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
     @Override
     public boolean process(Exchange exchange, AsyncCallback callback) {
         final KafkaProducerCallBack producerCallBack
-                = new KafkaProducerCallBack(exchange, callback, workerPool, configuration.isRecordMetadata());
+                = new KafkaProducerCallBack(exchange, doneSync -> {
+                    legacyHeaderCompatibility.applyRecordMetadata(exchange.getMessage());
+                    callback.done(doneSync);
+                }, workerPool, configuration.isRecordMetadata());
 
         Message message = exchange.getMessage();
         Object body = message.getBody();
@@ -346,6 +349,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         final Future<RecordMetadata> future = kafkaProducer.send(producerRecord);
 
         postProcessMetadata(exchange, future);
+        legacyHeaderCompatibility.applyRecordMetadata(message);
     }
 
     private void processIterableSync(Exchange exchange, Message message) throws ExecutionException, InterruptedException {
@@ -372,6 +376,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         }
 
         postProcessMetadata(futures, recordMetadata);
+        legacyHeaderCompatibility.applyRecordMetadata(message);
     }
 
     private void postProcessMetadata(
@@ -391,6 +396,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
             List<RecordMetadata> metadataList = Collections.singletonList(metadata);
 
             ProducerUtil.setRecordMetadata(key, metadataList);
+            legacyHeaderCompatibility.applyRecordMetadata(key);
 
             return metadataList;
         }
@@ -426,7 +432,10 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
             KafkaProducerMetadataCallBack metadataCallBack = new KafkaProducerMetadataCallBack(
                 key, configuration.isRecordMetadata());
 
-            DelegatingCallback delegatingCallback = new DelegatingCallback(cb, metadataCallBack);
+            DelegatingCallback delegatingCallback = new DelegatingCallback((metadata, exception) -> {
+                metadataCallBack.onCompletion(metadata, exception);
+                legacyHeaderCompatibility.applyRecordMetadata(key);
+            }, cb);
 
             kafkaProducer.send(record, delegatingCallback);
         } else {
