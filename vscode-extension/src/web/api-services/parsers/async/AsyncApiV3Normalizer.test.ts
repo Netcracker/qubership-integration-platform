@@ -187,4 +187,43 @@ describe("AsyncApiV3Normalizer", () => {
       schemaPositions(unwrapped, into),
     );
   });
+
+  it("resolves direct and chained $ref entries in root servers with cycle guard (F332)", () => {
+    const result = AsyncApiV3Normalizer.normalize({
+      asyncapi: "3.0.0",
+      info: { title: "Orders", version: "1.0.0" },
+      servers: {
+        amqpRef: { $ref: "#/components/servers/amqpAlias" } as any,
+        cyclic: { $ref: "#/components/servers/cycleA" } as any,
+      },
+      components: {
+        servers: {
+          amqpAlias: { $ref: "#/components/servers/amqpTarget" },
+          amqpTarget: {
+            host: "amqp.example.test:5672",
+            pathname: "/vhost",
+            protocol: "amqp",
+          },
+          cycleA: { $ref: "#/components/servers/cycleB" },
+          cycleB: { $ref: "#/components/servers/cycleA" },
+        },
+      } as any,
+      channels: {
+        orders: {
+          address: "orders.created",
+          servers: [{ $ref: "#/servers/amqpRef" }],
+        },
+      },
+      operations: {
+        sendOrder: { action: "send", channel: { $ref: "#/channels/orders" } },
+      },
+    });
+
+    expect(result.servers).toEqual({
+      amqpRef: {
+        url: "amqp.example.test:5672/vhost",
+        protocol: "amqp",
+      },
+    });
+  });
 });

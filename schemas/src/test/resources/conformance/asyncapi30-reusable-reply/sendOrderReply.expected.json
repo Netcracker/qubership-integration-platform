@@ -1,0 +1,21 @@
+{
+  "operationId": "sendOrderReply",
+  "method": "receive",
+  "path": "orders.confirmed",
+  "typed": {
+    "type": "asyncapi",
+    "method": "receive",
+    "channel": "orders.confirmed"
+  },
+  "responseSchemas": {
+    "Acknowledged": {
+      "type": "string",
+      "enum": [
+        "OK"
+      ],
+      "definitions": {},
+      "$id": "http://system.catalog/schemas/Acknowledged",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

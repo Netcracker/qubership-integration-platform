@@ -199,6 +199,8 @@ public class GeneralImportService {
             ArrayList<ImportInstructionResult> importInstructionResults = new ArrayList<>();
 
             File importInstructionsConfigFile = new File(importDirectory, importInstructionsService.getInstructionsFileName());
+            systemExportImportService.verifyArchiveApiOwnership(
+                    importDirectory, importRequest.getSystemsCommitRequest(), importInstructionsConfigFile);
             if (importInstructionsConfigFile.exists()) {
                 log.info("Start uploading import instructions");
 

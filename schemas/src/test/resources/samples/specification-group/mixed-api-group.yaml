@@ -1,0 +1,8 @@
+---
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification-group
+id: orders
+name: Orders
+content:
+  parentId: service-orders
+  apis:
+    - orders-v2

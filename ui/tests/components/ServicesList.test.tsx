@@ -386,9 +386,7 @@ describe("ServicesListPage", () => {
     jest.useRealTimers();
     render(<ServicesList tab="external" />);
     await waitFor(() => expect(mockGetServices).toHaveBeenCalled());
-    fireEvent.click(
-      screen.getByTestId("services-export"),
-    );
+    fireEvent.click(screen.getByTestId("services-export"));
     expect(messageInfoSpy).toHaveBeenCalledWith("No services selected");
   });
 
@@ -499,7 +497,7 @@ describe("ServicesListPage", () => {
 
       await expect(ensureLoaded(service)).resolves.toEqual([]);
       expect(mockRequestFailed).toHaveBeenCalledWith(
-        "Error loading specifications groups",
+        "Error loading API groups",
         expect.any(Error),
       );
     });

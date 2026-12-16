@@ -57,10 +57,12 @@ public class Operation extends AbstractSystemEntity {
     @JoinColumn(name = "model_id")
     private SystemModel systemModel;
 
+    @Deprecated(forRemoval = false)
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private Map<String, JsonNode> requestSchema;
 
+    @Deprecated(forRemoval = false)
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private Map<String, JsonNode> responseSchemas;

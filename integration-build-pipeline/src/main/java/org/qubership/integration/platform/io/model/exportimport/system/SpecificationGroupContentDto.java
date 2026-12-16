@@ -45,5 +45,7 @@ public class SpecificationGroupContentDto {
     private boolean synchronization;
     private String parentId;
     @Builder.Default
+    private List<String> apis = new ArrayList<>();
+    @Builder.Default
     private List<String> labels = new ArrayList<>();
 }

@@ -5,6 +5,14 @@ on [Qubership Integration Platform - UI](../ui)
 project to manipulate chain configurations offline. To run configurations you still need the other part
 of [Qubership Integration Platform](../README.md).
 
+## API file format
+
+For Runtime Catalog 1.8 or 1.9, set `cipExtension.apiFormat` to `legacy` in `.vscode/settings.json`.
+Save WSDL and XSD files as UTF-8 for legacy imports.
+The default, `auto`, follows the existing group when you add a version. It uses the current format for a service
+with no groups. Changing the setting does not convert existing files.
+See [Choosing an API file format in VS Code](../help/docs/02__Services/readme.md#choosing-an-api-file-format-in-vs-code).
+
 ## Build
 
 This application should be built by Visual Studio Code itself (usually F5 hotkey at opened project in Visual Studio Code).

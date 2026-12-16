@@ -17,6 +17,7 @@ import {
 } from "./response/apiRouter";
 import { setFileApi } from "./response/file";
 import { VSCodeFileApi } from "./response/file/fileApiImpl";
+import { ApiOwnershipDiagnostics } from "./response/file/apiOwnershipDiagnostics";
 import { CipExplorerProvider } from "./cipExplorer";
 import {
   VSCodeMessage,
@@ -45,6 +46,7 @@ type VSCodeMessageWrapper = {
 
 let globalCipProvider: CipExplorerProvider | null = null;
 const activeWebviewPanels = new Map<string, WebviewPanel>();
+const closedWebviewPanels = new WeakSet<WebviewPanel>();
 let currentExtensionVersion = "unknown";
 
 interface ThemePayload {
@@ -188,9 +190,22 @@ function getThemeData(): ThemePayload {
   };
 }
 
+async function postToOpenWebview(panel: WebviewPanel, message: unknown): Promise<void> {
+  if (closedWebviewPanels.has(panel)) {
+    return;
+  }
+  try {
+    await panel.webview.postMessage(message);
+  } catch (error) {
+    if (!closedWebviewPanels.has(panel)) {
+      throw error;
+    }
+  }
+}
+
 function sendThemeToWebview(panel: WebviewPanel) {
   const themeData = getThemeData();
-  panel.webview.postMessage({
+  return postToOpenWebview(panel, {
     type: "theme-update",
     payload: themeData,
   });
@@ -262,7 +277,7 @@ class BaseFileEditorProvider implements CustomTextEditorProvider {
               return;
             }
 
-            panel.webview.postMessage(response);
+            await postToOpenWebview(panel, response);
           }
         }
       });
@@ -438,22 +453,28 @@ async function enrichWebview(
     throw new Error("Invalid parameters for enrichWebview");
   }
 
-  panel.webview.html = await getWebviewContent(context, panel.webview);
-
   const panelId = crypto.randomUUID();
-  activeWebviewPanels.set(panelId, panel);
-
-  sendThemeToWebview(panel);
-  const themeResend = setTimeout(() => sendThemeToWebview(panel), 300);
-
+  let themeResend: ReturnType<typeof setTimeout> | undefined;
   panel.onDidDispose(() => {
+    closedWebviewPanels.add(panel);
     clearTimeout(themeResend);
     activeWebviewPanels.delete(panelId);
   });
 
-  panel.webview.onDidReceiveMessage(async (message: VSCodeMessageWrapper) => {
+  const webview = panel.webview;
+  const html = await getWebviewContent(context, webview);
+  if (closedWebviewPanels.has(panel)) {
+    return;
+  }
+  webview.html = html;
+  activeWebviewPanels.set(panelId, panel);
+
+  void sendThemeToWebview(panel);
+  themeResend = setTimeout(() => void sendThemeToWebview(panel), 300);
+
+  webview.onDidReceiveMessage(async (message: VSCodeMessageWrapper) => {
     if (message.command === "requestTheme") {
-      sendThemeToWebview(panel);
+      await sendThemeToWebview(panel);
       return;
     }
 
@@ -471,11 +492,7 @@ async function enrichWebview(
       );
 
       if (message.data.type === "openChainInNewTab") {
-        vscode.commands.executeCommand(
-          "vscode.openWith",
-          response.payload,
-          "cip.chainFile.editor",
-        );
+        await vscode.commands.executeCommand("vscode.openWith", response.payload, "cip.chainFile.editor");
         return;
       } else if (message.data.type === "navigateInNewTab") {
         const documentUri: Uri = response.payload;
@@ -493,19 +510,27 @@ async function enrichWebview(
         response.error = { message: e.message, name: e.name };
       }
     }
-    panel.webview.postMessage(response);
+    await postToOpenWebview(panel, response);
   });
 }
 
 function setupFileWatchers(context: ExtensionContext): void {
   const cacheService = FileCacheService.getInstance();
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.cip.yaml");
-
-  watcher.onDidChange((uri) => cacheService.invalidateByUri(uri));
-  watcher.onDidDelete((uri) => cacheService.invalidateByUri(uri));
-  watcher.onDidCreate((uri) => cacheService.invalidateByUri(uri));
-
-  context.subscriptions.push(watcher);
+  const diagnostics = new ApiOwnershipDiagnostics();
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{cip,qip}.yaml");
+  const refresh = (uri: Uri) => {
+    cacheService.invalidateByUri(uri);
+    void diagnostics.refresh(uri);
+  };
+  context.subscriptions.push(
+    watcher,
+    diagnostics,
+    watcher.onDidChange(refresh),
+    watcher.onDidDelete(refresh),
+    watcher.onDidCreate(refresh),
+    vscode.workspace.onDidSaveTextDocument(({ uri }) => refresh(uri)),
+  );
+  void diagnostics.initialize().catch((error) => console.error("Cannot check API ownership", error));
 }
 
 export function activate(context: ExtensionContext): void {

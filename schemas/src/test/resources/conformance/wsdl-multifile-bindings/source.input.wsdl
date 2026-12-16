@@ -1,0 +1,10 @@
+<definitions targetNamespace="urn:review:routes"
+  xmlns="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:a="http://example.com/hello"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
+  <import namespace="http://example.com/hello" location="hello.wsdl"/>
+  <import namespace="http://example.com/team" location="team.wsdl"/>
+  <service name="Routes">
+    <port name="Hello" binding="a:HelloBinding"><soap:address location="http://example.com/hello"/></port>
+  </service>
+</definitions>

@@ -1,0 +1,27 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payment:
+                    $id: https://example.test/order/payment.json
+                    type: object
+                    $defs:
+                      group:
+                        $id: types/group.json
+                        $defs:
+                          code: {$id: code.json, type: integer}
+                    properties:
+                      code: {$ref: 'types/code.json'}
+                      codes:
+                        type: array
+                        items: {$ref: 'types/code.json'}

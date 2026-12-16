@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Form, Input, Button, Select, Descriptions, Skeleton } from "antd";
 import { IntegrationSystem } from "../../../api/apiTypes";
 import { api } from "../../../api/api";
+import type { useService } from "./useService";
 import { useAsyncRequest } from "../useAsyncRequest";
 import { SourceFlagTag } from "../ui/SourceFlagTag";
-import { prepareFile, serviceCache } from "../utils.tsx";
+import { prepareFile } from "../utils.tsx";
 import { isVsCode } from "../../../api/rest/vscodeExtensionApi.ts";
 import { downloadFile } from "../../../misc/download-utils.ts";
 import { useNotificationService } from "../../../hooks/useNotificationService.tsx";
@@ -32,7 +33,10 @@ interface ServiceFormValues {
   labels: string[];
 }
 
-export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
+export const ServiceParametersTab: React.FC<
+  ServiceParametersTabProps & { service: ReturnType<typeof useService> }
+> = ({
+  service,
   systemId,
   activeTab,
   formatTimestamp,
@@ -43,7 +47,7 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
   const [form] = Form.useForm();
   const { technicalLabels, userLabels, setUserLabels, onSetLabelsAndForm } =
     useLabelsForm(form);
-  const [system, setSystem] = useState<IntegrationSystem | null>(null);
+  const { system, setSystem, error: loadError } = service;
   const { hasChanges, setHasChanges } = useUnsavedChangesWithModal({
     system,
     blockerCondition: activeTab === "parameters",
@@ -53,37 +57,10 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
   });
   const notificationService = useNotificationService();
   const permissions = usePermissions();
-  const [disabled, setDisabled] = useState<boolean>(false);
-
+  const disabled = !hasPermissions(permissions, { service: ["update"] });
   useEffect(() => {
-    setDisabled(!hasPermissions(permissions, { service: ["update"] }));
-  }, [permissions]);
-
-  const {
-    loading: loadingSystem,
-    error: loadError,
-    execute: loadSystem,
-  } = useAsyncRequest(
-    async (id: string) => {
-      if (serviceCache[id]) {
-        return serviceCache[id];
-      }
-      const data = await api.getService(id);
-      serviceCache[id] = data;
-      return data;
-    },
-    { initialValue: null },
-  );
-
-  useEffect(() => {
-    if (!systemId) return;
-    void loadSystem(systemId).then((data) => {
-      if (data) {
-        setSystem(data);
-        onSetLabelsAndForm(data);
-      }
-    });
-  }, [systemId, activeTab]);
+    if (system && activeTab === "parameters") onSetLabelsAndForm(system);
+  }, [system, activeTab, onSetLabelsAndForm]);
 
   const {
     loading: savingSystem,
@@ -92,22 +69,29 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
   } = useAsyncRequest(async () => {
     if (!system || !systemId) throw new Error("No system");
     const values = (await form.validateFields()) as ServiceFormValues;
-    const payload = {
-      ...system,
-      name: values.name,
-      description: values.description,
-      type: system.type,
-      labels: [
+    const changes: Partial<IntegrationSystem> = {};
+    if (values.name !== system.name) {
+      changes.name = values.name;
+    }
+    const description = values.description ?? "";
+    if (description !== (system.description ?? "")) {
+      changes.description = description;
+    }
+    const originalUserLabels =
+      system.labels
+        ?.filter((label) => !label.technical)
+        .map((label) => label.name) ?? [];
+    if (
+      userLabels.length !== originalUserLabels.length ||
+      userLabels.some((label, index) => label !== originalUserLabels[index])
+    ) {
+      changes.labels = [
         ...technicalLabels.map((name) => ({ name, technical: true })),
         ...userLabels.map((name) => ({ name, technical: false })),
-      ],
-    };
-    const updated: IntegrationSystem = await api.updateService(
-      systemId,
-      payload,
-    );
+      ];
+    }
+    const updated = await api.updateService(systemId, changes);
     setSystem(updated);
-    serviceCache[systemId] = updated;
     return updated;
   });
 
@@ -144,7 +128,7 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
     return () => setToolbar("parameters", null);
   }, [setToolbar, activeTab, system, systemId, notificationService]);
 
-  if (loadingSystem)
+  if (!system && !loadError)
     return (
       <div style={{ margin: 32 }}>
         <Skeleton active />
@@ -160,7 +144,7 @@ export const ServiceParametersTab: React.FC<ServiceParametersTabProps> = ({
         form={form}
         layout="vertical"
         onChange={() => setHasChanges(true)}
-        disabled={disabled}
+        disabled={disabled || savingSystem}
       >
         <Form.Item
           label="Name"

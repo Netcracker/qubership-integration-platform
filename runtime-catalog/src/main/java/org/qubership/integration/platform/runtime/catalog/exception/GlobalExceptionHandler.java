@@ -23,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
+import org.qubership.integration.platform.io.readers.migrations.system.ServiceFormatException;
 import org.qubership.integration.platform.io.writers.camel.xml.templates.TemplateInstantiationException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnConflictException;
@@ -87,6 +88,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(ApiSpecificationExportException.class)
     public ResponseEntity<ExceptionDTO> handleApiSpecificationExportException(ApiSpecificationExportException exception) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(getExceptionDTO(exception));
+    }
+
+    @ExceptionHandler(ServiceFormatException.class)
+    public ResponseEntity<ExceptionDTO> handleServiceFormatException(ServiceFormatException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(getExceptionDTO(exception));
     }
 
     @ExceptionHandler(EntityExistsException.class)

@@ -165,6 +165,7 @@ export class FileConversionService {
       ".xsd",
       ".proto",
       ".graphql",
+      ".graphqls",
       ".gql",
     ].includes(extension);
   }

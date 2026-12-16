@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="ParticleService"
+  targetNamespace="urn:particles"
+  xmlns="http://schemas.xmlsoap.org/wsdl/"
+  xmlns:tns="urn:particles"
+  xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
+  <types>
+    <xsd:schema targetNamespace="urn:particles">
+      <xsd:element name="OptionalSequenceRequest">
+        <xsd:complexType>
+          <xsd:sequence minOccurs="0">
+            <xsd:element name="street" type="xsd:string"/>
+            <xsd:element name="city" type="xsd:string"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="NestedSequenceRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="region" type="xsd:string"/>
+            <xsd:sequence minOccurs="0">
+              <xsd:element name="street" type="xsd:string"/>
+              <xsd:element name="city" type="xsd:string"/>
+            </xsd:sequence>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="OptionalAllRequest">
+        <xsd:complexType>
+          <xsd:all minOccurs="0">
+            <xsd:element name="street" type="xsd:string"/>
+            <xsd:element name="city" type="xsd:string"/>
+          </xsd:all>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="BoundedValuesRequest">
+        <xsd:complexType>
+          <xsd:sequence>
+            <xsd:element name="tag" type="xsd:string" minOccurs="2" maxOccurs="3"/>
+            <xsd:element name="note" type="xsd:string" minOccurs="1" maxOccurs="unbounded"/>
+          </xsd:sequence>
+        </xsd:complexType>
+      </xsd:element>
+      <xsd:element name="RepeatedChoiceRequest">
+        <xsd:complexType>
+          <xsd:choice maxOccurs="unbounded">
+            <xsd:element name="code" type="xsd:string"/>
+            <xsd:element name="amount" type="xsd:int"/>
+          </xsd:choice>
+        </xsd:complexType>
+      </xsd:element>
+    </xsd:schema>
+  </types>
+
+  <message name="OptionalSequenceRequest">
+    <part name="parameters" element="tns:OptionalSequenceRequest"/>
+  </message>
+
+  <message name="NestedSequenceRequest">
+    <part name="parameters" element="tns:NestedSequenceRequest"/>
+  </message>
+
+  <message name="OptionalAllRequest">
+    <part name="parameters" element="tns:OptionalAllRequest"/>
+  </message>
+
+  <message name="BoundedValuesRequest">
+    <part name="parameters" element="tns:BoundedValuesRequest"/>
+  </message>
+
+  <message name="RepeatedChoiceRequest">
+    <part name="parameters" element="tns:RepeatedChoiceRequest"/>
+  </message>
+
+  <portType name="OptionalSequencePortType">
+    <operation name="optionalSequence">
+      <input message="tns:OptionalSequenceRequest"/>
+    </operation>
+  </portType>
+
+  <portType name="NestedSequencePortType">
+    <operation name="nestedSequence">
+      <input message="tns:NestedSequenceRequest"/>
+    </operation>
+  </portType>
+
+  <portType name="OptionalAllPortType">
+    <operation name="optionalAll">
+      <input message="tns:OptionalAllRequest"/>
+    </operation>
+  </portType>
+
+  <portType name="BoundedValuesPortType">
+    <operation name="boundedValues">
+      <input message="tns:BoundedValuesRequest"/>
+    </operation>
+  </portType>
+
+  <portType name="RepeatedChoicePortType">
+    <operation name="repeatedChoice">
+      <input message="tns:RepeatedChoiceRequest"/>
+    </operation>
+  </portType>
+
+  <binding name="OptionalSequenceBinding" type="tns:OptionalSequencePortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="optionalSequence">
+      <soap:operation soapAction="urn:particles:optionalSequence"/>
+      <input><soap:body use="literal"/></input>
+    </operation>
+  </binding>
+
+  <binding name="NestedSequenceBinding" type="tns:NestedSequencePortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="nestedSequence">
+      <soap:operation soapAction="urn:particles:nestedSequence"/>
+      <input><soap:body use="literal"/></input>
+    </operation>
+  </binding>
+
+  <binding name="OptionalAllBinding" type="tns:OptionalAllPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="optionalAll">
+      <soap:operation soapAction="urn:particles:optionalAll"/>
+      <input><soap:body use="literal"/></input>
+    </operation>
+  </binding>
+
+  <binding name="BoundedValuesBinding" type="tns:BoundedValuesPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="boundedValues">
+      <soap:operation soapAction="urn:particles:boundedValues"/>
+      <input><soap:body use="literal"/></input>
+    </operation>
+  </binding>
+
+  <binding name="RepeatedChoiceBinding" type="tns:RepeatedChoicePortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="repeatedChoice">
+      <soap:operation soapAction="urn:particles:repeatedChoice"/>
+      <input><soap:body use="literal"/></input>
+    </operation>
+  </binding>
+
+  <service name="ParticleService">
+    <port name="OptionalSequencePort" binding="tns:OptionalSequenceBinding">
+      <soap:address location="http://example.test/particles/optionalSequence"/>
+    </port>
+    <port name="NestedSequencePort" binding="tns:NestedSequenceBinding">
+      <soap:address location="http://example.test/particles/nestedSequence"/>
+    </port>
+    <port name="OptionalAllPort" binding="tns:OptionalAllBinding">
+      <soap:address location="http://example.test/particles/optionalAll"/>
+    </port>
+    <port name="BoundedValuesPort" binding="tns:BoundedValuesBinding">
+      <soap:address location="http://example.test/particles/boundedValues"/>
+    </port>
+    <port name="RepeatedChoicePort" binding="tns:RepeatedChoiceBinding">
+      <soap:address location="http://example.test/particles/repeatedChoice"/>
+    </port>
+  </service>
+</definitions>

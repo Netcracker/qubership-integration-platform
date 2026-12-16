@@ -1,0 +1,27 @@
+{
+  "operationId": "getOrders",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "getOrders",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "requestSchema": {},
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {},
+      {
+        "status": "paid"
+      }
+    ],
+    "rejected": [
+      {
+        "status": "internal"
+      }
+    ]
+  }
+}

@@ -30,6 +30,7 @@
  * warning it carries in the client: every id under a `delete` action is deleted from the platform
  * as the file is read.
  */
+import { load } from "js-yaml";
 import { test, expect } from "../../support/fixtures.js";
 import { tokenized } from "../../support/run.js";
 import { tokenizedChain } from "../../support/deployable.js";
@@ -433,9 +434,9 @@ test.describe("chain and service export and import", { tag: ["@catalog"] }, () =
       expect(await entryNames(Buffer.from(await whole.body()))).toEqual(
         [
           `${root}/${service.id}.service.cip.yaml`,
-          `${root}/${groupId}.specification-group.cip.yaml`,
-          `${root}/${used}.specification.cip.yaml`,
-          `${root}/${unused}.specification.cip.yaml`,
+          `${root}/${groupId}.api-group.cip.yaml`,
+          `${root}/${used}.api.cip.yaml`,
+          `${root}/${unused}.api.cip.yaml`,
           `${root}/resources/source-${used}/widgets.openapi.yaml`,
           `${root}/resources/source-${unused}/widgets-v2.openapi.yaml`,
         ].sort(),
@@ -446,11 +447,14 @@ test.describe("chain and service export and import", { tag: ["@catalog"] }, () =
       expect(await entryNames(Buffer.from(await filtered.body()))).toEqual(
         [
           `${root}/${service.id}.service.cip.yaml`,
-          `${root}/${groupId}.specification-group.cip.yaml`,
-          `${root}/${used}.specification.cip.yaml`,
+          `${root}/${groupId}.api-group.cip.yaml`,
+          `${root}/${used}.api.cip.yaml`,
           `${root}/resources/source-${used}/widgets.openapi.yaml`,
         ].sort(),
       );
+
+      const groupDocument = load(await entryText(Buffer.from(await filtered.body()), `${root}/${groupId}.api-group.cip.yaml`));
+      expect(groupDocument).toMatchObject({ content: { apis: [used] } });
 
       // The filter shapes the archive and writes nothing: the catalog still holds both versions.
       expect((await catalog.listModels(groupId)).map((each) => each.id).sort()).toEqual([used, unused].sort());

@@ -49,8 +49,7 @@ import {
   ExportChainOptions,
   ExportChains,
 } from "../components/modal/ExportChains.tsx";
-import { downloadFile, mergeZipArchives } from "../misc/download-utils.ts";
-import { exportAdditionsForChains } from "../misc/export-additions.ts";
+import { downloadChainsExport } from "../misc/chain-export.ts";
 import { ImportChains } from "../components/modal/ImportChains.tsx";
 import { useNotificationService } from "../hooks/useNotificationService.tsx";
 import { useChainFilters } from "../hooks/useChainFilter.ts";
@@ -865,32 +864,7 @@ const Chains = () => {
       chainsInFolders
         .flatMap((chains) => chains)
         .forEach((chain) => ids.add(chain.id));
-      const chainsFile =
-        ids.size === 0
-          ? await api.exportAllChains()
-          : await api.exportChains(
-              Array.from(ids.values()),
-              options.exportSubchains,
-            );
-      const data = [chainsFile];
-
-      data.push(
-        ...(await exportAdditionsForChains({
-          api,
-          chainIdsForUsedSystems: Array.from(ids.values()),
-          options: {
-            exportServices: options.exportServices,
-            exportVariables: options.exportVariables,
-          },
-        })),
-      );
-
-      const nonEmptyData = data.filter((d) => d.size !== 0);
-      const archiveData = await mergeZipArchives(nonEmptyData);
-      const file = new File([archiveData], chainsFile.name, {
-        type: "application/zip",
-      });
-      downloadFile(file);
+      await downloadChainsExport(api, Array.from(ids), options);
     } catch (error) {
       notificationService.requestFailed("Failed to export chains", error);
     }

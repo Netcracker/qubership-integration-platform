@@ -36,8 +36,7 @@ import {
   ExportChainOptions,
   ExportChains,
 } from "../components/modal/ExportChains.tsx";
-import { downloadFile, mergeZipArchives } from "../misc/download-utils.ts";
-import { exportAdditionsForChains } from "../misc/export-additions.ts";
+import { downloadChainsExport } from "../misc/chain-export.ts";
 import { generateSequenceDiagrams } from "../diagrams/main.ts";
 import { Domain } from "../components/SelectDomains.tsx";
 import { toDomains } from "../misc/domain-utils.ts";
@@ -213,29 +212,7 @@ const ChainGraphInner: React.FC = () => {
         if (!chainIdParam) {
           return;
         }
-        const chainsFile = await api.exportChains(
-          [chainIdParam],
-          options.exportSubchains,
-        );
-        const data = [chainsFile];
-
-        data.push(
-          ...(await exportAdditionsForChains({
-            api,
-            chainIdsForUsedSystems: [chainIdParam],
-            options: {
-              exportServices: options.exportServices,
-              exportVariables: options.exportVariables,
-            },
-          })),
-        );
-
-        const nonEmptyData = data.filter((d) => d.size !== 0);
-        const archiveData = await mergeZipArchives(nonEmptyData);
-        const file = new File([archiveData], chainsFile.name, {
-          type: "application/zip",
-        });
-        downloadFile(file);
+        await downloadChainsExport(api, [chainIdParam], options);
       } catch (error) {
         notificationService.requestFailed("Failed to export chains", error);
       }

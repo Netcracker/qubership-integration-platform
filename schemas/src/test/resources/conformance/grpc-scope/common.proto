@@ -1,0 +1,6 @@
+syntax = "proto3";
+option java_package = "payments.common";
+
+message SharedPayload {
+  string label = 1;
+}

@@ -58,19 +58,29 @@ Project root (git/SVN root, not included in zip-archive)
 │       ├── {service_id}.service.cip.yaml                                      yaml configuration of the service (incl. env configs) [0..1]
 │       ├── {service_id}.context-service.cip.yaml                              yaml configuration of the context service [0..1]
 │       ├── {service_id}.mcp-service.cip.yaml                                  yaml configuration of the MCP service [0..1]
-│       ├── {service_id}-{group_name}.specification-group.cip.yaml             yaml configuration of the specification group [0..N]
-│       ├── {service_id}-{group_name}-{version}.specification.cip.yaml         yaml configuration of the API Specification [0..N]
-│       └── resources/source-{service_id}-{group_name}-{version}/              container for the sources of the specification [0..N]
-│           └── {specification_name}.{json|yaml|wsdl|xsd}                      swagger | asyncAPI | wsdl specification source file [1..N]
+│       ├── {group_id}.api-group.cip.yaml                                      API group with references to its API versions [0..N]
+│       ├── {api_id}.api.cip.yaml                                              API version and its operations [0..N]
+│       └── resources/                                                         API source files at the relative paths declared by each API [0..N]
 ├── variables/                                                                 common CIP variables [1..1]
 │   └── common-variables.yaml                                                  yaml file with list of common variables (will be exported every time if exist at least one variable) [0..1]
 └── import-instructions.yaml                                               yaml configuration of the import instructions [0..1]
 ```
 
-Each service directory holds one of the three service files, depending on the service type.
-Each YAML configuration file declares its schema in the `$schema` field:
-`http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/<type>`, where `<type>` is `chain`,
-`service`, `context-service`, `mcp-service`, `specification-group`, or `specification`.
+Each service directory holds one service file. External, Internal, and Implemented services all use
+`{service_id}.service.cip.yaml`. The `$schema` field ends in `external-service`, `internal-service`, or
+`implemented-service`, respectively.
+
+Import also accepts historical `*.specification.cip.yaml` files and archives that mix historical and current formats.
+Current export converts representable historical versions to `*.api.cip.yaml`. If a selected version cannot be
+represented, export returns HTTP 409. See [Exporting service archives](../../02__Services/readme.md#exporting-service-archives)
+for the supported formats and recovery steps.
+
+An API group lists the IDs of its API versions in `content.apis`. Each API belongs to one group. The
+`content.specifications[].filePath` value is relative to `resources/`. New exports normally place sources under
+`resources/source-{api_id}/` (for example `source-payments/openapi.yaml`), and reexport preserves the relative
+paths recorded by an imported API.
+Existing projects can also contain `*.specification-group.cip.yaml` and `*.specification.cip.yaml` files, including
+groups that refer to API versions from both formats.
 
 > ℹ️ Before the move to the CIP namespace, these files ended in `.qip.yaml` and declared
 > `http://qubership.org/schemas/product/qip/<type>`. Import accepts both `*.qip.yaml` and `*.cip.yaml` files, and both
@@ -79,6 +89,9 @@ Each YAML configuration file declares its schema in the `$schema` field:
 </details>
 
 <details><summary>Export - Legacy Format</summary>
+
+The chain examples below use `CIP_EXPORT_LEGACY_RESOURCE_NAMES=true`. With the default setting, legacy
+exports use the `*.script.cip.groovy` and `*.mapper.cip.json` chain resource names shown above.
 
 ```text
 Project root (git/SVN root, not included in zip-archive)

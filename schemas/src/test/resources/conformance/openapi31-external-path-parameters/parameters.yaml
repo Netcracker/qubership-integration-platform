@@ -1,0 +1,10 @@
+limit:
+  in: query
+  name: limit
+  required: true
+  schema: {type: integer, minimum: 5}
+region:
+  in: query
+  name: region
+  required: true
+  schema: {type: string}

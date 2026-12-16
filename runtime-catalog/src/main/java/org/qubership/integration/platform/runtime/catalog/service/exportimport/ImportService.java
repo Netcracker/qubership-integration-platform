@@ -101,6 +101,7 @@ public class ImportService {
     private final ChainFinderService chainFinderService;
     private final ImportSessionService importProgressService;
     private final ChainImportService chainImportService;
+    private final ImportedOperationIds importedOperationIds;
     protected final ChainRepository chainRepository;
     private final TransactionTemplate transactionTemplate;
     private final FileMigrationService fileMigrationService;
@@ -122,6 +123,7 @@ public class ImportService {
                          ChainRepository chainRepository,
                          ImportSessionService importProgressService,
                          ChainImportService chainImportService,
+                         ImportedOperationIds importedOperationIds,
                          TransactionTemplate transactionTemplate,
                          FileMigrationService fileMigrationService,
                          Collection<ChainImportFileMigration> chainImportFileMigrations
@@ -138,6 +140,7 @@ public class ImportService {
         this.chainRepository = chainRepository;
         this.importProgressService = importProgressService;
         this.chainImportService = chainImportService;
+        this.importedOperationIds = importedOperationIds;
         this.transactionTemplate = transactionTemplate;
         this.fileMigrationService = fileMigrationService;
         this.chainImportFileMigrations = chainImportFileMigrations;
@@ -462,6 +465,7 @@ public class ImportService {
                             .anyMatch(request -> request.getId().equals(finalBasicChainInfo.getId()))) {
 
                 ChainExternalEntity chainExternalEntity = yamlMapper.readValue(migratedYaml, ChainExternalEntity.class);
+                importedOperationIds.restoreChainLinks(chainExternalEntity.getContent().getElements());
                 Chain currentChainState = chainFinderService.tryFindById(chainExternalEntity.getId()).orElse(null);
                 ImportEntityStatus importStatus = currentChainState != null ? ImportEntityStatus.UPDATED : ImportEntityStatus.CREATED;
                 Folder existingFolder = chainImportService.resolveOrCreateRootFolder(chainExternalEntity);

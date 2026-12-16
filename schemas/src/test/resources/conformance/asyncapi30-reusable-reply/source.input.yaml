@@ -1,0 +1,25 @@
+asyncapi: 3.0.0
+info: { title: Orders, version: "1.0.0" }
+servers:
+  main: { host: "orders.test:9092", protocol: kafka }
+channels:
+  orders: { address: orders.created }
+  acks:
+    address: orders.confirmed
+    messages:
+      ack: { $ref: "#/components/messages/Acknowledged" }
+operations:
+  sendOrder:
+    action: send
+    channel: { $ref: "#/channels/orders" }
+    reply: { $ref: "#/components/replies/confirmation" }
+components:
+  replies:
+    confirmation:
+      channel: { $ref: "#/channels/acks" }
+      messages: [{ $ref: "#/channels/acks/messages/ack" }]
+  messages:
+    Acknowledged:
+      payload: { type: string, enum: [OK] }
+    ack:
+      payload: { type: integer }

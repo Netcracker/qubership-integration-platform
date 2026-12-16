@@ -1,0 +1,73 @@
+{
+    "typed": {
+        "type": "wsdl",
+        "protocol": "SOAP",
+        "binding": "HelloBinding"
+    },
+    "path": "",
+    "method": "POST",
+    "modelId": "wsdl2-hello-service-1.0.0",
+    "sourceHash": "f15467212728bad9e3ba82768fe9e8b417c69a8226bbf209ff380aadd1bb7978",
+    "operationId": "sayHello",
+    "requestSchema": {
+        "application/xml": {
+            "type": "object",
+            "properties": {
+                "SayHelloRequest": {
+                    "$ref": "#/definitions/Element_http_example_com_hello_SayHelloRequest"
+                }
+            },
+            "required": [
+                "SayHelloRequest"
+            ],
+            "definitions": {
+                "Element_http_example_com_hello_SayHelloRequest": {
+                    "type": "object",
+                    "properties": {
+                        "firstName": {
+                            "type": "string"
+                        },
+                        "lastName": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "firstName"
+                    ]
+                }
+            }
+        }
+    },
+    "specification": {
+        "protocol": "SOAP",
+        "binding": "HelloBinding"
+    },
+    "responseSchemas": {
+        "200": {
+            "application/xml": {
+                "type": "object",
+                "properties": {
+                    "SayHelloResponse": {
+                        "$ref": "#/definitions/Element_http_example_com_hello_SayHelloResponse"
+                    }
+                },
+                "required": [
+                    "SayHelloResponse"
+                ],
+                "definitions": {
+                    "Element_http_example_com_hello_SayHelloResponse": {
+                        "type": "object",
+                        "properties": {
+                            "greeting": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "greeting"
+                        ]
+                    }
+                }
+            }
+        }
+    }
+}

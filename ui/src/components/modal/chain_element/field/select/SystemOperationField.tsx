@@ -1,3 +1,4 @@
+import { operationsPath } from "../../../../../misc/service-path.ts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FieldProps } from "@rjsf/utils";
 import { Flex, SelectProps, Switch, Typography } from "antd";
@@ -45,7 +46,6 @@ const SystemOperationField: React.FC<
     ?.integrationSpecificationId as string;
 
   const [operationId, setOperationId] = useState<string | undefined>(formData);
-  const [navigationPath, setNavigationPath] = useState<string>("");
 
   const protocolType = normalizeProtocol(
     registry.formContext?.integrationOperationProtocolType as string,
@@ -251,11 +251,12 @@ const SystemOperationField: React.FC<
     [registry.formContext, operationsMap],
   );
 
-  useEffect(() => {
-    setNavigationPath(
-      `/services/systems/${systemId}/specificationGroups/${specGroupId}/specifications/${specificationId}/operations/${operationId}`,
-    );
-  }, [systemId, specGroupId, specificationId, operationId]);
+  const navigationPath = operationsPath(
+    systemId,
+    specGroupId,
+    specificationId,
+    operationId,
+  );
 
   const handleGrpcSynchronousChange = useCallback(
     (checked: boolean) => {

@@ -15,7 +15,7 @@ export class ServicesPage {
     this.createService = page.getByTestId("services-create");
     this.createDialog = page.getByRole("dialog", { name: "Create service" });
     this.addSpecificationGroup = page.getByTestId("api-specs-add-group");
-    this.importGroupDialog = page.getByRole("dialog", { name: "Add Specification Group" });
+    this.importGroupDialog = page.getByRole("dialog", { name: "Add API Group" });
   }
 
   /** The list keeps its tab in the hash, so each tab is its own URL. */
@@ -30,7 +30,7 @@ export class ServicesPage {
   /** Picks `file` in the add-specification dialog's upload area through the browser's file chooser. */
   async chooseSpecificationFile(file: string): Promise<void> {
     const chooser = this.page.waitForEvent("filechooser");
-    await this.importGroupDialog.getByText("Drag one or more specification files or click to choose").click();
+    await this.importGroupDialog.getByText("Drag one or more API definition files or click to choose").click();
     await (await chooser).setFiles(file);
   }
 

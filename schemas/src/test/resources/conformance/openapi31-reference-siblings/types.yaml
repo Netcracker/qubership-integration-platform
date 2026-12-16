@@ -1,0 +1,11 @@
+Name:
+  type: string
+  maxLength: 10
+BaseName:
+  type: string
+  minLength: 2
+Wrapper:
+  $ref: '#/BaseName'
+  allOf:
+    - type: string
+      maxLength: 3

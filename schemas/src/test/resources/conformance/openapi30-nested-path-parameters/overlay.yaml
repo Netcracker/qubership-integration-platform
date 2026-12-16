@@ -1,0 +1,14 @@
+Orders:
+  $ref: './path.yaml#/Orders'
+  parameters:
+    - $ref: './parameters.yaml#/region'
+  get:
+    operationId: listOrders
+    parameters:
+      - $ref: './parameters.yaml#/limit'
+    responses:
+      '200':
+        description: Orders found
+        content:
+          application/json:
+            schema: {type: string, pattern: '^ORD-'}

@@ -1,0 +1,34 @@
+---
+$id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-group
+$schema: http://json-schema.org/draft-07/schema
+type: object
+allOf:
+  - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/top-level-entity-properties"
+title: API Group
+metaInfo:
+  application: Cloud Integration Platform
+  labels:
+    - CIP
+  fileExtension: api-group.cip
+properties:
+  content:
+    type: object
+    allOf:
+      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/description-property"
+      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/labels-property"
+      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/parent-property"
+    properties:
+      url:
+        type: string
+        title: URL
+      synchronization:
+        type: boolean
+        default: false
+      apis:
+        type: array
+        items:
+          type: string
+          subtype: reference
+          $refSchema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+required:
+  - content

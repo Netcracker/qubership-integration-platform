@@ -1,3 +1,4 @@
+import Ajv from "ajv";
 import { AsyncApiSchemaResolver } from "./AsyncApiSchemaResolver";
 
 const components = {
@@ -87,6 +88,37 @@ describe("AsyncApiSchemaResolver", () => {
     expect(schema.definitions.Item).toBeDefined();
   });
 
+  it.each([
+    ["contains", ["priority"], ["normal"]],
+    ["not", "normal", "priority"],
+  ] as const)("validates a payload with a component reference in %s", (keyword, accepted, rejected) => {
+    const { schema } = resolver.resolveSchema(
+      "payload",
+      { [keyword]: { $ref: "#/components/schemas/Priority" } },
+      { schemas: { Priority: { const: "priority" } } },
+    );
+    const validate = new Ajv({ strict: false }).compile(schema);
+
+    expect([validate(accepted), validate(rejected)]).toEqual([true, false]);
+  });
+
+  it("resolves draft-07 tuple items and additional items", () => {
+    const { schema } = resolver.resolveSchema(
+      "payload",
+      {
+        type: "array",
+        items: [{ $ref: "#/components/schemas/Label" }],
+        additionalItems: { $ref: "#/components/schemas/Count" },
+      },
+      { schemas: { Label: { type: "string" }, Count: { type: "integer" } } },
+    );
+    const validate = new Ajv({ strict: false }).compile(schema);
+
+    expect([validate(["label", 2]), validate([2]), validate(["label", "two"])]).toEqual([
+      true, false, false,
+    ]);
+  });
+
   it("resolves a nested ref by its component section, not by definition name", () => {
     // A message and a schema share the name "Shared"; a nested ref points at the
     // message. Resolving by the original `#/components/messages/...` path must
@@ -161,4 +193,29 @@ describe("AsyncApiSchemaResolver", () => {
     expect(schema.definitions.Code).toEqual({ type: "string", maxLength: 3 });
     expect(schema.definitions.Item).toBeDefined();
   });
+});
+
+test.each(["id", "order%20id", "order~1id"])("resolves the nested property %s as a standalone definition", (token) => {
+  const keys: Record<string, string> = { id: "id", "order%20id": "order id", "order~1id": "order/id" };
+  const { schema } = new AsyncApiSchemaResolver().resolveSchema("event", {
+    type: "object", properties: { id: { $ref: `#/components/schemas/Order/properties/${token}` } },
+  }, { schemas: { Order: { properties: { [keys[token]]: { type: "integer" } } } } });
+  const validate = new Ajv({ strict: false }).compile(schema);
+  expect([validate({ id: 1 }), validate({ id: "one" })]).toEqual([true, false]);
+});
+
+it("reads only referenced components and returns independent schemas", () => {
+  const resolver = new AsyncApiSchemaResolver();
+  const source = {
+    ...components,
+    get unrelated() {
+      throw new Error("Read unrelated components");
+    },
+  };
+  const ref = "#/components/messages/OrderEvent";
+  const first = resolver.resolveRef(ref, source)!;
+  const second = resolver.resolveRef(ref, source)!;
+  expect(first).toEqual(second);
+  expect(first.schema.properties).not.toBe(second.schema.properties);
+  expect(first.schema.definitions.Order).not.toBe(second.schema.definitions.Order);
 });

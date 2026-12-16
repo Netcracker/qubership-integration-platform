@@ -15,3 +15,12 @@ export function normalizePath(value: string): string {
     }, [])
     .join("/");
 }
+
+export async function sameFileContent(first: File, second: File): Promise<boolean> {
+  if (first.size !== second.size) {
+    return false;
+  }
+  const left = new Uint8Array(await first.arrayBuffer());
+  const right = new Uint8Array(await second.arrayBuffer());
+  return left.every((byte, index) => byte === right[index]);
+}

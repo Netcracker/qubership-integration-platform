@@ -72,6 +72,14 @@ export class AttributeImporter {
     }
 
     const schema = this.convertToJsonSchema(text, format, type, options);
+    return this.importSchema(schema, format, type);
+  }
+
+  public static importSchema(
+    schema: JsonSchema,
+    format = SourceFormat.JSON,
+    type = SourceType.SCHEMA,
+  ): DataType {
     const definitionMap = new Map<string, TypeDefinition>();
     let dataType = this.buildDataTypeFromJsonSchema(
       schema,
@@ -120,24 +128,27 @@ export class AttributeImporter {
     definitionMap: Map<string, TypeDefinition>,
   ): DataType {
     if (schema.$ref) {
-      if (!schema.$ref.startsWith("#/")) {
+      const rootId = (root as JSONSchema7 | undefined)?.$id?.split("#", 1)[0];
+      const ref =
+        rootId && schema.$ref.startsWith(`${rootId}#`)
+          ? schema.$ref.slice(rootId.length)
+          : schema.$ref;
+      const tokens = this.pointerTokens(ref);
+      if (!tokens.length) {
         throw new Error(`Not supported schema reference kind: ${schema.$ref}`);
       }
-      if (definitionMap.has(schema.$ref)) {
-        const definitionId = definitionMap.get(schema.$ref)!.id;
+      if (definitionMap.has(ref)) {
+        const definitionId = definitionMap.get(ref)!.id;
         return DataTypes.referenceType(definitionId, [], schema.metadata);
       } else {
         const definitionId = MappingUtil.generateUUID();
-        const name = this.getDefinitionName(schema.$ref);
-        definitionMap.set(schema.$ref, {
+        const name = tokens.at(-1)!;
+        definitionMap.set(ref, {
           id: definitionId,
           name,
           type: DataTypes.nullType(),
         });
-        const definitionSchema = this.resolveSchema(
-          schema.$ref,
-          root ?? schema,
-        );
+        const definitionSchema = this.resolveTokens(tokens, root ?? schema);
         if (!definitionSchema) {
           throw Error(`Schema not found: ${schema.$ref}`);
         }
@@ -146,7 +157,7 @@ export class AttributeImporter {
           root,
           definitionMap,
         );
-        definitionMap.set(schema.$ref, {
+        definitionMap.set(ref, {
           id: definitionId,
           name,
           type: definitionType,
@@ -453,18 +464,39 @@ export class AttributeImporter {
   }
 
   public static getDefinitionName(path: string): string {
-    return path.split("/").pop() ?? "";
+    return this.pointerTokens(path).at(-1) ?? "";
   }
 
-  public static resolveSchema(path: string, root: JsonSchema): JsonSchema {
-    return path
-      .substring(2)
+  private static pointerTokens(path: string): string[] {
+    if (!path.startsWith("#")) return [];
+    const pointer = decodeURIComponent(path.slice(1));
+    if (!pointer.startsWith("/")) return [];
+    return pointer
       .split("/")
-      .reduce(
-        // @ts-expect-error Didn't find a way to get value by key from schema without triggering a type checker
-        (schema, key) => schema[key as JsonSchemaKey] as JsonSchema,
-        root,
-      );
+      .slice(1)
+      .map((token) => token.replace(/~1/g, "/").replace(/~0/g, "~"));
+  }
+
+  public static resolveSchema(
+    path: string,
+    root: unknown,
+  ): JsonSchema | undefined {
+    return this.resolveTokens(this.pointerTokens(path), root);
+  }
+
+  private static resolveTokens(
+    tokens: string[],
+    root: unknown,
+  ): JsonSchema | undefined {
+    return tokens.reduce<unknown>(
+      (schema, key) =>
+        schema !== null &&
+        typeof schema === "object" &&
+        Object.prototype.hasOwnProperty.call(schema, key)
+          ? (schema as Record<string, unknown>)[key]
+          : undefined,
+      root,
+    ) as JsonSchema | undefined;
   }
 
   public static buildAttributeMetadata(

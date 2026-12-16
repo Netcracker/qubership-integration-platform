@@ -25,6 +25,12 @@ Put your chain and service files under `src/main/integration`, add the plugin, a
 The generated YAML files land in `target/`. The DTO libraries are built only on request; see
 [The `build-libs` goal](#the-build-libs-goal).
 
+> Maven plugin releases 1.8.0 and 1.9.0 read legacy service archives. When exporting for either release,
+> set `CIP_EXPORT_LEGACY_FORMAT=true` on Runtime Catalog, restart it, and export again.
+> To build a V103 project with `*.api-group.cip.yaml` and `*.api.cip.yaml` documents, install the plugin from
+> this checkout with `mvn -pl integration-build-maven-plugin -am install -Dgpg.skip=true -DskipTests`.
+> Use the version the build installs, `1.9.0-SNAPSHOT` in this checkout.
+
 ## Goals
 
 | Goal | Default phase | Output |
@@ -45,6 +51,8 @@ during the walk, so a source root may contain it.
 | --- | --- |
 | Chain | `chain-*.yaml` or `*.chain.*.yaml`, `.yml` also accepted |
 | Integration service | `service-*.yaml` or `*.service.*.yaml`, `.yml` also accepted |
+| API group | `*.api-group.cip.yaml` or `*.api-group.qip.yaml` in the service directory |
+| API | `*.api.cip.yaml` or `*.api.qip.yaml` in the service directory |
 | Specification group | `specGroup-*` or `*.specification-group.*.yaml` in the service's directory |
 | Specification | `specification-*` or `*.specification.*.yaml` in the service's directory |
 
@@ -72,8 +80,8 @@ src/main/integration/
 └── services/
     └── 1acc68e3-.../
         ├── 1acc68e3-....service.cip.yaml
-        ├── <groupId>.specification-group.cip.yaml
-        ├── <specificationId>.specification.cip.yaml
+        ├── <groupId>.api-group.cip.yaml
+        ├── <apiId>.api.cip.yaml
         └── resources/
             └── openapi.json
 ```

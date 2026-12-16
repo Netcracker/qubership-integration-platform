@@ -7,8 +7,7 @@ export class WsdlDocumentRegistry {
 
   constructor(resources: WsdlResource[]) {
     resources.forEach((resource) => {
-      const parser = new DOMParser();
-      const document = parser.parseFromString(resource.content, "text/xml");
+      const document = resource.document ?? new DOMParser().parseFromString(resource.content, "text/xml");
       this.documents.set(resource.uri, document);
       this.entries.push({ uri: resource.uri, document });
     });

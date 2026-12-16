@@ -46,6 +46,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import static org.qubership.integration.platform.library.constants.CamelOptions.CONNECT_TIMEOUT;
@@ -176,6 +177,21 @@ public class SystemService extends SystemBaseService {
     @Transactional
     public Collection<IntegrationSystem> findAllByIds(Collection<String> ids) {
         return systemRepository.findAllById(ids);
+    }
+
+    public record SystemMetadataUpdate(IntegrationSystem system, boolean renamed) {}
+
+    @Transactional
+    public SystemMetadataUpdate updateMetadata(String systemId, Consumer<IntegrationSystem> applyChanges) {
+        IntegrationSystem system = getByIdOrNull(systemId);
+        if (system == null) {
+            return null;
+        }
+        lockAndRefresh(system);
+        String previousName = system.getName();
+        applyChanges.accept(system);
+        IntegrationSystem saved = save(system);
+        return new SystemMetadataUpdate(saved, !saved.getName().equals(previousName));
     }
 
     @Async

@@ -1,42 +1,3 @@
-// The GraphQL specification import, driven end to end through the router over the Jest fake of
-// `vscode`, as `tests/web/import/soap.test.ts` drives the SOAP one: the router case,
-// `SpecificationImportApiHandler`, `SpecificationImportService`, `GraphQLSpecificationParser`,
-// `SpecificationGroupService` and `SystemService`, with the real `VSCodeFileApi` writing into the
-// fake's filesystem. The case asserts the files that end up on disk, byte for byte, against the
-// golden tree in `src/web/test/golden/import/graphql/`, which mirrors the service folder the import
-// leaves behind and is what the level-3 case posts to the catalog. The last case reads the imported
-// schema back through `getSpecificationModelSource`, the message the mapper sends.
-//
-// `freezeSourceIds` makes the ids deterministic. Only two values are minted here: value 1 is the
-// `importId`, which no file carries, and value 2 is the one `specificationSources[].id`. GraphQL is
-// the protocol with no third value, because no environment is created.
-//
-// The service file is therefore where this golden differs from the other two, in two fields.
-// `environments` is the empty list `ServiceNormalizer` supplied for the seed's absent key, since
-// neither `extractEnvironmentCandidates` nor `buildGrpcFallbackCandidates` produces an address for
-// a `.graphql` file. `activeEnvironmentId` stays the empty string the normalizer wrote, because
-// `createEnvironment` is the only caller that sets it. The file is also written once rather than
-// twice, by `ensureSystemProtocol` alone.
-//
-// The golden was generated from this fixture and then read against it by hand:
-//
-//   - three operations, `orders`, `order` and `createOrder`. `collectOperations` fills one array per
-//     role, and `createOperationsFromGraphQL` appends every query before every mutation, so the two
-//     queries come out in the order `OrderQuery` declares them and the mutation last
-//   - `method` is `query` or `mutation`, and `path` is the operation name. A GraphQL operation has
-//     neither an HTTP method nor a path, so the parser writes the field's role into `method`
-//   - each `specification.operation` is the printed SDL of one field, description string included:
-//     `orders` carries the list argument `[OrderStatus!]`, the default `limit: Int = 20` and the
-//     non-null list return `[Order!]!`, so a change to how the parser prints a type shows up here
-//   - the enum, the two input types and the custom scalar reach `collectObjectTypes` and
-//     `collectScalars`, which skip the inputs and keep the scalar, and the `schema` definition
-//     reaches `extractSchemaSDL`. None of the three results is written: `createOperationsFromGraphQL`
-//     reads only `queries` and `mutations`, so the fixture's remaining declarations are covered
-//     through the operations that reference them
-//   - `specificationSources` holds the one posted file, `mainSource: true`, its `fileName` under
-//     `source-<specificationId>/`, and a `sourceHash` that is a real digest of the source — which
-//     is why the case compares the copy under `resources/` with the fixture rather than only with
-//     the golden copy of it
 import * as path from "path";
 import type { ExtensionContext } from "vscode";
 import * as yaml from "yaml";
@@ -109,10 +70,10 @@ describe("the GraphQL import", () => {
     // naming the operation, rather than inside a whole-tree diff.
     const tree = workspaceTree();
     const specification = yaml.parse(
-      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.specification.cip.yaml`],
+      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`],
     );
     expect(
-      specification.content.operations.map((operation: any) => [operation.name, operation.method]),
+      specification.content.operations.map((operation: any) => [operation.name, operation.operationType]),
     ).toEqual([
       ["orders", "query"],
       ["order", "query"],
@@ -121,8 +82,8 @@ describe("the GraphQL import", () => {
 
     // The two fields that set this golden's service file apart from the SOAP and gRPC ones.
     const service = yaml.parse(tree[`${SERVICE_DIR}/${SERVICE_ID}.service.cip.yaml`]);
-    expect(service.content.environments).toEqual([]);
-    expect(service.content.activeEnvironmentId).toBe("");
+    expect(service.content.environments).toBeUndefined();
+    expect(service.content.activeEnvironmentId).toBeUndefined();
 
     const golden = goldenTree(GOLDEN_DIR);
     expect(tree).toEqual(expectedServiceTree(SERVICE_DIR, golden));
@@ -137,8 +98,7 @@ describe("the GraphQL import", () => {
 
   // `.graphqls` is the other SDL extension. The picker has always offered it and the catalog has
   // always accepted it — `ProtocolExtractionService` reads `graphql` and `graphqls` alike — while
-  // the extension's two tables, `detectProtocolByExtension` for the protocol and
-  // `detectTypeByExtension` for the specification type, knew neither. The file therefore took
+  // the extension used to omit it from protocol and specification detection. The file therefore took
   // `Unsupported specification format: unable to detect protocol`, since an SDL document parses as
   // neither JSON nor YAML and nothing else detects it.
   //
@@ -163,7 +123,7 @@ describe("the GraphQL import", () => {
 
     const tree = workspaceTree();
     const specification = yaml.parse(
-      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.specification.cip.yaml`],
+      tree[`${SERVICE_DIR}/${SPECIFICATION_ID}.api.cip.yaml`],
     );
     expect(specification.content.operations.map((operation: any) => operation.name)).toEqual([
       "orders",

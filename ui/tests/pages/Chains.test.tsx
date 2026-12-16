@@ -329,10 +329,6 @@ jest.mock("../../src/misc/download-utils", () => ({
   mergeZipArchives: (...args: [Blob[]]) => mockMergeZipArchives(...args),
 }));
 
-jest.mock("../../src/misc/export-additions", () => ({
-  exportAdditionsForChains: jest.fn().mockResolvedValue([]),
-}));
-
 // Mock modals as simple stubs
 jest.mock("../../src/components/modal/FolderEdit", () => ({
   FolderEdit: () => <div data-testid="folder-edit-modal" />,
@@ -1296,10 +1292,8 @@ describe("Chains page", () => {
 
   it("exports all chains or the selected chain through the export modal", async () => {
     mockApi.listFolder.mockResolvedValue([mockChain]);
-    mockApi.exportAllChains.mockResolvedValue({
-      size: 1,
-      name: "all-chains.zip",
-    });
+    const allChains = new File(["compressed"], "all-chains.zip");
+    mockApi.exportAllChains.mockResolvedValue(allChains);
     mockApi.exportChains.mockResolvedValue({
       size: 1,
       name: "selected-chain.zip",
@@ -1332,10 +1326,10 @@ describe("Chains page", () => {
       expect(mockApi.exportAllChains).toHaveBeenCalledTimes(1),
     );
     await waitFor(() =>
-      expect(mockDownloadFile).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "all-chains.zip" }),
-      ),
+      expect(mockDownloadFile).toHaveBeenCalledWith(allChains),
     );
+    expect(mockDownloadFile.mock.calls[0][0]).toBe(allChains);
+    expect(mockMergeZipArchives).not.toHaveBeenCalled();
 
     fireEvent.click(document.querySelector('tbody input[type="checkbox"]')!);
     fireEvent.click(screen.getByTestId("protected-btn-export-selected-chains"));

@@ -367,10 +367,10 @@ export class DocumentationService {
       return "#view-operations";
     }
     if (path.includes("/specifications")) {
-      return "#view-specifications";
+      return "#view-api-versions";
     }
     if (path.includes("/specificationGroups")) {
-      return "#view-specification-groups";
+      return "#view-api-groups";
     }
     if (path.includes("/parameters")) {
       return "#view-parameters";

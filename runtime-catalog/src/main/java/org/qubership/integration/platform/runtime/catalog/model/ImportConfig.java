@@ -16,7 +16,7 @@ public class ImportConfig {
     private final Map<String, RolloutImportConfigurationItem> specifications;
     private final Map<String, RolloutImportConfigurationItem> commonVariables;
     private final Map<String, RolloutImportConfigurationItem> contextServices;
-    private final Map<String, String> resources;
+    private final Map<String, byte[]> resources;
 
     public boolean isEmpty() {
         return chains.isEmpty()

@@ -32,10 +32,14 @@ export class ContentParser {
   }
 
   /**
-   * Read file content and parse it as JSON or YAML
+   * Read and parse a JSON or YAML file, passing the source text to `onSource` when supplied.
    */
-  static async parseContentFromFile(fileUri: Uri): Promise<any> {
+  static async parseContentFromFile(
+    fileUri: Uri,
+    onSource?: (source: string) => void,
+  ): Promise<any> {
     const content = await fileApi.readFileContent(fileUri);
+    onSource?.(content);
     return this.parseContent(content);
   }
 }

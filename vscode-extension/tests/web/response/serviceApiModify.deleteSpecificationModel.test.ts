@@ -6,8 +6,10 @@ import { ContentParser } from "../../../src/web/api-services/parsers/ContentPars
 
 jest.mock("../../../src/web/response/file/fileApiProvider", () => ({
   fileApi: {
-    getSpecificationGroupFiles: jest.fn(),
+    parseFile: (...args: unknown[]) => (require("../../../src/web/api-services/parsers/ContentParser").ContentParser.parseContentFromFile as jest.Mock)(...args),
+    getSpecificationGroupFiles: jest.fn().mockResolvedValue([]),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
     findFileById: jest.fn(),
   },
@@ -17,6 +19,7 @@ jest.mock("../../../src/web/response/file", () => ({
   fileApi: {
     getSpecificationGroupFiles: jest.fn(),
     getSpecificationFiles: jest.fn(),
+    findFiles: jest.fn().mockResolvedValue([]),
     deleteFile: jest.fn(),
     findFileById: jest.fn(),
   },
@@ -29,6 +32,7 @@ jest.mock("../../../src/web/api-services/parsers/ContentParser", () => ({
 }));
 
 jest.mock("../../../src/web/response/serviceApiRead", () => ({
+  findChainsReferencingApi: jest.fn().mockResolvedValue([]),
   getMainService: jest.fn(),
 }));
 
@@ -109,7 +113,7 @@ describe("deleteSpecificationModel silent flag", () => {
     expect(mockDeleteFile).toHaveBeenCalledWith(
       expect.objectContaining({ path: expect.stringContaining("spec1.specification.cip.yaml") }),
     );
-    expect(mockShowInfo).toHaveBeenCalledWith('Specification "Spec One" has been deleted successfully!');
+    expect(mockShowInfo).toHaveBeenCalledWith('API version "Spec One" has been deleted successfully!');
     expect(mockShowError).not.toHaveBeenCalled();
   });
 
@@ -128,11 +132,11 @@ describe("deleteSpecificationModel silent flag", () => {
     mockParse.mockResolvedValue({ id: "other", name: "Other" });
 
     await expect(deleteSpecificationModel(serviceFileUri, "missing")).rejects.toThrow(
-      "Specification with id missing not found",
+      "API version with id missing not found",
     );
 
     expect(consoleErrorSpy).toHaveBeenCalledWith("[deleteSpecificationModel] Error:", expect.any(Error));
-    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete specification"));
+    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete API version"));
     expect(mockShowInfo).not.toHaveBeenCalled();
   });
 
@@ -141,10 +145,10 @@ describe("deleteSpecificationModel silent flag", () => {
     mockParse.mockResolvedValue({ id: "other", name: "Other" });
 
     await expect(deleteSpecificationModel(serviceFileUri, "missing", true)).rejects.toThrow(
-      "Specification with id missing not found",
+      "API version with id missing not found",
     );
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith("[deleteSpecificationModel] Error:", expect.any(Error));
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
     expect(mockShowError).not.toHaveBeenCalled();
     expect(mockShowInfo).not.toHaveBeenCalled();
   });
@@ -159,7 +163,7 @@ describe("deleteSpecificationModel silent flag", () => {
 
     await expect(deleteSpecificationModel(serviceFileUri, "spec1")).rejects.toThrow("spec delete fail");
 
-    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete specification"));
+    expect(mockShowError).toHaveBeenCalledWith(expect.stringContaining("Failed to delete API version"));
     expect(mockShowInfo).not.toHaveBeenCalled();
   });
 

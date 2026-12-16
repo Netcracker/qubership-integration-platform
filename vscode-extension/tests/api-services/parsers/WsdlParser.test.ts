@@ -5,8 +5,9 @@
 // element's namespace, and a root in neither WSDL namespace used to collect nothing and parse into
 // an empty result, which the import wrote out as a specification with no operation in it
 // (`tests/web/import/failures.test.ts` pins what the user is told now). The refusal is one
-// namespace comparison away from refusing WSDL 2.0 as well, and no fixture in the module is written
-// in 2.0, so the second case is what keeps the guard from growing into one.
+// namespace comparison away from refusing WSDL 2.0 as well, so the second case exercises that root.
+import { SoapSpecificationParser } from "../../../src/web/api-services/parsers/SoapSpecificationParser";
+import type { WsdlParseResult } from "../../../src/web/api-services/parsers/soap/WsdlTypes";
 import { WsdlParser } from "../../../src/web/api-services/parsers/soap/WsdlParser";
 
 function parse(content: string) {
@@ -14,6 +15,29 @@ function parse(content: string) {
 }
 
 describe("WsdlParser", () => {
+  it("creates operations from the original parser result format", () => {
+    const parsed: WsdlParseResult = {
+      type: "WSDL",
+      version: "1.1",
+      serviceNames: [],
+      operations: ["getOrder", "getOrder"],
+      endpoints: [],
+      operationDetails: {},
+      messages: {},
+      schemas: [],
+    };
+
+    expect(SoapSpecificationParser.createOperationsFromWsdl(parsed, "orders")).toEqual([{
+      id: "orders-getOrder",
+      name: "getOrder",
+      method: "POST",
+      path: "",
+      specification: { operationId: "getOrder" },
+      requestSchema: {},
+      responseSchemas: {},
+    }]);
+  });
+
   it("refuses a root element in no WSDL namespace", () => {
     expect(() => parse("<notDefinitions><oops/></notDefinitions>\n")).toThrow(
       "Unsupported WSDL: root element <notDefinitions> is in no WSDL namespace",

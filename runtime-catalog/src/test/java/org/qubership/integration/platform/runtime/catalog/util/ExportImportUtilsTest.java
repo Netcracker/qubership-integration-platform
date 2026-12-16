@@ -55,6 +55,12 @@ class ExportImportUtilsTest {
     }
 
     @Test
+    void extractSystemIdKeepsPeriodsAndLegacyPrefixInModernName() {
+        File file = new File("service-payments.v2.service.cip.yaml");
+        assertEquals("service-payments.v2", ExportImportUtils.extractSystemIdFromFileName(file));
+    }
+
+    @Test
     void testExtractSystemIdFromFileNameWithSimpleName() {
         File file = new File("simple.yaml");
         assertEquals("simple", ExportImportUtils.extractSystemIdFromFileName(file));
@@ -238,6 +244,36 @@ class ExportImportUtilsTest {
         List<File> result = ExportImportUtils.extractSystemsFromImportDirectory(
                 tempDir.toAbsolutePath().toString(), ".context-service.");
         assertEquals(Collections.emptyList(), result);
+    }
+
+    @Test
+    void serviceDiscoverySkipsApiAndResourceFiles(@TempDir Path tempDir) throws IOException {
+        Path directory = Files.createDirectories(tempDir.resolve("services/service-payments.v2"));
+        Path service = Files.createFile(directory.resolve("service-payments.v2.service.cip.yaml"));
+        Files.createFile(directory.resolve("service-payments.api.cip.yaml"));
+        Files.createFile(directory.resolve("service-payments.api-group.cip.yaml"));
+        Path resources = Files.createDirectories(directory.resolve("resources/source-payments"));
+        Files.createFile(resources.resolve("spec.service.cip.yaml"));
+
+        assertEquals(List.of(service.toFile()), ExportImportUtils.extractSystemsFromImportDirectory(
+                tempDir.toString(), ".service."));
+    }
+
+    @Test
+    void scansModernServiceFamiliesWithoutClaimingDedicatedLegacyNames(@TempDir Path tempDir) throws IOException {
+        Path directory = Files.createDirectories(tempDir.resolve("services"));
+        Path plain = Files.createFile(directory.resolve("plain.service.cip.yaml"));
+        Path context = Files.createFile(directory.resolve("context.context-service.cip.yaml"));
+        Path mcp = Files.createFile(directory.resolve("mcp.mcp-service.cip.yaml"));
+        Files.createFile(directory.resolve("context-service-legacy.yaml"));
+        Files.createFile(directory.resolve("mcp-service-legacy.yaml"));
+
+        assertEquals(List.of(plain.toFile()),
+                ExportImportUtils.extractSystemsFromImportDirectory(tempDir.toString(), ".service."));
+        assertEquals(List.of(context.toFile()),
+                ExportImportUtils.extractSystemsFromImportDirectory(tempDir.toString(), ".context-service."));
+        assertEquals(List.of(mcp.toFile()),
+                ExportImportUtils.extractSystemsFromImportDirectory(tempDir.toString(), ".mcp-service."));
     }
 
     @Test

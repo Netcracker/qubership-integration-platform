@@ -1,0 +1,33 @@
+{
+  "operationId": "Types.GetSource",
+  "path": "types.Types",
+  "method": "GetSource",
+  "typed": {
+    "type": "protobuf",
+    "package": "types",
+    "javaPackage": "types",
+    "service": "Types",
+    "rpcMethod": "GetSource"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {},
+      {
+        "fileName": "order.proto"
+      }
+    ],
+    "rejected": [
+      {
+        "fileName": 3
+      },
+      {
+        "file_name": "order.proto"
+      },
+      {
+        "other": "order.proto"
+      }
+    ]
+  }
+}

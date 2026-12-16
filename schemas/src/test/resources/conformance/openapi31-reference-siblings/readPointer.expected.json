@@ -1,0 +1,34 @@
+{
+  "operationId": "readPointer",
+  "path": "/pointer",
+  "method": "GET",
+  "typed": {
+    "type": "openapi",
+    "path": "/pointer",
+    "method": "get"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {
+        "part": "a",
+        "wrapper": "abc"
+      }
+    ],
+    "rejected": [
+      {
+        "part": "abcd",
+        "wrapper": "abc"
+      },
+      {
+        "part": "a",
+        "wrapper": "a"
+      },
+      {
+        "part": "a",
+        "wrapper": "abcd"
+      }
+    ]
+  }
+}

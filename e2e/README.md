@@ -119,7 +119,7 @@ Other examples on this page use Bash environment assignments; the prerequisites 
 - Maven and JDK 21. Provisioning runs `mvn install` for a service whose image is stale, because the
   service Dockerfiles copy a jar the host has already built.
 - Node 22.19 or a later 22.x release.
-- For the Kubernetes target, `kubectl`, `helm`, `istioctl` 1.31 or later, the `kind` or `k3d` CLI
+- For the Kubernetes target, `curl`, `kubectl`, `helm`, `istioctl` 1.31 or later, the `kind` or `k3d` CLI
   on those clusters, and a local cluster with Istio, the Gateway API CRDs, the camel-k operator,
   and metrics-server. [The Kubernetes target page](k8s/README.md) installs them.
 
