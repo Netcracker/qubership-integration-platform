@@ -21,6 +21,7 @@ import org.qubership.integration.platform.runtime.catalog.model.exportimport.ins
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.instructions.ImportInstruction;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -46,7 +47,7 @@ public class ServiceInstructionsMapper implements ImportInstructionsMapper<Impor
 
     @Override
     public List<ImportInstruction> asEntitiesIncludingDeletes(@NotNull GeneralImportInstructionsConfig generalImportInstructionsConfig) {
-        List<ImportInstruction> importInstructions = asEntities(generalImportInstructionsConfig);
+        List<ImportInstruction> importInstructions = new ArrayList<>(asEntities(generalImportInstructionsConfig));
         ImportInstructionsConfig instructionsConfig = generalImportInstructionsConfig.getServices();
         importInstructions.addAll(configToEntity(
                 instructionsConfig.getDelete(),

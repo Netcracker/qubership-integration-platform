@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Payments
+  version: "1.1"
+paths:
+  /payments:
+    post:
+      operationId: createPayment
+      requestBody:
+        $ref: '#/components/requestBodies/PaymentBodyAlias'
+      responses:
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  requestBodies:
+    PaymentBodyAlias:
+      $ref: '#/components/requestBodies/PaymentBody'
+    PaymentBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Payment'
+  responses:
+    Error:
+      description: Payment rejected
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PaymentError'
+  schemas:
+    Payment:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: integer
+    PaymentError:
+      type: object
+      properties:
+        reason:
+          type: string

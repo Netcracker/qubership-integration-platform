@@ -40,6 +40,11 @@ public class SaxParserFactoryConfiguration {
     @ConditionalOnMissingBean(name = "wsdlVersionSaxParserFactory")
     public SAXParserFactory wsdlVersionSaxParserFactory()
             throws ParserConfigurationException, SAXNotRecognizedException, SAXNotSupportedException {
+        return createWsdlVersionSaxParserFactory();
+    }
+
+    public static SAXParserFactory createWsdlVersionSaxParserFactory()
+            throws ParserConfigurationException, SAXNotRecognizedException, SAXNotSupportedException {
         SAXParserFactory factory = SAXParserFactory.newDefaultInstance();
         factory.setValidating(false);
         // WsdlRootFileParser matches WSDL elements by namespace URI, which SAX reports only in

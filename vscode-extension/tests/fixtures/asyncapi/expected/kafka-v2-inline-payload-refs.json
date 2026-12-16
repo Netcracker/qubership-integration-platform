@@ -1,4 +1,88 @@
 {
+  "orders.transitive-message-first": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "a": {"$ref": "#/definitions/X"},
+        "b": {"$ref": "#/definitions/X"},
+        "c": {"$ref": "#/definitions/Y"}
+      },
+      "definitions": {
+        "X": {"type": "boolean"},
+        "Y": {"type": "integer"}
+      }
+    }
+  },
+  "orders.transitive-schema-first": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "a": {"$ref": "#/definitions/X"},
+        "b": {"$ref": "#/definitions/X"},
+        "c": {"$ref": "#/definitions/Y"}
+      },
+      "definitions": {
+        "X": {"type": "boolean"},
+        "Y": {"type": "integer"}
+      }
+    }
+  },
+  "orders.local-code": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "code": {"$ref": "#/definitions/Code"},
+        "extra": {"$ref": "#/definitions/Code_2"}
+      },
+      "definitions": {
+        "Code": {"type": "string"},
+        "Code_1": {"type": "boolean"},
+        "Code_2": {"type": "number"},
+        "Code_3": {"type": "integer"}
+      },
+      "$defs": {
+        "local": {"$ref": "#/definitions/Code_3"},
+        "nested": {
+          "type": "object",
+          "properties": {
+            "field": {"$ref": "#/definitions/Code_3"}
+          }
+        }
+      }
+    }
+  },
+  "orders.component-id": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "p": {"$ref": "#/$defs/P"}
+      },
+      "definitions": {
+        "Wrapper": {
+          "type": "object",
+          "properties": {
+            "q": {"$ref": "#/definitions/Code"},
+            "itemsList": {
+              "type": "array",
+              "items": {"$ref": "#/definitions/Code"}
+            }
+          }
+        },
+        "Code": {"type": "integer"}
+      },
+      "$defs": {
+        "P": {"$ref": "#/definitions/Wrapper"}
+      }
+    }
+  },
   "orders.alias": {
     "payload": {
       "$id": "http://system.catalog/schemas/payload",
@@ -18,6 +102,147 @@
   },
   "orders.boolean-payload": {
     "anything": true
+  },
+  "orders.message-first": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "messageValue": {"$ref": "#/definitions/Shared"},
+        "schemaValue": {"$ref": "#/definitions/Shared"}
+      },
+      "definitions": {
+        "Shared": {"type": "object", "properties": {"fromSchema": {"type": "string"}}}
+      }
+    }
+  },
+  "orders.deep-schema-refs": {
+    "payload": {
+      "$id": "http://system.catalog/schemas/payload",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "Address": {
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "Code": {
+          "type": "integer"
+        },
+        "Local": {
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Address"
+            }
+          }
+        },
+        "Shared": {
+          "properties": {
+            "fromSchema": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "$defs": {
+        "DollarLocal": {
+          "properties": {
+            "value": {
+              "$ref": "#/definitions/Code"
+            }
+          }
+        }
+      },
+      "properties": {
+        "byId": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "$ref": "#/definitions/Address"
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "composite": {
+          "allOf": [
+            {
+              "properties": {
+                "alias": {
+                  "$ref": "#/definitions/Address"
+                }
+              }
+            }
+          ],
+          "properties": {
+            "code": {
+              "$ref": "#/definitions/Code"
+            }
+          }
+        },
+        "excluded": {
+          "not": {
+            "properties": {
+              "value": {
+                "$ref": "#/definitions/Address"
+              }
+            }
+          }
+        },
+        "literal": {
+          "const": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "default": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "enum": [
+            {
+              "$ref": "#/components/schemas/Address"
+            }
+          ],
+          "example": {
+            "$ref": "#/components/schemas/Address"
+          },
+          "examples": [
+            {
+              "$ref": "#/components/schemas/Address"
+            }
+          ]
+        },
+        "matrix": {
+          "items": {
+            "items": {
+              "$ref": "#/definitions/Address"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "messageValue": {
+          "$ref": "#/definitions/Shared"
+        },
+        "records": {
+          "patternProperties": {
+            "^item-": {
+              "$ref": "#/definitions/Address"
+            }
+          },
+          "type": "object"
+        },
+        "schemaValue": {
+          "$ref": "#/definitions/Shared"
+        },
+        "x-field": {
+          "$ref": "#/definitions/Address"
+        }
+      },
+      "type": "object"
+    }
   },
   "orders.external-ref": {
     "payload": {

@@ -33,21 +33,26 @@ jest.mock("../../src/web/response/serviceApiUtils", () => {
 import type { IntegrationSystem } from "@netcracker/qip-ui";
 import { IntegrationSystemType } from "../../src/web/api-services/servicesTypes";
 import { ApiSpecificationType } from "../../src/web/api-services/importApiTypes";
+import { fileApi } from "../../src/web/response/file/fileApiProvider";
 import { updateService } from "../../src/web/response/serviceApiModify";
 import {
-  getMainService,
   getService,
 } from "../../src/web/response/serviceApiRead";
 import { validateAllowedSystemProtocol } from "../../src/web/response/serviceApiUtils";
 
 describe("updateService – validateAllowedSystemProtocol integration", () => {
-  const serviceFileUri = {} as any;
+  const serviceFileUri = { path: "/workspace/services/svc-1/svc-1.service.cip.yaml" } as any;
   const serviceId = "svc-1";
 
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (fileApi.writeMainService as jest.Mock).mockImplementation(async (uri, update) => {
+      update(await fileApi.parseFile(uri));
+    });
+  });
 
   test("calls validateAllowedSystemProtocol with (type, existing protocol) when type is set", async () => {
-    (getMainService as jest.Mock).mockResolvedValue(
+    (fileApi.parseFile as jest.Mock).mockResolvedValue(
       buildServiceRecord(serviceId, { protocol: ApiSpecificationType.HTTP }),
     );
     (getService as jest.Mock).mockResolvedValue({
@@ -65,7 +70,7 @@ describe("updateService – validateAllowedSystemProtocol integration", () => {
   });
 
   test("throws when type is IMPLEMENTED but stored protocol is GRPC", async () => {
-    (getMainService as jest.Mock).mockResolvedValue(
+    (fileApi.parseFile as jest.Mock).mockResolvedValue(
       buildServiceRecord(serviceId, { protocol: ApiSpecificationType.GRPC }),
     );
 
@@ -79,7 +84,7 @@ describe("updateService – validateAllowedSystemProtocol integration", () => {
   });
 
   test("skips validation entirely when type is not provided", async () => {
-    (getMainService as jest.Mock).mockResolvedValue(
+    (fileApi.parseFile as jest.Mock).mockResolvedValue(
       buildServiceRecord(serviceId),
     );
     (getService as jest.Mock).mockResolvedValue({

@@ -1,0 +1,9 @@
+$id: payload.yaml
+type: object
+$defs:
+  Code:
+    type: integer
+    minimum: 10
+properties:
+  quantity31:
+    $ref: '#/$defs/Code'

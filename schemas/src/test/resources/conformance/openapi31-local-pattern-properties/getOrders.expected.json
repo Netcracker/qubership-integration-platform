@@ -1,0 +1,34 @@
+{
+  "operationId": "getOrders",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "getOrders",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "requestSchema": {},
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {
+        "code": 7,
+        "nested": {
+          "code": 7
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "code": "seven"
+      },
+      {
+        "nested": {
+          "code": "seven"
+        }
+      }
+    ]
+  }
+}

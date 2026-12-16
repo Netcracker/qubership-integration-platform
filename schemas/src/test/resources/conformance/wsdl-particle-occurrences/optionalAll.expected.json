@@ -1,0 +1,31 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "OptionalAllBinding"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "optionalAll",
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "OptionalAllRequest": {}
+      },
+      {
+        "OptionalAllRequest": {
+          "street": "Main Street",
+          "city": "Cambridge"
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "OptionalAllRequest": {
+          "city": "Cambridge"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "operationId": "readLong",
+  "path": "/long",
+  "method": "GET",
+  "typed": {
+    "type": "openapi",
+    "path": "/long",
+    "method": "get"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "abcdefg"
+    ],
+    "rejected": [
+      "abc",
+      "abcdefghijk",
+      5
+    ]
+  }
+}

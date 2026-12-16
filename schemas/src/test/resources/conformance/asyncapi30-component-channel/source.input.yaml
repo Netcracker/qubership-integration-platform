@@ -1,0 +1,17 @@
+asyncapi: 3.0.0
+info: { title: Orders, version: "1.0.0" }
+servers:
+  local: { host: "localhost:9092", protocol: kafka }
+operations:
+  publishOrder: { $ref: "#/components/operations/PublishOrder" }
+components:
+  operations:
+    PublishOrder:
+      action: send
+      channel: { $ref: "#/components/channels/Orders" }
+  channels:
+    Orders:
+      address: orders
+      messages:
+        OrderPlaced:
+          payload: { type: integer }

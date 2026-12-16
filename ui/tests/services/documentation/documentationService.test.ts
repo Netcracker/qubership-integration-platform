@@ -968,7 +968,7 @@ describe("DocumentationService - Element Type Mapping", () => {
           route: "/services/systems/service-e/specifications",
           override: null,
           apiType: IntegrationSystemType.MCP,
-          expected: "/doc/02__Services/5__MCP/readme#view-specifications",
+          expected: "/doc/02__Services/5__MCP/readme#view-api-versions",
         },
       ];
 
@@ -1115,18 +1115,17 @@ describe("DocumentationService - Element Type Mapping", () => {
   describe("service tab anchors", () => {
     test.each([
       {
-        name: "prefers the specifications anchor over the specification groups anchor",
+        name: "prefers the API versions anchor over the API groups anchor",
         type: IntegrationSystemType.EXTERNAL,
         route:
           "/services/systems/service-a/specificationGroups/g1/specifications",
-        expected: "/doc/02__Services/1__External/readme#view-specifications",
+        expected: "/doc/02__Services/1__External/readme#view-api-versions",
       },
       {
-        name: "resolves the specification groups anchor",
+        name: "resolves the API groups anchor",
         type: IntegrationSystemType.EXTERNAL,
         route: "/services/systems/service-a/specificationGroups",
-        expected:
-          "/doc/02__Services/1__External/readme#view-specification-groups",
+        expected: "/doc/02__Services/1__External/readme#view-api-groups",
       },
       {
         name: "resolves the operations anchor of a specification leaf",

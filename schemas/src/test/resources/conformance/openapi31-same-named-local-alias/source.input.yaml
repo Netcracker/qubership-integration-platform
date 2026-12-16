@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info:
+  title: Browser Orders API 31
+  version: "3.1"
+paths:
+  /orders/31:
+    post:
+      operationId: createOrder31
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: ./request/payload.yaml
+      responses:
+        '201':
+          description: Order created
+          content:
+            application/json:
+              schema:
+                $ref: ./response/payload.yaml

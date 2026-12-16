@@ -16,13 +16,26 @@
 
 package org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.system;
 
+import jakarta.persistence.LockModeType;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.IntegrationSystem;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 public interface SpecificationGroupRepository extends JpaRepository<SpecificationGroup, String> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from SpecificationGroup g where g.id = :id")
+    Optional<SpecificationGroup> findByIdForUpdate(String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from SpecificationGroup g where g.id in :ids order by g.id")
+    List<SpecificationGroup> findAllByIdForUpdate(Collection<String> ids);
 
     List<SpecificationGroup> findAllBySystemId(String systemId);
 

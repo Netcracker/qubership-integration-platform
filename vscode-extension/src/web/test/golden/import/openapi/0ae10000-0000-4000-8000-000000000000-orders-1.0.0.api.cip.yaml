@@ -1,0 +1,94 @@
+id: 0ae10000-0000-4000-8000-000000000000-orders-1.0.0
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+name: 1.0.0
+content:
+  deprecated: false
+  version: 1.0.0
+  source: MANUAL
+  specificationType: openapi
+  specificationVersion: 3.0.3
+  specifications:
+    - id: 0ae1d0c5-0000-4000-8000-000000000002
+      name: orders-openapi.yaml
+      sourceHash: f2438afc72e33b2da6f3c2f5adfc3d825f2f7f278323414506722ffacf5769b9
+      filePath: source-0ae10000-0000-4000-8000-000000000000-orders-1.0.0/orders-openapi.yaml
+      isRoot: true
+  operations:
+    - id: 0ae10000-0000-4000-8000-000000000000-orders-1.0.0-listOrders
+      name: listOrders
+      type: openapi
+      specification:
+        summary: List orders
+        responses:
+          "200":
+            description: The orders that match the filter.
+            content:
+              application/json:
+                schema:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/Order"
+        operationId: listOrders
+        parameters:
+          - in: query
+            name: status
+            schema:
+              type: string
+              enum:
+                - NEW
+                - SHIPPED
+            style: form
+            explode: true
+            required: false
+      summary: List orders
+      path: /orders
+      method: get
+    - id: 0ae10000-0000-4000-8000-000000000000-orders-1.0.0-createOrder
+      name: createOrder
+      type: openapi
+      specification:
+        summary: Create an order
+        responses:
+          "201":
+            description: The order that was created.
+            content:
+              application/json:
+                schema:
+                  $ref: "#/components/schemas/Order"
+        operationId: createOrder
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderRequest"
+      summary: Create an order
+      path: /orders
+      method: post
+    - id: 0ae10000-0000-4000-8000-000000000000-orders-1.0.0-getOrder
+      name: getOrder
+      type: openapi
+      specification:
+        summary: Read one order
+        responses:
+          "200":
+            description: The order.
+            content:
+              application/json:
+                schema:
+                  $ref: "#/components/schemas/Order"
+          "404":
+            description: No order carries that id.
+        operationId: getOrder
+        parameters:
+          - in: path
+            name: orderId
+            schema:
+              type: string
+            style: simple
+            explode: false
+            required: true
+      summary: Read one order
+      path: /orders/{orderId}
+      method: get
+  labels: []

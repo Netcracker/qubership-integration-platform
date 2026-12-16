@@ -168,6 +168,14 @@ suite("workspace.fs semantics", function () {
     assert.strictEqual((await vscode.workspace.fs.stat(at("file.txt"))).size, 3);
   });
 
+  test("rename replaces a file with the staged bytes when overwrite is enabled", async () => {
+    await vscode.workspace.fs.writeFile(at("staged.txt"), encode("two"));
+    await vscode.workspace.fs.rename(at("staged.txt"), at("file.txt"), { overwrite: true });
+
+    assert.strictEqual(decode(await vscode.workspace.fs.readFile(at("file.txt"))), "two");
+    assert.strictEqual(await rejectionCode(() => vscode.workspace.fs.stat(at("staged.txt"))), "FileNotFound");
+  });
+
   test("writeFile creates every missing parent directory", async () => {
     await vscode.workspace.fs.writeFile(at("fresh/deeper/file.txt"), encode("two"));
 

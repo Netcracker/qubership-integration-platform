@@ -1,0 +1,10 @@
+Orders:
+  type: object
+  properties:
+    envelope:
+      $id: https://example.test/order/envelope
+      type: object
+      $defs:
+        code: {type: integer}
+      properties:
+        code: {$ref: '#/$defs/code'}

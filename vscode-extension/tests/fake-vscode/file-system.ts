@@ -114,6 +114,19 @@ function entryAt(uri: FsUri): Entry {
   return entry;
 }
 
+function deleteEntry(key: string): void {
+  const entry = entries.get(key);
+  entries.delete(key);
+  if (entry && (entry.type & FileType.SymbolicLink) !== 0) {
+    return;
+  }
+  for (const existing of entries.keys()) {
+    if (existing.startsWith(`${key}/`)) {
+      entries.delete(existing);
+    }
+  }
+}
+
 export const fileSystem = {
   async stat(uri: FsUri) {
     const entry = entryAt(uri);
@@ -178,21 +191,31 @@ export const fileSystem = {
     });
   },
 
+  async rename(source: FsUri, destination: FsUri, options?: { overwrite?: boolean }): Promise<void> {
+    const sourceKey = uriKey(source);
+    const destinationKey = uriKey(destination);
+    const entry = entryAt(source);
+    if (sourceKey === destinationKey) {
+      return;
+    }
+    if (entries.has(destinationKey) && !options?.overwrite) {
+      throw FileSystemError.FileExists(destination);
+    }
+    createParents(destination);
+    deleteEntry(destinationKey);
+    const children = [...entries].filter(([key]) => key.startsWith(`${sourceKey}/`));
+    entries.set(destinationKey, entry);
+    entries.delete(sourceKey);
+    for (const [key, child] of children) {
+      entries.set(destinationKey + key.slice(sourceKey.length), child);
+      entries.delete(key);
+    }
+  },
+
   // `recursive` is ignored, as the host ignores it, and a missing path resolves. A symbolic link is
   // removed on its own, leaving the entries seeded under it, as deleting a link does on disk.
   async delete(uri: FsUri, _options?: { recursive?: boolean }): Promise<void> {
-    const key = uriKey(uri);
-    const entry = entries.get(key);
-    entries.delete(key);
-    if (entry && (entry.type & FileType.SymbolicLink) !== 0) {
-      return;
-    }
-    const prefix = `${key}/`;
-    for (const existing of [...entries.keys()]) {
-      if (existing.startsWith(prefix)) {
-        entries.delete(existing);
-      }
-    }
+    deleteEntry(uriKey(uri));
   },
 };
 

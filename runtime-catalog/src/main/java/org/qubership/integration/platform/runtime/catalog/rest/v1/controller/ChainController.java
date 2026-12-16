@@ -213,8 +213,10 @@ public class ChainController {
 
     @GetMapping("/used-systems")
     @Operation(description = "Get services and specifications used by specified chains")
-    public ResponseEntity<List<UsedSystem>> getUsedSystemIdsByChainIds(@RequestParam(required = false) @Parameter(description = "Chain ids separated by comma") List<String> chainIds) {
-        return ResponseEntity.ok(chainService.getUsedSystemIdsByChainIds(chainIds));
+    public ResponseEntity<List<UsedSystem>> getUsedSystemIdsByChainIds(
+            @RequestParam(required = false) @Parameter(description = "Chain ids separated by comma") List<String> chainIds,
+            @RequestParam(required = false) @Parameter(description = "Include services used by nested chains") boolean exportWithSubChains) {
+        return ResponseEntity.ok(chainService.getUsedSystemIdsByChainIds(chainIds, exportWithSubChains));
     }
 
     @GetMapping("/names")

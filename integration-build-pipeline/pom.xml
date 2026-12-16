@@ -137,6 +137,11 @@
         <artifactId>wire-schema-jvm</artifactId>
         <version>${wire.version}</version>
       </dependency>
+      <dependency>
+        <groupId>com.google.protobuf</groupId>
+        <artifactId>protobuf-java</artifactId>
+        <version>${protobuf-java.version}</version>
+      </dependency>
       <!-- WSDL support -->
       <dependency>
         <groupId>com.predic8</groupId>
@@ -290,6 +295,10 @@
     <dependency>
       <groupId>com.squareup.wire</groupId>
       <artifactId>wire-schema-jvm</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.google.protobuf</groupId>
+      <artifactId>protobuf-java</artifactId>
     </dependency>
     <dependency>
       <groupId>jakarta.persistence</groupId>

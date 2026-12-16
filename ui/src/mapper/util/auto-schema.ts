@@ -1,3 +1,4 @@
+import type { JSONSchema7 } from "json-schema";
 import {
   AttributeImporter,
   SourceFormat,
@@ -287,20 +288,9 @@ function sanitizeUnresolvedRefs(
 }
 
 function isRefResolvable(ref: string, root: Record<string, unknown>): boolean {
-  if (!ref.startsWith("#/")) return true; // external refs — let the importer decide
-  const segments = ref.substring(2).split("/");
-  let current: unknown = root;
-  for (const segment of segments) {
-    if (
-      current === null ||
-      current === undefined ||
-      typeof current !== "object"
-    ) {
-      return false;
-    }
-    current = (current as Record<string, unknown>)[segment];
-  }
-  return current !== undefined && current !== null;
+  return (
+    !ref.startsWith("#") || AttributeImporter.resolveSchema(ref, root) != null
+  );
 }
 
 /**
@@ -335,14 +325,14 @@ export function tryBuildDataTypeFromSchema(schema: unknown): DataType | null {
         normalized as Record<string, unknown>,
       );
     }
-    const text =
-      typeof normalized === "string" ? normalized : JSON.stringify(normalized);
-    if (!text) return null;
-    return AttributeImporter.importDataType(
-      text,
-      SourceFormat.JSON,
-      SourceType.SCHEMA,
-    );
+    if (typeof normalized === "string") {
+      return AttributeImporter.importDataType(
+        normalized,
+        SourceFormat.JSON,
+        SourceType.SCHEMA,
+      );
+    }
+    return AttributeImporter.importSchema(normalized as JSONSchema7);
   } catch (error) {
     console.warn(
       "[auto-schema] Failed to build DataType from operation schema:",

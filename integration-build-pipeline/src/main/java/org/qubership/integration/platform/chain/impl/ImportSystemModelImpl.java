@@ -37,6 +37,7 @@ public class ImportSystemModelImpl implements ImportSystemModel {
     private User modifiedBy;
     private Timestamp modifiedWhen;
     private boolean deprecated;
+    private boolean api;
     private String version;
     private SystemModelSource source;
     private List<ImportOperation> operations = new ArrayList<>();

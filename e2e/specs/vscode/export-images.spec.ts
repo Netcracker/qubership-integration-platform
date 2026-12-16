@@ -5,7 +5,7 @@
  * skipped chain, a failed chain, and the end of the export; the extension shows each in a
  * notification.
  *
- * The workspace holds eight chains, one of them empty, which the export skips with a warning. A
+ * The workspace holds nine chains, one of them empty, which the export skips with a warning. A
  * chain fails alone when its image cannot be written: `exports/` holds a folder with the name of
  * the callee chain's PNG, so the write of that image fails with `EntryIsADirectory` and the export
  * goes on with the next chain. An unparsable chain cannot serve: `listChainExportTargets` parses
@@ -30,6 +30,7 @@ import {
   CALLER_CHAIN_ID,
   CHECKPOINT_CHAIN_ID,
   EMPTY_CHAIN_ID,
+  EXPORTED_API_CHAIN_ID,
   GRAPHQL_CHAIN_ID,
   MOCHA_CHAIN_ID,
   MOCHA_V2_CHAIN_ID,
@@ -43,7 +44,7 @@ const PROGRESS = "Exporting chain PNG files";
 /** The callee chain, whose PNG `exports/` holds a folder in place of. */
 const BLOCKED_CHAIN = CALLEE_CHAIN_ID;
 /** Every chain of the workspace with an element, in the order the export takes them. */
-const DRAWN_CHAINS = [MOCHA_CHAIN_ID, MOCHA_V2_CHAIN_ID, CALLER_CHAIN_ID, BLOCKED_CHAIN, SERVICES_CHAIN_ID, GRAPHQL_CHAIN_ID, CHECKPOINT_CHAIN_ID];
+const DRAWN_CHAINS = [MOCHA_CHAIN_ID, MOCHA_V2_CHAIN_ID, CALLER_CHAIN_ID, BLOCKED_CHAIN, SERVICES_CHAIN_ID, GRAPHQL_CHAIN_ID, CHECKPOINT_CHAIN_ID, EXPORTED_API_CHAIN_ID];
 
 /**
  * The workspace file the blocked write targets, and what the extension logs for it. The stack names
@@ -84,7 +85,7 @@ test.describe("export images", () => {
     await vscode.open();
     await exportInto(vscode, "/");
 
-    await expect(vscode.webview.getByText("7 of 8 image file(s) exported. 1 empty chain(s) skipped.", { exact: true })).toBeVisible();
+    await expect(vscode.webview.getByText("8 of 9 image file(s) exported. 1 empty chain(s) skipped.", { exact: true })).toBeVisible();
     await expect(vscode.notifications.getByText(`Chain "${EMPTY_CHAIN_ID}" is empty. No image file was created.`, { exact: true })).toBeVisible();
     // The explorer can list the last PNGs after the export reports its end. A row added under the
     // pointer, which rests on the PNG just clicked, brings up that PNG's hover over the next one, so
@@ -101,7 +102,7 @@ test.describe("export images", () => {
     await vscode.open();
     await exportInto(vscode, "/exports/");
 
-    await expect(vscode.webview.getByText("6 of 8 image file(s) exported. 1 empty chain(s) skipped. 1 failed.", { exact: true })).toBeVisible();
+    await expect(vscode.webview.getByText("7 of 9 image file(s) exported. 1 empty chain(s) skipped. 1 failed.", { exact: true })).toBeVisible();
     await expect(vscode.notifications.getByText(BLOCKED_NOTIFICATION, { exact: true })).toBeVisible();
     // The chains after the failed one are written too.
     for (const chainId of DRAWN_CHAINS.slice(DRAWN_CHAINS.indexOf(BLOCKED_CHAIN) + 1)) await expectImage(vscode, "/exports/", chainId);

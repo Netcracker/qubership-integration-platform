@@ -1,3 +1,4 @@
+import { apiGroupsPath } from "../../misc/service-path.ts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import styles from "./Services.module.css";
 import { message } from "../../misc/antd-app.ts";
@@ -23,7 +24,7 @@ import type {
   SpecificationGroup,
 } from "../../api/apiTypes";
 import { downloadFile } from "../../misc/download-utils";
-import { invalidateServiceCache, prepareFile } from "./utils.tsx";
+import { prepareFile } from "./utils.tsx";
 import { AddSpecificationModal } from "./modals/AddSpecificationModal";
 import { useModalsContext } from "../../Modals";
 import { getErrorMessage } from "../../misc/error-utils";
@@ -70,36 +71,34 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
   const { showModal } = useModalsContext();
   const { filters, filterButton } = useServiceFilters();
 
-  const { loading, execute: loadServices } = useAsyncRequest(
-    async () => {
-      const hasSearch = searchString.trim().length > 0;
-      const hasFilters = filters.length > 0;
+  const fetchServices = useCallback(async () => {
+    const hasSearch = searchString.trim().length > 0;
+    const hasFilters = filters.length > 0;
 
-      let servicesArray: IntegrationSystem[];
-      if (hasSearch && hasFilters) {
-        const [searched, filtered] = await Promise.all([
-          api.searchServices(searchString.trim(), true),
-          api.filterServices(filters, true),
-        ]);
-        const filteredIds = new Set(filtered.map((s) => s.id));
-        servicesArray = searched.filter((s) => filteredIds.has(s.id));
-      } else if (hasFilters) {
-        servicesArray = await api.filterServices(filters, true);
-      } else if (hasSearch) {
-        servicesArray = await api.searchServices(searchString.trim(), true);
-      } else {
-        const all = await api.getServices("", false, true);
-        servicesArray = Array.isArray(all) ? all : [];
-      }
+    let servicesArray: IntegrationSystem[];
+    if (hasSearch && hasFilters) {
+      const [searched, filtered] = await Promise.all([
+        api.searchServices(searchString.trim(), true),
+        api.filterServices(filters, true),
+      ]);
+      const filteredIds = new Set(filtered.map((s) => s.id));
+      servicesArray = searched.filter((s) => filteredIds.has(s.id));
+    } else if (hasFilters) {
+      servicesArray = await api.filterServices(filters, true);
+    } else if (hasSearch) {
+      servicesArray = await api.searchServices(searchString.trim(), true);
+    } else {
+      const all = await api.getServices("", false, true);
+      servicesArray = Array.isArray(all) ? all : [];
+    }
 
-      setServices(servicesArray.filter((s) => s.type === getSystemType(tab)));
-    },
-    { initialValue: undefined },
-  );
+    setServices(servicesArray.filter((s) => s.type === getSystemType(tab)));
+  }, [filters, searchString, tab]);
+  const { loading, execute: loadServices } = useAsyncRequest(fetchServices);
 
   useEffect(() => {
     void loadServices();
-  }, [filters, searchString, tab]);
+  }, [loadServices]);
 
   const buildDataSource = useMemo((): ServiceEntity[] => {
     return services.map((service: IntegrationSystem | ContextSystem) => {
@@ -129,7 +128,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
         setSpecGroupsByService((prev) => ({ ...prev, [record.id]: groups }));
       } catch (e: unknown) {
         notificationService.requestFailed(
-          getErrorMessage(e, "Specifications load error"),
+          getErrorMessage(e, "Failed to load API versions"),
           e,
         );
       } finally {
@@ -188,7 +187,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
           }));
         } catch (e: unknown) {
           notificationService.requestFailed(
-            getErrorMessage(e, "Error loading specifications groups"),
+            getErrorMessage(e, "Error loading API groups"),
             e,
           );
           return [];
@@ -254,7 +253,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
 
   const handleEdit = (record: ServiceEntity) => {
     if (isIntegrationSystem(record)) {
-      void navigate(`/services/systems/${record.id}/specificationGroups`);
+      void navigate(apiGroupsPath(record.id));
     }
   };
 
@@ -277,7 +276,6 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
             }
             onSuccess={() => {
               void loadServices();
-              invalidateServiceCache(record.id);
             }}
           />
         ),
@@ -334,12 +332,13 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
     },
     rowClassName,
     onUpdateLabels: async (record, labels) => {
+      const entityLabels = labels.map((name) => ({ name, technical: false }));
       const updated: ServiceEntity = {
         ...record,
-        labels: labels.map((name) => ({ name, technical: false })),
+        labels: entityLabels,
       };
       if (isIntegrationSystem(record)) {
-        await api.updateService(record.id, updated);
+        await api.updateService(record.id, { labels: entityLabels });
         await loadServices();
       } else if (isSpecificationGroup(record)) {
         const res = await api.updateApiSpecificationGroup(record.id, updated);
@@ -361,7 +360,7 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
         return;
       }
       if (isIntegrationSystem(record)) {
-        void navigate(`/services/systems/${record.id}/specificationGroups`);
+        void navigate(apiGroupsPath(record.id));
       } else if (isSpecificationGroup(record)) {
         setExpandedRowKeys((keys) =>
           keys.includes(record.id)

@@ -1,0 +1,29 @@
+{
+  "operationId": "Types.GetType",
+  "path": "types.Types",
+  "method": "GetType",
+  "typed": {
+    "type": "protobuf",
+    "package": "types",
+    "javaPackage": "types",
+    "service": "Types",
+    "rpcMethod": "GetType"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {
+        "name": "Order"
+      }
+    ],
+    "rejected": [
+      {
+        "name": 10
+      },
+      {
+        "extra": 42
+      }
+    ]
+  }
+}

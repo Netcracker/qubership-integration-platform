@@ -56,10 +56,10 @@ async function assertGolden(file: vscode.Uri, generatedId: string, kind: string,
 }
 
 // Runs a command that writes into the workspace root and returns the one directory it added.
-async function newRootDirectory(run: () => Thenable<unknown>): Promise<string> {
-  const before = await listDirectory(workspaceRoot());
+async function newRootDirectory(run: () => Thenable<unknown>, root = workspaceRoot()): Promise<string> {
+  const before = await listDirectory(root);
   await run();
-  const added = (await listDirectory(workspaceRoot())).filter((name) => !before.includes(name));
+  const added = (await listDirectory(root)).filter((name) => !before.includes(name));
   assert.strictEqual(added.length, 1, `expected one new directory, got ${JSON.stringify(added)}`);
   return added[0];
 }
@@ -168,9 +168,9 @@ suite("Create commands", function () {
   });
 
   const SERVICE_TYPES = [
-    { pick: "EXTERNAL", suffix: ".service.cip.yaml", schema: "service" },
-    { pick: "INTERNAL", suffix: ".service.cip.yaml", schema: "service" },
-    { pick: "IMPLEMENTED", suffix: ".service.cip.yaml", schema: "service" },
+    { pick: "EXTERNAL", suffix: ".service.cip.yaml", schema: "external-service" },
+    { pick: "INTERNAL", suffix: ".service.cip.yaml", schema: "internal-service" },
+    { pick: "IMPLEMENTED", suffix: ".service.cip.yaml", schema: "implemented-service" },
     { pick: "CONTEXT", suffix: ".context-service.cip.yaml", schema: "context-service" },
     { pick: "MCP", suffix: ".mcp-service.cip.yaml", schema: "mcp-service" },
   ];
@@ -190,28 +190,25 @@ suite("Create commands", function () {
           },
           () => vscode.commands.executeCommand("cip.createService"),
         ),
+        workspaceUri("services"),
       );
       try {
         const fileName = `${folder}${suffix}`;
-        assert.deepStrictEqual(await listDirectory(workspaceUri(folder)), [fileName]);
-        const service = await readYaml(workspaceUri(`${folder}/${fileName}`));
+        assert.deepStrictEqual(await listDirectory(workspaceUri(`services/${folder}`)), [fileName]);
+        const service = await readYaml(workspaceUri(`services/${folder}/${fileName}`));
         assert.strictEqual(service.$schema, `${SCHEMA}/${schema}`);
         assert.strictEqual(service.id, folder);
         assert.strictEqual(service.name, `vsc-created-${pick.toLowerCase()}`);
         assert.strictEqual(service.content.description, `Created as ${pick}`);
-        if (schema === "service") {
-          assert.strictEqual(service.content.integrationSystemType, pick);
-        } else {
-          assert.strictEqual(service.content.integrationSystemType, undefined);
-        }
+        assert.strictEqual(service.content.integrationSystemType, undefined);
         if (pick === "MCP") {
           assert.strictEqual(service.content.identifier, "vscCreatedMcp");
         }
         if (GOLDEN_IDS[pick]) {
-          await assertGolden(workspaceUri(`${folder}/${fileName}`), folder, pick, suffix);
+          await assertGolden(workspaceUri(`services/${folder}/${fileName}`), folder, pick, suffix);
         }
       } finally {
-        await vscode.workspace.fs.delete(workspaceUri(folder), { recursive: true });
+        await vscode.workspace.fs.delete(workspaceUri(`services/${folder}`), { recursive: true });
       }
     });
   }

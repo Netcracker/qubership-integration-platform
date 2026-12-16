@@ -39,4 +39,9 @@ public class SpecificationSourceCodegenAdapter implements CodegenSpecificationSo
     public String getSource() {
         return source.getSource();
     }
+
+    @Override
+    public boolean isMainSource() {
+        return source.isMainSource();
+    }
 }

@@ -1,0 +1,53 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Coordinates", "version": "1.0" },
+  "paths": {
+    "/points": {
+      "post": {
+        "operationId": "savePoint",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Point" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Located point",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "point": { "$ref": "#/components/schemas/Point" },
+                    "labels": {
+                      "type": "array",
+                      "prefixItems": [{ "type": "integer" }],
+                      "items": { "$ref": "#/components/schemas/Label" }
+                    },
+                    "values": {
+                      "type": "array",
+                      "prefixItems": [{ "type": "boolean" }]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Point": {
+        "type": "array",
+        "minItems": 2,
+        "prefixItems": [{ "type": "number" }, { "type": "number" }],
+        "items": false
+      },
+      "Label": { "type": "string" }
+    }
+  }
+}

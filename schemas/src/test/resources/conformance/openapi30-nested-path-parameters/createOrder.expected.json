@@ -1,0 +1,46 @@
+{
+  "operationId": "createOrder",
+  "path": "/orders",
+  "method": "POST",
+  "typed": {
+    "name": "createOrder",
+    "type": "openapi",
+    "method": "post",
+    "path": "/orders"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      5,
+      8
+    ],
+    "rejected": [
+      1,
+      "5"
+    ]
+  },
+  "parameters": [
+    {
+      "in": "query",
+      "name": "limit",
+      "required": true,
+      "schema": {
+        "type": "integer",
+        "minimum": 5
+      },
+      "style": "form",
+      "explode": true
+    },
+    {
+      "in": "query",
+      "name": "region",
+      "required": true,
+      "schema": {
+        "type": "string"
+      },
+      "style": "form",
+      "explode": true
+    }
+  ]
+}

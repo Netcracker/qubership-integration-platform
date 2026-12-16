@@ -128,6 +128,7 @@ export class SpecificationParserService {
       case ".proto":
         return ApiSpecificationType.GRPC;
       case ".graphql":
+      case ".graphqls":
       case ".gql":
         return ApiSpecificationType.GRAPHQL;
       case ".yaml":

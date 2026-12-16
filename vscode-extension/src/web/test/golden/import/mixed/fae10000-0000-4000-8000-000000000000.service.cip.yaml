@@ -1,0 +1,8 @@
+---
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/service
+id: fae10000-0000-4000-8000-000000000000
+name: "Payment service"
+content:
+  description: 'Before editing'
+  integrationSystemType: EXTERNAL
+  protocol: HTTP

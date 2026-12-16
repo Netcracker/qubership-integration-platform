@@ -1,0 +1,41 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "NestedSequenceBinding"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "nestedSequence",
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "NestedSequenceRequest": {
+          "region": "East"
+        }
+      },
+      {
+        "NestedSequenceRequest": {
+          "region": "East",
+          "street": "Main Street",
+          "city": "Cambridge"
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "NestedSequenceRequest": {
+          "region": "East",
+          "street": "Main Street"
+        }
+      },
+      {
+        "NestedSequenceRequest": {
+          "street": "Main Street",
+          "city": "Cambridge"
+        }
+      }
+    ]
+  }
+}

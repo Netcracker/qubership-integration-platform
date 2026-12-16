@@ -1,5 +1,7 @@
+import type { APIOperation } from "@netcracker/qip-schemas";
 export type ImportSpecificationResult = {
   id: string;
+  errorMessage?: string;
   warningMessage?: string;
   done: boolean;
   specificationGroupId: string;
@@ -31,4 +33,17 @@ export enum ApiSpecificationType {
   KAFKA = "KAFKA",
   REDIS = "REDIS",
   NATS = "NATS",
+}
+
+export const protocolByFormat: Record<APIOperation["type"], ApiSpecificationType> = {
+  openapi: ApiSpecificationType.HTTP,
+  asyncapi: ApiSpecificationType.ASYNC,
+  graphql: ApiSpecificationType.GRAPHQL,
+  protobuf: ApiSpecificationType.GRPC,
+  wsdl: ApiSpecificationType.SOAP,
+};
+
+export function sourceFormat(protocol: ApiSpecificationType): APIOperation["type"] | undefined {
+  const formats = Object.keys(protocolByFormat) as APIOperation["type"][];
+  return formats.find((format) => protocolByFormat[format] === protocol);
 }

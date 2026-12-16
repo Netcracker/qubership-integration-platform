@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+
+    get:
+      operationId: readOrder
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                not: {$ref: '#/components/schemas/AnyOrder'}
+components:
+  schemas:
+    AnyOrder: {}

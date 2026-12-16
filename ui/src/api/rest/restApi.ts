@@ -779,10 +779,13 @@ export class RestApi implements Api {
     return response.data;
   };
 
-  createSnapshot = async (chainId: string, name?: string): Promise<Snapshot> => {
+  createSnapshot = async (
+    chainId: string,
+    name?: string,
+  ): Promise<Snapshot> => {
     const response = await this.instance.post<Snapshot>(
       `${this.v1()}/catalog/chains/${chainId}/snapshots`,
-      name?.trim() ? { name } : undefined
+      name?.trim() ? { name } : undefined,
     );
     return response.data;
   };
@@ -1175,11 +1178,12 @@ export class RestApi implements Api {
 
   getServicesUsedByChains = async (
     chainIds: string[],
+    exportSubchains?: boolean,
   ): Promise<UsedService[]> => {
     const response = await this.instance.get<UsedService[]>(
       `${this.v1()}/catalog/chains/used-systems`,
       {
-        params: { chainIds },
+        params: { chainIds, exportWithSubChains: exportSubchains },
         paramsSerializer: {
           indexes: null,
         },
@@ -1190,7 +1194,7 @@ export class RestApi implements Api {
 
   getChainsUsedByService = async (systemId: string): Promise<BaseEntity[]> => {
     const response = await this.instance.get<BaseEntity[]>(
-      `${this.v1()}/catalog/chains/systems/${systemId}`,
+      `${this.v1()}/catalog/chains/systems/${encodeURIComponent(systemId)}`,
     );
     return response.data;
   };
@@ -1203,7 +1207,9 @@ export class RestApi implements Api {
     if (serviceIds?.length) {
       formData.append("systemIds", serviceIds.join(","));
     }
-    if (modelIds?.length) {
+    if (modelIds?.some((id) => id.includes(","))) {
+      for (const id of modelIds) formData.append("usedSystemModelId", id);
+    } else if (modelIds?.length) {
       formData.append("usedSystemModelIds", modelIds.join(","));
     }
     const response = await this.instance.post<Blob>(
@@ -1355,7 +1361,7 @@ export class RestApi implements Api {
     envRequest: EnvironmentRequest,
   ): Promise<Environment> => {
     const response = await this.instance.post<Environment>(
-      `${this.v1()}/systems-catalog/systems/${systemId}/environments`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(systemId)}/environments`,
       envRequest,
     );
     return response.data;
@@ -1367,7 +1373,7 @@ export class RestApi implements Api {
     envRequest: EnvironmentRequest,
   ): Promise<Environment> => {
     const response = await this.instance.put<Environment>(
-      `${this.v1()}/systems-catalog/systems/${systemId}/environments/${environmentId}`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(systemId)}/environments/${environmentId}`,
       envRequest,
     );
     return response.data;
@@ -1378,7 +1384,7 @@ export class RestApi implements Api {
     environmentId: string,
   ): Promise<void> => {
     await this.instance.delete(
-      `${this.v1()}/systems-catalog/systems/${systemId}/environments/${environmentId}`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(systemId)}/environments/${environmentId}`,
     );
   };
 
@@ -1595,18 +1601,18 @@ export class RestApi implements Api {
 
   getService = async (id: string): Promise<IntegrationSystem> => {
     const response = await this.instance.get<IntegrationSystem>(
-      `${this.v1()}/systems-catalog/systems/${id}`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(id)}`,
     );
     return response.data;
   };
 
   updateService = async (
     id: string,
-    data: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem> => {
-    const response = await this.instance.put<IntegrationSystem>(
-      `${this.v1()}/systems-catalog/systems/${id}`,
-      data,
+    const response = await this.instance.patch<IntegrationSystem>(
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(id)}`,
+      changes,
     );
     return response.data;
   };
@@ -1616,14 +1622,14 @@ export class RestApi implements Api {
     environmentId: string,
   ): Promise<Environment> => {
     const response = await this.instance.get<Environment>(
-      `${this.v1()}/systems-catalog/systems/${systemId}/environments/${environmentId}`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(systemId)}/environments/${environmentId}`,
     );
     return response.data;
   };
 
   getEnvironments = async (systemId: string): Promise<Environment[]> => {
     const response = await this.instance.get<Environment[]>(
-      `${this.v1()}/systems-catalog/systems/${systemId}/environments`,
+      `${this.v1()}/systems-catalog/systems/${encodeURIComponent(systemId)}/environments`,
     );
     return response.data;
   };
@@ -1661,7 +1667,7 @@ export class RestApi implements Api {
     data: Partial<SpecificationGroup>,
   ): Promise<SpecificationGroup> => {
     const response = await this.instance.patch<SpecificationGroup>(
-      `${this.v1()}/systems-catalog/specificationGroups/${id}`,
+      `${this.v1()}/systems-catalog/specificationGroups/${encodeURIComponent(id)}`,
       data,
     );
     return response.data;
@@ -1669,7 +1675,7 @@ export class RestApi implements Api {
 
   deleteSpecificationGroup = async (id: string): Promise<void> => {
     await this.instance.delete<SpecificationGroup>(
-      `${this.v1()}/systems-catalog/specificationGroups/${id}`,
+      `${this.v1()}/systems-catalog/specificationGroups/${encodeURIComponent(id)}`,
     );
   };
 
@@ -1678,7 +1684,7 @@ export class RestApi implements Api {
     data: Partial<Specification>,
   ): Promise<Specification> => {
     const response = await this.instance.patch<Specification>(
-      `${this.v1()}/systems-catalog/models/${id}`,
+      `${this.v1()}/systems-catalog/models/${encodeURIComponent(id)}`,
       data,
     );
     return response.data;
@@ -1686,13 +1692,16 @@ export class RestApi implements Api {
 
   getSpecificationModelSource = async (id: string): Promise<string> => {
     const response = await this.instance.get<string>(
-      `${this.v1()}/systems-catalog/models/${id}/source`,
+      `${this.v1()}/systems-catalog/models/${encodeURIComponent(id)}/source`,
+      { params: { composed: true } },
     );
     return response.data;
   };
 
   deleteSpecificationModel = async (id: string): Promise<void> => {
-    await this.instance.delete(`${this.v1()}/systems-catalog/models/${id}`);
+    await this.instance.delete(
+      `${this.v1()}/systems-catalog/models/${encodeURIComponent(id)}`,
+    );
   };
 
   getSpecificationModel = async (

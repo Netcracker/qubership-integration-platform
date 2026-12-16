@@ -16,7 +16,10 @@
 
 package org.qubership.integration.platform.runtime.catalog.service;
 
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.BadRequestException;
 import org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -57,6 +60,8 @@ public class SystemBaseService {
     protected final SystemRepository systemRepository;
     protected final ActionsLogService actionsLogger;
     protected final IntegrationSystemLabelsRepository systemLabelsRepository;
+    @PersistenceContext
+    protected EntityManager entityManager;
 
     @Autowired
     public SystemBaseService(SystemRepository systemRepository,
@@ -75,6 +80,14 @@ public class SystemBaseService {
     @Transactional
     public IntegrationSystem getByIdOrNull(String id) {
         return systemRepository.findById(id).orElse(null);
+    }
+
+    @Transactional
+    public void lockAndRefresh(IntegrationSystem system) {
+        if (entityManager != null && system != null) {
+            entityManager.lock(system, LockModeType.PESSIMISTIC_WRITE);
+            entityManager.refresh(system);
+        }
     }
 
     @Transactional

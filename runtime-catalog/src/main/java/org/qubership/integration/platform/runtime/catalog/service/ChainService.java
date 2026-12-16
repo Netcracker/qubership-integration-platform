@@ -127,7 +127,11 @@ public class ChainService extends ChainBaseService {
         return chainRepository.existsById(chainId);
     }
 
-    public List<String> getSubChainsIds(List<String> chainsIds, List<String> resultChainsIds) {
+    public List<String> chainIdsForExport(List<String> chainIds, boolean exportWithSubChains) {
+        return exportWithSubChains ? getSubChainsIds(chainIds, new ArrayList<>()) : chainIds;
+    }
+
+    private List<String> getSubChainsIds(List<String> chainsIds, List<String> resultChainsIds) {
         resultChainsIds.addAll(chainsIds);
         List<String> subChainsIds = chainRepository.findSubChains(chainsIds);
         subChainsIds.removeAll(resultChainsIds);
@@ -326,11 +330,11 @@ public class ChainService extends ChainBaseService {
         chain.addLabels(newLabels);
     }
 
-    public List<UsedSystem> getUsedSystemIdsByChainIds(List<String> chainIds) {
+    public List<UsedSystem> getUsedSystemIdsByChainIds(List<String> chainIds, boolean exportWithSubChains) {
         if (CollectionUtils.isEmpty(chainIds)) {
             return elementService.getAllUsedSystemIds();
         }
-        return elementService.getUsedSystemIdsByChainIds(chainIds);
+        return elementService.getUsedSystemIdsByChainIds(chainIdsForExport(chainIds, exportWithSubChains));
     }
 
     public Chain move(String chainId, String targetFolderId) {
