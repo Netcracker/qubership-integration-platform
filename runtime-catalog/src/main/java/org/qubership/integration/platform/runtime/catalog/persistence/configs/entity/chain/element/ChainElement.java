@@ -17,6 +17,7 @@
 package org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element;
 
 import com.google.common.collect.Maps;
+import io.hypersistence.utils.hibernate.type.json.JsonBinaryType;
 import jakarta.persistence.*;
 import lombok.Builder;
 import lombok.Getter;
@@ -24,6 +25,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Type;
 import org.hibernate.proxy.HibernateProxy;
 import org.hibernate.type.SqlTypes;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment;
@@ -62,7 +64,7 @@ public class ChainElement extends AbstractEntity {
     @DifferenceMember
     private Map<String, Object> properties = new LinkedHashMap<>();
 
-    @JdbcTypeCode(SqlTypes.JSON)
+    @Type(JsonBinaryType.class)
     @Column(columnDefinition = "jsonb")
     private ServiceEnvironment environment;
 
