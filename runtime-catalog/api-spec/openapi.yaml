@@ -739,6 +739,15 @@ paths:
     post:
       description: Import service from a file
       operationId: importSystems_2
+      parameters:
+      - description: Comma-separated context IDs. Send in the query or multipart form.
+        in: query
+        name: systemIds
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
       requestBody:
         content:
           multipart/form-data:
@@ -1273,6 +1282,13 @@ paths:
       description: Import chains from file
       operationId: importFile
       parameters:
+      - description: JSON array of ChainCommitRequest objects. Send in the query or
+          multipart form.
+        in: query
+        name: chainCommitRequests
+        required: false
+        schema:
+          type: string
       - description: List of labels to add on chains
         in: header
         name: chain-labels
@@ -1714,6 +1730,15 @@ paths:
     post:
       description: Import MCP services from a file
       operationId: importSystems_1
+      parameters:
+      - description: System IDs to import. Send in the query or multipart form.
+        in: query
+        name: ids
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
       requestBody:
         content:
           multipart/form-data:
@@ -3241,6 +3266,18 @@ paths:
       deprecated: true
       description: Import common variables from file
       operationId: importVariables_1
+      parameters:
+      - description: Names of the variables to import. Send in the query or multipart
+          form.
+        in: query
+        name: variablesNames
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+            pattern: "^[-._a-zA-Z0-9]+$"
+          uniqueItems: true
       requestBody:
         content:
           multipart/form-data:
@@ -3903,6 +3940,21 @@ paths:
       description: Import service from a file
       operationId: importSystems
       parameters:
+      - description: Comma-separated service IDs. Send in the query or multipart form.
+        in: query
+        name: systemIds
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+      - description: Activate environments with this label. Send in the query or multipart
+          form.
+        in: query
+        name: deployLabel
+        required: false
+        schema:
+          type: string
       - description: Package name samples repository header
         in: header
         name: X-SR-Package-Name
@@ -5276,6 +5328,17 @@ paths:
     post:
       description: Import common variable
       operationId: importVariablesInternal
+      parameters:
+      - description: Names of the variables to import. Send in the query or multipart
+          form.
+        in: query
+        name: variablesNames
+        required: false
+        schema:
+          type: array
+          items:
+            type: string
+          uniqueItems: true
       requestBody:
         content:
           multipart/form-data:
@@ -5499,6 +5562,13 @@ paths:
       description: Import chains from file asynchronously
       operationId: importFileAsync
       parameters:
+      - description: JSON array of ChainCommitRequest objects. Send in the query or
+          multipart form.
+        in: query
+        name: chainCommitRequests
+        required: false
+        schema:
+          type: string
       - description: List of labels to add on chains
         in: header
         name: chain-labels
@@ -5816,6 +5886,21 @@ paths:
         archive file
       operationId: importFile_1
       parameters:
+      - description: ImportRequest object encoded as JSON. Send in the query or multipart
+          form.
+        in: query
+        name: importRequest
+        required: false
+        schema:
+          type: string
+      - description: Check the chain hash during import. Send in the query or multipart
+          form.
+        in: query
+        name: validateByHash
+        required: false
+        schema:
+          type: boolean
+          default: false
       - description: List of chain labels that should be added on importing chains
         in: header
         name: chain-labels
