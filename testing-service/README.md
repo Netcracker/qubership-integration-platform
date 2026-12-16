@@ -130,5 +130,4 @@ annotations, not the generated files.
 The `go` directive sets the minimum Go version required by the module and its dependencies. CI selects its compiler
 from the Go version in `go.mod`; `testing-service/Dockerfile` pins the Docker builder. Keep those versions aligned.
 Downstream builds using `GOTOOLCHAIN=local` need a local Go version that meets the `go` directive.
-`github.com/uptrace/bun` remains at v1.2.11 because v1.2.18 declares `go 1.24`. Check the directive of anything you add
-or upgrade.
+Check the `go` directive of any dependency you add or upgrade.
