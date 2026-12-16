@@ -60,19 +60,19 @@ class CustomResilienceReifierTest {
     @Test
     void shouldConvertConfiguredDurationsFromSeconds() throws Exception {
         CircuitBreakerDefinition definition = definition();
-        definition.getResilience4jConfiguration().waitDurationInOpenState("60");
-        definition.getResilience4jConfiguration().slowCallDurationThreshold("60");
+        definition.getResilience4jConfiguration().waitDurationInOpenState("17");
+        definition.getResilience4jConfiguration().slowCallDurationThreshold("29");
         CustomResilienceReifier reifier = reifierWithDefinition(definition);
         CircuitBreakerConfig camelDefaults = CircuitBreakerConfig.custom()
-                .waitDurationInOpenState(Duration.ofMillis(60))
-                .slowCallDurationThreshold(Duration.ofMillis(60))
+                .waitDurationInOpenState(Duration.ofMillis(17))
+                .slowCallDurationThreshold(Duration.ofMillis(29))
                 .build();
         ResilienceProcessor processor = new ResilienceProcessor(camelDefaults, null, null, null, null, false, null, null);
 
         CircuitBreakerConfig actual = reifier.getCircuitBreakerConfig(processor);
 
-        assertEquals(60_000L, actual.getWaitIntervalFunctionInOpenState().apply(1));
-        assertEquals(Duration.ofSeconds(60), actual.getSlowCallDurationThreshold());
+        assertEquals(17_000L, actual.getWaitIntervalFunctionInOpenState().apply(1));
+        assertEquals(Duration.ofSeconds(29), actual.getSlowCallDurationThreshold());
     }
 
     private static CircuitBreakerDefinition definition() {
@@ -88,8 +88,10 @@ class CustomResilienceReifierTest {
             TypeConverter typeConverter = mock(TypeConverter.class);
             when(route.getCamelContext()).thenReturn(camelContext);
             when(camelContext.getTypeConverter()).thenReturn(typeConverter);
-            when(camelContext.resolvePropertyPlaceholders("60")).thenReturn("60");
-            when(typeConverter.mandatoryConvertTo(Long.class, "60")).thenReturn(60L);
+            String slowCallDurationThreshold = definition.getResilience4jConfiguration().getSlowCallDurationThreshold();
+            when(camelContext.resolvePropertyPlaceholders(slowCallDurationThreshold)).thenReturn(slowCallDurationThreshold);
+            when(typeConverter.mandatoryConvertTo(Long.class, slowCallDurationThreshold))
+                    .thenReturn(Long.parseLong(slowCallDurationThreshold));
         }
         return new CustomResilienceReifier(route, definition);
     }

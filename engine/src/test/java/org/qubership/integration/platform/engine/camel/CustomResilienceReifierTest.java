@@ -29,6 +29,7 @@ import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -54,19 +55,19 @@ class CustomResilienceReifierTest {
     void keepsConfiguredDurationsInSeconds() throws Exception {
         CircuitBreakerDefinition definition = definition();
         definition.getResilience4jConfiguration()
-                .waitDurationInOpenState("60")
-                .slowCallDurationThreshold("60");
+                .waitDurationInOpenState("17")
+                .slowCallDurationThreshold("29");
         CustomResilienceReifier reifier = reifier(definition);
         CircuitBreakerConfig camelDurations = CircuitBreakerConfig.custom()
-                .waitDurationInOpenState(Duration.ofMillis(60))
-                .slowCallDurationThreshold(Duration.ofMillis(60))
+                .waitDurationInOpenState(Duration.ofMillis(17))
+                .slowCallDurationThreshold(Duration.ofMillis(29))
                 .build();
         ResilienceProcessor processor = processor(camelDurations);
 
         CircuitBreakerConfig actual = reifier.getCircuitBreakerConfig(processor);
 
-        assertEquals(60_000L, waitDurationMillis(actual));
-        assertEquals(Duration.ofSeconds(60), actual.getSlowCallDurationThreshold());
+        assertEquals(17_000L, waitDurationMillis(actual));
+        assertEquals(Duration.ofSeconds(29), actual.getSlowCallDurationThreshold());
     }
 
     private static CircuitBreakerDefinition definition() {
@@ -82,7 +83,8 @@ class CustomResilienceReifierTest {
         when(route.getCamelContext()).thenReturn(camelContext);
         when(camelContext.resolvePropertyPlaceholders(anyString())).thenAnswer(invocation -> invocation.getArgument(0));
         when(camelContext.getTypeConverter()).thenReturn(typeConverter);
-        when(typeConverter.mandatoryConvertTo(Long.class, "60")).thenReturn(60L);
+        when(typeConverter.mandatoryConvertTo(eq(Long.class), anyString()))
+                .thenAnswer(invocation -> Long.parseLong(invocation.getArgument(1)));
         return new CustomResilienceReifier(route, definition);
     }
 
