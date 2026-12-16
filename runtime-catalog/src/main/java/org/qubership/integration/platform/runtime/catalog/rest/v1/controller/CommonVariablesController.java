@@ -150,7 +150,7 @@ public class CommonVariablesController {
             @RequestParam MultipartFile file,
             @Valid
             @RequestParam(required = false)
-            @Parameter(hidden = true)
+            @Parameter(description = "Names of the variables to import. Send in the query or multipart form.")
             Set<@Pattern(regexp = ENTITY_NAME_REGEXP, message = "does not match \"{regexp}\"") String> variablesNames
     ) {
         log.info("Request to import common variables");
