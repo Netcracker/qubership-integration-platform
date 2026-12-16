@@ -175,7 +175,8 @@ public class EnvironmentPropertiesHelper {
 
     private static ObjectMapper initObjectMapper() {
         return JsonMapper.builder()
-                .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_EMPTY))
+                .changeDefaultPropertyInclusion(inclusion -> inclusion.withValueInclusion(JsonInclude.Include.NON_EMPTY)
+                        .withContentInclusion(JsonInclude.Include.NON_EMPTY))
                 .build();
     }
 }
