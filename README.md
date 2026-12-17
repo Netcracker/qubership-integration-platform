@@ -12,10 +12,10 @@ This repository is a **monorepo** that consolidates the previously separate `qub
 | ---------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `infrastructure/`      | Docker Compose, Helm charts, Nginx routing for local development                              | Docker, Helm, Nginx, Consul                                                 |
 | `engine/`              | Execution engine (Spring Boot variant)                                                        | Java 21, Spring Boot 4.1.1, Apache Camel 4.22.2, PostgreSQL, OpenSearch, Consul |
-| `micro-engine/`        | Execution engine (Quarkus variant) — faster startup, lower memory                             | Java 21, Quarkus 3.27, Apache Camel 4.22.2                                    |
+| `micro-engine/`        | Execution engine (Quarkus variant) — faster startup, lower memory                             | Java 21, Quarkus 3.40.2, Apache Camel 4.22.2                                    |
 | `runtime-catalog/`     | Central catalog: chains, elements, deployments, snapshots, specifications, systems, variables | Java 21, Spring Boot 4.1.1, PostgreSQL, Consul, Flyway                        |
 | `sessions-management/` | Recorded sessions of integration flow executions                                              | Java 21, Spring Boot 4.1.1, OpenSearch, Consul                                |
-| `ai-service/`          | AI assistant for chain design, planning, and catalog implementation                           | Java 21, Quarkus 3.32, LangChain4j                                          |
+| `ai-service/`          | AI assistant for chain design, planning, and catalog implementation                           | Java 21, Quarkus 3.33.3, LangChain4j                                          |
 | `testing-service/`     | Test cases, endpoint mocks and test runs for chains — host port 8095 in the local stack        | Go 1.22, Fiber, bun ORM, PostgreSQL                                         |
 | `ui/`                  | Web UI — visual flow editor, chain/service management, session monitoring                     | React 18, TypeScript, Vite, Ant Design 5                                    |
 | `vscode-extension/`    | VS Code extension for offline chain/service editing                                           | TypeScript, VS Code Extension API                                           |
