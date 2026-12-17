@@ -78,6 +78,16 @@ class ComplexMappingTest {
             Format targetFormat,
             Mappings mappings
     ) throws Exception {
+        return doMap(sourceFormat, targetFormat, mappings,
+                sourceFormat.equals(Format.JSON) ? JSON_SOURCE : XML_SOURCE);
+    }
+
+    private MapResult doMap(
+            Format sourceFormat,
+            Format targetFormat,
+            Mappings mappings,
+            String sourceDocument
+    ) throws Exception {
         AtlasMapping atlasMapping = new AtlasMapping();
         atlasMapping.setName("testObjectMapping");
 
@@ -104,11 +114,11 @@ class ComplexMappingTest {
 
         AtlasContext context = contextFactory.createContext(atlasMapping);
         AtlasSession session = context.createSession();
-        session.setDefaultSourceDocument(sourceFormat.equals(Format.JSON) ? JSON_SOURCE : XML_SOURCE);
+        session.setDefaultSourceDocument(sourceDocument);
         context.process(session);
         Object target = session.getTargetDocument(TARGET_ID);
 
-        return new MapResult(target.toString(), session.getAudits().getAudit());
+        return new MapResult(target == null ? null : target.toString(), session.getAudits().getAudit());
     }
 
     private void assertThereIsNoErrors(List<Audit> audits) {
@@ -211,6 +221,43 @@ class ComplexMappingTest {
                         + "<value>42</value><metadata><reference>The Hitchhiker's Guide to the Galaxy</reference>"
                         + "<tags>42</tags><tags>meaning of life</tags><tags>Douglas Adams</tags></metadata></message></result>",
                 result.document());
+    }
+
+    @Test
+    void testUnexpectedArrayCreatesFieldAudit() throws Exception {
+        Mappings mappings = new Mappings();
+        Mapping mapping = new Mapping();
+        mapping.setId("mapping-id");
+
+        JsonField inputField = new JsonField();
+        inputField.setName("items");
+        inputField.setPath("/items");
+        inputField.setFieldType(FieldType.STRING);
+        inputField.setDocId(SOURCE_ID);
+        mapping.getInputField().add(inputField);
+
+        JsonField outputField = new JsonField();
+        outputField.setName("items");
+        outputField.setPath("/result/items");
+        outputField.setFieldType(FieldType.STRING);
+        outputField.setDocId(TARGET_ID);
+        mapping.getOutputField().add(outputField);
+        mappings.getMapping().add(mapping);
+
+        MapResult result = doMap(Format.JSON, Format.JSON, mappings, "{\"items\":[1,2]}");
+
+        Audit audit = result.audits().stream()
+                .filter(item -> item.getStatus() == AuditStatus.ERROR)
+                .findFirst()
+                .orElseThrow();
+        assertEquals("/items", audit.getPath());
+        assertTrue(audit.getMessage().contains("[1,2]"), audit.getMessage());
+        assertTrue(audit.getValue().contains("[1,2]"));
+
+        MapResult scalarResult = doMap(Format.JSON, Format.JSON, mappings, "{\"items\":\"value\"}");
+
+        assertThereIsNoErrors(scalarResult.audits());
+        assertEquals("value", OBJECT_MAPPER.readTree(scalarResult.document()).at("/result/items").asString());
     }
 
     @Test
