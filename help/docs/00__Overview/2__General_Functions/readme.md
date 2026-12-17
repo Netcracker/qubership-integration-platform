@@ -184,7 +184,7 @@ For some table columns the following sort options are available:
 
 Most of the tables in the system can be adjusted not only by extending/shrinking column size, but also by controlling each column's visibility and sequence. To do so, click the gear button ![setting](img/setting.svg) at the top of the table and adjust properties accordingly. Some of the columns can't be hidden or moved - this is explained for exact columns in respective pages.
 
-The following table settings are saved in the browser's local storage and restored when you reopen the table or reload the page:
+The following table settings are saved locally by the browser and restored when you reopen the table or reload the page:
 - Filter rules entered in the filter dialog.
 - Column filters in table headers, sorting, column visibility and order, and column width.
 
