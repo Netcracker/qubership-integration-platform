@@ -10,6 +10,7 @@ import org.apache.camel.component.file.remote.FtpConstants;
 import org.apache.camel.component.file.remote.SftpEndpoint;
 import org.apache.camel.support.DefaultExchange;
 import org.apache.camel.support.processor.idempotent.MemoryIdempotentRepository;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureRequestExpectation;
@@ -285,9 +286,7 @@ public final class SftpTriggerSnapshotRuntime {
         Exchange snapshot = copy(exchange);
         snapshot.setProperty(COMPLETION_ID, exchange.getExchangeId());
         snapshot.setProperty(COMPLETION_CORRELATION_ID, exchange.getProperty(Exchange.CORRELATION_ID, String.class));
-        if (snapshot.getException() == null && !exchange.getExchangeExtension().isFailureHandled()) {
-            snapshot.setException(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class));
-        }
+        snapshot.setException(SnapshotExchangeCompletion.failure(exchange));
         results.add(snapshot);
         if (completionLimit > 0 && results.size() >= completionLimit) {
             polls.holdFollowingPolls();
