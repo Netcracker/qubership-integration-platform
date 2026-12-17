@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -189,17 +190,22 @@ func relayFixtureRequest(ctx context.Context, payload string) *http.Request {
 	return r
 }
 
-func TestRelayDistinguishesCreditReservations(t *testing.T) {
-	for _, tc := range []struct{ message, want string }{
-		{"This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.", "credits_in_flight"},
-		{"Insufficient credits", "http_error"},
+func TestRelayDistinguishesBudgetErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code          int
+		message, want string
+	}{
+		{402, "This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.", "credits_in_flight"},
+		{402, "Insufficient credits", "http_error"},
+		{403, "Workspace lifetime budget of $50.00 exceeded. Contact your org admin.", "workspace_budget_exceeded"},
+		{403, "Access denied", "http_error"},
 	} {
 		var obs openrouterusage.ResponseObservation
-		body := openrouterusage.Observe(io.NopCloser(strings.NewReader(`{"error":{"code":402,"message":"`+tc.message+`"}}`)), "application/json", "", &openrouterusage.Generation{}, &obs)
+		body := openrouterusage.Observe(io.NopCloser(strings.NewReader(`{"error":{"code":`+strconv.Itoa(tc.code)+`,"message":"`+tc.message+`"}}`)), "application/json", "", &openrouterusage.Generation{}, &obs)
 		if _, err := io.Copy(io.Discard, body); err != nil {
 			t.Fatal(err)
 		}
-		if got := relayOutcome(openrouterusage.RequestResult{HTTPStatus: 402}, obs, false, false); got != tc.want {
+		if got := relayOutcome(openrouterusage.RequestResult{HTTPStatus: tc.code}, obs, false, false); got != tc.want {
 			t.Errorf("got %s, want %s", got, tc.want)
 		}
 	}

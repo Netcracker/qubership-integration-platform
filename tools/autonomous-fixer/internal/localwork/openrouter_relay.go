@@ -180,6 +180,8 @@ func streamOutcome(requested bool, observation openrouterusage.ResponseObservati
 
 func relayOutcome(result openrouterusage.RequestResult, observation openrouterusage.ResponseObservation, canceled, transportFailed bool) string {
 	switch {
+	case result.HTTPStatus == http.StatusForbidden && observation.WorkspaceBudgetExceeded:
+		return "workspace_budget_exceeded"
 	case result.HTTPStatus == http.StatusPaymentRequired && observation.CreditsInFlight:
 		return "credits_in_flight"
 	case result.HTTPStatus != 0 && (result.HTTPStatus < http.StatusOK || result.HTTPStatus >= http.StatusMultipleChoices):

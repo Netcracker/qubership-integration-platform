@@ -304,3 +304,11 @@ func TestDocsCreditReservationGuidance(t *testing.T) {
 		t.Fatalf("missing guidance: %+v", stop)
 	}
 }
+
+func TestDocsWorkspaceBudget(t *testing.T) {
+	stop := &workStop{Reason: "runtime-exit"}
+	describeLastRequest(stop, 2, openrouterusage.Request{RequestResult: openrouterusage.RequestResult{HTTPStatus: 403, ProviderErrorCode: 403, Outcome: "workspace_budget_exceeded"}})
+	if !strings.Contains(stop.Detail, "HTTP 403") || !strings.Contains(stop.NextStep, "workspace budget") {
+		t.Fatalf("missing budget guidance: %+v", stop)
+	}
+}

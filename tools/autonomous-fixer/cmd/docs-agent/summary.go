@@ -112,7 +112,7 @@ func writeWorkSummary(prepared, run, output, outcome, checkIDs string) error {
 func describeLastRequest(stop *workStop, n int, last openrouterusage.Request) {
 	result := last.Outcome
 	switch result {
-	case "credits_in_flight", "completed", "http_error", "provider_error", "transport_error", "read_error", "canceled", "stream_incomplete", "in_progress":
+	case "workspace_budget_exceeded", "credits_in_flight", "completed", "http_error", "provider_error", "transport_error", "read_error", "canceled", "stream_incomplete", "in_progress":
 	default:
 		result = "unknown"
 	}
@@ -128,6 +128,8 @@ func describeLastRequest(stop *workStop, n int, last openrouterusage.Request) {
 		return
 	}
 	switch {
+	case result == "workspace_budget_exceeded":
+		stop.NextStep = "Ask the OpenRouter administrator to check the workspace budget. This lifetime limit does not reset automatically."
 	case result == "credits_in_flight":
 		stop.NextStep = "Wait for other requests to finish and check the available OpenRouter credits before running the issue again."
 	case last.HTTPStatus == 402:
