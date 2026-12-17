@@ -292,6 +292,7 @@ cip:
       check:
         enabled: true
   export:
+    include-masked-fields-in-chain: false
     legacy-format: ${CIP_EXPORT_LEGACY_FORMAT:false} # Deprecated since 25.3
     legacy-resource-names: ${CIP_EXPORT_LEGACY_RESOURCE_NAMES:false}
     remove-unused-specifications: ${CIP_EXPORT_REMOVE_UNUSED_SPECS:true}

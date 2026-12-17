@@ -32,6 +32,8 @@ Runtime Catalog stores masked field names in each chain's runtime configuration 
 
 ## Configuration
 
+By default, Runtime Catalog omits `content.maskedFields` from chain exports. Set `cip.export.include-masked-fields-in-chain` to `true` to include the chain's masked fields from Consul. Each entry contains only `name`. A chain with no masked fields of its own exports an empty list.
+
 By default, Runtime Catalog applies `content.maskedFields` from the archive after the chain import commits. The list replaces the chain's masked fields in Consul. An empty list clears them. Omitting the field preserves them. To preserve the chain's masked fields on every import, set `cip.import.update-masked-fields-in-consul` to `false`.
 
 ---

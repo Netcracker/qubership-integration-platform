@@ -1,5 +1,7 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -8,6 +10,8 @@ import org.qubership.integration.platform.chain.impl.ConnectionImpl;
 import org.qubership.integration.platform.chain.impl.ElementImpl;
 import org.qubership.integration.platform.chain.impl.FolderImpl;
 import org.qubership.integration.platform.chain.impl.LabelImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
 import org.qubership.integration.platform.chain.model.Connection;
 import org.qubership.integration.platform.chain.model.Label;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
@@ -24,11 +28,13 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ContainerChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.SwimlaneChainElement;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -40,12 +46,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ChainExternalEntityMapperTest {
 
     private ChainElementsExternalEntityMapper chainElementsMapper;
     private ChainExternalEntityMapper mapper;
+    private final ChainRuntimeConfigurationService configurationService = mock(ChainRuntimeConfigurationService.class);
 
     @BeforeEach
     void setUp() {
@@ -53,10 +61,40 @@ class ChainExternalEntityMapperTest {
         when(chainElementsMapper.toExternalEntity(any()))
                 .thenReturn(ChainElementsExternalMapperEntity.builder().build());
         when(chainElementsMapper.toInternalEntity(any())).thenReturn(List.of());
-        mapper = new ChainExternalEntityMapper(
-                chainElementsMapper,
-                List.of(),
-                new ApplicationJsonSchemaProperties());
+        mapper = createMapper(false);
+    }
+
+    private ChainExternalEntityMapper createMapper(boolean includeMaskedFields) {
+        return new ChainExternalEntityMapper(chainElementsMapper, List.of(),
+                new ApplicationJsonSchemaProperties(), configurationService, includeMaskedFields);
+    }
+
+    private JsonNode exportContent() {
+        Chain chain = Chain.builder().id("c1").name("Chain 1").build();
+        return new ObjectMapper().valueToTree(mapper.toExternalEntity(chain).getChainExternalEntity()).path("content");
+    }
+
+    @Test
+    void shouldSkipConsulWhenMaskedFieldExportIsDisabled() {
+        assertFalse(exportContent().has("maskedFields"));
+        verifyNoInteractions(configurationService);
+    }
+
+    @Test
+    void shouldExportOnlySortedMaskedFieldNamesWhenEnabled() {
+        mapper = createMapper(true);
+        when(configurationService.getRuntimeConfiguration("c1")).thenReturn(Optional.of(
+                ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(
+                        new MaskedFieldImpl("token"), new MaskedFieldImpl(" "), new MaskedFieldImpl("password"))).build()));
+
+        assertEquals(new ObjectMapper().valueToTree(List.of(Map.of("name", "password"), Map.of("name", "token"))),
+                exportContent().get("maskedFields"));
+    }
+
+    @Test
+    void shouldExportAnEmptyListWhenTheChainHasNoConfiguration() {
+        mapper = createMapper(true);
+        assertEquals(new ObjectMapper().createArrayNode(), exportContent().get("maskedFields"));
     }
 
     // ---- export: folder hierarchy -> metaInfo.group ----

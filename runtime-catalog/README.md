@@ -71,6 +71,10 @@ If you defer migration, neither engine masks fields listed only in PostgreSQL un
 If you roll back to a version that predates the migration, Runtime Catalog reads masked fields from PostgreSQL again.
 Changes made in Consul after migration do not sync back to PostgreSQL.
 
+`cip.export.include-masked-fields-in-chain` defaults to `false`. Set it to `true` to export the chain's
+masked fields from Consul as `content.maskedFields`. Each entry contains only `name`. If the chain has
+no masked fields of its own, Runtime Catalog exports an empty list.
+
 `cip.import.update-masked-fields-in-consul` defaults to `true`. After the chain import commits, Runtime Catalog
 replaces the chain's masked fields in Consul with the archive's `content.maskedFields` list.
 An empty list clears the masked fields. Omitting `content.maskedFields` preserves them.
