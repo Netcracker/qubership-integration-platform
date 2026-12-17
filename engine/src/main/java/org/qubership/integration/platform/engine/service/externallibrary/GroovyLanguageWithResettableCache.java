@@ -37,7 +37,7 @@ public class GroovyLanguageWithResettableCache extends GroovyLanguage {
         try {
             scriptCacheField().set(this, LRUCacheFactory.newLRUCache(16, 1000, true));
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            log.error("Failed to install the strong Groovy script cache. Using Camel's default cache.", exception);
+            log.warn("Could not install the strong Groovy script cache. Using Camel's default cache.", exception);
         }
     }
 
