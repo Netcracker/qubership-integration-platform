@@ -3,19 +3,20 @@ package org.qubership.integration.platform.engine.service.externallibrary;
 import groovy.lang.GroovyShell;
 import groovy.lang.Script;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.language.groovy.GroovyLanguage;
+import org.apache.camel.support.cache.SimpleLRUCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// resetScriptCache and addScriptToCache reach Camel's private GroovyLanguage.scriptCache by
-// reflection and log instead of failing when that reflection breaks. These two tests turn a Camel
-// upgrade that renames the field or the method into a build failure rather than a silently stale
-// cache. The cache key and the script body disagree on purpose: whichever class evaluate() runs
-// reveals whether the cache write and the reset actually reached Camel.
 class GroovyLanguageWithResettableCacheTest {
 
     private DefaultCamelContext camelContext;
@@ -36,6 +37,21 @@ class GroovyLanguageWithResettableCacheTest {
         camelContext.stop();
     }
 
+    @Test
+    void shouldKeepStrongReferencesUntilTheLanguageStops() throws Exception {
+        Field field = GroovyLanguage.class.getDeclaredField("scriptCache");
+        field.setAccessible(true);
+        Map<?, ?> cache = (Map<?, ?>) field.get(language);
+
+        language.evaluate("'hello'", new HashMap<>(), String.class);
+
+        assertInstanceOf(SimpleLRUCache.class, cache);
+        assertTrue(cache.containsKey("'hello'"));
+        language.stop();
+        assertTrue(cache.isEmpty());
+    }
+
+    // The key and script disagree so the result tells us whether Camel used the cached class.
     @Test
     @SuppressWarnings("unchecked")
     void shouldEvaluateTheScriptThatWasAddedToTheCache() {

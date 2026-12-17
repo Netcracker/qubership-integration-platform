@@ -20,6 +20,7 @@ import groovy.lang.Script;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.CamelContext;
 import org.apache.camel.language.groovy.GroovyLanguage;
+import org.apache.camel.support.LRUCacheFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -32,7 +33,12 @@ public class GroovyLanguageWithResettableCache extends GroovyLanguage {
     public static final String NAME = "groovy";
 
     public GroovyLanguageWithResettableCache() {
-        super();
+        // Keep Camel's capacity and eviction policy. Soft references let GC discard active scripts.
+        try {
+            scriptCacheField().set(this, LRUCacheFactory.newLRUCache(16, 1000, true));
+        } catch (ReflectiveOperationException | RuntimeException exception) {
+            log.error("Failed to install the strong Groovy script cache. Using Camel's default cache.", exception);
+        }
     }
 
     // A stopping context clears the script cache of every language it resolved, so each context gets its own
@@ -50,7 +56,8 @@ public class GroovyLanguageWithResettableCache extends GroovyLanguage {
     public void resetScriptCache() {
         log.debug("Resetting groovy script cache");
         try {
-            tryResetScriptCache();
+            Map<?, ?> scriptCache = (Map<?, ?>) scriptCacheField().get(this);
+            scriptCache.clear();
         } catch (Exception exception) {
             log.error("Failed to reset groovy script cache", exception);
         }
@@ -65,12 +72,10 @@ public class GroovyLanguageWithResettableCache extends GroovyLanguage {
         }
     }
 
-    private void tryResetScriptCache()
-            throws NoSuchFieldException, IllegalAccessException {
-        Field field = this.getClass().getSuperclass().getDeclaredField("scriptCache");
+    private static Field scriptCacheField() throws NoSuchFieldException {
+        Field field = GroovyLanguage.class.getDeclaredField("scriptCache");
         field.setAccessible(true);
-        Map<?, ?> scriptCache = (Map<?, ?>) field.get(this);
-        scriptCache.clear();
+        return field;
     }
 
     private void tryAddScriptToCache(String key, Class<Script> scriptClass)
