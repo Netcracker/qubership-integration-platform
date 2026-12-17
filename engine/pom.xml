@@ -20,7 +20,7 @@
 
   <properties>
     <revision>1.9.0</revision>
-    <changelist>Groovy-Script-SNAPSHOT</changelist>
+    <changelist>-Groovy-Script-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
