@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ComplexMappingTest {
@@ -244,15 +245,15 @@ class ComplexMappingTest {
         mapping.getOutputField().add(outputField);
         mappings.getMapping().add(mapping);
 
-        MapResult result = doMap(Format.JSON, Format.JSON, mappings, "{\"items\":[1,2]}");
+        MapResult result = doMap(Format.JSON, Format.JSON, mappings, "{\"items\":[{\"password\":\"secret-marker\"}]}");
 
         Audit audit = result.audits().stream()
                 .filter(item -> item.getStatus() == AuditStatus.ERROR)
                 .findFirst()
                 .orElseThrow();
         assertEquals("/items", audit.getPath());
-        assertTrue(audit.getMessage().contains("[1,2]"), audit.getMessage());
-        assertTrue(audit.getValue().contains("[1,2]"));
+        assertEquals("Unexpected array node for field type 'STRING'", audit.getMessage());
+        assertNull(audit.getValue());
 
         MapResult scalarResult = doMap(Format.JSON, Format.JSON, mappings, "{\"items\":\"value\"}");
 
