@@ -27,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.apache.camel.Message;
 import org.apache.camel.http.common.DefaultHttpBinding;
+import org.apache.camel.http.common.HttpConstants;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.camel.components.servlet.ServletCustomFilterStrategy;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
@@ -40,6 +41,7 @@ import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
@@ -116,7 +118,11 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
     @Override
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
         if (!exchange.isFailed()) {
-            if (message.getBody() instanceof Map<?, ?>) {
+            Object body = message.getBody();
+            String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
+            if (body != null && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)
+                    && (body instanceof Map<?, ?> || (!(body instanceof String) && !(body instanceof InputStream)
+                    && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null))) {
                 message.setBody(objectMapper.writeValueAsString(message.getBody()));
                 if (message.getHeader(Exchange.CONTENT_TYPE) == null) {
                     message.setHeader(Exchange.CONTENT_TYPE, "application/json");
