@@ -29,9 +29,9 @@ import org.apache.camel.component.resilience4j.ResilienceReifier;
 import org.apache.camel.model.CircuitBreakerDefinition;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -131,9 +131,9 @@ public class CustomResilienceReifier extends ResilienceReifier {
         Route route = camelContext.getRoute(processor.getRouteId());
         String chainId = MetadataUtil.getBean(route, DeploymentInfo.class).getChain().getId();
         return Optional.ofNullable(camelContext.getRegistry()
-                .findSingleByType(ChainRuntimePropertiesService.class))
-                .map(chainRuntimePropertiesService -> chainRuntimePropertiesService.getActualProperties(chainId))
-                .map(ChainRuntimeProperties::getLogLoggingLevel)
+                .findSingleByType(ChainRuntimeConfigurationService.class))
+                .map(chainRuntimeConfigurationService -> chainRuntimeConfigurationService.getEffectiveRuntimeConfiguration(chainId))
+                .map(ChainRuntimeConfiguration::getLogLoggingLevel)
                 .orElse(LogLoggingLevel.WARN);
     }
 }

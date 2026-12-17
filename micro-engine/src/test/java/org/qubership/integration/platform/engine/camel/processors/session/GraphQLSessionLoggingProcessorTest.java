@@ -17,13 +17,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomEndpoint;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 import org.qubership.integration.platform.engine.testutils.ObjectMappers;
@@ -53,7 +53,7 @@ class GraphQLSessionLoggingProcessorTest {
     private GraphQLSessionLoggingProcessor processor;
 
     @Mock
-    private ChainRuntimePropertiesService propertiesService;
+    private ChainRuntimeConfigurationService configurationService;
     @Mock
     private CamelDebugger camelDebugger;
 
@@ -66,7 +66,7 @@ class GraphQLSessionLoggingProcessorTest {
         graphqlComponent = new GraphqlCustomComponent();
         graphqlComponent.setCamelContext(camelContext);
         camelContext.addComponent("graphql-custom", graphqlComponent);
-        processor = new GraphQLSessionLoggingProcessor(propertiesService);
+        processor = new GraphQLSessionLoggingProcessor(configurationService);
     }
 
     @Test
@@ -77,7 +77,7 @@ class GraphQLSessionLoggingProcessorTest {
         processor.process(exchange);
 
         assertSame(originalBody, exchange.getMessage().getBody());
-        verifyNoInteractions(propertiesService);
+        verifyNoInteractions(configurationService);
     }
 
     @Test
@@ -224,13 +224,13 @@ class GraphQLSessionLoggingProcessorTest {
         camelContext.setDebugger(camelDebugger);
         exchange.setProperty(CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED, sessionShouldBeLogged);
 
-        ChainRuntimeProperties runtimeProperties = ChainRuntimeProperties.builder()
+        ChainRuntimeConfiguration runtimeConfiguration = ChainRuntimeConfiguration.builder()
                 .logLoggingLevel(logLevel)
                 .sessionsLoggingLevel(sessionLevel)
                 .logPayload(logPayload)
                 .build();
 
-        when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
+        when(configurationService.getRuntimeConfiguration(exchange)).thenReturn(runtimeConfiguration);
     }
 
     private static void assertRequestBody(Exchange exchange) throws Exception {

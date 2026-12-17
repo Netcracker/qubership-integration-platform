@@ -16,7 +16,6 @@ import { EventNotification } from "./components/notifications/EventNotification.
 import DefaultExtensionPage from "./pages/DefaultExtensionPage.tsx";
 import { BatchExportRunner } from "./batch/export/BatchExportRunner.tsx";
 import { NotImplemented } from "./pages/NotImplemented.tsx";
-import { Masking } from "./pages/Masking.tsx";
 import {
   NAVIGATE_EVENT,
   STARTUP_EVENT,
@@ -48,7 +47,6 @@ const router = createMemoryRouter(
         <Route index element={<ChainGraph />} />
         <Route index path="graph" element={<ChainGraph />} />
         <Route path="graph/:elementId" element={<ChainGraph />} />
-        <Route path="masking" element={<Masking />} />
         <Route path="properties" element={<ChainProperties />} />
       </Route>
       <Route

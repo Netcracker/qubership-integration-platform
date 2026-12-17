@@ -10,7 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -72,7 +72,7 @@ class ChainFinishProcessorTest {
     private CamelDebuggerProperties dbgProperties;
 
     @Mock
-    private DeploymentRuntimeProperties runtimeProperties;
+    private ChainRuntimeConfiguration runtimeProperties;
 
     @Test
     void shouldLogExchangeFinishedWhenSessionLogDetailsEnabledEvenIfLogLevelNotInfo() throws Exception {

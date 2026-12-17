@@ -54,4 +54,10 @@ test.describe("catalog requests", () => {
       expect(matchOperationPath("catalog", "GET", new URL(url).pathname)).toBeUndefined();
     }
   });
+
+  test("a masked field name occupies one URL segment", async () => {
+    const urls: string[] = [];
+    await recordingCatalog(urls).updateMaskedField("chain-1", "token #1", "secret");
+    expect(urls).toEqual([`${BASE}/v1/chains/chain-1/masking/field/token%20%231`]);
+  });
 });

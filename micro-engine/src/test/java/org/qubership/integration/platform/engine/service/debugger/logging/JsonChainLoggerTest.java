@@ -23,7 +23,7 @@ import org.qubership.integration.platform.engine.logging.ExtendedErrorLogger;
 import org.qubership.integration.platform.engine.logging.ExtendedErrorLoggerFactory;
 import org.qubership.integration.platform.engine.model.logging.LoggedPayloadValues;
 import org.qubership.integration.platform.engine.service.VariablesService;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
@@ -57,7 +57,7 @@ class JsonChainLoggerTest {
     PayloadExtractor payloadExtractor;
 
     @InjectMock
-    ChainRuntimePropertiesService chainRuntimePropertiesService;
+    ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @InjectMock
     VariablesService variablesService;
@@ -76,7 +76,7 @@ class JsonChainLoggerTest {
                 .thenReturn(chainLogger);
         logExchangeMarkers = spy(new LogExchangeMarkers());
         jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, payloadExtractor,
-                chainRuntimePropertiesService, variablesService, logExchangeMarkers);
+                chainRuntimeConfigurationService, variablesService, logExchangeMarkers);
     }
 
     @AfterEach
@@ -109,7 +109,7 @@ class JsonChainLoggerTest {
     void shouldSerializeExchangeFieldsInOrderWhenLoggingWithOrWithoutMarkers(boolean useMarkers) throws Exception {
         JsonChainLogger logger = useMarkers ? jsonChainLogger
                 : new JsonChainLogger(tracingService, originatingBusinessIdProvider, payloadExtractor,
-                        chainRuntimePropertiesService, variablesService);
+                        chainRuntimeConfigurationService, variablesService);
         LoggedPayloadValues values = LoggedPayloadValues.builder()
                 .properties("properties")
                 .headers("headers")

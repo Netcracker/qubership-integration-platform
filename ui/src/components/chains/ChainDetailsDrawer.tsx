@@ -3,14 +3,14 @@ import { Flex, Spin, Table, Tag, Typography } from "antd";
 import type { TableProps } from "antd/lib/table";
 import {
   ChainItem,
-  ChainLoggingSettings,
+  ChainRuntimeConfigurations,
   Deployment,
   DeploymentStatus,
 } from "../../api/apiTypes.ts";
 import { api } from "../../api/api.ts";
 import { useNotificationService } from "../../hooks/useNotificationService.tsx";
 import { capitalize, PLACEHOLDER } from "../../misc/format-utils.ts";
-import { pickLoggingProperties } from "../../misc/logging-utils.ts";
+import { pickChainRuntimeConfiguration } from "../../misc/logging-utils.ts";
 import { DeploymentsCumulativeState } from "../deployment_runtime_states/DeploymentsCumulativeState.tsx";
 import { DeploymentStatusTag } from "../deployment_runtime_states/DeploymentStatusTag.tsx";
 import { EntityLabels } from "../labels/EntityLabels.tsx";
@@ -77,8 +77,8 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
 }) => {
   const notificationService = useNotificationService();
   const [deployments, setDeployments] = useState<Deployment[]>([]);
-  const [loggingSettings, setLoggingSettings] =
-    useState<ChainLoggingSettings | null>(null);
+  const [chainRuntimeConfigurations, setChainRuntimeConfigurations] =
+    useState<ChainRuntimeConfigurations | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -92,7 +92,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
         notificationService.requestFailed("Failed to load deployments", error);
         return [] as Deployment[];
       }),
-      api.getLoggingSettings(chain.id).catch((error) => {
+      api.getRuntimeConfigurations(chain.id).catch((error) => {
         notificationService.requestFailed(
           "Failed to load logging settings",
           error,
@@ -100,12 +100,12 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
         return null;
       }),
     ])
-      .then(([deploymentsResult, loggingResult]) => {
+      .then(([deploymentsResult, chainRuntimeConfigurations]) => {
         if (cancelled) {
           return;
         }
         setDeployments(deploymentsResult);
-        setLoggingSettings(loggingResult);
+        setChainRuntimeConfigurations(chainRuntimeConfigurations);
       })
       .finally(() => {
         if (!cancelled) {
@@ -129,10 +129,10 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
     [deployments],
   );
 
-  const loggingProperties = pickLoggingProperties(loggingSettings);
+  const chainRuntimeConfiguration = pickChainRuntimeConfiguration(chainRuntimeConfigurations);
   const logPayload = useMemo(
-    () => loggingProperties?.logPayload ?? [],
-    [loggingProperties?.logPayload],
+    () => chainRuntimeConfiguration?.logPayload ?? [],
+    [chainRuntimeConfiguration?.logPayload],
   );
 
   const sections = useMemo(
@@ -212,7 +212,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             label: "Settings Source",
             value: (
               <Spin spinning={isLoading}>
-                {renderOptional(loggingSettings, (ls) => (
+                {renderOptional(chainRuntimeConfigurations, (ls) => (
                   <LoggingSettingsSourceTag
                     isCustom={!!ls.custom}
                     isConsulDefault={!!ls.consulDefault}
@@ -226,7 +226,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             value: (
               <Spin spinning={isLoading}>
                 {renderOptional(
-                  loggingProperties?.sessionsLoggingLevel,
+                  chainRuntimeConfiguration?.sessionsLoggingLevel,
                   capitalize,
                 )}
               </Spin>
@@ -237,7 +237,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             value: (
               <Spin spinning={isLoading}>
                 {renderOptional(
-                  loggingProperties?.sessionLogDetails,
+                  chainRuntimeConfiguration?.sessionLogDetails,
                   capitalize,
                 )}
               </Spin>
@@ -247,7 +247,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             label: "Log Level",
             value: (
               <Spin spinning={isLoading}>
-                {renderOptional(loggingProperties?.logLoggingLevel, capitalize)}
+                {renderOptional(chainRuntimeConfiguration?.logLoggingLevel, capitalize)}
               </Spin>
             ),
           },
@@ -280,7 +280,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             label: "DPT Events",
             value: (
               <Spin spinning={isLoading}>
-                {renderOptional(loggingProperties?.dptEventsEnabled, (v) =>
+                {renderOptional(chainRuntimeConfiguration?.dptEventsEnabled, (v) =>
                   capitalize(String(v)),
                 )}
               </Spin>
@@ -290,7 +290,7 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
             label: "Masking",
             value: (
               <Spin spinning={isLoading}>
-                {renderOptional(loggingProperties?.maskingEnabled, (v) =>
+                {renderOptional(chainRuntimeConfiguration?.maskingEnabled, (v) =>
                   capitalize(String(v)),
                 )}
               </Spin>
@@ -329,12 +329,12 @@ export const ChainDetailsDrawer: React.FC<ChainDetailsDrawerProps> = ({
       deployments,
       isLoading,
       logPayload,
-      loggingProperties?.dptEventsEnabled,
-      loggingProperties?.logLoggingLevel,
-      loggingProperties?.maskingEnabled,
-      loggingProperties?.sessionLogDetails,
-      loggingProperties?.sessionsLoggingLevel,
-      loggingSettings,
+      chainRuntimeConfiguration?.dptEventsEnabled,
+      chainRuntimeConfiguration?.logLoggingLevel,
+      chainRuntimeConfiguration?.maskingEnabled,
+      chainRuntimeConfiguration?.sessionLogDetails,
+      chainRuntimeConfiguration?.sessionsLoggingLevel,
+      chainRuntimeConfigurations,
     ],
   );
 

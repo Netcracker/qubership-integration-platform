@@ -11,12 +11,15 @@ import org.apache.camel.util.json.JsonObject;
 import org.apache.camel.util.json.Jsoner;
 import org.qubership.integration.platform.engine.camel.components.graphql.GraphqlCustomEndpoint;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
+
+import java.util.Collections;
+import java.util.Optional;
 
 /**
  * Reconstructs the GraphQL HTTP request body before a {@code graphql-custom} endpoint is invoked.
@@ -29,11 +32,11 @@ import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePr
 @Named("graphQLSessionLoggingProcessor")
 public class GraphQLSessionLoggingProcessor implements Processor {
 
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService configurationService;
 
     @Inject
-    public GraphQLSessionLoggingProcessor(ChainRuntimePropertiesService propertiesService) {
-        this.propertiesService = propertiesService;
+    public GraphQLSessionLoggingProcessor(ChainRuntimeConfigurationService configurationService) {
+        this.configurationService = configurationService;
     }
 
     @Override
@@ -57,8 +60,8 @@ public class GraphQLSessionLoggingProcessor implements Processor {
             return false;
         }
 
-        ChainRuntimeProperties runtimeProperties = propertiesService.getRuntimeProperties(exchange);
-        SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
+        ChainRuntimeConfiguration runtimeConfiguration = configurationService.getRuntimeConfiguration(exchange);
+        SessionsLoggingLevel sessionLevel = runtimeConfiguration.calculateSessionLevel(exchange);
         boolean sessionShouldBeLogged = exchange.getProperty(
                 CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED,
                 false,
@@ -68,16 +71,17 @@ public class GraphQLSessionLoggingProcessor implements Processor {
                 ChainElementType.isElementForInfoSessionsLevel(ChainElementType.GRAPHQL_SENDER))
                 && (sessionLevel == SessionsLoggingLevel.ERROR || sessionShouldBeLogged);
 
-        boolean applicationPayloadLoggingEnabled = runtimeProperties.getLogLoggingLevel().isInfoLevel()
-                && isBodyLoggingEnabled(runtimeProperties);
+        boolean applicationPayloadLoggingEnabled = runtimeConfiguration.getLogLoggingLevel().isInfoLevel()
+                && isBodyLoggingEnabled(runtimeConfiguration);
 
         return applicationPayloadLoggingEnabled || sessionPayloadLoggingEnabled;
     }
 
-    private static boolean isBodyLoggingEnabled(ChainRuntimeProperties runtimeProperties) {
-        return runtimeProperties.getLogPayload() == null
-                ? runtimeProperties.isLogPayloadEnabled()
-                : runtimeProperties.getLogPayload().contains(LogPayload.BODY);
+    private static boolean isBodyLoggingEnabled(ChainRuntimeConfiguration runtimeConfiguration) {
+        return Optional.ofNullable(runtimeConfiguration)
+            .map(ChainRuntimeConfiguration::getLogPayload)
+            .orElse(Collections.emptySet())
+            .contains(LogPayload.BODY);
     }
 
     private static String buildRequestBody(String query, String operationName, JsonObject variables) {

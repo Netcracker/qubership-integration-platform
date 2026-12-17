@@ -6,11 +6,13 @@ import { describe, it, expect, beforeEach } from "@jest/globals";
 
 const mockPost = jest.fn();
 const mockGet = jest.fn();
+const mockPut = jest.fn();
 
 jest.mock("axios", () => {
   const mockInstance = {
     post: (...args: unknown[]) => mockPost(...args),
     get: (...args: unknown[]) => mockGet(...args),
+    put: (...args: unknown[]) => mockPut(...args),
     defaults: { baseURL: "" },
     interceptors: {
       request: { use: jest.fn() },
@@ -263,6 +265,34 @@ describe("RestApi - checkpoint sessions for micro-domain", () => {
       {},
     );
   });
+});
+
+describe("RestApi - chain runtime configuration", () => {
+  const endpoint = "/api/cip/v3/chains/chain-42/runtime-configuration";
+  const custom = { maskingEnabled: true, maskedFields: [{ name: "password" }] };
+
+  it("should return the configuration sources for the requested chain", async () => {
+    const sources = {
+      custom,
+      consulDefault: { maskingEnabled: false },
+      fallbackDefault: { maskedFields: [] },
+    };
+    mockGet.mockResolvedValue({ data: sources });
+
+    await expect(
+      new RestApi().getRuntimeConfigurations("chain-42"),
+    ).resolves.toEqual(sources);
+    expect(mockGet).toHaveBeenCalledWith(endpoint);
+  });
+
+  it.each([custom, {}])(
+    "should PUT the override %j to the same chain",
+    async (configuration) => {
+      await new RestApi().updateRuntimeConfiguration("chain-42", configuration);
+
+      expect(mockPut).toHaveBeenCalledWith(endpoint, configuration);
+    },
+  );
 });
 
 describe("RestApi - createSnapshot", () => {

@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
-import org.qubership.integration.platform.runtime.catalog.model.chain.LogLoggingLevel;
+import org.qubership.integration.platform.chain.model.runtimecfg.LogLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.model.chain.LogPayloadLevel;
 import org.qubership.integration.platform.runtime.catalog.model.chain.SessionsLoggingLevelDeprecated;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.User;

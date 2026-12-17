@@ -48,7 +48,6 @@ public class SnapshotBuildService {
         snapshot.setId(UUID.randomUUID().toString());
         snapshot.setName(Instant.now().toString());
         snapshot.setChain(chain);
-        snapshot.setMaskedFields(chain.getMaskedFields());
 
         Collection<Element> rootElements = rootElements(chain.getElements());
         Map<String, String> idMap = createElementIdMap(rootElements);

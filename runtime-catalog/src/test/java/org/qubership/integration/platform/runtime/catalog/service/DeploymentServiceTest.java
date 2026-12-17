@@ -29,6 +29,7 @@ import org.qubership.integration.platform.camelk.services.RoutesGetterService;
 import org.qubership.integration.platform.camelk.sources.IntegrationServiceCatalog;
 import org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment;
 import org.qubership.integration.platform.library.constants.CamelNames;
+import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.aspect.DeploymentModificationAspectConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulService;
@@ -333,7 +334,7 @@ class DeploymentServiceTest {
             return null;
         }).when(consulClient).createOrUpdateKV(any(), any());
 
-        new ConsulService(new ObjectMapper(), consulClient).updateDeploymentsTimestamp();
+        new ConsulService(new ObjectMapper(), consulClient, new ConsulKeysProperties()).updateDeploymentsTimestamp();
 
         assertThat(engineUpdate.get().getUpdate()).isEqualTo(updates);
     }
@@ -342,7 +343,7 @@ class DeploymentServiceTest {
     void getDeploymentsForDomainDoesNotCacheAnAnswerBuiltAcrossADeploymentsKeyChange() {
         EngineDeploymentsDTO fullRequest = EngineDeploymentsDTO.builder().excludeDeployments(List.of()).build();
         List<Deployment> deployments = List.of(new Deployment());
-        ConsulService consulService = new ConsulService(new ObjectMapper(), mock(ConsulClient.class));
+        ConsulService consulService = new ConsulService(new ObjectMapper(), mock(ConsulClient.class), new ConsulKeysProperties());
         when(deploymentRepository.findAllByDomain("domainA")).thenReturn(deployments);
         when(deploymentBuilderService.buildDeploymentsUpdate(deployments))
                 .thenAnswer(invocation -> {

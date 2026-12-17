@@ -21,19 +21,27 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalContentEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
 import org.qubership.integration.platform.runtime.catalog.consul.CompiledLibrarySpringEventListener;
+import org.qubership.integration.platform.runtime.catalog.cr.BulkDeploymentService;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ChainRepository;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.chain.ElementRepository;
+import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.exportimport.chain.ImportEntityStatus;
+import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.exportimport.remoteimport.ChainCommitRequest;
 import org.qubership.integration.platform.runtime.catalog.scheduler.TasksScheduler;
+import org.qubership.integration.platform.runtime.catalog.service.ChainService;
 import org.qubership.integration.platform.runtime.catalog.service.EventService;
+import org.qubership.integration.platform.runtime.catalog.service.SnapshotService;
 import org.qubership.integration.platform.runtime.catalog.service.ddsgenerator.elements.DetailedDesignService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain.ChainExternalEntityMapper;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.service.variables.RestoreVariablesListener;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,6 +51,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,6 +60,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
@@ -58,7 +69,11 @@ import static java.util.concurrent.TimeUnit.MINUTES;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.NONE;
 import static org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS;
 import static org.springframework.test.context.TestExecutionListeners.MergeMode.MERGE_WITH_DEFAULTS;
@@ -96,6 +111,9 @@ class ChainImportUpdateRollbackIntegrationTest {
     private ChainImportService chainImportService;
 
     @Autowired
+    private ChainService chainService;
+
+    @Autowired
     private ChainRepository chainRepository;
 
     @Autowired
@@ -105,8 +123,17 @@ class ChainImportUpdateRollbackIntegrationTest {
     @Qualifier("configsTransactionManager")
     private PlatformTransactionManager transactionManager;
 
-    @MockitoBean
+    @MockitoSpyBean
     private ChainExternalEntityMapper chainExternalEntityMapper;
+
+    @MockitoBean
+    private ChainRuntimeConfigurationService runtimeConfigurationService;
+
+    @MockitoBean
+    private SnapshotService snapshotService;
+
+    @MockitoBean
+    private BulkDeploymentService bulkDeploymentService;
 
     @MockitoBean
     private CompiledLibrarySpringEventListener compiledLibrarySpringEventListener;
@@ -168,6 +195,53 @@ class ChainImportUpdateRollbackIntegrationTest {
         List<ChainElement> elements = elementRepository.findAllByChainId(CHAIN_ID);
         assertThat(elements).hasSize(1);
         assertThat(elements.get(0).getId()).isEqualTo(ELEMENT_ID);
+    }
+
+    @Test
+    @Timeout(value = 2, unit = MINUTES)
+    void retriesTheSameArchiveAfterConsulFailsWithHashValidationEnabled(@TempDir Path directory) throws IOException {
+        Path chain = Files.createDirectories(directory.resolve("chains").resolve(CHAIN_ID));
+        Files.writeString(chain.resolve(CHAIN_ID + ".chain.cip.yaml"), """
+                id: %s
+                name: Imported chain
+                content:
+                  deployAction: DEPLOY
+                  deployments:
+                    - domain: archive-domain
+                  maskedFields: [{name: password}]
+                  elements: []
+                """.formatted(CHAIN_ID));
+        doThrow(new IllegalStateException("Consul unavailable")).doNothing()
+                .when(runtimeConfigurationService).checkAndSet(eq(CHAIN_ID), any());
+
+        var failed = chainImportService.importChains(directory.toFile(), null, null, Set.of(), true)
+                .chainResults().getFirst();
+        assertThat(failed.getStatus()).isEqualTo(ImportEntityStatus.ERROR);
+        assertThat(chainRepository.findById(CHAIN_ID).orElseThrow().getName()).isEqualTo("Imported chain");
+        assertThat(chainRepository.getChainLastImportHash(CHAIN_ID)).isEqualTo("0");
+        assertThat(failed.getErrorMessage()).isEqualTo(
+                "The chain was saved, but its masked fields could not be updated in Consul."
+                        + " Import the archive again to retry.");
+        verify(snapshotService, never()).build(eq(CHAIN_ID), any());
+        verify(bulkDeploymentService, never()).deploySnapshots(any(), any(), any(), any(), any());
+
+        var requests = List.of(ChainCommitRequest.builder().id(CHAIN_ID)
+                .deployAction(ChainCommitRequestAction.NONE).build());
+        var retry = chainImportService.importChains(directory.toFile(), requests, null, Set.of(), true);
+        assertThat(retry.chainResults().getFirst().getStatus()).isEqualTo(ImportEntityStatus.UPDATED);
+        var repeated = chainImportService.importChains(directory.toFile(), requests, null, Set.of(), true);
+        assertThat(repeated.chainResults().getFirst().getStatus()).isEqualTo(ImportEntityStatus.SKIPPED);
+        verify(runtimeConfigurationService, times(2)).checkAndSet(eq(CHAIN_ID), any());
+    }
+
+    @Test
+    void preservesTheHashOfANewerImport() {
+        transactionTemplate.executeWithoutResult(status ->
+                chainRepository.findById(CHAIN_ID).orElseThrow().setLastImportHash("newer"));
+
+        chainService.invalidateImportHash(CHAIN_ID, "older");
+
+        assertThat(chainRepository.getChainLastImportHash(CHAIN_ID)).isEqualTo("newer");
     }
 
     static final class ConsulStubLifecycle extends AbstractTestExecutionListener {

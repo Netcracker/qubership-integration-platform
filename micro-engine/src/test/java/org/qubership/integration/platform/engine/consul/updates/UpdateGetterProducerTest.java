@@ -11,11 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRuntimePropertiesUpdateParser;
+import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRuntimeConfigurationUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.CommonVariablesUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.DeploymentUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.LibrariesUpdateParser;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.List;
@@ -42,7 +42,7 @@ class UpdateGetterProducerTest {
     @Mock
     LibrariesUpdateParser librariesUpdateParser;
     @Mock
-    ChainRuntimePropertiesUpdateParser chainRuntimePropertiesUpdateParser;
+    ChainRuntimeConfigurationUpdateParser chainRuntimeConfigurationUpdateParser;
     @Mock
     CommonVariablesUpdateParser commonVariablesUpdateParser;
 
@@ -80,15 +80,15 @@ class UpdateGetterProducerTest {
     }
 
     @Test
-    void shouldCreateChainRuntimePropertiesUpdateGetterWithConfiguredKeyAndParser() {
-        UpdateGetterHelper<Map<String, ChainRuntimeProperties>> getter =
-                producer.chainRuntimePropertiesUpdateGetter(() -> consulClient, chainRuntimePropertiesUpdateParser);
+    void shouldCreateChainRuntimeConfigurationUpdateGetterWithConfiguredKeyAndParser() {
+        UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> getter =
+                producer.chainRuntimeConfigurationUpdateGetter(() -> consulClient, chainRuntimeConfigurationUpdateParser);
 
         List<KeyValue> entries = List.of(mock(KeyValue.class));
         KeyValueList kvList = changedKvList(entries);
-        Map<String, ChainRuntimeProperties> properties = Map.of(
+        Map<String, ChainRuntimeConfiguration> configurations = Map.of(
                 "chain-1",
-                ChainRuntimeProperties.builder()
+                ChainRuntimeConfiguration.builder()
                         .maskingEnabled(true)
                         .build()
         );
@@ -97,13 +97,13 @@ class UpdateGetterProducerTest {
                 eq("config/test/cip-engine-configurations/runtime-configurations/chains"),
                 any(BlockingQueryOptions.class)
         )).thenReturn(Uni.createFrom().item(kvList));
-        when(chainRuntimePropertiesUpdateParser.apply(entries)).thenReturn(properties);
+        when(chainRuntimeConfigurationUpdateParser.apply(entries)).thenReturn(configurations);
 
-        AtomicReference<Map<String, ChainRuntimeProperties>> result = new AtomicReference<>();
+        AtomicReference<Map<String, ChainRuntimeConfiguration>> result = new AtomicReference<>();
 
         getter.checkForUpdates(result::set);
 
-        assertSame(properties, result.get());
+        assertSame(configurations, result.get());
     }
 
     @Test

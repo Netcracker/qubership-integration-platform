@@ -173,6 +173,9 @@ kubernetes:
 
 cip:
   standalone: true
+  migrations:
+    masked-fields-to-consul:
+      enabled: true
   variables:
     default-secret:
       enabled: ${DEFAULT_SECRET_ENABLED:false}
@@ -289,11 +292,13 @@ cip:
       check:
         enabled: true
   export:
+    include-masked-fields-in-chain: false
     legacy-format: ${CIP_EXPORT_LEGACY_FORMAT:false} # Deprecated since 25.3
     legacy-resource-names: ${CIP_EXPORT_LEGACY_RESOURCE_NAMES:false}
     remove-unused-specifications: ${CIP_EXPORT_REMOVE_UNUSED_SPECS:true}
     minimize-quotes: ${CIP_EXPORT_MINIMIZE_QUOTES:false}
   import:
+    update-masked-fields-in-consul: true
     session-lifetime-minutes: ${IMPORT_LOG_LIFETIME_MINUTES:10080}
   internal-services:
     engine: ${ENGINE_SERVICE_NAME:cip-engine}

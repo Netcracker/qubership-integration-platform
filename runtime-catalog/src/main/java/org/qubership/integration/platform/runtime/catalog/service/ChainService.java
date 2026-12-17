@@ -42,6 +42,7 @@ import org.qubership.integration.platform.runtime.catalog.service.filter.complex
 import org.qubership.integration.platform.runtime.catalog.service.filter.complex.LoggingFilter;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
 import org.qubership.integration.platform.runtime.catalog.service.migration.element.MigrationContext;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.ChainUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,6 +50,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.data.auditing.AuditingHandler;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
@@ -69,14 +71,13 @@ public class ChainService extends ChainBaseService {
 
     private final ChainRepository chainRepository;
     private final ElementRepository elementRepository;
-    private final MaskedFieldRepository maskedFieldRepository;
     private final DependencyRepository dependencyRepository;
     private final ChainLabelsRepository chainLabelsRepository;
     private final FolderService folderService;
     private final ElementService elementService;
     private final DeploymentService deploymentService;
     private final RuntimeDeploymentService runtimeDeploymentService;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final ActionsLogService actionLogger;
     private final ChainFilterSpecificationBuilder chainFilterSpecificationBuilder;
     private final AuditingHandler auditingHandler;
@@ -89,14 +90,13 @@ public class ChainService extends ChainBaseService {
             ChainRepository chainRepository,
             ElementService elementService,
             ElementRepository elementRepository,
-            MaskedFieldRepository maskedFieldRepository,
             DependencyRepository dependencyRepository,
             ChainLabelsRepository chainLabelsRepository,
             FolderService folderService,
             @Lazy DeploymentService deploymentService,
             RuntimeDeploymentService runtimeDeploymentService,
             ActionsLogService actionLogger,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             ChainFilterSpecificationBuilder chainFilterSpecificationBuilder,
             AuditingHandler auditingHandler,
             ChainFinderService chainFinderService,
@@ -107,7 +107,6 @@ public class ChainService extends ChainBaseService {
         super(chainRepository, elementService, contextBaseService);
         this.chainRepository = chainRepository;
         this.elementRepository = elementRepository;
-        this.maskedFieldRepository = maskedFieldRepository;
         this.dependencyRepository = dependencyRepository;
         this.chainLabelsRepository = chainLabelsRepository;
         this.folderService = folderService;
@@ -115,7 +114,7 @@ public class ChainService extends ChainBaseService {
         this.deploymentService = deploymentService;
         this.runtimeDeploymentService = runtimeDeploymentService;
         this.actionLogger = actionLogger;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.chainFilterSpecificationBuilder = chainFilterSpecificationBuilder;
         this.auditingHandler = auditingHandler;
         this.chainFinderService = chainFinderService;
@@ -186,6 +185,11 @@ public class ChainService extends ChainBaseService {
 
     public String getChainHash(String chainId) {
         return chainRepository.getChainLastImportHash(chainId);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void invalidateImportHash(String chainId, String hash) {
+        chainRepository.invalidateImportHash(chainId, hash);
     }
 
     public void clearContext() {
@@ -266,7 +270,7 @@ public class ChainService extends ChainBaseService {
 
         chains = new ChainStatusFilters(runtimeDeploymentService).apply(chains, filters);
         chains = new ElementFilter().apply(chains, filters);
-        chains = new LoggingFilter(chainRuntimePropertiesService).apply(chains, filters);
+        chains = new LoggingFilter(chainRuntimeConfigurationService).apply(chains, filters);
 
         return chains;
     }
@@ -368,7 +372,6 @@ public class ChainService extends ChainBaseService {
         chainCopy.setLabels(chainLabelsCopy);
 
         chainCopy.getDependencies().forEach(dependencyRepository::saveEntity);
-        chainCopy.getMaskedFields().forEach(maskedFieldRepository::saveEntity);
         chainCopy.getElements().forEach(elementRepository::saveEntity);
         chainRepository.saveEntity(chainCopy);
         return chainCopy;

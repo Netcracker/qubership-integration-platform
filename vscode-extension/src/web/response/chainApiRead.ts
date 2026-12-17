@@ -6,8 +6,6 @@ import {
   ExportImagesTarget,
   LibraryData,
   LibraryElement,
-  MaskedField,
-  MaskedFields,
 } from "@netcracker/qip-ui";
 import {
   Chain as ChainSchema,
@@ -112,48 +110,6 @@ function findLibraryElementByType(
     }
   }
   return null;
-}
-
-export function getMaskedField(chain: any, id: string) {
-  // TODO Replace to MaskedFieldSchema type
-  let maskedField = chain.content.maskedFields?.find((mf: any) => mf.id === id);
-  if (!maskedField) {
-    console.error(`Masked Field not found`);
-    throw Error("Masked Field not found");
-  }
-  return maskedField;
-}
-
-export function parseMaskedField(chain: any, id: string): MaskedField {
-  const maskedField = getMaskedField(chain, id);
-
-  return {
-    id: maskedField.id,
-    name: maskedField.name,
-  };
-}
-
-export async function getMaskedFields(
-  fileUri: Uri,
-  chainId: string,
-): Promise<MaskedFields> {
-  const chain = await getMainChain(fileUri);
-  if (chain.id !== chainId) {
-    console.error(`ChainId mismatch`);
-    throw Error("ChainId mismatch");
-  }
-
-  const fields: MaskedField[] = [];
-  if (chain.content.maskedFields) {
-    for (const maskedField of chain.content.maskedFields as any[]) {
-      // TODO Replace to MaskedFieldSchema type
-      fields.push(parseMaskedField(chain, maskedField.id));
-    }
-  }
-
-  return {
-    fields,
-  };
 }
 
 export async function getConnections(

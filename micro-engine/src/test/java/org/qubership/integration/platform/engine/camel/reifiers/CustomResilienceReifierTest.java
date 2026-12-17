@@ -14,9 +14,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.lang.reflect.Method;
@@ -53,7 +53,7 @@ class CustomResilienceReifierTest {
         when(route.getCamelContext()).thenReturn(camelContext);
         when(camelContext.getRegistry()).thenReturn(registry);
         when(registry.lookupByNameAndType("DeploymentInfo-group-1", DeploymentInfo.class)).thenReturn(deploymentInfo);
-        when(registry.findSingleByType(ChainRuntimePropertiesService.class)).thenReturn(null);
+        when(registry.findSingleByType(ChainRuntimeConfigurationService.class)).thenReturn(null);
 
         LogLoggingLevel result = invokeGetLoggingLevel(processor);
 
@@ -66,8 +66,8 @@ class CustomResilienceReifierTest {
         CamelContext camelContext = mock(CamelContext.class);
         Route route = mock(Route.class);
         Registry registry = mock(Registry.class);
-        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeProperties chainRuntimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfigurationService chainRuntimeConfigurationService = mock(ChainRuntimeConfigurationService.class);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = mock(ChainRuntimeConfiguration.class);
         DeploymentInfo deploymentInfo = DeploymentInfo.builder()
                 .chain(ChainInfo.builder().id("chain-1").build())
                 .build();
@@ -79,9 +79,9 @@ class CustomResilienceReifierTest {
         when(route.getCamelContext()).thenReturn(camelContext);
         when(camelContext.getRegistry()).thenReturn(registry);
         when(registry.lookupByNameAndType("DeploymentInfo-group-1", DeploymentInfo.class)).thenReturn(deploymentInfo);
-        when(registry.findSingleByType(ChainRuntimePropertiesService.class)).thenReturn(chainRuntimePropertiesService);
-        when(chainRuntimePropertiesService.getActualProperties("chain-1")).thenReturn(chainRuntimeProperties);
-        when(chainRuntimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
+        when(registry.findSingleByType(ChainRuntimeConfigurationService.class)).thenReturn(chainRuntimeConfigurationService);
+        when(chainRuntimeConfigurationService.getEffectiveRuntimeConfiguration("chain-1")).thenReturn(chainRuntimeConfiguration);
+        when(chainRuntimeConfiguration.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
         LogLoggingLevel result = invokeGetLoggingLevel(processor);
 
@@ -154,8 +154,8 @@ class CustomResilienceReifierTest {
         CamelContext camelContext = mock(CamelContext.class);
         Route route = mock(Route.class);
         Registry registry = mock(Registry.class);
-        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        ChainRuntimeProperties chainRuntimeProperties = mock(ChainRuntimeProperties.class);
+        ChainRuntimeConfigurationService chainRuntimeConfigurationService = mock(ChainRuntimeConfigurationService.class);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = mock(ChainRuntimeConfiguration.class);
         DeploymentInfo deploymentInfo = DeploymentInfo.builder()
                 .chain(ChainInfo.builder().id("chain-1").build())
                 .build();
@@ -167,9 +167,9 @@ class CustomResilienceReifierTest {
         when(route.getCamelContext()).thenReturn(camelContext);
         when(camelContext.getRegistry()).thenReturn(registry);
         when(registry.lookupByNameAndType("DeploymentInfo-group-1", DeploymentInfo.class)).thenReturn(deploymentInfo);
-        when(registry.findSingleByType(ChainRuntimePropertiesService.class)).thenReturn(chainRuntimePropertiesService);
-        when(chainRuntimePropertiesService.getActualProperties("chain-1")).thenReturn(chainRuntimeProperties);
-        when(chainRuntimeProperties.getLogLoggingLevel()).thenReturn(level);
+        when(registry.findSingleByType(ChainRuntimeConfigurationService.class)).thenReturn(chainRuntimeConfigurationService);
+        when(chainRuntimeConfigurationService.getEffectiveRuntimeConfiguration("chain-1")).thenReturn(chainRuntimeConfiguration);
+        when(chainRuntimeConfiguration.getLogLoggingLevel()).thenReturn(level);
 
         return processor;
     }

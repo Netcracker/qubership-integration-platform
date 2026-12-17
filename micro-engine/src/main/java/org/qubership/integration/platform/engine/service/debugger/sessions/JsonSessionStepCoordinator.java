@@ -8,7 +8,7 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.engine.DomainType;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.MaskedFieldUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
@@ -22,17 +22,17 @@ public class JsonSessionStepCoordinator {
     private final SessionsService sessionsService;
     private final PayloadExtractor payloadExtractor;
     private final EngineInfo engineInfo;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
 
     @Inject
     public JsonSessionStepCoordinator(SessionsService sessionsService,
             PayloadExtractor payloadExtractor,
             EngineInfo engineInfo,
-            ChainRuntimePropertiesService chainRuntimePropertiesService) {
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService) {
         this.sessionsService = sessionsService;
         this.payloadExtractor = payloadExtractor;
         this.engineInfo = engineInfo;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
     }
 
     public record LoggingPayload(String bodyForLogging,
@@ -46,7 +46,7 @@ public class JsonSessionStepCoordinator {
             String sessionId,
             String sessionElementId,
             LoggingPayload payload) {
-        SessionLogDetails details = chainRuntimePropertiesService.getRuntimeProperties(exchange).getSessionLogDetails();
+        SessionLogDetails details = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).getSessionLogDetails();
         if (details == SessionLogDetails.OFF
                 || CamelConstants.CUSTOM_STEP_ID_PATTERN.matcher(nodeId).matches()
                 || isStepNode(exchange, elementId)) {
@@ -63,7 +63,7 @@ public class JsonSessionStepCoordinator {
                 payload.headersForLogging(),
                 payloadExtractor.extractContextForLogging(
                         MaskedFieldUtils.getMaskedFields(exchange),
-                        chainRuntimePropertiesService.getRuntimeProperties(exchange).isMaskingEnabled()),
+                        chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).isMaskingEnabled()),
                 payload.exchangePropertiesForLogging(),
                 engineInfo.getDomain(),
                 DomainType.MICRO));
@@ -84,7 +84,7 @@ public class JsonSessionStepCoordinator {
     public void handleStepFinishedJsonLogging(Exchange exchange,
             String fullStepId,
             String stepSessionElementId) {
-        SessionLogDetails details = chainRuntimePropertiesService.getRuntimeProperties(exchange).getSessionLogDetails();
+        SessionLogDetails details = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).getSessionLogDetails();
         if (details == SessionLogDetails.OFF || stepSessionElementId == null) {
             return;
         }
@@ -96,7 +96,7 @@ public class JsonSessionStepCoordinator {
         String stepName = DebuggerUtils.getStepNameFormatted(fullStepId);
         String stepChainElementId = DebuggerUtils.getStepChainElementId(fullStepId);
         Set<String> maskedFields = MaskedFieldUtils.getMaskedFields(exchange);
-        boolean maskingEnabled = chainRuntimePropertiesService.getRuntimeProperties(exchange).isMaskingEnabled();
+        boolean maskingEnabled = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).isMaskingEnabled();
         String bodyForLogging = payloadExtractor.extractBodyForLogging(exchange, maskedFields, maskingEnabled);
         Map<String, String> headersForLogging = payloadExtractor.extractHeadersForLogging(
                 exchange, maskedFields, maskingEnabled);

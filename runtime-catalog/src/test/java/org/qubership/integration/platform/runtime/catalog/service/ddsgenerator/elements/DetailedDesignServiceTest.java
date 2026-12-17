@@ -8,24 +8,27 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.qubership.integration.platform.runtime.catalog.model.dds.TemplateChain;
-import org.qubership.integration.platform.runtime.catalog.model.dds.TemplateChainDoc;
-import org.qubership.integration.platform.runtime.catalog.model.dds.TemplateData;
-import org.qubership.integration.platform.runtime.catalog.model.dds.TemplateSequenceDiagram;
+import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
+import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
+import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
+import org.qubership.integration.platform.runtime.catalog.model.designgenerator.DiagramMode;
+import org.qubership.integration.platform.runtime.catalog.model.designgenerator.ElementsSequenceDiagram;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.DetailedDesignTemplate;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.repository.DetailedDesignTemplateRepository;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.OperationService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
+import org.qubership.integration.platform.runtime.catalog.service.designgenerator.DesignGeneratorService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,25 +43,54 @@ class DetailedDesignServiceTest {
     @Mock
     private ActionsLogService actionsLogService;
     @Mock
-    private TemplateDataBuilder templateDataBuilder;
+    private DesignGeneratorService designGeneratorService;
+    @Mock
+    private ChainRuntimeConfigurationService configurationService;
     @Mock
     private DetailedDesignTemplateRepository repository;
 
     private DetailedDesignService service;
+    private final ChainRuntimeConfigurations configurations = new ChainRuntimeConfigurations();
 
     @BeforeEach
     void setUp() throws Exception {
         service = new DetailedDesignService(chainFinderService, systemModelService, operationService, actionsLogService,
-                templateDataBuilder, repository,
+                new TemplateDataBuilder(List.of(), designGeneratorService, configurationService), repository,
                 Parser.builder().build(), Formatter.builder().build());
-        Chain chain = Chain.builder().elements(List.of()).build();
+        Chain chain = Chain.builder().id("chain-1").name("Orders").elements(List.of()).build();
         when(chainFinderService.findById("chain-1")).thenReturn(chain);
-        when(templateDataBuilder.build(any(), any())).thenReturn(TemplateData.builder()
-                .chain(TemplateChain.builder()
-                        .name("Orders")
-                        .doc(TemplateChainDoc.builder().simpleSeqDiagram(new TemplateSequenceDiagram()).build())
-                        .build())
-                .build());
+        when(designGeneratorService.generateChainSequenceDiagram("chain-1", List.of(DiagramMode.SIMPLE)))
+                .thenReturn(Map.of(DiagramMode.SIMPLE, ElementsSequenceDiagram.builder().diagramSources(Map.of()).build()));
+        when(configurationService.getRuntimeConfigurations("chain-1")).thenReturn(configurations);
+    }
+
+    @Test
+    void rendersChainMasksInsteadOfConsulDefaults() throws Exception {
+        configurations.setCustom(ChainRuntimeConfigurationImpl.builder()
+                .maskedFields(List.of(new MaskedFieldImpl("account"), new MaskedFieldImpl("token"))).build());
+
+        assertThat(renderMaskedFields()).isEqualTo("Fields: account token");
+    }
+
+    @Test
+    void inheritsConsulMasksWhenTheChainOverridesOnlyLogging() throws Exception {
+        configurations.setCustom(ChainRuntimeConfigurationImpl.builder().maskingEnabled(true).build());
+
+        assertThat(renderMaskedFields()).isEqualTo("Fields: password");
+    }
+
+    @Test
+    void clearsInheritedMasksForAnExplicitlyEmptyList() throws Exception {
+        configurations.setCustom(ChainRuntimeConfigurationImpl.builder().maskedFields(List.of()).build());
+
+        assertThat(renderMaskedFields()).isEqualTo("Fields:");
+    }
+
+    private String renderMaskedFields() throws Exception {
+        configurations.setConsulDefault(ChainRuntimeConfigurationImpl.builder()
+                .maskedFields(List.of(new MaskedFieldImpl("password"))).build());
+        stored("masking", "Fields:<#list chain.masking.fields as field> ${field.name}</#list>");
+        return service.buildChainDetailedDesign("chain-1", "masking").getDocument().strip();
     }
 
     @Test

@@ -86,7 +86,7 @@ public class LiveExchangesService {
                         .chainId(chainId)
                         .sessionStartTime(sessionStartTime)
                         .sessionDuration(sessionDuration)
-                        .sessionLogLevel(properties.getActualRuntimeProperties().calculateSessionLevel(exchange))
+                        .sessionLogLevel(properties.getRuntimeProperties(exchange).calculateSessionLevel(exchange))
                         .duration(exchangeDuration)
                         .main(exchange.getProperty(CamelConstants.Properties.IS_MAIN_EXCHANGE, Boolean.class))
                     .build());

@@ -28,7 +28,6 @@ jest.mock("../src/pages/ChainGraph.tsx", () => mockPage("ChainGraph"));
 jest.mock("../src/pages/ChainProperties.tsx", () =>
   mockPage("ChainProperties"),
 );
-jest.mock("../src/pages/Masking.tsx", () => mockPage("Masking"));
 jest.mock("../src/batch/export/BatchExportRunner.tsx", () =>
   mockPage("BatchExportRunner"),
 );

@@ -1,4 +1,4 @@
-import type {
+import {
   ApiResponse,
   ChainSnapshot,
   DeleteImportInstructionsRequest,
@@ -19,6 +19,7 @@ import type {
   TestsRunView,
   TestCaseRunView,
   TestingValidationError,
+  ChainRuntimeConfigurations,
 } from "../apiTypes.ts";
 import {
   AccessControlResponse,
@@ -32,7 +33,6 @@ import {
   ChainDetailedDesign,
   ChainElementCodeResponse,
   ChainItem,
-  ChainLoggingSettings,
   CheckpointSession,
   Connection,
   ConnectionRequest,
@@ -67,8 +67,6 @@ import {
   LibraryData,
   LibraryElement,
   LiveExchange,
-  MaskedField,
-  MaskedFields,
   OperationInfo,
   OperationListOptions,
   PatchElementRequest,
@@ -267,55 +265,6 @@ export class VSCodeExtensionApi implements Api {
     return <Chain>(
       (await this.sendMessageToExtension("updateChain", { id, chain })).payload
     );
-  };
-
-  getMaskedFields = async (chainId: string): Promise<MaskedField[]> => {
-    return (<MaskedFields>(
-      (await this.sendMessageToExtension("getMaskedFields", chainId)).payload
-    ))?.fields;
-  };
-
-  createMaskedField = async (
-    chainId: string,
-    maskedField: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField> => {
-    return <MaskedField>(
-      await this.sendMessageToExtension("createMaskedField", {
-        chainId,
-        maskedField,
-      })
-    ).payload;
-  };
-
-  deleteMaskedFields = async (
-    chainId: string,
-    maskedFieldIds: string[],
-  ): Promise<void> => {
-    await this.sendMessageToExtension("deleteMaskedFields", {
-      chainId,
-      maskedFieldIds,
-    });
-  };
-
-  deleteMaskedField = async (
-    chainId: string,
-    maskedFieldId: string,
-  ): Promise<void> => {
-    await this.deleteMaskedFields(chainId, [maskedFieldId]);
-  };
-
-  updateMaskedField = async (
-    chainId: string,
-    id: string,
-    maskedField: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField> => {
-    return <MaskedField>(
-      await this.sendMessageToExtension("updateMaskedField", {
-        id,
-        chainId,
-        maskedField,
-      })
-    ).payload;
   };
 
   getElementsByType = async (
@@ -857,18 +806,6 @@ export class VSCodeExtensionApi implements Api {
     throw new Error("Method getDomains not implemented.");
   }
 
-  getLoggingSettings(): Promise<ChainLoggingSettings> {
-    throw new Error("Method getLoggingSettings not implemented.");
-  }
-
-  setLoggingProperties(): Promise<void> {
-    throw new Error("Method setLoggingProperties not implemented.");
-  }
-
-  deleteLoggingSettings(): Promise<void> {
-    throw new Error("Method deleteLoggingSettings not implemented.");
-  }
-
   getSessions(): Promise<SessionSearchResponse> {
     throw new Error("Method getSessions not implemented.");
   }
@@ -1394,6 +1331,14 @@ export class VSCodeExtensionApi implements Api {
 
   getSessionByExternalId(): Promise<Session> {
     throw new Error("Method getSessionByExternalId not implemented.");
+  }
+
+  getRuntimeConfigurations(): Promise<ChainRuntimeConfigurations> {
+    throw new Error("Method getRuntimeConfigurations not implemented.");
+  }
+
+  updateRuntimeConfiguration(): Promise<void> {
+    throw new Error("Method updateRuntimeConfiguration not implemented.");
   }
 }
 

@@ -14,10 +14,6 @@ import {
   CreateDeploymentRequest,
   EngineDomain,
   EntityLabel,
-  ChainLoggingSettings,
-  ChainLoggingProperties,
-  MaskedField,
-  MaskedFields,
   SessionFilterAndSearchRequest,
   PaginationOptions,
   OperationListOptions,
@@ -109,6 +105,8 @@ import {
   TestsRunSource,
   TestCaseRunView,
   TestingValidationError,
+  ChainRuntimeConfigurations,
+  ChainRuntimeConfiguration,
 } from "../apiTypes.ts";
 import { Api } from "../api.ts";
 import { getFileFromResponse } from "../../misc/download-utils.ts";
@@ -779,10 +777,13 @@ export class RestApi implements Api {
     return response.data;
   };
 
-  createSnapshot = async (chainId: string, name?: string): Promise<Snapshot> => {
+  createSnapshot = async (
+    chainId: string,
+    name?: string,
+  ): Promise<Snapshot> => {
     const response = await this.instance.post<Snapshot>(
       `${this.v1()}/catalog/chains/${chainId}/snapshots`,
-      name?.trim() ? { name } : undefined
+      name?.trim() ? { name } : undefined,
     );
     return response.data;
   };
@@ -870,80 +871,6 @@ export class RestApi implements Api {
   getDomains = async (): Promise<EngineDomain[]> => {
     const response = await this.instance.get<EngineDomain[]>(
       `${this.v1()}/catalog/domains`,
-    );
-    return response.data;
-  };
-
-  getLoggingSettings = async (
-    chainId: string,
-  ): Promise<ChainLoggingSettings> => {
-    const response = await this.instance.get<ChainLoggingSettings>(
-      `${this.v1()}/catalog/chains/${chainId}/properties/logging`,
-    );
-    return response.data;
-  };
-
-  setLoggingProperties = async (
-    chainId: string,
-    properties: ChainLoggingProperties,
-  ): Promise<void> => {
-    await this.instance.post(
-      `${this.v1()}/catalog/chains/${chainId}/properties/logging`,
-      properties,
-    );
-  };
-
-  deleteLoggingSettings = async (chainId: string): Promise<void> => {
-    await this.instance.delete(
-      `${this.v1()}/catalog/chains/${chainId}/properties/logging`,
-    );
-  };
-
-  getMaskedFields = async (chainId: string): Promise<MaskedField[]> => {
-    const response = await this.instance.get<MaskedFields>(
-      `${this.v1()}/catalog/chains/${chainId}/masking`,
-    );
-    return response.data.fields;
-  };
-
-  createMaskedField = async (
-    chainId: string,
-    maskedField: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField> => {
-    const response = await this.instance.post<MaskedField>(
-      `${this.v1()}/catalog/chains/${chainId}/masking`,
-      maskedField,
-    );
-    return response.data;
-  };
-
-  deleteMaskedFields = async (
-    chainId: string,
-    maskedFieldIds: string[],
-  ): Promise<void> => {
-    await this.instance.post(
-      `${this.v1()}/catalog/chains/${chainId}/masking/field`,
-      maskedFieldIds,
-    );
-  };
-
-  deleteMaskedField = async (
-    chainId: string,
-    maskedFieldId: string,
-  ): Promise<void> => {
-    await this.instance.delete(
-      `${this.v1()}/catalog/chains/${chainId}/masking/field/${maskedFieldId}`,
-    );
-  };
-
-  updateMaskedField = async (
-    chainId: string,
-    maskedFieldId: string,
-    changes: Partial<Omit<MaskedField, "id">>,
-  ): Promise<MaskedField> => {
-    const response = await this.instance.put<MaskedField>(
-      `${this.v1()}/catalog/chains/${chainId}/masking/field/${maskedFieldId}`,
-      changes,
     );
     return response.data;
   };
@@ -2676,5 +2603,24 @@ export class RestApi implements Api {
       `${this.v1()}/sessions-management/sessions/external-id/${externalSessionId}`,
     );
     return response.data;
+  };
+
+  getRuntimeConfigurations = async (
+    chainId: string,
+  ): Promise<ChainRuntimeConfigurations> => {
+    const response = await this.instance.get<ChainRuntimeConfigurations>(
+      `${this.v3()}/chains/${chainId}/runtime-configuration`,
+    );
+    return response.data;
+  };
+
+  updateRuntimeConfiguration = async (
+    chainId: string,
+    configuration: ChainRuntimeConfiguration,
+  ): Promise<void> => {
+    await this.instance.put<ChainRuntimeConfiguration>(
+      `${this.v3()}/chains/${chainId}/runtime-configuration`,
+      configuration,
+    );
   };
 }

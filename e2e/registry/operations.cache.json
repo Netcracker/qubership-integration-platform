@@ -125,6 +125,7 @@
       "GET /v2/secret/template/{secretName}",
       "GET /v2/secured-variables",
       "GET /v2/secured-variables/{secretName}",
+      "GET /v3/chains/{chainId}/runtime-configuration",
       "GET /v3/import",
       "GET /v3/import/{importId}",
       "HEAD /v1/chains/{chainId}",
@@ -234,12 +235,14 @@
       "PUT /v1/catalog/mcp-system/{id}",
       "PUT /v1/chains/{chainId}",
       "PUT /v1/chains/{chainId}/elements/properties-modification",
+      "PUT /v1/chains/{chainId}/masking/field",
       "PUT /v1/chains/{chainId}/masking/field/{fieldId}",
       "PUT /v1/detailed-design/templates",
       "PUT /v1/folders/{folderId}",
       "PUT /v1/systems/{systemId}",
       "PUT /v1/systems/{systemId}/environments/{environmentId}",
       "PUT /v2/folders/{id}",
+      "PUT /v3/chains/{chainId}/runtime-configuration",
       "PUT /v3/rollout-import/{snapshotId}"
     ],
     "engine": [

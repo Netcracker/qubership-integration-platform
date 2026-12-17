@@ -19,6 +19,4 @@ public interface Chain extends Entity, Foldable {
     Optional<Element> getDefaultSwimlane();
 
     Optional<Element> getReuseSwimlane();
-
-    Collection<MaskedField> getMaskedFields();
 }
