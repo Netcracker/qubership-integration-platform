@@ -18,18 +18,24 @@ package org.qubership.integration.platform.engine.camel.components.servlet.bindi
 
 import org.apache.camel.Exchange;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.spring.SpringCamelContext;
 import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.camel.components.servlet.ServletCustomFilterStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.ContextPropsProvider;
+import org.qubership.integration.platform.engine.camel.converters.JacksonFallbackDispatcher;
 import org.qubership.integration.platform.engine.configuration.MapperConfiguration;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -79,6 +85,49 @@ class HandlingHttpBindingTest {
         assertEquals(jackson2.readTree("{\"note\":null,\"nested\":{\"note\":null},"
                 + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson2.readTree(filtered.getContentAsString()));
         assertEquals(200, filtered.getStatus());
+    }
+
+    public static class ResponseBean {
+        public String value = "one";
+    }
+
+    @Test
+    void writesStructuredAndTransportBodiesWithDefaultChunking() throws Exception {
+        try (GenericApplicationContext spring = new GenericApplicationContext()) {
+            spring.refresh();
+            SpringCamelContext context = new SpringCamelContext(spring);
+            context.getGlobalOptions().put("CamelJacksonEnableTypeConverter", "true");
+            context.getGlobalOptions().put("CamelJacksonTypeConverterToPojo", "true");
+            JacksonFallbackDispatcher.register(context);
+            context.start();
+            try {
+                HandlingHttpBinding binding = new HandlingHttpBinding(
+                        new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+                com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
+                Object[] bodies = {List.of("one", "two"), Set.of("one"), new String[]{"one", "two"},
+                    new int[]{1, 2}, new ResponseBean()};
+                String[] expected = {"[\"one\",\"two\"]", "[\"one\"]", "[\"one\",\"two\"]",
+                    "[1,2]", "{\"value\":\"one\"}"};
+                for (int i = 0; i < bodies.length; i++) {
+                    Exchange exchange = context.getEndpoint("direct:test").createExchange();
+                    exchange.getMessage().setBody(bodies[i]);
+                    MockHttpServletResponse response = new MockHttpServletResponse();
+                    binding.writeResponse(exchange, response);
+                    assertEquals(parser.readTree(expected[i]), parser.readTree(response.getContentAsString()));
+                    assertEquals(200, response.getStatus());
+                }
+                for (Object body : List.of("plain text", "plain text".getBytes(StandardCharsets.UTF_8),
+                        new ByteArrayInputStream("plain text".getBytes(StandardCharsets.UTF_8)))) {
+                    Exchange exchange = context.getEndpoint("direct:test").createExchange();
+                    exchange.getMessage().setBody(body);
+                    MockHttpServletResponse response = new MockHttpServletResponse();
+                    binding.writeResponse(exchange, response);
+                    assertEquals("plain text", response.getContentAsString());
+                }
+            } finally {
+                context.stop();
+            }
+        }
     }
 
 }
