@@ -25,6 +25,13 @@ class KafkaCustomComponentConfigurationTest {
         assertEquals(List.of("kafka.KEY"), configuration.getLegacyHeaderNames());
     }
 
+    @Test
+    void shouldTrimLegacyHeaderNamesWithoutChangingCase() {
+        KafkaCustomConfiguration configuration = configure(List.of("kafka.KEY", " kafka.OVERRIDE_TOPIC ", " Kafka.KEY "));
+
+        assertEquals(List.of("kafka.KEY", "kafka.OVERRIDE_TOPIC", "Kafka.KEY"), configuration.getLegacyHeaderNames());
+    }
+
     private KafkaCustomConfiguration configure(List<String> legacyHeaderNames) {
         KafkaCustomComponentConfiguration componentConfiguration = new KafkaCustomComponentConfiguration(
             new KafkaComponentConfiguration(), legacyHeaderNames);
