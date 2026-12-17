@@ -41,4 +41,22 @@ class KafkaCustomComponentCustomizerProducerTest {
         assertEquals("JKS", configuration.getSslTruststoreType());
         assertEquals(java.util.List.of("kafka.KEY", "kafka.TOPIC"), configuration.getLegacyHeaderNames());
     }
+
+    @Test
+    @TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = "")
+    void shouldAcceptEmptyLegacyHeaderNames() {
+        assertEmptyLegacyHeaderNames();
+    }
+
+    @Test
+    @TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = ", ,")
+    void shouldAcceptCommaOnlyLegacyHeaderNames() {
+        assertEmptyLegacyHeaderNames();
+    }
+
+    private void assertEmptyLegacyHeaderNames() {
+        KafkaCustomComponent component = new KafkaCustomComponent();
+        producer.kafkaCustomComponentCustomizer().configure("kafkaCustom", component);
+        assertEquals(java.util.List.of(), component.getConfiguration().getLegacyHeaderNames());
+    }
 }
