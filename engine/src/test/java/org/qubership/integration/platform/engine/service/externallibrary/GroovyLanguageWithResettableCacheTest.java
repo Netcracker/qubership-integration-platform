@@ -4,6 +4,7 @@ import groovy.lang.GroovyShell;
 import groovy.lang.Script;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.language.groovy.GroovyLanguage;
+import org.apache.camel.support.LRUCacheFactory;
 import org.apache.camel.support.cache.SimpleLRUCache;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,8 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 class GroovyLanguageWithResettableCacheTest {
 
@@ -49,6 +52,30 @@ class GroovyLanguageWithResettableCacheTest {
         assertTrue(cache.containsKey("'hello'"));
         language.stop();
         assertTrue(cache.isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void shouldUseCamelsCacheWhenStrongCacheCreationFails() {
+        GroovyLanguageWithResettableCache fallback;
+        try (var factory = mockStatic(LRUCacheFactory.class, CALLS_REAL_METHODS)) {
+            factory.when(() -> LRUCacheFactory.newLRUCache(16, 1000, true))
+                    .thenThrow(new IllegalStateException("Cache unavailable"));
+            factory.clearInvocations();
+
+            fallback = new GroovyLanguageWithResettableCache();
+            factory.verify(() -> LRUCacheFactory.newLRUCache(16, 1000, true));
+        }
+
+        fallback.setCamelContext(camelContext);
+        fallback.start();
+        try {
+            Class<Script> compiled = (Class<Script>) new GroovyShell().getClassLoader().parseClass("'cached'");
+            fallback.addScriptToCache("'not compiled'", compiled);
+            assertEquals("cached", fallback.evaluate("'not compiled'", new HashMap<>(), String.class));
+        } finally {
+            fallback.stop();
+        }
     }
 
     // The key and script disagree so the result tells us whether Camel used the cached class.
