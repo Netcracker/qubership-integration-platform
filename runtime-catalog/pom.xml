@@ -19,7 +19,7 @@
 
   <properties>
     <revision>1.9.0</revision>
-    <changelist>-SNAPSHOT</changelist>
+    <changelist>-api-spec-fix-SNAPSHOT</changelist>
 
     <graphql-java.version>21.5</graphql-java.version>
 
