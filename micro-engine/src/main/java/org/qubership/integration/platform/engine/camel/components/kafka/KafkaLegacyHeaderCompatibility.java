@@ -34,7 +34,11 @@ public final class KafkaLegacyHeaderCompatibility {
             String currentHeaderName = REPLACED_HEADERS.get(legacyHeaderName);
             if (currentHeaderName != null) {
                 Object value = message.getHeader(currentHeaderName);
-                message.setHeader(legacyHeaderName, value);
+                if (value == null) {
+                    message.removeHeader(legacyHeaderName);
+                } else {
+                    message.setHeader(legacyHeaderName, value);
+                }
             }
         }
     }
