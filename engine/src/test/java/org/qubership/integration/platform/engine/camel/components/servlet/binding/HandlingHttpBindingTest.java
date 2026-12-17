@@ -130,4 +130,34 @@ class HandlingHttpBindingTest {
         }
     }
 
+    @Test
+    void writesStructuredFailureBodyWithoutFilteringAndPreservesStatus() throws Exception {
+        try (GenericApplicationContext spring = new GenericApplicationContext()) {
+            spring.refresh();
+            SpringCamelContext context = new SpringCamelContext(spring);
+            context.getGlobalOptions().put("CamelJacksonEnableTypeConverter", "true");
+            context.getGlobalOptions().put("CamelJacksonTypeConverterToPojo", "true");
+            JacksonFallbackDispatcher.register(context);
+            context.start();
+            try {
+                HandlingHttpBinding binding = new HandlingHttpBinding(
+                        new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+                Exchange exchange = context.getEndpoint("direct:test").createExchange();
+                exchange.getMessage().setBody(Map.of("error", "invalid"));
+                exchange.getMessage().setHeader(Exchange.HTTP_RESPONSE_CODE, 503);
+                exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "error");
+                exchange.setException(new IllegalStateException("script failure"));
+                MockHttpServletResponse response = new MockHttpServletResponse();
+
+                binding.writeResponse(exchange, response);
+
+                com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
+                assertEquals(503, response.getStatus());
+                assertEquals(parser.readTree("{\"error\":\"invalid\"}"), parser.readTree(response.getContentAsString()));
+            } finally {
+                context.stop();
+            }
+        }
+    }
+
 }

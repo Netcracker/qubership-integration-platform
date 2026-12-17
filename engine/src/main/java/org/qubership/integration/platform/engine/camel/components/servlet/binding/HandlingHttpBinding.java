@@ -108,7 +108,7 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     public void doWriteExceptionResponse(Throwable exception, HttpServletResponse response, Exchange exchange) throws IOException {
         if (exchange != null) {
-            super.doWriteResponse(exchange.getMessage(), response, exchange);
+            doWriteResponse(exchange.getMessage(), response, exchange);
             return;
         }
 
@@ -117,17 +117,17 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     @Override
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
-        if (!exchange.isFailed()) {
-            Object body = message.getBody();
-            String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
-            if (body != null && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)
-                    && (body instanceof Map<?, ?> || (!(body instanceof String) && !(body instanceof InputStream)
-                    && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null))) {
-                message.setBody(objectMapper.writeValueAsString(message.getBody()));
-                if (message.getHeader(Exchange.CONTENT_TYPE) == null) {
-                    message.setHeader(Exchange.CONTENT_TYPE, "application/json");
-                }
+        Object body = message.getBody();
+        String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
+        if (body != null && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)
+                && (body instanceof Map<?, ?> || (!(body instanceof String) && !(body instanceof InputStream)
+                && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null))) {
+            message.setBody(objectMapper.writeValueAsString(body));
+            if (message.getHeader(Exchange.CONTENT_TYPE) == null) {
+                message.setHeader(Exchange.CONTENT_TYPE, "application/json");
             }
+        }
+        if (!exchange.isFailed()) {
             filterFieldsInResponse(message, exchange);
         }
         super.doWriteResponse(message, response, exchange);
