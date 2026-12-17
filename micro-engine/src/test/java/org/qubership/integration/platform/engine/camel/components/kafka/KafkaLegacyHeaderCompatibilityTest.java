@@ -3,6 +3,7 @@ package org.qubership.integration.platform.engine.camel.components.kafka;
 import org.apache.camel.Exchange;
 import org.apache.camel.component.kafka.KafkaConstants;
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.util.List;
@@ -74,6 +75,20 @@ class KafkaLegacyHeaderCompatibilityTest {
         compatibility("kafka.TOPIC").apply(exchange.getMessage());
 
         assertNull(exchange.getMessage().getHeader("kafka.KEY"));
+    }
+
+    @Test
+    void shouldTrimConfiguredNamesAndKeepThemCaseSensitive() {
+        KafkaCustomConfiguration configuration = new KafkaCustomConfiguration();
+        configuration.setLegacyHeaderNames(List.of("kafka.KEY", " kafka.OVERRIDE_TOPIC ", " Kafka.PARTITION_KEY "));
+        Exchange exchange = MockExchanges.defaultExchange();
+        exchange.getMessage().setHeader("kafka.OVERRIDE_TOPIC", "other-topic");
+        exchange.getMessage().setHeader("kafka.PARTITION_KEY", 3);
+
+        new KafkaLegacyHeaderCompatibility(configuration.getLegacyHeaderNames()).applyLegacyOverrides(exchange.getMessage());
+
+        assertEquals("other-topic", exchange.getMessage().getHeader(KafkaConstants.OVERRIDE_TOPIC));
+        assertNull(exchange.getMessage().getHeader(KafkaConstants.PARTITION_KEY));
     }
 
     private static KafkaLegacyHeaderCompatibility compatibility(String... names) {
