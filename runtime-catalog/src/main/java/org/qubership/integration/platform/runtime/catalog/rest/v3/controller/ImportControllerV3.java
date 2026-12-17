@@ -133,8 +133,12 @@ public class ImportControllerV3 {
     @PostMapping(produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ImportCommitResponse> importFile(
         @RequestParam("file") MultipartFile file,
-        @RequestParam(name = "importRequest", required = false) @Parameter(hidden = true) String importRequest,
-        @RequestParam(name = "validateByHash", required = false, defaultValue = "false") @Parameter(hidden = true) boolean validateByHash,
+        @RequestParam(name = "importRequest", required = false)
+        @Parameter(description = "ImportRequest object encoded as JSON. Send in the query or multipart form.")
+        String importRequest,
+        @RequestParam(name = "validateByHash", required = false, defaultValue = "false")
+        @Parameter(description = "Check the chain hash during import. Send in the query or multipart form.")
+        boolean validateByHash,
         @RequestHeader(required = false, value = "chain-labels") @Parameter(description = "List of chain labels that should be added on importing chains") List<String> technicalLabels,
         @RequestHeader(required = false, value = SR_PACKAGE_NAME_HEADER) @Parameter(description = "Package name samples repository header") String packageName,
         @RequestHeader(required = false, value = SR_PACKAGE_VERSION_HEADER) @Parameter(description = "Package version samples repository header") String packageVersion,

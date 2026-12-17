@@ -79,8 +79,12 @@ public class SystemExportImportController {
         })))
     @PostMapping(value = "/import/system")
     public ResponseEntity<List<ImportSystemResult>> importSystems(@RequestParam("file") MultipartFile file,
-                                                                  @RequestParam(required = false) @Parameter(hidden = true) List<String> systemIds,
-                                                                  @RequestParam(required = false) @Parameter(hidden = true) String deployLabel,
+                                                                  @RequestParam(required = false)
+                                                                  @Parameter(description = "Comma-separated service IDs. Send in the query or multipart form.")
+                                                                  List<String> systemIds,
+                                                                  @RequestParam(required = false)
+                                                                  @Parameter(description = "Activate environments with this label. Send in the query or multipart form.")
+                                                                  String deployLabel,
                                                                   @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_NAME_HEADER) @Parameter(description = "Package name samples repository header") String packageName,
                                                                   @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_VERSION_HEADER) @Parameter(description = "Package version samples repository header") String packageVersion,
                                                                   @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_PART_OF_HEADER) @Parameter(description = "Package part of samples repository header") String packagePartOf) {

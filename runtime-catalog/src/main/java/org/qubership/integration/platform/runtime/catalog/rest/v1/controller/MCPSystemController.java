@@ -153,7 +153,7 @@ public class MCPSystemController {
         MultipartFile file,
 
         @RequestParam(required = false)
-        @Parameter(hidden = true)
+        @Parameter(description = "System IDs to import. Send in the query or multipart form.")
         List<String> ids
     ) {
         List<ImportSystemResult> result = mcpSystemImportExportService.importSystems(file, ids);

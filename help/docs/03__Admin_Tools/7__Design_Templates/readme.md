@@ -6,13 +6,13 @@
 
 ---
 
-This page allows to manage templates, that could be utilized as part of chain document generation process. Every template from the table is available for all system users.
+"Design Templates" page allows you to manage templates, that could be utilized as part of chain document generation process. Every template from the table is available for all system users.
 
 ## Process Initialization
 
 ---
 
-Custom templates must be manually uploaded via import functionality available on **Admin Tools** → **Design Templates** window.
+To add a custom template, upload a FreeMarker (`.ftl`) file under **Admin Tools** → **Design Templates**.
 
 ## User Interface
 
@@ -22,29 +22,31 @@ To view all templates, available in the system, navigate to "**Admin Tools**" an
 
 - **Name** - template name.
 - **Type** - shows type of the template:
-  - **Built-in** - template, that comes with the build. Such template can't be removed.
-  - **Custom** - custom template, uploaded manually.
+  - **`Built-in`** - template, that comes with the build. Such template can't be removed.
+  - **`Custom`** - custom template, uploaded manually.
 - **Created At** - template creation datetime.
 
 **Control panel**
 
-At the top of the table the following options are available:
-  - **Search templates** - search box, provides ability to find respective data in the table.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter templates by **Name**, **Type**, and **Created At**.
-  - ![delete](img/delete.svg)- deletes selected templates.
-  - ![setting](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
-  - ![cloud-download](img/cloud-download.svg) - exports selected templates in Markdown.
-  - ![plus](img/plus.svg) - initiates new template uploading.
+Your permissions determine whether you see the export, delete, and create buttons.
 
-### Add Template
+- **Search templates** - Type a name or template type to narrow the list.
+- ![Filters](img/filter.svg) **Filters** - Filter by **Name**, **Type**, or **Created At**.
+- ![Column settings](img/setting.svg) **Column settings** - Show, hide, or reorder columns. **Name** stays first. **Created At** is hidden by default.
+- ![Export selected template](img/cloud-download.svg) **Export selected template** - Select exactly one template to download it as an `.ftl` file.
+- ![Delete selected templates](img/delete.svg) **Delete selected templates** - Select one or more custom templates and confirm deletion. Selecting a built-in template disables this button.
+- **Create Template** - Open the dialog to upload a custom template.
 
-When preparing your Markdown template, use the
-[list of supported operators and functions](1__List_of_supported_operators_and_functions/readme.md)
-to choose expressions for the content you want to generate.
+### Create a template
 
-On the **Design Templates** tab, click ![plus](img/plus.svg), drag the `.md` file into the upload area
-and confirm the upload. The template appears in the table and becomes available when you generate
-a document for any chain.
+1. Click **Create Template** above the table.
+2. In the **Create Template** dialog, drag one `.ftl` file into the upload area or click the area to choose a file.
+3. Review **Name** and change it if needed. If you leave the field blank before attaching the file, it defaults to the filename without `.ftl`.
+   Choose a unique name using only letters (A–Z, a–z), digits (0–9), periods, underscores, or hyphens.
+4. Click **Create**.
+
+The template appears in the table as **Custom**. You can select it under **Generate DDS** for any chain.
+See [Generate Document by Template](../../01__Chains/1__Graph/readme.md#generate-document-by-template).
 
 ## Data Storage
 
@@ -57,4 +59,3 @@ Data is being stored in CIP Database.
 ---
 
 Configuration is done by utilizing Cloud Integration Platform user interface capabilities.
-

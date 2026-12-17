@@ -21,6 +21,12 @@ public record EgressTarget(String scheme, String host, int port, String path) {
     private static final int K8S_NAME_LENGTH_LIMIT = 63;
     private static final int HOST_RESOURCE_NAME_HASH_LENGTH = 8;
 
+    public EgressTarget {
+        if (host != null) {
+            host = host.toLowerCase(Locale.ROOT);
+        }
+    }
+
     public static EgressTarget parse(String url) {
         URI uri = URI.create(url);
         String scheme = uri.getScheme();
@@ -59,9 +65,8 @@ public record EgressTarget(String scheme, String host, int port, String path) {
      * distinct names.
      */
     public String hostResourceName() {
-        String lowercase = host.toLowerCase(Locale.ROOT);
-        String hash = DigestUtils.sha1Hex(lowercase).substring(0, HOST_RESOURCE_NAME_HASH_LENGTH);
-        String sanitized = lowercase.replaceAll("[^-a-z0-9]", "");
+        String hash = DigestUtils.sha1Hex(host).substring(0, HOST_RESOURCE_NAME_HASH_LENGTH);
+        String sanitized = host.replaceAll("[^-a-z0-9]", "");
         int maxSanitizedLength = K8S_NAME_LENGTH_LIMIT - 1 - hash.length();
         if (sanitized.length() > maxSanitizedLength) {
             sanitized = sanitized.substring(0, maxSanitizedLength);

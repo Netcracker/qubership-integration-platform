@@ -16,9 +16,12 @@
 
 package org.qubership.integration.platform.runtime.catalog.openapi;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.qubership.integration.platform.runtime.catalog.configuration.datasource.FlywayInitializer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.sql.DataSource;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 /**
@@ -78,6 +82,32 @@ class OpenApiSpecGeneratorTest {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    @ParameterizedTest(name = "POST {0} accepts {1} in the query or multipart form")
+    @CsvSource({
+            "/v1/catalog/context-system/import, systemIds",
+            "/v1/catalog/import, chainCommitRequests",
+            "/v1/catalog/mcp-system/import, ids",
+            "/v1/common-variables/import, variablesNames",
+            "/v1/import/system, systemIds",
+            "/v1/import/system, deployLabel",
+            "/v2/common-variables/import, variablesNames",
+            "/v2/import, chainCommitRequests",
+            "/v3/import, importRequest",
+            "/v3/import, validateByHash"
+    })
+    void documentsOptionalImportParameterInBothLocations(String path, String name) {
+        JsonNode spec = restTemplate.getForObject("/v3/api-docs", JsonNode.class);
+        JsonNode operation = spec.path("paths").path(path).path("post");
+        JsonNode form = operation.at("/requestBody/content/multipart~1form-data/schema");
+
+        assertThat(operation.path("parameters"))
+                .filteredOn(param -> "query".equals(param.path("in").asText()))
+                .filteredOn(param -> name.equals(param.path("name").asText()))
+                .singleElement().satisfies(param -> assertThat(param.path("required").asBoolean()).isFalse());
+        assertThat(form.path("properties").has(name)).isTrue();
+        assertThat(form.path("required")).extracting(JsonNode::asText).doesNotContain(name);
     }
 
     @Test

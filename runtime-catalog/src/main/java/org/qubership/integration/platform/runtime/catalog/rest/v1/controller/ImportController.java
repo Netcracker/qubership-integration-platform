@@ -80,7 +80,9 @@ public class ImportController {
                                 contentSchema = ChainCommitRequest[].class))
                     })))
     public ResponseEntity<ImportDTO> importFile(@RequestParam("file") MultipartFile file,
-                                                @RequestParam(required = false) @Parameter(hidden = true) String chainCommitRequests,
+                                                @RequestParam(required = false)
+                                                @Parameter(description = "JSON array of ChainCommitRequest objects. Send in the query or multipart form.")
+                                                String chainCommitRequests,
                                                 @RequestHeader(required = false, value = "chain-labels") @Parameter(description = "List of labels to add on chains") List<String> technicalLabels,
                                                 @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_NAME_HEADER) @Parameter(description = "Package name samples repository header") String packageName,
                                                 @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_VERSION_HEADER) @Parameter(description = "Package version samples repository header") String packageVersion,
