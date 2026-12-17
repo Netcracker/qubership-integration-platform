@@ -19,12 +19,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.components.kafka.cloudcore.BGKafkaConsumerExtended;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
+import org.qubership.integration.platform.engine.camel.processors.RequestFilterProcessor;
+import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -54,6 +57,40 @@ class KafkaBGRecordProcessorTest {
     private HeaderFilterStrategy headerFilterStrategy;
     @Mock
     private KafkaHeaderDeserializer headerDeserializer;
+
+    @Test
+    void shouldStopKeylessRecordsForPresenceAndExactKeyFilters() {
+        for (String expected : List.of("", "required-key")) {
+            Exchange exchange = MockExchanges.defaultExchange();
+            exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+                    Map.of("kafka.KEY", expected));
+            configuration.setLegacyHeaderNames(List.of("kafka.KEY"));
+            KafkaBGRecordProcessor filterProcessor = new KafkaBGRecordProcessor(configuration, new RequestFilterProcessor(), consumer);
+
+            filterProcessor.processExchange(exchange, record(TOPIC, 2, 7L, null, "value",
+                    commitMarker(TOPIC_PARTITION, 8L)), KafkaBGRecordProcessor.ProcessResult.newUnprocessed(), exceptionHandler);
+
+            assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+            assertNull(exchange.getException());
+            assertTrue(exchange.getExchangeExtension().isInterrupted());
+        }
+    }
+
+    @Test
+    void shouldKeepEmptyKeyPresentForPresenceFilter() {
+        Exchange exchange = MockExchanges.defaultExchange();
+        exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+                Map.of("kafka.KEY", ""));
+        configuration.setLegacyHeaderNames(List.of("kafka.KEY"));
+        KafkaBGRecordProcessor filterProcessor = new KafkaBGRecordProcessor(configuration, new RequestFilterProcessor(), consumer);
+
+        filterProcessor.processExchange(exchange, record(TOPIC, 2, 7L, "", "value",
+                commitMarker(TOPIC_PARTITION, 8L)), KafkaBGRecordProcessor.ProcessResult.newUnprocessed(), exceptionHandler);
+
+        assertTrue(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+        assertEquals("", exchange.getMessage().getHeader("kafka.KEY"));
+        assertFalse(exchange.getExchangeExtension().isInterrupted());
+    }
 
     @Test
     void shouldPopulateExchangeAndPropagateHeadersWhenProcessingSucceeds() throws Exception {

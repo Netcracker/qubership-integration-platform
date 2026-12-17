@@ -1,19 +1,57 @@
 package org.qubership.integration.platform.engine.camel.components.kafka.consumer;
 
+import org.apache.camel.Exchange;
 import org.apache.camel.Message;
 import org.apache.camel.component.kafka.KafkaConstants;
+import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
+import org.qubership.integration.platform.engine.camel.processors.RequestFilterProcessor;
+import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class KafkaLegacyHeaderCompatibilityTest {
+
+    @Test
+    void shouldStopKeylessMessagesForPresenceAndExactFilters() throws Exception {
+        for (String expected : List.of("", "required-key")) {
+            Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+            exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+                Map.of("kafka.KEY", expected));
+            new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY")).apply(exchange.getMessage());
+
+            new RequestFilterProcessor().process(exchange);
+
+            assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+            assertTrue(exchange.getExchangeExtension().isInterrupted());
+        }
+    }
+
+    @Test
+    void shouldKeepEmptyKeyPresent() throws Exception {
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setHeader(KafkaConstants.KEY, "");
+        exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+            Map.of("kafka.KEY", ""));
+        new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY")).apply(exchange.getMessage());
+
+        new RequestFilterProcessor().process(exchange);
+
+        assertTrue(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+        assertEquals("", exchange.getMessage().getHeader("kafka.KEY"));
+        assertFalse(exchange.getExchangeExtension().isInterrupted());
+    }
 
     @Test
     void shouldCopyEachConfiguredHeaderOnce() {
@@ -167,7 +205,7 @@ class KafkaLegacyHeaderCompatibilityTest {
         new KafkaLegacyHeaderCompatibility(List.of("kafka.KEY")).apply(message);
 
         verify(message, times(1)).getHeader(KafkaConstants.KEY);
-        verify(message).setHeader("kafka.KEY", null);
+        verify(message).removeHeader("kafka.KEY");
         verify(message, times(0)).getHeader(KafkaConstants.TOPIC);
         verify(message, times(0)).getHeader(KafkaConstants.HEADERS);
     }
