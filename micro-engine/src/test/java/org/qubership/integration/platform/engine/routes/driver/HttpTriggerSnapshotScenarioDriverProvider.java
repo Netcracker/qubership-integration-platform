@@ -249,7 +249,7 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                         failure
                 );
             }
-            completions.await(COMPLETION_PROCESSOR_TIMEOUT_SECONDS);
+            completions.await(scenario.getId(), invocation.getId(), COMPLETION_PROCESSOR_TIMEOUT_SECONDS);
             if (servletMode) {
                 verifyServletCompletions(expected);
             } else {

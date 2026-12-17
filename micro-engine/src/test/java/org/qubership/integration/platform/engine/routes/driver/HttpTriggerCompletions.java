@@ -35,10 +35,11 @@ final class HttpTriggerCompletions {
         pending.countDown();
     }
 
-    void await(long timeoutSeconds) throws InterruptedException {
+    void await(String scenarioId, String invocationId, long timeoutSeconds) throws InterruptedException {
         if (!pending.await(timeoutSeconds, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("HTTP trigger still expects " + pending.getCount()
-                    + " completions after " + timeoutSeconds + " seconds.");
+            throw new IllegalStateException("HTTP trigger scenario '" + scenarioId + "' invocation '" + invocationId
+                    + "' timed out after " + timeoutSeconds + " seconds waiting for request completion. "
+                    + "Pending requests: " + pending.getCount() + ".");
         }
     }
 
