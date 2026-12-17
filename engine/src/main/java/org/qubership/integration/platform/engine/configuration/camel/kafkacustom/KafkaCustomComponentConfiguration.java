@@ -28,6 +28,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.Arrays;
 import java.util.List;
 
 @Configuration
@@ -43,9 +44,10 @@ public class KafkaCustomComponentConfiguration {
 
     @Autowired
     public KafkaCustomComponentConfiguration(KafkaComponentConfiguration configuration,
-        @Value("${cip.camel.component.kafka.legacy-header-names}") List<String> legacyHeaderNames) {
+        @Value("${cip.camel.component.kafka.legacy-header-names}") String legacyHeaderNames) {
         this.configuration = configuration;
-        this.legacyHeaderNames = legacyHeaderNames;
+        this.legacyHeaderNames = Arrays.stream(legacyHeaderNames.split(","))
+            .map(String::trim).filter(name -> !name.isEmpty()).toList();
     }
 
     @Bean
