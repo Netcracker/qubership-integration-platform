@@ -20,6 +20,8 @@ import com.arakelian.json.ImmutableJsonFilterOptions;
 import com.arakelian.json.JsonFilter;
 import com.arakelian.json.JsonReader;
 import com.arakelian.json.JsonWriter;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
@@ -31,7 +33,11 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ser.std.StdSerializer;
 
 import java.io.IOException;
 import java.io.StringReader;
@@ -49,7 +55,19 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
                                @Qualifier("jsonMapper") ObjectMapper objectMapper) {
         super();
         setHeaderFilterStrategy(servletCustomFilterStrategy);
-        this.objectMapper = objectMapper;
+        SimpleModule jackson2Trees = new SimpleModule();
+        jackson2Trees.addSerializer(JsonNode.class, new StdSerializer<JsonNode>(JsonNode.class) {
+            @Override
+            public void serialize(JsonNode value, JsonGenerator generator, SerializationContext context) {
+                generator.writeRawValue(value.toString());
+            }
+        });
+        this.objectMapper = objectMapper.rebuild()
+                .changeDefaultPropertyInclusion(inclusion -> inclusion
+                        .withValueInclusion(JsonInclude.Include.ALWAYS)
+                        .withContentInclusion(JsonInclude.Include.ALWAYS))
+                .addModule(jackson2Trees)
+                .build();
     }
 
     @Override
