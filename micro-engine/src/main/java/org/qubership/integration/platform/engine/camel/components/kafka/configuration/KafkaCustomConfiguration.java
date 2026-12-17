@@ -694,7 +694,7 @@ public class KafkaCustomConfiguration implements Cloneable, HeaderFilterStrategy
     }
 
     public void setLegacyHeaderNames(List<String> legacyHeaderNames) {
-        this.legacyHeaderNames = List.copyOf(legacyHeaderNames);
+        this.legacyHeaderNames = legacyHeaderNames.stream().map(String::trim).toList();
     }
 
     /**
