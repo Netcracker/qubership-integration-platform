@@ -57,7 +57,9 @@ public class LoggingFilter implements FilterApplier {
         FilterRequestDTO chainFilter
     ) {
         ChainRuntimeConfiguration props = runtimePropertiesMap.get(chain.getId());
-        return props != null && getSessionsLoggingLevelPredicate(chainFilter, props.getSessionsLoggingLevel());
+        return props != null
+                && props.getSessionsLoggingLevel() != null
+                && getSessionsLoggingLevelPredicate(chainFilter, props.getSessionsLoggingLevel());
     }
 
     private boolean getSessionsLoggingLevelPredicate(FilterRequestDTO filter, SessionsLoggingLevel loggingLevel) {
