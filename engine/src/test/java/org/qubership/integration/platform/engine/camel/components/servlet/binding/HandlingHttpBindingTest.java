@@ -22,20 +22,23 @@ import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.camel.components.servlet.ServletCustomFilterStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.ContextPropsProvider;
+import org.qubership.integration.platform.engine.configuration.MapperConfiguration;
+import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.mock;
 
 class HandlingHttpBindingTest {
 
     @Test
     void writesMapBodyAsJson() throws Exception {
         HandlingHttpBinding binding = new HandlingHttpBinding(
-                new ServletCustomFilterStrategy(mock(ContextPropsProvider.class)), new ObjectMapper());
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new ObjectMapper());
         Exchange exchange = new DefaultExchange(new DefaultCamelContext());
         exchange.getMessage().setBody(Map.of("key", "value"));
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -45,4 +48,37 @@ class HandlingHttpBindingTest {
         assertEquals("{\"key\":\"value\"}", response.getContentAsString());
         assertEquals("application/json", response.getContentType());
     }
+
+    @Test
+    void preservesNullsAndNestedJackson2Trees() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        com.fasterxml.jackson.databind.ObjectMapper jackson2 = new com.fasterxml.jackson.databind.ObjectMapper();
+        Map<String, Object> nested = new LinkedHashMap<>();
+        nested.put("note", null);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", 3);
+        body.put("note", null);
+        body.put("nested", nested);
+        body.put("trees", List.of(jackson2.readTree("{\"name\":\"value\"}"), jackson2.readTree("[1,2]")));
+        exchange.getMessage().setBody(body);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        assertEquals(jackson2.readTree("{\"id\":3,\"note\":null,\"nested\":{\"note\":null},"
+                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson2.readTree(response.getContentAsString()));
+        assertEquals(200, response.getStatus());
+        assertEquals("application/json", response.getContentType());
+
+        exchange.getMessage().setBody(body);
+        exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");
+        MockHttpServletResponse filtered = new MockHttpServletResponse();
+        binding.writeResponse(exchange, filtered);
+        assertEquals(jackson2.readTree("{\"note\":null,\"nested\":{\"note\":null},"
+                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson2.readTree(filtered.getContentAsString()));
+        assertEquals(200, filtered.getStatus());
+    }
+
 }
