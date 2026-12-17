@@ -1,6 +1,6 @@
 # Local engineering workflow
 
-The default local workflow, `fix-issue`, uses the repository's skill of the same name. One author runs the tests and delegates native reviews. The assignment includes the configured criteria, consumers, scenarios, and check commands alongside the task file. Jev runs separately during pre-ready triage and documentation review.
+The default local workflow, `fix-issue`, reads `.agents/skills/fix-issue/engineering.md` directly. The interactive `$fix-issue` command uses the same guide and accepts issues without a `ready-for-agent` label. One author runs the tests and delegates native reviews. The assignment includes the configured criteria, consumers, scenarios, and check commands alongside the task file. Jev runs separately during pre-ready triage and documentation review.
 
 Local work uses Codex. For engineering runs on GitHub Actions, set `AGENT_MODE=hosted` to run OpenCode through OpenRouter and publish the PR from a separate job. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
 

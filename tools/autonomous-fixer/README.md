@@ -4,7 +4,7 @@ The autonomous fixer turns assigned GitHub issues into pull requests in `hosted`
 
 The local `experiment` command prepares model comparisons with independent workspaces and runtime archives. See [Local model experiments](EXPERIMENTS.md).
 
-The local `work` command runs the repository's `fix-issue` skill. The author handles implementation, tests, and native reviews. See the [local work cycle](WORK-CYCLE.md).
+The local `work` command follows the [engineering guide](../../.apm/skills/fix-issue/engineering.md). The author handles implementation, tests, and native reviews. See the [local work cycle](WORK-CYCLE.md).
 
 The local `jev` command evaluates documentation impact through OpenRouter's Decisions API. It records predictions in shadow mode and cannot close issues or create pull requests. See [Jev documentation classification](JEV.md).
 

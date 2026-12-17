@@ -9,10 +9,9 @@ import (
 	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcontext"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
-
-const nativeFixIssueSkill = ".agents/skills/fix-issue/SKILL.md"
 
 func (d *Driver) nativeAuthorPrompt(evidence string) string {
 	reviewer := d.Config.ReviewProfile
@@ -31,7 +30,7 @@ For visible UI or VS Code webview changes, capture the affected control before a
 
 When the reviewer chooses inputs for a base and candidate comparison, run the comparison yourself and give the reviewer the observed results and evidence.
 
-These hosted rules take precedence over the skill's stop rules for the cases below.
+These hosted rules take precedence over the engineering guide for the cases below.
 - If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Submit blocked if the environment still prevents verification of a required criterion.
 - After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
 `
@@ -72,9 +71,9 @@ Name any generated contract change, changed test expectation, or decision the ma
 	for _, scenario := range d.Request.VerificationScenarios {
 		fmt.Fprintf(&requirements, "Scenario %s (%s, %s): %s\n", scenario.ID, scenario.CriterionID, scenario.Consumer, scenario.Description)
 	}
-	return fmt.Sprintf(`Use the repository's fix-issue skill at %s to complete the local assignment in %q. Read the applicable AGENTS.md files and the skill's companion files in this worktree.
+	return fmt.Sprintf(`Follow the engineering guide at %s to complete the local assignment in %q. Read the applicable AGENTS.md files and the guide's companion files in this worktree.
 
-The supplied task and worktree replace GitHub intake and worktree creation. Use the allocated product environment. Follow the skill through engineering verification and review. %s Assign focused, read-only review questions. You own the patch, checks, and decisions on findings.
+Use the supplied task, worktree, and allocated product environment. Report any decision you need from the operator. Stop and report the evidence if a criterion still fails after two attempts or a blocking finding remains after a second review. %s Assign focused, read-only review questions. You own the patch, checks, and decisions on findings.
 
 When a patch changes parsing, precedence, import behavior, or reference resolution, give the correctness reviewer this assignment:
 Identify the existing behavior that callers rely on outside the reported case. Read the original implementation, including any library syntax it delegates to. As the reviewer, independently choose at least one supported input variant that the author's tests do not cover and a related input to compare it with. For example, try a default expression with the named value present and absent, or swap the order of two keys whose order should have no effect. Use cases relevant to the actual implementation.
@@ -85,7 +84,7 @@ For this comparison, run the same inputs on the base revision and the candidate 
 Keep the patch in this worktree and save useful evidence under %q. This local run ends with a report. Do not commit, push, publish, write to GitHub, or remove the worktree.
 
 Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed when the applicable verification and review are complete.
-%s`, nativeFixIssueSkill, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
+%s`, workcontext.EngineeringGuide, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
 }
 
 const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."

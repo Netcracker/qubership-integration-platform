@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+const EngineeringGuide = ".agents/skills/fix-issue/engineering.md"
+
 type Selection struct {
 	AttachmentsAsFiles bool     `json:"attachments_as_files,omitempty"`
 	Instructions       []string `json:"instructions"`
@@ -88,7 +90,7 @@ func BuildForKind(workspace, taskDir string, selection Selection, kind string) (
 func requiredSkill(kind string) (string, error) {
 	switch kind {
 	case "", "implementation":
-		return ".agents/skills/fix-issue/SKILL.md", nil
+		return EngineeringGuide, nil
 	case "documentation":
 		return ".agents/skills/docs-authoring/SKILL.md", nil
 	default:

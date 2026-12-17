@@ -21,12 +21,13 @@ func fixture(t *testing.T) (string, string) {
 	t.Helper()
 	workspace, task := t.TempDir(), t.TempDir()
 	put(t, workspace, "AGENTS.md", "workspace instructions")
-	put(t, workspace, ".agents/skills/fix-issue/SKILL.md", "full process")
+	put(t, workspace, ".agents/skills/fix-issue/engineering.md", "full process")
 	put(t, task, "task.md", "task source")
 	return workspace, task
 }
 func TestBuildPreservesFullSources(t *testing.T) {
 	w, d := fixture(t)
+	put(t, w, ".agents/skills/fix-issue/SKILL.md", "interactive instructions")
 	large := strings.Repeat("full source\n", 100000) + "required tail instruction"
 	put(t, w, "module.instructions.md", large)
 	put(t, d, "annex.md", "required policy")
@@ -34,6 +35,9 @@ func TestBuildPreservesFullSources(t *testing.T) {
 	packet, err := Build(w, d, selection)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(packet.Text, "full process") || strings.Contains(packet.Text, "interactive instructions") {
+		t.Fatalf("expected only the engineering guide in the implementation context, got files %v", packet.Files)
 	}
 	if len(packet.Files) != 5 || !strings.Contains(packet.Text, large) || !strings.Contains(packet.Text, "required policy") {
 		t.Fatal("packet lost context")
@@ -54,7 +58,7 @@ func TestBuildPreservesFullSources(t *testing.T) {
 	}
 }
 func TestBuildRejectsMissingOrEmptyContext(t *testing.T) {
-	for _, path := range []string{"AGENTS.md", ".agents/skills/fix-issue/SKILL.md", "task.md", "annex.md", "chosen-skill.md"} {
+	for _, path := range []string{"AGENTS.md", ".agents/skills/fix-issue/engineering.md", "task.md", "annex.md", "chosen-skill.md"} {
 		t.Run(path, func(t *testing.T) {
 			for _, empty := range []bool{false, true} {
 				w, d := fixture(t)

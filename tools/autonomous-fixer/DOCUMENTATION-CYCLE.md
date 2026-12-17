@@ -14,7 +14,7 @@ No branch publishes to GitHub. `delivery-draft.json` records proposed actions wi
 
 ## Context and scope
 
-The required skill is `docs-authoring`, rather than `fix-issue`. The full root guidance, selected instructions, task, and attachments are bound to the context packet. Include `english-developer-style` in the selected instructions. Use the actual documentation tree when a historical skill example names an older page path.
+The documentation cycle loads `docs-authoring` in place of the engineering guide. The full root guidance, selected instructions, task, and attachments are bound to the context packet. Include `english-developer-style` in the selected instructions. Use the actual documentation tree when a historical skill example names an older page path.
 
 Supply a frozen issue and merged-change packet. A PR that changes only the fixer can cite issues used in its tests. Intake ignores those mentions unless GitHub identifies the PR as closing the issue.
 Configured triage selects the entry route from the recorded probabilities and consistency checks; simply attaching a prediction does not enable routing.
