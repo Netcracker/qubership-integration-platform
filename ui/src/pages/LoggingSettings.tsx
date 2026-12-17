@@ -242,7 +242,7 @@ export const LoggingSettings: React.FC = () => {
               <Typography.Text>Use custom settings</Typography.Text>
             </Space>
             <Space>
-              <Typography.Text>Settings source</Typography.Text>
+              <Typography.Text>Settings source:</Typography.Text>
               <LoggingSettingsSourceTag
                 isCustom={isCustom}
                 isConsulDefault={configurations?.consulDefault !== undefined}
