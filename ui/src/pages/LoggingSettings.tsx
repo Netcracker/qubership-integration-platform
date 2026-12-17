@@ -25,7 +25,6 @@ import { capitalize } from "../misc/format-utils.ts";
 
 import { api } from "../api/api.ts";
 import { useNotificationService } from "../hooks/useNotificationService.tsx";
-import styles from "./Chain.module.css";
 import { LoggingSettingsSourceTag } from "../components/logging/LoggingSettingsSourceTag.tsx";
 import { hasPermissions } from "../permissions/funcs.ts";
 import { usePermissions } from "../permissions/usePermissions.tsx";
@@ -38,6 +37,7 @@ import { ApplyFormButton } from "../components/ApplyFormButton.tsx";
 import { Require } from "../permissions/Require.tsx";
 import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
 import { pickChainRuntimeConfiguration } from "../misc/logging-utils.ts";
+import styles from "./LoggingSettings.module.css";
 
 const { useForm } = Form;
 
@@ -187,15 +187,7 @@ export const LoggingSettings: React.FC = () => {
   const formDisabled = isLoading || disabled;
 
   return (
-    <div
-      style={{
-        height: "100%",
-        width: "100%",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden",
-      }}
-    >
+    <div className={styles["page-wrapper"]}>
       <ChainHeaderActions>
         <Require permissions={{ loggingSettings: ["update"] }}>
           <ApplyFormButton
@@ -222,20 +214,19 @@ export const LoggingSettings: React.FC = () => {
         onFinish={(values) => void updateChainRuntimeConfiguration(values)}
         style={{ flexGrow: 1 }}
       >
-        <Flex
-          vertical
-          className={styles.pageContainer}
-          style={{ height: "100%" }}
-          gap={16}
-        >
-          <Flex vertical={false} justify={"space-between"}>
+        <Flex vertical style={{ height: "100%" }}>
+          <Flex
+            vertical={false}
+            justify={"space-between"}
+            className={styles["source-switch-wrapper"]}
+          >
             <Space>
               <Form.Item
                 layout={"horizontal"}
                 label={null}
                 name="custom"
                 valuePropName="checked"
-                style={{ marginBottom: 0 }}
+                className={styles["zero-bottom-margin"]}
               >
                 <Switch aria-label="Use custom settings" />
               </Form.Item>
@@ -249,21 +240,9 @@ export const LoggingSettings: React.FC = () => {
               />
             </Space>
           </Flex>
-          <Row gutter={16} style={{ height: "100%" }}>
+          <Row style={{ height: "100%" }}>
             <Col span={6} style={{ display: "flex", flexDirection: "column" }}>
-              <Flex
-                vertical
-                style={{
-                  height: 0,
-                  flexShrink: 1,
-                  flexGrow: 1,
-                  minHeight: 0,
-                  overflowY: "auto",
-                  scrollbarGutter: "stable",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
-              >
+              <Flex vertical className={styles["logging-properties-wrapper"]}>
                 {isLoading && (
                   <Spin
                     size="large"
@@ -320,14 +299,17 @@ export const LoggingSettings: React.FC = () => {
                 </Form.Item>
               </Flex>
             </Col>
-            <Col span={18} style={{ display: "flex", flexDirection: "column" }}>
+            <Col span={18} className={styles["masked-fields-wrapper"]}>
               <Form.Item
                 name={"maskedFields"}
                 dependencies={["custom"]}
                 rules={
                   isCustom ? [{ validator: validateMaskedFieldNames }] : []
                 }
-                className={"flex-form-item flex-form-item-h100"}
+                className={
+                  "flex-form-item flex-form-item-h100 " +
+                  styles["zero-bottom-margin"]
+                }
                 style={{ height: "0" }}
               >
                 <MaskedFields
