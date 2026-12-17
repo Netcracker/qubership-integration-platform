@@ -242,10 +242,9 @@ public class CipAtlasJsonFieldReader implements AtlasFieldReader {
             return null;
         }
         if (valueNode.isArray()) {
-            String arrayValue = valueNode.toString();
             AtlasUtil.addAudit(session, jsonField,
-                    String.format("Unexpected array node is detected: '%s'", arrayValue),
-                    AuditStatus.ERROR, arrayValue);
+                    String.format("Unexpected array node for field type '%s'", jsonField.getFieldType()),
+                    AuditStatus.ERROR, null);
             return null;
         }
 
