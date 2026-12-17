@@ -668,7 +668,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:5eaea6b8db3091f8c2446b2218c03bc045fd9e9f6f43d5848a2c28f34f45ff24
+  content_hash: sha256:9ee3125d2b89eee134451bdaa491861a1adbefac78cbc63349bb5a8d8a0d13c4
 - kind: project-relative
   target: claude
   value: .claude/skills/fix-issue/delivery.md
@@ -677,7 +677,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:97e4b114ccd951937f9ec2c999e8b5bb2bcdc51cf04d65a52a6ef8185aead366
+  content_hash: sha256:b3d4268f237361d1bce352d56879647ae1277e23f0f9d13fcb30037768b63e33
 - kind: project-relative
   target: claude
   value: .claude/skills/fix-issue/engineering.md
@@ -686,7 +686,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:23ca727909125f99320e218c54d3ab7675748d17b7b0acfec3df573c673ef699
+  content_hash: sha256:0841e69f26876752ccde03a59fcc558dbbbb51d00ec0908be79f80403f716891
 - kind: project-relative
   target: claude
   value: .claude/skills/fix-issue/k8s.md
@@ -713,7 +713,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:86aea01578da64184f97c209505055eb0e202a5836827bbbd151f44b3245609c
+  content_hash: sha256:3d8b087ce07438627a9a7a8ad34a8d48724bfc2dd77920449d79edb0bfe3033a
 - kind: project-relative
   target: claude
   value: .claude/skills/fix-issue/verification.md
@@ -1883,7 +1883,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:5eaea6b8db3091f8c2446b2218c03bc045fd9e9f6f43d5848a2c28f34f45ff24
+  content_hash: sha256:9ee3125d2b89eee134451bdaa491861a1adbefac78cbc63349bb5a8d8a0d13c4
 - kind: project-relative
   target: legacy
   value: .agents/skills/fix-issue/delivery.md
@@ -1892,7 +1892,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:97e4b114ccd951937f9ec2c999e8b5bb2bcdc51cf04d65a52a6ef8185aead366
+  content_hash: sha256:b3d4268f237361d1bce352d56879647ae1277e23f0f9d13fcb30037768b63e33
 - kind: project-relative
   target: legacy
   value: .agents/skills/fix-issue/engineering.md
@@ -1901,7 +1901,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:523f26398e117112ce861d68033dd152610247cb609ebd7079f7f55ddf1f83b8
+  content_hash: sha256:5ce7117d5db5485aaf81d9cf833e8dfc74d5c962ef2854dcfc0eb834c945aaf0
 - kind: project-relative
   target: legacy
   value: .agents/skills/fix-issue/k8s.md
@@ -1928,7 +1928,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:86aea01578da64184f97c209505055eb0e202a5836827bbbd151f44b3245609c
+  content_hash: sha256:3d8b087ce07438627a9a7a8ad34a8d48724bfc2dd77920449d79edb0bfe3033a
 - kind: project-relative
   target: legacy
   value: .agents/skills/fix-issue/verification.md
@@ -2392,12 +2392,12 @@ local_deployed_file_hashes:
   .agents/skills/e2e-spec-authoring/browser.md: sha256:37d2810790fd6500c3fe0cbca0ac084e942334961c84bd5bee86794c485ac4f7
   .agents/skills/endpoint-mocking/SKILL.md: sha256:f35bec5f95431cce4e06087bedd6e70d0d7d102014c02137c9692993478aef4a
   .agents/skills/endpoint-mocking/micro-engine.md: sha256:ecb567130e68ec0b9b775d6bcc1f259423a05fed167f651a25a6a40bd062cd54
-  .agents/skills/fix-issue/SKILL.md: sha256:5eaea6b8db3091f8c2446b2218c03bc045fd9e9f6f43d5848a2c28f34f45ff24
-  .agents/skills/fix-issue/delivery.md: sha256:97e4b114ccd951937f9ec2c999e8b5bb2bcdc51cf04d65a52a6ef8185aead366
-  .agents/skills/fix-issue/engineering.md: sha256:523f26398e117112ce861d68033dd152610247cb609ebd7079f7f55ddf1f83b8
+  .agents/skills/fix-issue/SKILL.md: sha256:9ee3125d2b89eee134451bdaa491861a1adbefac78cbc63349bb5a8d8a0d13c4
+  .agents/skills/fix-issue/delivery.md: sha256:b3d4268f237361d1bce352d56879647ae1277e23f0f9d13fcb30037768b63e33
+  .agents/skills/fix-issue/engineering.md: sha256:5ce7117d5db5485aaf81d9cf833e8dfc74d5c962ef2854dcfc0eb834c945aaf0
   .agents/skills/fix-issue/k8s.md: sha256:c14152b96725e6be696ac90c4a7b4037e10a399c5e0acfc9d138ffce77746b35
   .agents/skills/fix-issue/scripts/wait-checks.sh: sha256:cc5d71fba5826b135e56ce0316c96af244142893537211686622f3cd84f9bdfa
-  .agents/skills/fix-issue/stack.md: sha256:86aea01578da64184f97c209505055eb0e202a5836827bbbd151f44b3245609c
+  .agents/skills/fix-issue/stack.md: sha256:3d8b087ce07438627a9a7a8ad34a8d48724bfc2dd77920449d79edb0bfe3033a
   .agents/skills/fix-issue/verification.md: sha256:406ff1a878bacbdff49a5e36dab75d69fb21caa7e27546c9d6774db9997d81d6
   .agents/skills/java-unit-testing/SKILL.md: sha256:9216056c8784fe5cdf9925f5665fccef7d667f23d35f10e2b7be6147a15b28ec
   .agents/skills/java-unit-testing/assets/templates/README.md: sha256:1d6b393f32c69e449c0951ed3c8fb915b4b3f2c380fafb77077011348eabd4aa
@@ -2458,12 +2458,12 @@ local_deployed_file_hashes:
   .claude/skills/e2e-spec-authoring/browser.md: sha256:37d2810790fd6500c3fe0cbca0ac084e942334961c84bd5bee86794c485ac4f7
   .claude/skills/endpoint-mocking/SKILL.md: sha256:f35bec5f95431cce4e06087bedd6e70d0d7d102014c02137c9692993478aef4a
   .claude/skills/endpoint-mocking/micro-engine.md: sha256:ecb567130e68ec0b9b775d6bcc1f259423a05fed167f651a25a6a40bd062cd54
-  .claude/skills/fix-issue/SKILL.md: sha256:5eaea6b8db3091f8c2446b2218c03bc045fd9e9f6f43d5848a2c28f34f45ff24
-  .claude/skills/fix-issue/delivery.md: sha256:97e4b114ccd951937f9ec2c999e8b5bb2bcdc51cf04d65a52a6ef8185aead366
-  .claude/skills/fix-issue/engineering.md: sha256:23ca727909125f99320e218c54d3ab7675748d17b7b0acfec3df573c673ef699
+  .claude/skills/fix-issue/SKILL.md: sha256:9ee3125d2b89eee134451bdaa491861a1adbefac78cbc63349bb5a8d8a0d13c4
+  .claude/skills/fix-issue/delivery.md: sha256:b3d4268f237361d1bce352d56879647ae1277e23f0f9d13fcb30037768b63e33
+  .claude/skills/fix-issue/engineering.md: sha256:0841e69f26876752ccde03a59fcc558dbbbb51d00ec0908be79f80403f716891
   .claude/skills/fix-issue/k8s.md: sha256:c14152b96725e6be696ac90c4a7b4037e10a399c5e0acfc9d138ffce77746b35
   .claude/skills/fix-issue/scripts/wait-checks.sh: sha256:cc5d71fba5826b135e56ce0316c96af244142893537211686622f3cd84f9bdfa
-  .claude/skills/fix-issue/stack.md: sha256:86aea01578da64184f97c209505055eb0e202a5836827bbbd151f44b3245609c
+  .claude/skills/fix-issue/stack.md: sha256:3d8b087ce07438627a9a7a8ad34a8d48724bfc2dd77920449d79edb0bfe3033a
   .claude/skills/fix-issue/verification.md: sha256:406ff1a878bacbdff49a5e36dab75d69fb21caa7e27546c9d6774db9997d81d6
   .claude/skills/java-unit-testing/SKILL.md: sha256:9216056c8784fe5cdf9925f5665fccef7d667f23d35f10e2b7be6147a15b28ec
   .claude/skills/java-unit-testing/assets/templates/README.md: sha256:1d6b393f32c69e449c0951ed3c8fb915b4b3f2c380fafb77077011348eabd4aa

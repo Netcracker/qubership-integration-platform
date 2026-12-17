@@ -62,8 +62,9 @@ user has locally is visible there except uncommitted work, which is the point.
   file it runs from:
   `STACK_COMPOSE=$(docker inspect qip-runtime-catalog --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}')`.
 - `~/.m2` is shared with every other worktree; install nothing there (see `maven-verifier`).
-- Never `git stash`, `git checkout`, or `git add` in the user's checkout. Another run may be
-  using it at the same time; one run watched its stash disappear under another.
+- Leave the developer's checkout untouched unless they selected it for this task.
+  Never stash their work or switch branches there. For a requested commit, follow
+  [delivery.md](delivery.md) to preserve unrelated changes in the index.
 - A worktree created by the harness under `.claude/worktrees` guards against `git` commands
   that name a path outside it. Use plain `git` from inside that worktree and put scripts that
   mention Git in a file.

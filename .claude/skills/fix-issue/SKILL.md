@@ -41,6 +41,9 @@ TMP=$(mktemp -d)
 ```
 
 For an existing checkout, set `$WT` to its root and create `$TMP` as above.
+Before editing, record staged, unstaged and untracked paths with
+`git -C "$WT" status --porcelain --untracked-files=all`. If a path you need already
+has local changes, agree with the developer how to isolate the fix before editing it.
 Run commands in `$WT`. Use `$TMP` for evidence outside the checkout. For a cluster
 change, check the permissions described in [k8s.md](k8s.md) before making it.
 

@@ -1,17 +1,35 @@
 # Optional delivery for a local fix
 
 Perform only the steps the developer requested. Use the actual worktree branch in the
-commands below. Follow `change-description-authoring` before writing a commit message.
+commands below. Use `english-developer-style` and Conventional Commits for commit messages.
 
 Wrap every network call in `timeout`. A `gh issue comment` hung for seven minutes and an image
 upload for 133 seconds; the run cannot tell a slow call from a dead one.
 
-## Commit and push
+## Commit on request
+
+Compare the current status with the one recorded before editing. Review the staged and
+unstaged changes and inspect new files. If a file mixes the fix with someone else's work,
+pause the commit and ask how to separate them. Git commits the full working copy of
+each named file with `--only`.
+
+Set the Bash array `paths` to the exact repository-relative files of the fix, including
+deletions and both sides of renames. Use a nonempty list of files, never directories.
+Set `new_paths` to the subset of new files. Leave unrelated staged changes in the index.
 
 ```bash
-git -C "$WT" status --porcelain          # only files the run touched
-git -C "$WT" add <files>
-git -C "$WT" commit -m "fix(<module>): <symptom in the reporter's words> (#<N>)"
+git -C "$WT" status --porcelain --untracked-files=all
+if (( ${#new_paths[@]} )); then
+  git --literal-pathspecs -C "$WT" add -N -- "${new_paths[@]}"
+fi
+git --literal-pathspecs -C "$WT" commit --only -m "fix(<module>): <symptom> (#<N>)" -- "${paths[@]}"
+git -C "$WT" show --stat HEAD
+git -C "$WT" status --porcelain --untracked-files=all
+```
+
+## Push on request
+
+```bash
 git -C "$WT" push -u origin fix/<N>-<slug>
 git -C "$WT" ls-remote origin fix/<N>-<slug>   # compare with git -C "$WT" rev-parse HEAD
 ```
@@ -50,18 +68,12 @@ tag.
 
 ## Open the pull request
 
-Follow `change-description-authoring` and `english-developer-style` for the PR description.
-**Title:** `fix(<module>): <symptom in the reporter's words>`, naming the screen or the endpoint,
-which `pr-lint-title.yaml` accepts. **Body** under the headings **Why**, **What**, **How to
-verify**, and **For the reviewer**, with these additions:
-
-- **Why** carries the before and after evidence.
-- **How to verify** ends with the end-to-end decision: the regression case with the target and
-  the command it passed under (rule 23 of `e2e-spec-authoring`), or the reason from the
-  `e2e-decision` instruction that the fix needs none.
-- **For the reviewer** holds only what needs a decision: a generated file that changed, a test
-  whose expectation moved, behavior reaching call sites outside the issue, the shape decision and
-  the alternatives it beat.
+Follow `change-description-authoring` and `english-developer-style` for the title and
+description. Name the affected screen or endpoint when relevant. Include before and
+after evidence, verification steps and the end-to-end decision from `e2e-decision`.
+Give the test target and command or explain why the change needs no end-to-end case.
+Flag decisions for the reviewer, including changes to generated contracts, test
+expectations or callers outside the issue.
 
 ```bash
 gh pr create --base main --head fix/<N>-<slug> --title "<title>" --body-file "$TMP/body.md"   # --draft for a draft

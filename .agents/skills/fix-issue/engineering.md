@@ -117,8 +117,8 @@ your "after".
 
 A generated file in the diff is a public contract change. `api-spec/openapi.yaml` in
 `runtime-catalog`, `engine`, and `sessions-management` is rewritten by each module's
-`OpenApiSpecGeneratorTest`, and the `ensure-openapi-spec` job fails when it is stale; name it
-first under **For the reviewer**.
+`OpenApiSpecGeneratorTest`, and the `ensure-openapi-spec` job fails when it is stale.
+Tell the reviewer which generated contract changed and why.
 
 ## Gate 4: verify
 
@@ -130,8 +130,8 @@ Use `maven-verifier` and `npm-verifier` where available.
 - **A new test fails when the fix is reverted.** Run it on the unfixed code and check the
   failing assertion. Cover new lines and branches before the Sonar coverage check.
 - **An existing test that turns red may have pinned the defect.** Run it on `origin/main` and with
-  the defect restored; if it is green only with the bug, its expectation moved, and that goes
-  under **For the reviewer**.
+  the defect restored. If it passes only with the bug, explain the changed expectation to
+  the reviewer.
 
 If the stack is busy, run beside it (`verification.md`) or wait. Report any criterion you
 could not measure on the final code as unverified. Only claim a fix when all criteria pass.

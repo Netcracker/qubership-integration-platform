@@ -231,11 +231,11 @@ func Prepare(ctx context.Context, cfg Config) (*Driver, error) {
 	}
 	var packet workcontext.Packet
 	if cfg.Workflow == "fix-issue" {
-		skill, err := os.Stat(filepath.Join(cfg.Workspace, workcontext.EngineeringGuide))
+		guideInfo, err := os.Stat(filepath.Join(cfg.Workspace, workcontext.EngineeringGuide))
 		if err != nil {
 			return nil, fmt.Errorf("read the engineering guide: %w", err)
 		}
-		if !skill.Mode().IsRegular() {
+		if !guideInfo.Mode().IsRegular() {
 			return nil, fmt.Errorf("the engineering guide must be a file: %s", workcontext.EngineeringGuide)
 		}
 	} else {
