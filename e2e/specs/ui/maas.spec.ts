@@ -26,18 +26,18 @@ async function exportFile(page: Page): Promise<{ name: string; manifest: unknown
   return { name: download.suggestedFilename(), manifest: yaml.load(await readFile(await download.path(), "utf8")) };
 }
 
-test("production mode hides Dev Tools and denies direct access to MaaS", async ({ page }) => {
-  await page.addInitScript(() => {
-    Object.assign(window, { CIP_UI_CONFIG: { productionMode: true } });
+test.describe("MaaS", () => {
+  test("production mode hides Dev Tools and blocks direct links", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, { CIP_UI_CONFIG: { productionMode: true } });
+    });
+
+    await page.goto("/devtools/maas/kafka");
+    await expect(page.getByRole("link", { name: "Admin Tools" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Dev Tools" })).toHaveCount(0);
+    await expect(page.getByText("Sorry, you are not authorized to access this page.")).toBeVisible();
   });
 
-  await page.goto("/devtools/maas/kafka");
-  await expect(page.getByRole("link", { name: "Admin Tools" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Dev Tools" })).toHaveCount(0);
-  await expect(page.getByText("Sorry, you are not authorized to access this page.")).toBeVisible();
-});
-
-test.describe("MaaS export", () => {
   test("Kafka downloads a topic manifest for the typed classifier", async ({ page }) => {
     const classifier = callToken("ui-maas-topic");
 
