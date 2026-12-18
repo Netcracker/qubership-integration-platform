@@ -24,7 +24,7 @@ import org.qubership.integration.platform.ai.a2a.protocol.A2aProtocolConstants;
 @QuarkusTest
 class A2aSdkCompatibilityTest {
 
-  private static final String EXPECTED_QUARKUS_VERSION = "3.33.3";
+  private static final String EXPECTED_QUARKUS_VERSION = "3.33.5";
 
   @Inject
   @PublicAgentCard
@@ -36,7 +36,7 @@ class A2aSdkCompatibilityTest {
     assertEquals(
         EXPECTED_QUARKUS_VERSION,
         LaunchMode.class.getPackage().getImplementationVersion(),
-        "Quarkus must stay pinned at 3.33.3");
+        "Quarkus must stay pinned at 3.33.5");
   }
 
   @Test
