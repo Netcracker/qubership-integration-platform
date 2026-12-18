@@ -184,9 +184,7 @@ To find all available Inner Services, there is a specific button ![cloud-sync](i
 - **New Specification** under the existing service - if there is a new specification found for existing inner service.
 - **Metamodel** - if metadata has been fetched from Metamodel Provider Backend.
 
-After discovery completes:
-- newly discovered services show a **`Created`** label next to their names. The label disappears after the service list is reloaded
-- specifications added by discovery show **Discovered** in the **Source** column.
+Specifications added by discovery show **Discovered** in the **Source** column.
 
 For inner cloud services discovered in the K8S namespace, the service name is used as the unique ID.
 
