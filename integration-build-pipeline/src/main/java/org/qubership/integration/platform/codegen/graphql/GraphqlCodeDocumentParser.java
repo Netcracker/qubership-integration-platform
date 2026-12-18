@@ -30,8 +30,10 @@ import com.graphql_java_generator.plugin.generate_code.GenerateCodePluginExecuto
 import com.graphql_java_generator.plugin.language.*;
 import com.graphql_java_generator.plugin.language.Type.GraphQlType;
 import com.graphql_java_generator.plugin.language.impl.*;
+import graphql.language.Document;
+import graphql.language.ObjectTypeDefinition;
+import graphql.language.ObjectTypeExtensionDefinition;
 import graphql.parser.Parser;
-import graphql.parser.ParserEnvironment;
 import graphql.parser.ParserOptions;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -39,6 +41,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Transient;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
+import org.qubership.integration.platform.parsers.impl.GraphqlSources;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -129,9 +133,44 @@ public class GraphqlCodeDocumentParser extends CustomDocumentParser {
     }
 
     public void parseSchema(String schema) throws IOException {
-        ParserEnvironment parserEnvironment = ParserEnvironment.newParserEnvironment().document(schema).parserOptions(parserOptions).build();
-        super.documents = List.of(parser.parseDocument(parserEnvironment));
+        readDocuments(List.of(GraphqlSources.parse(parser, parserOptions, schema, null)));
+    }
+
+    void parseSourceSchemas(List<CodegenSpecificationSource> sources) throws IOException {
+        readDocuments(sources.stream()
+                .map(source -> GraphqlSources.parse(parser, parserOptions, source.getSource(), source.getName()))
+                .toList());
+    }
+
+    private void readDocuments(List<Document> parsed) throws IOException {
+        super.documents = filterCompatibleCompanions(parsed);
         super.parseDocuments();
+    }
+
+    private static List<Document> filterCompatibleCompanions(List<Document> parsed) {
+        if (parsed.size() <= 1) {
+            return parsed;
+        }
+        Document root = parsed.getFirst();
+        List<String> roots = GraphqlSources.operationRootTypes(parsed).values().stream()
+                .filter(name -> definesRootObjectType(root, name)).toList();
+        List<Document> compatible = new ArrayList<>(parsed.size());
+        compatible.add(root);
+        for (int i = 1; i < parsed.size(); i++) {
+            Document candidate = parsed.get(i);
+            boolean redefinesRoot = roots.stream().anyMatch(name -> definesRootObjectType(candidate, name));
+            if (!redefinesRoot) {
+                compatible.add(candidate);
+            }
+        }
+        return compatible;
+    }
+
+    private static boolean definesRootObjectType(Document document, String typeName) {
+        return document.getDefinitions().stream()
+                .filter(def -> def instanceof ObjectTypeDefinition && !(def instanceof ObjectTypeExtensionDefinition))
+                .map(ObjectTypeDefinition.class::cast)
+                .anyMatch(def -> typeName.equals(def.getName()));
     }
 
     /**

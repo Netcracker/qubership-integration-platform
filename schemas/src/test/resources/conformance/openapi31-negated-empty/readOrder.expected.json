@@ -1,0 +1,19 @@
+{
+  "operationId": "readOrder",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "readOrder",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [],
+    "rejected": [
+      {}
+    ]
+  }
+}

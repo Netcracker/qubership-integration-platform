@@ -1,0 +1,14 @@
+syntax = "proto3";
+package payments;
+import "common.proto";
+
+message Envelope {
+  message Request {
+    string id = 1;
+    .SharedPayload payload = 2;
+  }
+}
+
+service PaymentService {
+  rpc Pay (Envelope.Request) returns (.SharedPayload);
+}

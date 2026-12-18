@@ -1,0 +1,11 @@
+{
+  "Order": {
+    "type": "string"
+  },
+  "CheckedKind": {
+    "const": "check"
+  },
+  "UncheckedValue": {
+    "type": "integer"
+  }
+}

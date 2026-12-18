@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info: { title: Orders, version: '1.0.0' }
+paths:
+  /orders:
+    $ref: '#/webhooks/order~1list'
+webhooks:
+  order/list:
+    get:
+      operationId: listOrders
+      responses:
+        '200':
+          description: Orders found
+          content:
+            application/json:
+              schema:
+                $ref: './types.yaml#/Order'
+  orderCreated:
+    $ref: './webhooks.yaml#/orderCreated'

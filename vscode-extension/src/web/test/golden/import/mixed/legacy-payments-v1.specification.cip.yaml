@@ -1,0 +1,21 @@
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/specification
+id: payments-v1
+name: 'Payments v1'
+content:
+  parentId: payments
+  version: '1.0'
+  specificationSources:
+    - id: b1d10000-0000-4000-8000-000000000001
+      name: openapi.yaml
+      fileName: source-payments-v1/openapi.yaml
+      mainSource: true
+  operations:
+    - id: get-customer
+      name: get-customer
+      method: GET
+      path: /customers
+      requestSchema: {}
+      responseSchemas:
+        '200':
+          application/json:
+            type: object

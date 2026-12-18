@@ -24,6 +24,7 @@ import org.qubership.integration.platform.parsers.model.asyncapi.*;
 import org.qubership.integration.platform.parsers.model.asyncapi.components.Components;
 import org.qubership.integration.platform.parsers.model.asyncapi.v3.*;
 
+import java.net.URI;
 import java.util.*;
 
 /**
@@ -45,8 +46,8 @@ public class AsyncApiV3Normalizer {
     private static final String ACTION_SEND = MethodType.SEND.getMethodName();
     private static final String ACTION_RECEIVE = MethodType.RECEIVE.getMethodName();
     private static final List<String> SCHEMA_FORMAT_PREFIXES = List.of("application/vnd.aai.asyncapi", "application/schema+");
-    // Draft-07 keywords whose value is a map of names to schemas, a schema or a list of them, and a list of schemas.
-    private static final Set<String> SCHEMA_MAPS = Set.of("properties", "patternProperties", "definitions", "dependencies");
+    // Keywords whose value is a map of names to schemas, a schema or a list of them, and a list of schemas.
+    private static final Set<String> SCHEMA_MAPS = Set.of("properties", "patternProperties", "definitions", "dependencies", "$defs");
     private static final Set<String> SCHEMA_VALUES = Set.of("additionalProperties", "items", "additionalItems", "contains",
             "propertyNames", "not", "if", "then", "else");
     private static final Set<String> SCHEMA_LISTS = Set.of("allOf", "anyOf", "oneOf");
@@ -260,11 +261,7 @@ public class AsyncApiV3Normalizer {
         if (v3Op.getChannel() == null || v3Op.getChannel().getRef() == null) {
             return null;
         }
-        String ref = v3Op.getChannel().getRef();
-        if (ref.startsWith(CHANNELS_REF_PREFIX)) {
-            return ref.substring(CHANNELS_REF_PREFIX.length());
-        }
-        return ref;
+        return resolveRefToKey(v3Op.getChannel().getRef());
     }
 
     private OperationObject convertOperation(String operationKey, V3Operation v3Op,
@@ -371,24 +368,15 @@ public class AsyncApiV3Normalizer {
         if (msgIdx < 0) {
             return null;
         }
-        String channelKey = withoutPrefix.substring(0, msgIdx);
-        String messageName = withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length());
+        String channelKey = decodePointerToken(withoutPrefix.substring(0, msgIdx));
+        String messageName = decodePointerToken(withoutPrefix.substring(msgIdx + MESSAGES_SEGMENT.length()));
 
         V3Channel channel = v3Channels.get(channelKey);
         if (channel == null || channel.getMessages() == null) {
             return null;
         }
         Object msgValue = channel.getMessages().get(messageName);
-        if (msgValue == null) {
-            return null;
-        }
-        if (msgValue instanceof Map<?, ?> msgMap) {
-            if (msgMap.containsKey("$ref")) {
-                return null;
-            }
-            return buildMessageFromMap(asStringObjectMap(msgMap), messageName);
-        }
-        return null;
+        return msgValue instanceof Map<?, ?> ? convertChannelMessageEntry(messageName, msgValue) : null;
     }
 
     private Map<String, Object> resolveMessageRef(Map<String, Object> msgMap,
@@ -399,6 +387,9 @@ public class AsyncApiV3Normalizer {
         String ref = (String) msgMap.get("$ref");
         Message resolved = tryResolveChannelMessageRef(ref, v3Channels);
         if (resolved != null) {
+            if (resolved.get$ref() != null) {
+                return Map.of("$ref", resolved.get$ref());
+            }
             Map<String, Object> result = new LinkedHashMap<>();
             if (resolved.getPayload() != null) {
                 result.put("payload", objectMapper.convertValue(resolved.getPayload(), Map.class));
@@ -494,9 +485,17 @@ public class AsyncApiV3Normalizer {
 
     private String resolveRefToKey(String ref) {
         if (ref.startsWith(CHANNELS_REF_PREFIX)) {
-            return ref.substring(CHANNELS_REF_PREFIX.length());
+            return decodePointerToken(ref.substring(CHANNELS_REF_PREFIX.length()));
         }
         return ref;
+    }
+
+    private static String decodePointerToken(String token) {
+        try {
+            return URI.create("#" + token).getFragment().replace("~1", "/").replace("~0", "~");
+        } catch (IllegalArgumentException e) {
+            return token;
+        }
     }
 
     // Safe cast: Jackson deserializes JSON objects as Map<String, Object>

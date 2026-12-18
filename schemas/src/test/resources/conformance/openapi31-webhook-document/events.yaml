@@ -1,0 +1,8 @@
+openapi: 3.1.0
+info: {title: Events, version: '1.0.0'}
+paths:
+  /events:
+    post:
+      operationId: receiveEvent
+      responses:
+        '204': {description: Event received}

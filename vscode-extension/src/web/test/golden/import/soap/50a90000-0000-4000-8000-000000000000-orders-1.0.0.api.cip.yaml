@@ -1,0 +1,31 @@
+id: 50a90000-0000-4000-8000-000000000000-orders-1.0.0
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+name: 1.0.0
+content:
+  deprecated: false
+  version: 1.0.0
+  source: MANUAL
+  specificationType: wsdl
+  specifications:
+    - id: 50a9da7a-0000-4000-8000-000000000002
+      name: orders.wsdl
+      sourceHash: 0d574e57d2be16a07e854551344642872f713a4deec51ace3bafcf26a2c58e57
+      filePath: source-50a90000-0000-4000-8000-000000000000-orders-1.0.0/orders.wsdl
+      isRoot: true
+    - id: 50a9da7a-0000-4000-8000-000000000003
+      name: orders-types.xsd
+      sourceHash: 0f0c40c0ce36db0ad710cbcfc949ea8cab4abe16ced393ce45fdc55848aa0ef6
+      filePath: source-50a90000-0000-4000-8000-000000000000-orders-1.0.0/orders-types.xsd
+      isRoot: false
+  operations:
+    - id: 50a90000-0000-4000-8000-000000000000-orders-1.0.0-createOrder
+      name: createOrder
+      type: wsdl
+      protocol: SOAP
+      binding: OrdersBinding
+    - id: 50a90000-0000-4000-8000-000000000000-orders-1.0.0-getOrder
+      name: getOrder
+      type: wsdl
+      protocol: SOAP
+      binding: OrdersBinding
+  labels: []

@@ -1,17 +1,24 @@
-import React, { useEffect, useState, createContext, useContext, useCallback, type JSX } from "react";
+import { BROWSER_TAB_DEFAULT_TITLE } from "../../../misc/browserTabTitle";
+import { isVsCode } from "../../../api/rest/vscodeExtensionApi";
+import { apiGroupsPath, apiVersionsPath } from "../../../misc/service-path.ts";
+import React, {
+  useEffect,
+  useState,
+  createContext,
+  useContext,
+  useCallback,
+  type JSX,
+} from "react";
 import { Tabs, Typography, Breadcrumb, Flex } from "antd";
 import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { formatTimestamp } from "../../../misc/format-utils.ts";
+import { useService } from "./useService";
 import { ServiceParametersTab } from "./ServiceParametersTab";
 import { ServiceApiSpecsTab } from "./ServiceApiSpecsTab";
 import { ServiceEnvironmentsTab } from "./ServiceEnvironmentsTab";
 import { api } from "../../../api/api";
 import { documentationService } from "../../../services/documentation/documentationService";
-import {
-  IntegrationSystem,
-  IntegrationSystemType,
-  BaseEntity,
-} from "../../../api/apiTypes";
+import { IntegrationSystem, BaseEntity } from "../../../api/apiTypes";
 import styles from "../Services.module.css";
 import {
   ServiceNameBreadcrumbItem,
@@ -99,62 +106,24 @@ export const ServiceParametersPage: React.FC = () => {
     });
   }, []);
 
-  const { systemId, groupId, specId } = useParams<{
+  const {
+    systemId = "",
+    groupId,
+    specId,
+    operationId,
+  } = useParams<{
     systemId: string;
     groupId?: string;
     specId?: string;
+    operationId?: string;
   }>();
   const location = useLocation();
-  const state = location.state as
-    | { type?: IntegrationSystemType; name?: string }
-    | undefined;
-  const [system, setSystem] = useState<IntegrationSystem | null>(null);
+  const service = useService(systemId);
+  const { system, setSystem } = service;
   const [chains, setChains] = useState<BaseEntity[] | null>(null);
   const [groupName, setGroupName] = useState<string | null>(null);
   const [specName, setSpecName] = useState<string | null>(null);
   const navigate = useNavigate();
-
-  useEffect(() => {
-    if (state?.type && state?.name) {
-      setSystem({
-        id: systemId || "",
-        name: state.name,
-        type: state.type,
-        description: "",
-        activeEnvironmentId: "",
-        internalServiceName: "",
-        protocol: "",
-        extendedProtocol: "",
-        specification: "",
-        labels: [],
-      });
-    } else if (systemId) {
-      void api
-        .getService(systemId)
-        .then((service) => {
-          setSystem(service);
-        })
-        .catch((error) => {
-          console.error("ServiceParametersPage: Error loading service", error);
-        });
-    }
-  }, [systemId, state]);
-
-  useEffect(() => {
-    if (systemId) {
-      void api
-        .getService(systemId)
-        .then((service) => {
-          setSystem(service);
-        })
-        .catch((error) => {
-          console.error(
-            "ServiceParametersPage: Error reloading service",
-            error,
-          );
-        });
-    }
-  }, [location.pathname, systemId]);
 
   useEffect(() => {
     if (system?.type && system.id === systemId) {
@@ -165,32 +134,13 @@ export const ServiceParametersPage: React.FC = () => {
   }, [system?.id, system?.type, systemId]);
 
   useEffect(() => {
-    if (groupId && systemId) {
-      void api.getApiSpecifications(systemId).then((groups) => {
-        const group = groups.find((g) => g.id === groupId);
-        setGroupName(group?.name || null);
-      });
-    } else {
-      setGroupName(null);
-    }
-  }, [groupId, systemId]);
-
-  useEffect(() => {
-    if (groupId && specId && systemId) {
-      void api.getSpecificationModel(systemId, groupId).then((models) => {
-        const model = models.find((m) => m.id === specId);
-        setSpecName(model?.name || null);
-      });
-    } else {
-      setSpecName(null);
-    }
-  }, [groupId, specId, systemId]);
-
-  useEffect(() => {
-    if (system && system.id) {
-      void api.getChainsUsedByService(system.id).then(setChains);
-    }
-  }, [system, system?.id]);
+    if (isVsCode || operationId) return;
+    document.title =
+      (specId && specName) ||
+      (groupId && groupName) ||
+      system?.name ||
+      BROWSER_TAB_DEFAULT_TITLE;
+  }, [operationId, specId, specName, groupId, groupName, system?.name]);
 
   const getActiveTab = (pathname: string): string => {
     if (pathname.includes("/parameters")) return "parameters";
@@ -201,13 +151,25 @@ export const ServiceParametersPage: React.FC = () => {
 
   const activeTab = getActiveTab(location.pathname);
 
+  useEffect(() => {
+    if (activeTab !== "environments" || !systemId) return;
+    let current = true;
+    void api.getChainsUsedByService(systemId).then((value) => {
+      if (current) setChains(value);
+    });
+    return () => {
+      current = false;
+      setChains(null);
+    };
+  }, [activeTab, systemId]);
+
   const handleTabChange = (key: string) => {
     let path = "";
-    if (key === "parameters") path = `/services/systems/${systemId}/parameters`;
-    else if (key === "api-specs")
-      path = `/services/systems/${systemId}/specificationGroups`;
+    if (key === "parameters")
+      path = `/services/systems/${encodeURIComponent(systemId)}/parameters`;
+    else if (key === "api-specs") path = apiGroupsPath(systemId);
     else if (key === "environments")
-      path = `/services/systems/${systemId}/environments`;
+      path = `/services/systems/${encodeURIComponent(systemId)}/environments`;
     void navigate(path);
   };
 
@@ -218,7 +180,8 @@ export const ServiceParametersPage: React.FC = () => {
       children: (
         <Flex justify={"start"}>
           <ServiceParametersTab
-            systemId={systemId || ""}
+            service={service}
+            systemId={systemId}
             activeTab={activeTab}
             formatTimestamp={formatTimestamp}
             sidePadding={sidePadding}
@@ -229,8 +192,14 @@ export const ServiceParametersPage: React.FC = () => {
     },
     {
       key: "api-specs",
-      label: "API Specifications",
-      children: <ServiceApiSpecsTab />,
+      label: "API Groups",
+      children: (
+        <ServiceApiSpecsTab
+          onImport={service.reload}
+          onGroupName={setGroupName}
+          onVersionName={setSpecName}
+        />
+      ),
     },
     {
       key: "environments",
@@ -238,7 +207,7 @@ export const ServiceParametersPage: React.FC = () => {
       children: (
         <ServiceEnvironmentsTab
           formatTimestamp={formatTimestamp}
-          setSystem={(system) => setSystem(system as IntegrationSystem | null)}
+          setSystem={setSystem}
         />
       ),
     },
@@ -264,11 +233,9 @@ export const ServiceParametersPage: React.FC = () => {
               <a
                 onClick={(e) => {
                   e.preventDefault();
-                  void navigate(
-                    `/services/systems/${systemId}/specificationGroups/${groupId}/specifications`,
-                  );
+                  void navigate(apiVersionsPath(systemId, groupId));
                 }}
-                href={`/services/systems/${systemId}/specificationGroups/${groupId}/specifications`}
+                href={apiVersionsPath(systemId, groupId)}
               >
                 {groupName}
               </a>

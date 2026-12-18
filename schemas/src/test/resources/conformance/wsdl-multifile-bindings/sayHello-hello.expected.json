@@ -1,0 +1,177 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "HelloBinding",
+    "bindingNamespace": "http://example.com/hello"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "sayHello",
+  "requestSchema": {
+    "application/xml": {
+      "type": "object",
+      "properties": {
+        "SayHelloRequest": {
+          "$ref": "#/definitions/Element_http_example_com_hello_SayHelloRequest"
+        }
+      },
+      "required": [
+        "SayHelloRequest"
+      ],
+      "definitions": {
+        "Element_http_example_com_hello_SayHelloRequest": {
+          "$ref": "#/definitions/Type_http_example_com_hello_SharedRequest"
+        },
+        "Type_http_example_com_hello_SharedRequest": {
+          "type": "object",
+          "properties": {
+            "customerId": {
+              "type": "integer"
+            },
+            "region": {
+              "$ref": "#/definitions/Type_http_example_com_hello_RegionCode"
+            }
+          },
+          "required": [
+            "customerId",
+            "region"
+          ],
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "accountId": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "accountId"
+              ],
+              "not": { "anyOf": [{ "required": ["cardId"] }] }
+            },
+            {
+              "type": "object",
+              "properties": {
+                "cardId": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cardId"
+              ],
+              "not": { "anyOf": [{ "required": ["accountId"] }] }
+            }
+          ]
+        },
+        "Type_http_example_com_hello_RegionCode": {
+          "type": "string",
+          "enum": [
+            "EU",
+            "US"
+          ]
+        }
+      }
+    }
+  },
+  "specification": {
+    "protocol": "SOAP",
+    "binding": "HelloBinding",
+    "bindingNamespace": "http://example.com/hello"
+  },
+  "responseSchemas": {
+    "200": {
+      "application/xml": {
+        "type": "object",
+        "properties": {
+          "SayHelloResponse": {
+            "$ref": "#/definitions/Element_http_example_com_hello_SayHelloResponse"
+          }
+        },
+        "required": [
+          "SayHelloResponse"
+        ],
+        "definitions": {
+          "Element_http_example_com_hello_SayHelloResponse": {
+            "type": "object",
+            "properties": {
+              "greeting": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "greeting"
+            ],
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": { "firstName": { "type": "string" } },
+                "required": ["firstName"],
+                "not": { "anyOf": [{ "required": ["nickname"] }] }
+              },
+              {
+                "type": "object",
+                "properties": { "nickname": { "type": "string" } },
+                "required": ["nickname"],
+                "not": { "anyOf": [{ "required": ["firstName"] }] }
+              },
+              {
+                "not": {
+                  "anyOf": [
+                    { "required": ["firstName"] },
+                    { "required": ["nickname"] }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "responseStatus": "200",
+    "accepted": [
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi"
+        }
+      },
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi",
+          "firstName": "Ada"
+        }
+      },
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi",
+          "nickname": "Ada"
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi",
+          "firstName": 1
+        }
+      },
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi",
+          "firstName": "Ada",
+          "nickname": "Ada"
+        }
+      },
+      {
+        "SayHelloResponse": {
+          "greeting": "Hi",
+          "firstName": 1,
+          "nickname": "Ada"
+        }
+      }
+    ]
+  }
+}

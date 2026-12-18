@@ -1,23 +1,22 @@
 import React from "react";
 import { Tag } from "antd";
 import { isSpecification, ServiceEntity } from "./ServicesTreeTable";
-import {
-  ContextSystem,
-  IntegrationSystem,
-  Specification,
-} from "../../api/apiTypes.ts";
-import { RcFile } from "antd/es/upload";
+import { ContextSystem, Specification } from "../../api/apiTypes.ts";
 import { SOLID_TAG_TONES } from "../../theme/semanticColors";
+import { ChainUsageWarning } from "./ui/ChainColumn";
 
-export type UsageStatus = "Deprecated" | "In use" | "New";
+export type UsageStatus = "Deprecated" | "In use" | "New" | "Usage incomplete";
 
 export function getUsageStatus(element: Specification): UsageStatus {
   if (element.deprecated) return "Deprecated";
   if (element.chains && element.chains.length > 0) return "In use";
-  return "New";
+  return element.chainsIncomplete ? "Usage incomplete" : "New";
 }
 
-const STATUS_COLORS: Record<UsageStatus, string> = {
+const STATUS_COLORS: Record<
+  Exclude<UsageStatus, "Usage incomplete">,
+  string
+> = {
   New: SOLID_TAG_TONES.blue,
   "In use": SOLID_TAG_TONES.green,
   Deprecated: SOLID_TAG_TONES.red,
@@ -28,6 +27,7 @@ export const UsageStatusTag: React.FC<{ element: ServiceEntity }> = ({
 }) => {
   if (!isSpecification(element)) return null;
   const status = getUsageStatus(element);
+  if (status === "Usage incomplete") return <ChainUsageWarning />;
   return (
     <Tag
       className="cip-solid-tag"
@@ -50,7 +50,7 @@ export function prepareFile(file: File) {
 }
 
 export function validateFiles(
-  fileList: RcFile[],
+  fileList: File[],
   supportedExtensions: string[],
 ): { valid: boolean; message?: string } {
   if (fileList.length === 0) {
@@ -104,12 +104,5 @@ export const environmentLabels = {
 export const environmentLabelOptions = Object.entries(environmentLabels).map(
   ([key, value]) => ({ label: value, value: key }),
 );
-
-export const serviceCache: { [key: string]: IntegrationSystem } = {};
-
-export const invalidateServiceCache = (systemId: string) => {
-  delete serviceCache[systemId];
-  console.log(`Service cache invalidated for: ${systemId}`);
-};
 
 export const contextServiceCache: { [key: string]: ContextSystem } = {};

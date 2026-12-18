@@ -1,11 +1,5 @@
 import { Table } from "antd";
-import React, {
-  useEffect,
-  useState,
-  useRef,
-  useMemo,
-  useCallback,
-} from "react";
+import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { Flex, Radio, Spin, Tag } from "antd";
 import { message } from "../../../misc/antd-app.ts";
 import { confirmAndRun } from "../../../misc/confirm-utils.ts";
@@ -13,6 +7,7 @@ import {
   Environment,
   EnvironmentRequest,
   EnvironmentSourceType,
+  IntegrationSystem,
   IntegrationSystemType,
 } from "../../../api/apiTypes";
 import {
@@ -49,7 +44,7 @@ import { useModalsContext } from "../../../Modals.tsx";
 
 interface ServiceEnvironmentsTabProps {
   formatTimestamp: (val: number) => string;
-  setSystem?: (system: unknown) => void;
+  setSystem?: (system: IntegrationSystem) => void;
 }
 
 function environmentMatchesSearch(env: Environment, term: string): boolean {
@@ -151,11 +146,10 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
   const systemId = system?.id || "";
   const activeEnvironmentId = system?.activeEnvironmentId;
 
-  const chains = useChainsContext() || [];
+  const chains = useChainsContext();
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cacheRef = useRef<{ [key: string]: Environment[] }>({});
   const [switchingEnvId, setSwitchingEnvId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const notificationService = useNotificationService();
@@ -170,19 +164,10 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
         onOk: async () => {
           setSwitchingEnvId(env.id);
           try {
-            await api.updateService(systemId, {
+            const updated = await api.updateService(systemId, {
               activeEnvironmentId: env.id,
-              name: system?.name,
-              type: system?.type,
             });
-            delete cacheRef.current[systemId];
-            setLoading(true);
-            const newEnvs = await api.getEnvironments(systemId);
-            setEnvironments(newEnvs);
-            if (setSystem) {
-              const updatedSystem = await api.getService(systemId);
-              setSystem(updatedSystem);
-            }
+            setSystem?.(updated);
             message.success("Active environment switched");
           } catch (e: unknown) {
             notificationService.requestFailed(
@@ -191,47 +176,34 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
             );
           } finally {
             setSwitchingEnvId(null);
-            setLoading(false);
           }
         },
       });
     },
-    [systemId, system, setSystem, notificationService],
-  );
-
-  const loadEnvironments = useCallback(
-    async (silent = false) => {
-      if (!systemId) return;
-      if (!silent) {
-        setError(null);
-        setLoading(true);
-      }
-      try {
-        const data = await api.getEnvironments(systemId);
-        setEnvironments(data);
-        cacheRef.current[systemId] = data;
-      } catch (e: unknown) {
-        if (!silent) {
-          setError(getErrorMessage(e, "Environments load error"));
-        }
-      } finally {
-        if (!silent) {
-          setLoading(false);
-        }
-      }
-    },
-    [systemId],
+    [systemId, setSystem, notificationService],
   );
 
   useEffect(() => {
-    void loadEnvironments();
-  }, [loadEnvironments]);
-
-  useEffect(() => {
-    if (systemId && location.pathname.includes("/environments")) {
-      void loadEnvironments(true);
-    }
-  }, [location.pathname, systemId, loadEnvironments]);
+    if (!systemId || !location.pathname.includes("/environments")) return;
+    let current = true;
+    setError(null);
+    setLoading(true);
+    void api
+      .getEnvironments(systemId)
+      .then((data) => {
+        if (current) setEnvironments(data);
+      })
+      .catch((reason: unknown) => {
+        if (current)
+          setError(getErrorMessage(reason, "Environments load error"));
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [location.pathname, systemId]);
 
   const updateEnvironment = useCallback(
     async (environmentId: string, request: EnvironmentRequest) => {
@@ -328,8 +300,6 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
     },
     [systemId, notificationService],
   );
-
-  const memoChains = useMemo(() => chains, [chains]);
 
   const filteredEnvironments = useMemo(
     () => environments.filter((e) => environmentMatchesSearch(e, searchTerm)),
@@ -463,7 +433,7 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
         align: "center",
         render: (_: unknown, record: Environment) => {
           const isActive = system && record.id === system.activeEnvironmentId;
-          return <ChainColumn chains={isActive ? memoChains : []} />;
+          return <ChainColumn chains={isActive && chains ? chains : []} />;
         },
       },
       {
@@ -494,7 +464,7 @@ export const ServiceEnvironmentsTab: React.FC<ServiceEnvironmentsTabProps> = ({
       handleEditClick,
       formatTimestamp,
       system,
-      memoChains,
+      chains,
       handleDelete,
     ],
   );

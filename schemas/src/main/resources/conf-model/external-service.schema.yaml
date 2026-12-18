@@ -1,0 +1,33 @@
+---
+$id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service
+$schema: http://json-schema.org/draft-07/schema
+type: object
+allOf:
+  - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/top-level-entity-properties"
+title: External Service
+metaInfo:
+  application: Cloud Integration Platform
+  labels:
+    - CIP
+  # All three plain service types share one file name; the type is stated by $schema.
+  fileExtension: service.cip
+properties:
+  content:
+    type: object
+    allOf:
+      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/typed-service-content"
+    properties:
+      protocol:
+        title: Protocol
+        $ref: "#/definitions/Protocol"
+required:
+  - content
+definitions:
+  Protocol:
+    enum:
+      - HTTP
+      - AMQP
+      - KAFKA
+      - SOAP
+      - GRAPHQL
+      - GRPC

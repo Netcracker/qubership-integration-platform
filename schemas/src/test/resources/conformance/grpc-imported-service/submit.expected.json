@@ -1,0 +1,37 @@
+{
+  "operationId": "Orders.Submit",
+  "method": "Submit",
+  "path": "orders.Orders",
+  "typed": {
+    "type": "protobuf",
+    "package": "orders",
+    "service": "Orders",
+    "rpcMethod": "Submit",
+    "javaPackage": "orders"
+  },
+  "sourceHash": "22b1567c87a9d460fd2a8c9d43c06f0076092c79fb4633033cee5b3bde342ec2",
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [
+      {}
+    ],
+    "rejected": [
+      {
+        "unexpected": 1
+      }
+    ]
+  },
+  "responseSchemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {}
+    ],
+    "rejected": [
+      {
+        "unexpected": 1
+      },
+      1
+    ]
+  }
+}

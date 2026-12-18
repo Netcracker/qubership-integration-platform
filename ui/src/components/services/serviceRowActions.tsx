@@ -63,7 +63,7 @@ export function getServiceActions({
     if (onAddSpecificationGroup && isIntegrationServiceRow(record)) {
       actions.push({
         key: "addSpecificationGroup",
-        label: "Add Specification Group",
+        label: "Add API Group",
         onClick: onAddSpecificationGroup,
         require: { specificationGroup: ["import"] },
       });

@@ -57,6 +57,7 @@ import org.qubership.integration.platform.runtime.catalog.service.ActionsLogServ
 import org.qubership.integration.platform.runtime.catalog.service.OperationService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -260,7 +261,8 @@ public class DetailedDesignService {
 
                     if (src != null && StringUtils.isNotEmpty(src.getSource())) {
                         String specificationId = element.getPropertyAsString(CamelOptions.SPECIFICATION_ID);
-                        String specificationFileContent = src.getSource();
+                        String specificationFileContent = XmlSourceEncoding.isXmlFile(src.getName())
+                                ? XmlSourceEncoding.parserText(src.getSource()) : src.getSource();
                         String specificationFileExt = FilenameUtils.getExtension(src.getName());
                         if (!specs.containsKey(specificationId)) {
                             specs.put(specificationId, DDSSpecificationSource

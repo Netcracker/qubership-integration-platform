@@ -45,9 +45,11 @@ export class ChainsPage {
   }
 
   /** Exports the selected rows through the options dialog the toolbar opens, and returns the download. */
-  async exportSelected(): Promise<Download> {
+  async exportSelected(options: { subchains?: boolean; services?: boolean } = {}): Promise<Download> {
     await this.page.getByTestId("chains-export").click();
     const dialog = this.page.getByRole("dialog", { name: /^Export Chains?$/ });
+    if (options.subchains) await dialog.getByRole("checkbox", { name: "Export related sub-chains" }).check();
+    if (options.services) await dialog.getByRole("checkbox", { name: "Export related services" }).check();
     const downloaded = this.page.waitForEvent("download");
     await dialog.getByRole("button", { name: "Export", exact: true }).click();
     return downloaded;

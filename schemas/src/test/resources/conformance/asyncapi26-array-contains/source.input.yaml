@@ -1,0 +1,17 @@
+asyncapi: 2.6.0
+info: {title: Orders, version: '1.0.0'}
+servers:
+  prod: {url: 'broker.example:9092', protocol: kafka}
+channels:
+  orders:
+    subscribe:
+      operationId: orderReceived
+      message:
+        payload:
+          type: array
+          items: {type: string}
+          contains:
+            $ref: '#/components/schemas/Priority'
+components:
+  schemas:
+    Priority: {const: priority}

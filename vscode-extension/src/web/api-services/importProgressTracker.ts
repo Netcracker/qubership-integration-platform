@@ -30,14 +30,6 @@ export class ImportProgressTracker {
     }
   }
 
-  failImportSession(importId: string, error: string): void {
-    const session = this.importSessions.get(importId);
-    if (session) {
-      session.done = true;
-      session.warningMessage = error;
-    }
-  }
-
   getImportSession(importId: string): ImportSpecificationResult | undefined {
     return this.importSessions.get(importId);
   }

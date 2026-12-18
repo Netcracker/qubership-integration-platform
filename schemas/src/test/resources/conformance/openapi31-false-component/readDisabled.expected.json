@@ -1,0 +1,20 @@
+{
+  "operationId": "readDisabled",
+  "path": "/disabled",
+  "method": "GET",
+  "typed": {
+    "name": "readDisabled",
+    "type": "openapi",
+    "method": "get",
+    "path": "/disabled"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [],
+    "rejected": [
+      42,
+      {}
+    ]
+  }
+}

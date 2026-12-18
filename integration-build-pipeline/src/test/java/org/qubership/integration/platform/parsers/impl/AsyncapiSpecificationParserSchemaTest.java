@@ -7,15 +7,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.qubership.integration.platform.io.configuration.ObjectMapperAutoConfiguration;
+import org.qubership.integration.platform.parsers.SpecificationParserException;
+import org.qubership.integration.platform.parsers.SpecificationSource;
 import org.qubership.integration.platform.parsers.configuration.SpecificationParserConfiguration;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -195,6 +199,10 @@ class AsyncapiSpecificationParserSchemaTest {
                         v3("{order: " + payload("{type: object, properties: {default: " + CLOSED_REF + "}}") + "}", CLOSED_COMPONENT),
                         "payload", "{type: object, properties: {default: {$ref: '#/definitions/Closed'}}, "
                                 + "definitions: {Closed: " + CLOSED_OBJECT + "}}"),
+                Arguments.of("v3 reference inside $defs",
+                        v3("{order: " + payload("{type: object, $defs: {local: " + CLOSED_REF + "}}") + "}", CLOSED_COMPONENT),
+                        "payload", "{type: object, $defs: {local: {$ref: '#/definitions/Closed'}}, "
+                                + "definitions: {Closed: " + CLOSED_OBJECT + "}}"),
                 Arguments.of("v3 reference under dependencies",
                         v3("{order: " + payload("{type: object, properties: {a: {type: string}}, "
                                 + "dependencies: {a: {$ref: '#/components/schemas/Dependent'}, "
@@ -258,6 +266,69 @@ class AsyncapiSpecificationParserSchemaTest {
                 "Third: {$ref: '#/components/messages/Second'}"));
 
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> parser.toSystemModel(parser.read(document), "kafka"));
+    }
+
+    @Test
+    void publishedParseSpecificationReadsFirstSourceRegardlessOfOrderOrRootMarker() {
+        String ordersSpec = """
+                asyncapi: 2.6.0
+                info: {title: Orders, version: 1.0.0}
+                servers:
+                  local: {url: 'localhost:9092', protocol: kafka}
+                channels:
+                  orders:
+                    subscribe:
+                      operationId: listOrders
+                      message: {payload: {type: string}}
+                """;
+        String refundsSpec = """
+                asyncapi: 2.6.0
+                info: {title: Refunds, version: 1.0.0}
+                servers:
+                  local: {url: 'localhost:9092', protocol: kafka}
+                channels:
+                  refunds:
+                    subscribe:
+                      operationId: listRefunds
+                      message: {payload: {type: string}}
+                """;
+
+        List<SpecificationSource> unmarked = List.of(
+                new SpecificationSource("orders.yaml", ordersSpec),
+                new SpecificationSource("refunds.yaml", refundsSpec));
+        List<SpecificationSource> secondMarked = List.of(
+                new SpecificationSource("orders.yaml", ordersSpec, false),
+                new SpecificationSource("refunds.yaml", refundsSpec, true));
+
+        assertEquals(List.of("listOrders"),
+                parser.parseSpecification("orders", unmarked, warning -> { }).getOperations()
+                        .stream().map(ParsedOperation::getName).toList());
+        assertEquals(List.of("listOrders"),
+                parser.parseSpecification("orders", secondMarked, warning -> { }).getOperations()
+                        .stream().map(ParsedOperation::getName).toList());
+
+        assertThrows(SpecificationParserException.class, () -> parser.parseSpecification(unmarked, "kafka"));
+        assertEquals(List.of("listRefunds"),
+                parser.parseSpecification(secondMarked, "kafka").getOperations()
+                        .stream().map(ParsedOperation::getName).toList());
+    }
+
+    @Test
+    void resolvesAChainOfFourHundredSchemaComponents() {
+        List<String> schemas = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            String schema = i == 399
+                    ? "{type: string}"
+                    : "{type: object, properties: {next: {$ref: '#/components/schemas/S" + (i + 1) + "'}}}";
+            schemas.add("S" + i + ": " + schema);
+        }
+        String document = v2(payload("{$ref: '#/components/schemas/S0'}"), "{schemas: {" + String.join(", ", schemas) + "}}");
+
+        ParsedSystemModel model = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> parser.toSystemModel(parser.read(document), "kafka"));
+
+        assertEquals("string", model.getOperations().getFirst().getResponseSchemas().get("payload")
+                .at("/definitions/S399/type").asText());
     }
 
     private static String v2(String message, String components) {

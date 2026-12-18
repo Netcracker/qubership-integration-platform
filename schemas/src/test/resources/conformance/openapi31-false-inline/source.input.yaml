@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        content:
+          application/json:
+            schema: false
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  disabled: false
+  /disabled:
+    get:
+      operationId: readDisabled
+      responses:
+        '200':
+          description: No matching document
+          content:
+            application/json:
+              schema: false

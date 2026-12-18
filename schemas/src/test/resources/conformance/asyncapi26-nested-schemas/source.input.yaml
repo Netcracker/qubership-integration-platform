@@ -1,0 +1,47 @@
+asyncapi: 2.6.0
+info: {title: Orders, version: '1.0.0'}
+servers:
+  prod: {url: 'broker.example:9092', protocol: kafka}
+channels:
+  order-labels:
+    subscribe:
+      operationId: orderLabels
+      message:
+        payload:
+          type: array
+          contains:
+            $ref: '#/components/schemas/Priority'
+  normal-labels:
+    subscribe:
+      operationId: normalLabels
+      message:
+        payload:
+          type: string
+          not:
+            $ref: '#/components/schemas/Priority'
+  order-batches:
+    subscribe:
+      operationId: orderBatch
+      message:
+        payload:
+          type: object
+          properties:
+            labels:
+              type: array
+              items: {type: string}
+              contains:
+                $ref: '#/components/schemas/Priority'
+              default: [{$ref: '#/components/schemas/Priority'}]
+            batches:
+              type: array
+              items:
+                type: object
+                properties:
+                  labels:
+                    type: array
+                    items: {type: string}
+                    contains:
+                      $ref: '#/components/schemas/Priority'
+components:
+  schemas:
+    Priority: {const: priority}

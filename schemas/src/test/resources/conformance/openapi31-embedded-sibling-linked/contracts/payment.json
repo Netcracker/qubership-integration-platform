@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "payment": {
+      "$id": "schemas/payment.json",
+      "type": "object",
+      "$defs": {
+        "group": {
+          "$id": "definitions/group.json",
+          "$defs": {
+            "code": {
+              "$id": "code.json",
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "properties": {
+        "code": {
+          "$ref": "definitions/code.json"
+        },
+        "codes": {
+          "type": "array",
+          "items": {
+            "$ref": "definitions/code.json"
+          }
+        }
+      }
+    }
+  }
+}

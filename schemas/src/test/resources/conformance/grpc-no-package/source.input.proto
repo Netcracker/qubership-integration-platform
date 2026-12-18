@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+service Payments {
+  rpc Pay(PaymentRequest) returns (PaymentReply);
+}
+
+message PaymentRequest {
+  Order order = 1;
+}
+
+message Order {
+  string id = 1;
+}
+
+message PaymentReply {
+  string status = 1;
+}

@@ -3,7 +3,13 @@
  */
 import React from "react";
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import {
   IntegrationSystem,
@@ -11,7 +17,7 @@ import {
 } from "../../../../src/api/apiTypes";
 import { UserPermissionsContext } from "../../../../src/permissions/UserPermissionsContext.tsx";
 import { getAllPermissions } from "../../../../src/permissions/funcs.ts";
-import { serviceCache } from "../../../../src/components/services/utils.tsx";
+import { useService } from "../../../../src/components/services/detail/useService";
 import { ServiceParametersToolbarContext } from "../../../../src/components/services/detail/ServiceParametersPage";
 import { ServiceParametersTab } from "../../../../src/components/services/detail/ServiceParametersTab";
 import { useNotificationService } from "../../../../src/hooks/useNotificationService.tsx";
@@ -126,9 +132,11 @@ function makeSystem(
   } as IntegrationSystem;
 }
 
-function renderTab(ui?: React.ReactElement<any>) {
-  const el = ui ?? (
+function Parameters() {
+  const service = useService("sys-1");
+  return (
     <ServiceParametersTab
+      service={service}
       systemId="sys-1"
       activeTab="parameters"
       formatTimestamp={(v) => String(v ?? "")}
@@ -136,12 +144,14 @@ function renderTab(ui?: React.ReactElement<any>) {
       styles={{ "variables-actions": "va" }}
     />
   );
+}
+function renderTab() {
   return render(
     <UserPermissionsContext.Provider value={getAllPermissions()}>
       <ServiceParametersToolbarContext.Provider
         value={{ setToolbar: mockSetToolbar }}
       >
-        {el}
+        <Parameters />
       </ServiceParametersToolbarContext.Provider>
     </UserPermissionsContext.Provider>,
   );
@@ -150,12 +160,12 @@ function renderTab(ui?: React.ReactElement<any>) {
 describe("ServiceParametersTab", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    delete serviceCache["sys-1"];
     isVsCodeFlag = false;
     mockGetService.mockResolvedValue(makeSystem());
-    mockUpdateService.mockImplementation(
-      async (..._args: unknown[]) => _args[1] as IntegrationSystem,
-    );
+    mockUpdateService.mockImplementation(async (_id, changes) => ({
+      ...makeSystem(),
+      ...(changes as Partial<IntegrationSystem>),
+    }));
     mockExportServices.mockResolvedValue(new File([], "x"));
     jest.mocked(useNotificationService).mockReturnValue({
       requestFailed: mockRequestFailed,
@@ -193,7 +203,7 @@ describe("ServiceParametersTab", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("on web save sends original system.type, not form-only type", async () => {
+  it("passes the original service with the form changes", async () => {
     mockGetService.mockResolvedValue(
       makeSystem({ type: IntegrationSystemType.IMPLEMENTED }),
     );
@@ -210,20 +220,9 @@ describe("ServiceParametersTab", () => {
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
 
     await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
-    const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.type).toBe(IntegrationSystemType.IMPLEMENTED);
-    expect(payload.name).toBe("Renamed");
-  });
-
-  it("loads from serviceCache without calling getService", async () => {
-    serviceCache["sys-1"] = makeSystem({ name: "Cached" });
-    renderTab();
-    await waitFor(() =>
-      expect(screen.getByRole("textbox", { name: /name/i })).toHaveValue(
-        "Cached",
-      ),
-    );
-    expect(mockGetService).not.toHaveBeenCalled();
+    expect(mockUpdateService).toHaveBeenCalledWith("sys-1", {
+      name: "Renamed",
+    });
   });
 
   it("shows load error when getService fails", async () => {
@@ -289,7 +288,9 @@ describe("ServiceParametersTab", () => {
     );
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-yes"));
@@ -312,7 +313,9 @@ describe("ServiceParametersTab", () => {
     await waitFor(() => expect(mockShowModal).toHaveBeenCalledTimes(1));
     const showModalCallsAfterFirstPrompt = mockShowModal.mock.calls.length;
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-yes"));
@@ -336,7 +339,9 @@ describe("ServiceParametersTab", () => {
     renderTab();
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-no"));
@@ -355,7 +360,9 @@ describe("ServiceParametersTab", () => {
     renderTab();
     await waitFor(() => expect(mockShowModal).toHaveBeenCalled());
     const modal = (
-      mockShowModal.mock.calls.at(-1)?.[0] as { component: React.ReactElement<any> }
+      mockShowModal.mock.calls.at(-1)?.[0] as {
+        component: React.ReactElement<any>;
+      }
     ).component;
     render(modal);
     fireEvent.click(screen.getByTestId("unsaved-close"));
@@ -385,7 +392,7 @@ describe("ServiceParametersTab", () => {
     expect(screen.getByText("userL")).toBeInTheDocument();
   });
 
-  it("save maps technical and user labels in payload", async () => {
+  it("keeps technical labels when a user label is removed", async () => {
     mockGetService.mockResolvedValue(
       makeSystem({
         labels: [
@@ -395,23 +402,14 @@ describe("ServiceParametersTab", () => {
       }),
     );
     renderTab();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: /name/i }),
-      ).toBeInTheDocument(),
-    );
-    fireEvent.change(screen.getByRole("textbox", { name: /name/i }), {
-      target: { value: "N2" },
-    });
+    const userLabel = await screen.findByText("userL");
+    fireEvent.click(within(userLabel).getByRole("button"));
     fireEvent.click(screen.getByRole("button", { name: /save/i }));
     await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
     const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.labels).toEqual(
-      expect.arrayContaining([
-        { name: "techL", technical: true },
-        { name: "userL", technical: false },
-      ]),
-    );
+    expect(payload).toEqual({
+      labels: [{ name: "techL", technical: true }],
+    });
   });
 
   it("shows save error and keeps the changes unsaved when updateService fails", async () => {
@@ -452,24 +450,45 @@ describe("ServiceParametersTab", () => {
     expect(useBlocker).toHaveBeenLastCalledWith(true);
   });
 
-  it("VS Code save sends original system type in payload", async () => {
-    isVsCodeFlag = true;
-    mockGetService.mockResolvedValue(
-      makeSystem({ type: IntegrationSystemType.IMPLEMENTED }),
-    );
-    renderTab();
-    await waitFor(() =>
-      expect(
-        screen.getByRole("textbox", { name: /name/i }),
-      ).toBeInTheDocument(),
-    );
-    expect(screen.getByText("Implemented")).toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: /name/i }), {
-      target: { value: "X" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /save/i }));
-    await waitFor(() => expect(mockUpdateService).toHaveBeenCalled());
-    const payload = mockUpdateService.mock.calls[0][1] as IntegrationSystem;
-    expect(payload.type).toBe(IntegrationSystemType.IMPLEMENTED);
-  });
+  it.each([
+    {
+      field: "Name",
+      value: "Renamed in form",
+      changes: { name: "Renamed in form" },
+    },
+    {
+      field: "Description",
+      value: "",
+      changes: { description: "" },
+    },
+  ])(
+    "saves only $field after the service changes in YAML",
+    async ({ field, value, changes }) => {
+      isVsCodeFlag = true;
+
+      const editedInYaml = makeSystem({
+        name: "Renamed in YAML",
+        description: "Edited in YAML",
+        labels: [{ name: "yaml-label", technical: false }],
+      });
+      mockUpdateService.mockImplementation(async (_id, patch) => ({
+        ...editedInYaml,
+        ...(patch as Partial<IntegrationSystem>),
+      }));
+      renderTab();
+      const input = await screen.findByRole("textbox", { name: field });
+      fireEvent.change(input, { target: { value } });
+
+      fireEvent.click(screen.getByRole("button", { name: /save/i }));
+
+      expect(await screen.findByText("yaml-label")).toBeInTheDocument();
+      expect(mockUpdateService).toHaveBeenCalledWith("sys-1", changes);
+      expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+        changes.name ?? editedInYaml.name,
+      );
+      expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
+        changes.description ?? editedInYaml.description,
+      );
+    },
+  );
 });

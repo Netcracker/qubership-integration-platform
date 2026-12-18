@@ -1,12 +1,10 @@
-import { Table } from "antd";
-import React, {
-  ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import { Button } from "antd";
+import {
+  apiGroupsPath,
+  apiVersionsPath,
+  operationsPath,
+} from "../../misc/service-path.ts";
+import React, { ReactNode, useEffect, useMemo, useState } from "react";
+import { Button, Table } from "antd";
 import { confirmAndRun } from "../../misc/confirm-utils.ts";
 import type {
   FilterDropdownProps,
@@ -21,7 +19,6 @@ import { EntityLabels } from "../labels/EntityLabels";
 import {
   EntityLabel,
   IntegrationSystem,
-  OperationInfo,
   User,
   IntegrationSystemType,
 } from "../../api/apiTypes.ts";
@@ -31,7 +28,7 @@ import {
   getColumnsVisibleKey,
 } from "../table/ColumnsFilter";
 import { OperationInfoModal } from "./modals/OperationInfoModal";
-import { api } from "../../api/api";
+
 import type {
   SpecificationGroup,
   Specification,
@@ -179,15 +176,19 @@ function getIcon(record: ServiceEntity): ReactNode {
 
 function getNavigationUrl(record: ServiceEntity): string | null {
   if (isIntegrationSystem(record)) {
-    return `/services/systems/${record.id}/specificationGroups`;
+    return apiGroupsPath(record.id);
   }
 
   if (isSpecificationGroup(record)) {
-    return `/services/systems/${record.systemId}/specificationGroups/${record.id}/specifications`;
+    return apiVersionsPath(record.systemId, record.id);
   }
 
   if (isSpecification(record)) {
-    return `/services/systems/${record.systemId}/specificationGroups/${record.specificationGroupId}/specifications/${record.id}/operations`;
+    return operationsPath(
+      record.systemId,
+      record.specificationGroupId,
+      record.id,
+    );
   }
 
   return null;
@@ -196,43 +197,22 @@ function getNavigationUrl(record: ServiceEntity): string | null {
 const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
   const navigate = useNavigate();
   const [modalOpen, setModalOpen] = React.useState(false);
-  const [operationInfo, setOperationInfo] = React.useState<
-    OperationInfo | undefined
-  >(undefined);
-  const [loading, setLoading] = React.useState(false);
-
   const { operationId } = useParams<{
     operationId?: string;
   }>();
 
-  const handleClick = useCallback(() => {
+  const handleClick = () => {
     if (isSystemOperation(record)) {
-      const fetchOperationInfo = async () => {
-        setLoading(true);
-        setModalOpen(true);
-        try {
-          const info = await api.getOperationInfo(record.id);
-          setOperationInfo(info);
-        } catch {
-          setOperationInfo(undefined);
-        } finally {
-          setLoading(false);
-        }
-      };
-      void fetchOperationInfo();
+      setModalOpen(true);
     } else {
       const url = getNavigationUrl(record);
-      if (url) {
-        void navigate(url);
-      }
+      if (url) void navigate(url);
     }
-  }, [record, navigate]);
+  };
 
   useEffect(() => {
-    if (operationId && operationId === record.id) {
-      handleClick();
-    }
-  }, [operationId, record.id, handleClick]);
+    if (operationId === record.id) setModalOpen(true);
+  }, [operationId, record.id]);
 
   return (
     <>
@@ -247,10 +227,12 @@ const NameCell: React.FC<{ record: ServiceEntity }> = ({ record }) => {
       </span>
       {modalOpen && isSystemOperation(record) && (
         <OperationInfoModal
-          visible={modalOpen}
+          key={record.id}
+          operationId={record.id}
+          routeOperationName={
+            operationId === record.id ? record.name : undefined
+          }
           onClose={() => setModalOpen(false)}
-          operationInfo={operationInfo}
-          loading={loading}
         />
       )}
     </>
@@ -340,7 +322,7 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
       render: (value: unknown) => (typeof value === "string" ? value : ""),
     },
     {
-      title: "Specification",
+      title: "API Format",
       dataIndex: "specification",
       key: "specification",
       width: 150,
@@ -394,7 +376,12 @@ export const allServicesTreeTableColumns: ServicesTableColumn<ServiceEntity>[] =
               height: "100%",
             }}
           >
-            <ChainColumn chains={chains} />
+            <ChainColumn
+              chains={chains}
+              incomplete={
+                "chainsIncomplete" in record && record.chainsIncomplete
+              }
+            />
           </div>
         );
       },
@@ -645,9 +632,7 @@ export function useServicesTreeTable<T extends ServiceEntity = ServiceEntity>({
       selectionColumnWidth: enableSelection
         ? SELECTION_COLUMN_WIDTH
         : undefined,
-      expandColumnWidth: expandable
-        ? EXPAND_COLUMN_WIDTH
-        : undefined,
+      expandColumnWidth: expandable ? EXPAND_COLUMN_WIDTH : undefined,
       applyDisableResizeBeforeActions: false,
     },
     storageKey,

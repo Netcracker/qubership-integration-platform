@@ -19,10 +19,10 @@ package org.qubership.integration.platform.parsers.impl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import graphql.language.AstPrinter;
-import graphql.language.Definition;
 import graphql.language.Document;
+import graphql.language.FieldDefinition;
 import graphql.language.ObjectTypeDefinition;
-import graphql.parser.ParserEnvironment;
+import graphql.parser.InvalidSyntaxException;
 import graphql.parser.ParserOptions;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.parsers.Parser;
@@ -43,6 +43,7 @@ import java.util.stream.Collectors;
 public class GraphqlSpecificationParser implements SpecificationParser {
     public static final String MUTATION_NAME = "mutation";
     public static final String QUERY_NAME = "query";
+    static final String SUBSCRIPTION_NAME = "subscription";
     public static final String OPERATION_IN_SPEC_KEY = "operation";
 
     private final graphql.parser.Parser graphqlParser;
@@ -63,32 +64,101 @@ public class GraphqlSpecificationParser implements SpecificationParser {
             Collection<SpecificationSource> sources,
             Consumer<String> messageHandler
     ) {
+        SpecificationSource first = sources == null ? null : sources.stream().findFirst().orElse(null);
+        return parseSources(first == null ? List.of() : List.of(first), first);
+    }
+
+    public ParsedSystemModel parseStoredSpecification(Collection<SpecificationSource> sources) {
         try {
-            String specificationText = sources.stream().map(SpecificationSource::getSource).findFirst().orElse("");
-            List<ParsedOperation> operationList = getParsedOperations(specificationText);
-            return ParsedSystemModelImpl.builder()
-                    .operations(operationList)
-                    .build();
+            List<SpecificationSource> sdlSources = GraphqlSources.filterSdlSources(sources, SpecificationSource::getName);
+            SpecificationSource root = GraphqlSources.selectRoot(sdlSources);
+            return parseSources(GraphqlSources.orderedSources(sdlSources, root), root);
+        } catch (SpecificationParserException e) {
+            throw e;
         } catch (Exception e) {
             throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
         }
     }
 
-    private List<ParsedOperation> getParsedOperations(String specificationInput) {
-        ParserEnvironment parserEnvironment = ParserEnvironment.newParserEnvironment().document(specificationInput).parserOptions(graphqlParserOptions).build();
-        Document document = graphqlParser.parseDocument(parserEnvironment);
-        List<ParsedOperation> operations = new ArrayList<>();
+    private ParsedSystemModel parseSources(List<SpecificationSource> sources, SpecificationSource root) {
+        try {
+            List<Document> documents = sources.stream()
+                    .map(this::parseSourceDocument)
+                    .toList();
+            List<ParsedOperation> operationList = getParsedOperations(documents);
+            return ParsedSystemModelImpl.builder()
+                    .operations(operationList)
+                    .rootSourceName(root == null ? null : root.getName())
+                    .build();
+        } catch (SpecificationParserException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SpecificationParserException(SPECIFICATION_FILE_PROCESSING_ERROR, e);
+        }
+    }
 
-        for (Definition definition : document.getDefinitions()) {
-            if (definition instanceof ObjectTypeDefinition) {
-                ObjectTypeDefinition objectTypeDefinition = (ObjectTypeDefinition) definition;
-                switch (objectTypeDefinition.getName().toLowerCase()) {
-                    case QUERY_NAME:
-                        operations.addAll(parseObjectTypeOperations(objectTypeDefinition, QUERY_NAME));
-                        break;
-                    case MUTATION_NAME:
-                        operations.addAll(parseObjectTypeOperations(objectTypeDefinition, MUTATION_NAME));
-                        break;
+    private Document parseSourceDocument(SpecificationSource source) {
+        return GraphqlSources.parse(graphqlParser, graphqlParserOptions, source.getSource(), source.getName());
+    }
+
+    public HistoricalFields historicalFields(Collection<SpecificationSource> sources) {
+        List<SpecificationSource> sdlSources = GraphqlSources.filterSdlSources(sources, SpecificationSource::getName);
+        SpecificationSource root = GraphqlSources.selectRoot(sdlSources);
+        Map<String, Set<String>> fields = GraphqlSources.orderedSources(sdlSources, root).stream()
+                .map(this::parseSourceDocument)
+                .flatMap(document -> document.getDefinitionsOfType(ObjectTypeDefinition.class).stream())
+                .filter(definition -> QUERY_NAME.equalsIgnoreCase(definition.getName())
+                        || MUTATION_NAME.equalsIgnoreCase(definition.getName()))
+                .collect(Collectors.groupingBy(definition -> definition.getName().toLowerCase(Locale.ROOT),
+                        Collectors.flatMapping(definition -> definition.getFieldDefinitions().stream()
+                                .map(AstPrinter::printAst), Collectors.toSet())));
+        return (method, name, sdl) -> {
+            FieldDefinition saved = readField(sdl);
+            return saved != null && saved.getName().equals(name)
+                    && fields.getOrDefault(method, Set.of()).contains(AstPrinter.printAst(saved));
+        };
+    }
+
+    @FunctionalInterface
+    public interface HistoricalFields {
+        boolean test(String method, String name, String sdl);
+    }
+
+    public boolean sameField(String first, String second) {
+        if (first.equals(second)) {
+            return true;
+        }
+        FieldDefinition saved = readField(first);
+        FieldDefinition current = readField(second);
+        return saved != null && current != null && AstPrinter.printAst(saved).equals(AstPrinter.printAst(current));
+    }
+
+    private FieldDefinition readField(String sdl) {
+        try {
+            Document document = GraphqlSources.parse(graphqlParser, graphqlParserOptions, "type SavedField {\n" + sdl + "\n}", null);
+            if (document.getDefinitions().size() == 1
+                    && document.getDefinitions().getFirst() instanceof ObjectTypeDefinition object
+                    && object.getFieldDefinitions().size() == 1) {
+                return object.getFieldDefinitions().getFirst();
+            }
+        } catch (InvalidSyntaxException e) {
+            return null;
+        }
+        return null;
+    }
+
+    private List<ParsedOperation> getParsedOperations(List<Document> documents) {
+        List<ParsedOperation> operations = new ArrayList<>();
+        Map<String, String> declaredRoots = GraphqlSources.operationRootTypes(documents);
+        for (Document document : documents) {
+            for (ObjectTypeDefinition definition : document.getDefinitionsOfType(ObjectTypeDefinition.class)) {
+                String typeName = definition.getName();
+                if (typeName.equals(declaredRoots.get(QUERY_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, QUERY_NAME));
+                } else if (typeName.equals(declaredRoots.get(MUTATION_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, MUTATION_NAME));
+                } else if (typeName.equals(declaredRoots.get(SUBSCRIPTION_NAME))) {
+                    operations.addAll(parseObjectTypeOperations(definition, SUBSCRIPTION_NAME));
                 }
             }
         }
@@ -96,10 +166,24 @@ public class GraphqlSpecificationParser implements SpecificationParser {
         return operations;
     }
 
+    private static String printField(FieldDefinition field) {
+        if (field.getDescription() == null || field.getInputValueDefinitions().isEmpty()) {
+            return AstPrinter.printAst(field);
+        }
+        if (field.getInputValueDefinitions().stream().map(AstPrinter::printAst).anyMatch(argument -> argument.contains("\n"))) {
+            return AstPrinter.printAst(field);
+        }
+        FieldDefinition withoutArguments = field.transform(builder -> builder.inputValueDefinitions(List.of()));
+        String described = AstPrinter.printAst(withoutArguments);
+        String signature = AstPrinter.printAst(withoutArguments.transform(builder -> builder.description(null)));
+        return described.substring(0, described.length() - signature.length())
+                + AstPrinter.printAst(field.transform(builder -> builder.description(null)));
+    }
+
     private List<ParsedOperation> parseObjectTypeOperations(ObjectTypeDefinition objectTypeDefinition, String method) {
         return objectTypeDefinition.getFieldDefinitions().stream()
                 .map(field -> {
-                    String operationDefString = AstPrinter.printAst(field);
+                    String operationDefString = printField(field);
                     return (ParsedOperation) ParsedOperationImpl.builder()
                             .name(field.getName())
                             .method(method)

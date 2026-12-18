@@ -1,0 +1,22 @@
+---
+id: "payments-v1"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api"
+name: "Payments v1"
+content:
+  deprecated: false
+  version: "1.0"
+  source: "MANUAL"
+  operations:
+  - id: "get-customer"
+    name: "get-customer"
+    method: "get"
+    path: "/customers"
+    type: "openapi"
+  specificationType: "openapi"
+  specificationVersion: "3.0.3"
+  specifications:
+  - id: "b1d10000-0000-4000-8000-000000000001"
+    name: "openapi.yaml"
+    filePath: "source-payments-v1/openapi.yaml"
+    isRoot: true
+    sourceHash: "dbbbed05a5efff50a71dc2fbe6a77b6db5d53457acf0397b87cf3c6e2ff4cfff"

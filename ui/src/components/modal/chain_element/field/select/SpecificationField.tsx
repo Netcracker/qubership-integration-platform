@@ -1,3 +1,5 @@
+import { isVsCode } from "../../../../../api/rest/vscodeExtensionApi.ts";
+import { operationsPath } from "../../../../../misc/service-path.ts";
 import React, { useCallback, useEffect, useState } from "react";
 import { FieldProps } from "@rjsf/utils";
 import { SelectProps } from "antd";
@@ -13,15 +15,25 @@ import { SelectAndNavigateField } from "./SelectAndNavigateField.tsx";
 import { SelectTag } from "./SelectTag.tsx";
 import styles from "./selectOptionValue.module.css";
 
+function indexVersions(systemId: string, groups: SpecificationGroup[]) {
+  const byId = new Map<string, string>();
+  let latest: Specification | undefined;
+  for (const group of groups) {
+    for (const spec of group.specifications) {
+      byId.set(spec.id, group.id);
+      if (!latest || (spec.createdWhen ?? 0) > (latest.createdWhen ?? 0))
+        latest = spec;
+    }
+  }
+  return { systemId, groups: byId, latestId: latest?.id };
+}
+
 const SpecificationField: React.FC<
   FieldProps<string, JSONSchema7, FormContext>
 > = (props) => {
   const notificationService = useNotificationService();
   const [options, setOptions] = useState<SelectProps["options"]>([]);
-  const [specIdToGroupIdMap, setSpecIdToGroupIdMap] = useState<
-    Map<string, string>
-  >(new Map());
-
+  const [versions, setVersions] = useState<ReturnType<typeof indexVersions>>();
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [specificationId, setSpecificationId] = useState<string | undefined>(
     props.formData,
@@ -29,7 +41,6 @@ const SpecificationField: React.FC<
   const [specificationGroupId, setSpecificationGroupId] = useState<
     string | undefined
   >(props.registry.formContext?.integrationSpecificationGroupId);
-  const [navigationPath, setNavigationPath] = useState<string>("");
 
   const systemId = props.registry.formContext?.integrationSystemId as string;
   const updateContext = props.registry.formContext.updateContext;
@@ -52,21 +63,9 @@ const SpecificationField: React.FC<
     );
   };
 
-  const buildSpecToGroupMap = (
-    groups: SpecificationGroup[],
-  ): Map<string, string> => {
-    const result: Map<string, string> = new Map();
-    for (const group of groups) {
-      for (const spec of group.specifications) {
-        result.set(spec.id, group.id);
-      }
-    }
-    return result;
-  };
-
   const handleChange = useCallback(
     (newValue: string) => {
-      const specGroupId = specIdToGroupIdMap.get(newValue);
+      const specGroupId = versions?.groups.get(newValue);
       setSpecificationId(newValue);
       setSpecificationGroupId(specGroupId);
       const context: Record<string, unknown> = {
@@ -82,28 +81,48 @@ const SpecificationField: React.FC<
 
       updateContext?.(context);
     },
-    [updateContext, specIdToGroupIdMap],
+    [updateContext, versions],
   );
 
   useEffect(() => {
-    if (!specIdToGroupIdMap.size) return;
+    if (
+      !systemId ||
+      props.formData ||
+      versions?.systemId !== systemId ||
+      !versions.groups.size
+    )
+      return;
+    if (isVsCode) {
+      if (versions.latestId !== undefined) handleChange(versions.latestId);
+      return;
+    }
 
-    const loadLatestSpecification = async () => {
-      if (systemId && !props.formData) {
-        const latestSpec: Specification =
-          await api.getLatestApiSpecification(systemId);
-        handleChange(latestSpec.id);
-      }
+    let current = true;
+    void api
+      .getLatestApiSpecification(systemId)
+      .then((latest) => {
+        if (current) handleChange(latest.id);
+      })
+      .catch((error: unknown) => {
+        if (current)
+          notificationService.requestFailed(
+            "Failed to load the latest API version",
+            error,
+          );
+      });
+    return () => {
+      current = false;
     };
-    void loadLatestSpecification();
-  }, [handleChange, systemId, props.formData, specIdToGroupIdMap]);
+  }, [handleChange, systemId, props.formData, versions, notificationService]);
 
   useEffect(() => {
+    let current = true;
     const loadSpecificationGroups = async () => {
       setIsLoading(true);
       try {
         if (systemId) {
           const groups = await api.getApiSpecifications(systemId);
+          if (!current) return;
 
           const groupOptions: SelectProps["options"] =
             groups?.map((group) => ({
@@ -114,34 +133,34 @@ const SpecificationField: React.FC<
                 group.specifications,
               ),
             })) ?? [];
-          setSpecIdToGroupIdMap(buildSpecToGroupMap(groups));
+          setVersions(indexVersions(systemId, groups));
           setOptions(groupOptions);
         } else {
-          setSpecIdToGroupIdMap(new Map());
+          setVersions(undefined);
           setOptions([]);
         }
       } catch (error) {
-        setSpecIdToGroupIdMap(new Map());
+        if (!current) return;
+        setVersions(undefined);
         setOptions([]);
-        notificationService.requestFailed(
-          "Failed to load specification groups",
-          error,
-        );
+        notificationService.requestFailed("Failed to load API groups", error);
       } finally {
-        setIsLoading(false);
+        if (current) setIsLoading(false);
       }
     };
 
     void loadSpecificationGroups();
+    return () => {
+      current = false;
+    };
   }, [systemId, notificationService]);
 
   const title = props.uiSchema?.["ui:title"] ?? props.schema?.title ?? "";
 
-  useEffect(() => {
-    setNavigationPath(
-      `/services/systems/${systemId}/specificationGroups/${specificationGroupId}/specifications/${specificationId}/operations`,
-    );
-  }, [systemId, specificationGroupId, specificationId]);
+  const navigationPath =
+    specificationGroupId && specificationId
+      ? operationsPath(systemId, specificationGroupId, specificationId)
+      : "";
 
   return (
     <SelectAndNavigateField
@@ -153,7 +172,7 @@ const SpecificationField: React.FC<
       selectOnChange={handleChange}
       selectDisabled={isLoading}
       selectOptionLabelProp="selectedLabel"
-      buttonTitle="Go to specification"
+      buttonTitle="Go to API version"
       buttonDisabled={!(specificationGroupId && specificationId)}
       buttonOnClick={navigationPath}
     />

@@ -1,0 +1,106 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "payments",
+    "service": "PaymentService",
+    "rpcMethod": "Pay",
+    "javaPackage": "org.example"
+  },
+  "modelId": "grpc-qualified-types-model",
+  "operationId": "PaymentService.Pay",
+  "path": "org.example.PaymentService",
+  "method": "Pay",
+  "specification": {
+    "operationId": "PaymentService.Pay",
+    "responses": {
+      "200": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/definitions/google.protobuf.Empty",
+              "$id": "http://system.catalog/schemas/responses/payments.PaymentService.Pay",
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "definitions": {
+                "google.protobuf.Empty": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/definitions/payments.PayRequest",
+            "$id": "http://system.catalog/schemas/requests/payments.PaymentService.Pay",
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "definitions": {
+              "payments.PayRequest": {
+                "type": "object",
+                "properties": {
+                  "account": {
+                    "type": "string"
+                  },
+                  "amount": {
+                    "$ref": "#/definitions/int64"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "int64": {
+                "type": "number",
+                "format": "int64"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "requestSchema": {
+    "application/json": {
+      "$ref": "#/definitions/payments.PayRequest",
+      "$id": "http://system.catalog/schemas/requests/payments.PaymentService.Pay",
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "definitions": {
+        "payments.PayRequest": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string"
+            },
+            "amount": {
+              "$ref": "#/definitions/int64"
+            }
+          },
+          "additionalProperties": false
+        },
+        "int64": {
+          "type": "number",
+          "format": "int64"
+        }
+      }
+    }
+  },
+  "responseSchemas": {
+    "200": {
+      "application/json": {
+        "$ref": "#/definitions/google.protobuf.Empty",
+        "$id": "http://system.catalog/schemas/responses/payments.PaymentService.Pay",
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "google.protobuf.Empty": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          }
+        }
+      }
+    }
+  }
+}

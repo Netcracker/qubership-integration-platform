@@ -169,8 +169,12 @@ export async function getApiResponse(
           : undefined;
       return await getChain(fileUri, payload.chainId, chainFileUri);
     }
-    case "openChainInNewTab":
-      return await getChainFileUri(message.payload);
+    case "openChainInNewTab": {
+      const payload = message.payload;
+      return typeof payload === "string"
+        ? await getChainFileUri(payload)
+        : await getChainFileUri(payload.chainId, Uri.parse(payload.filePath));
+    }
     case "getElements":
       return await getElements(fileUri, message.payload);
     case "getElementsByType":
@@ -325,7 +329,7 @@ export async function getApiResponse(
         message.payload.groupId,
       );
     case "getSpecificationModelSource":
-      return await getSpecificationModelSource(message.payload);
+      return await getSpecificationModelSource(message.payload, fileUri);
     case "getOperations":
       return await getOperations(fileUri, message.payload);
     case "getOperationInfo":

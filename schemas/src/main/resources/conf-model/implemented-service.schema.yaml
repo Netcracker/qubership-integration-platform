@@ -1,0 +1,33 @@
+---
+$id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/implemented-service
+$schema: http://json-schema.org/draft-07/schema
+type: object
+allOf:
+  - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/top-level-entity-properties"
+title: Implemented Service Document
+metaInfo:
+  application: Cloud Integration Platform
+  labels:
+    - CIP
+  # All three plain service types share one file name; the type is stated by $schema.
+  fileExtension: service.cip
+properties:
+  content:
+    type: object
+    allOf:
+      - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/typed-service-content"
+    properties:
+      protocol:
+        title: Protocol
+        $ref: "#/definitions/Protocol"
+      environments:
+        type: array
+        maxItems: 1
+required:
+  - content
+definitions:
+  Protocol:
+    enum:
+      - HTTP
+      - SOAP
+      - GRAPHQL

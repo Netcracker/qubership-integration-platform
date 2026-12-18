@@ -90,10 +90,8 @@ public class ExportService {
     }
 
     public Pair<String, byte[]> exportListChains(List<String> chainIds, boolean exportWithSubChains) {
-        if (exportWithSubChains) {
-            chainIds = chainService.getSubChainsIds(chainIds, new ArrayList<String>());
-        }
-        List<Chain> chains = chainFinderService.findAllById(chainIds);
+        List<String> selected = chainService.chainIdsForExport(chainIds, exportWithSubChains);
+        List<Chain> chains = chainFinderService.findAllById(selected);
         return exportChain(chains);
     }
 
