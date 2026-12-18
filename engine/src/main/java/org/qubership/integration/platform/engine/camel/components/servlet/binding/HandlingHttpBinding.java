@@ -44,6 +44,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 
@@ -123,6 +124,13 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
         Object body = message.getBody();
         String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
+        if (body instanceof ByteBuffer buffer && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)) {
+            ByteBuffer remaining = buffer.slice();
+            byte[] bytes = new byte[remaining.remaining()];
+            remaining.get(bytes);
+            message.setBody(bytes);
+            body = bytes;
+        }
         if (body != null && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)
                 && (body instanceof Map<?, ?> || (!(body instanceof String) && !(body instanceof InputStream)
                 && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null))) {
