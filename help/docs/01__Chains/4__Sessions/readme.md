@@ -59,7 +59,7 @@ Placed on top of the table. Provides next capabilities:
     > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
   - ![delete](img/delete.svg) - deletes selected session(s).
   - ![cloud-download](img/cloud-download.svg) - exports the session.
-  - ![redo](img/redo.svg) - refreshes session table.
+  - ![refresh](img/refresh.svg) - reloads the table.
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
 
 ### Session view
