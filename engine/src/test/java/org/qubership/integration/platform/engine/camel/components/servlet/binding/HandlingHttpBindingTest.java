@@ -92,6 +92,35 @@ class HandlingHttpBindingTest {
     }
 
     @Test
+    void writesMissingNodesAsNullAndFiltersFields() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
+        com.fasterxml.jackson.databind.JsonNode missing = parser.readTree("{}").path("missing");
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("id", 7);
+        body.put("values", List.of(1, missing, 3));
+        body.put("missing", missing);
+        exchange.getMessage().setBody(body);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        assertEquals(200, response.getStatus());
+        assertEquals(parser.readTree("{\"id\":7,\"values\":[1,null,3],\"missing\":null}"),
+                parser.readTree(response.getContentAsString()));
+
+        exchange.getMessage().setBody(body);
+        exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");
+        MockHttpServletResponse filtered = new MockHttpServletResponse();
+        binding.writeResponse(exchange, filtered);
+        assertEquals(200, filtered.getStatus());
+        assertEquals(parser.readTree("{\"values\":[1,null,3],\"missing\":null}"),
+                parser.readTree(filtered.getContentAsString()));
+    }
+
+    @Test
     void writesStructuredAndTransportBodiesWithDefaultChunking() throws Exception {
         try (GenericApplicationContext spring = new GenericApplicationContext()) {
             spring.refresh();
