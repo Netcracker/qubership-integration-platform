@@ -52,7 +52,10 @@ To delete snapshot(s), mark all suitable rows with ticks in the snapshot table v
 > ℹ️ Besides the UI option for manual deletion, a scheduled task automatically deletes snapshots older than the configured interval *(default is set to 14 days)*. Once deleted, these snapshots cannot be restored.
 
 ### Revert Chain to the Particular Snapshot
-To revert chain to the particular version, select **"Revert to"** option in actions menu. After this a popup with the confirmation will be opened. Then the graph will be shown with all the information and the elements that were saved in the chosen snapshot.
+
+Select **Revert to** from the snapshot's actions menu and confirm. CIP restores the editable graph.
+Each domain continues to run its deployed snapshot. To change the running version,
+deploy the snapshot on the intended domain.
 
 > ℹ️ In case there are unsaved changes in the chain and revert has been requested - the snapshot with all unsaved changes will be automatically created (saved) before reverting to the previous version.
 

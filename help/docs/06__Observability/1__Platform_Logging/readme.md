@@ -346,7 +346,7 @@ java.lang.IllegalArgumentException: AMQP addresses has invalid format, check con
 
 #### GraphQL
 
-When chain **Log Level** is **Info** and **Log Payload** includes **Body**, the GraphQL logging processor assembles JSON for [GraphQL Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/7__GraphQL_Sender/readme.md) and [GraphQL Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) request logs.
+When the chain's **Log level** is **Info** and **Log payload** includes **Body**, the GraphQL logging processor assembles JSON for [GraphQL Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/7__GraphQL_Sender/readme.md) and [GraphQL Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) request logs.
 
 The assembled body contains `query`, `operationName`, and `variables`. The processor runs before the route applies the configured **Variables JSON**, so the logged `variables` can differ from the variables the request sends. In most cases the log records `"variables": {}`.
 
@@ -365,11 +365,14 @@ Sample:
 
 ### Session Logs
 
-This type of logs is being gathered during session processing and catered to OpenSearch. Every inbound and outbound transactions are going to be captured according to the logging level, specified during the [chain deployment].
+The engine records session details in OpenSearch according to the chain's **Session level**.
+The engine setting `SESSION_SAMPLER_PROBABILISTIC` controls the probability of recording a session.
+The default value of `1` selects every session for which logging is enabled.
 
-> Note
-> - There is an option (configurable via [Deployment]) to enable temporal sessions buffering in a dedicated Kafka topic, decoupling the process from direct OpenSearch writes and mitigating performance issues
-> - You can also set session level by sending HTTP header ***TraceMe*** in HTTP request. When header value is **"true"**, all available session parameters will be logged (as for session logging level "*Debug*") regardless of chain deployment configuration settings.
+> ℹ️ **Notes:**
+>
+> - You can configure a dedicated Kafka topic to buffer session records before writing them to OpenSearch.
+> - The HTTP header `TraceMe: true` requests **Debug** session detail for one call. Session sampling still applies. See [Logging](../../01__Chains/5__Logging/readme.md).
 
 ****Message format:****
 

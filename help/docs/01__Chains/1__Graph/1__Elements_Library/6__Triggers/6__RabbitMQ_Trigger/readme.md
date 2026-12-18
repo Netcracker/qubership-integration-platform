@@ -15,7 +15,7 @@
 | Parameter     | Mandatory | Data Type | Description                                                                                                                                                             | Sample          |
 |---------------|:----------|:----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------|
 | Queue(s) Name | M         | String    | Name of the queue(s), from where system will consume messages. Use comma as a separator when specifying multiple queues.                                                | command.queue   |
-| Addresses     | M         | String    | Address of target AMQP server. `server1:12345`                                                                                                                          | localhost:15672 |
+| Addresses | M | String | Use the RabbitMQ broker address and AMQP port reachable from the engine. | `<broker-host>:<messaging-port>` |
 | Username      | O         | String    | Username value, required for authenticated access. To avoid security issues, suggest utilizing a reference to respective secured variable, that holds a username value. | N/A             |
 | Password      | O         | String    | Password value, required for authenticated access. To avoid security issues, suggest utilizing a reference to respective secured variable, that holds a username value. | N/A             |
 | Exchange Name | M         | String    | Determines the exchange, messages will be pulled from.                                                                                                                  | logs            |

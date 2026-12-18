@@ -67,6 +67,54 @@ The next actions are available upper right corner:
 #### <ins>VS Code Extension</ins>
 * ![column-width](img/column-width.svg) - show sequence diagram based on the chain.
 
+### Choosing an Element
+
+<details><summary>Choose an element by task</summary>
+
+| Task | Element | When to use it |
+| --- | --- | --- |
+| Receive an HTTP request | [HTTP Trigger](1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) | Expose an endpoint that clients can call. |
+| Expose a tool | [MCP Trigger](1__Elements_Library/6__Triggers/10__MCP_Trigger/readme.md) | Let an MCP client start the chain by invoking a tool. |
+| Start on a schedule | [Scheduler](1__Elements_Library/6__Triggers/5__Scheduler/readme.md) | Run at specified times without waiting for a request. |
+| Receive events described by a contract | [AsyncAPI Trigger](1__Elements_Library/6__Triggers/3__AsyncAPI_Trigger/readme.md) | Use a registered AsyncAPI operation over Kafka or AMQP. |
+| Consume Kafka records | [Kafka Trigger](1__Elements_Library/6__Triggers/8__Kafka_Trigger/readme.md) | Start processing when a record arrives on a topic. |
+| Publish Kafka records | [Kafka Sender](1__Elements_Library/7__Senders/2__Kafka_Sender/readme.md) | Send a record to a topic during execution. |
+| Receive RabbitMQ messages | [RabbitMQ Trigger](1__Elements_Library/6__Triggers/6__RabbitMQ_Trigger/readme.md) | Start the chain with a message from a queue. |
+| Publish RabbitMQ messages | [RabbitMQ Sender](1__Elements_Library/7__Senders/1__RabbitMQ_Sender/readme.md) | Route a message through a RabbitMQ exchange. |
+| Receive JMS messages | [JMS Trigger](1__Elements_Library/6__Triggers/9__JMS_Trigger/readme.md) | Consume messages from a JMS destination. |
+| Send JMS messages | [JMS Sender](1__Elements_Library/7__Senders/8__JMS_Sender/readme.md) | Deliver a message to a JMS destination. |
+| Receive PubSub messages | [PubSub Trigger](1__Elements_Library/6__Triggers/7__PubSub_Trigger/readme.md) | Start the chain with a message from a subscription. |
+| Publish PubSub messages | [PubSub Sender](1__Elements_Library/7__Senders/3__PubSub_Sender/readme.md) | Send a message to a topic. |
+| Send email | [Mail Sender](1__Elements_Library/7__Senders/5__Mail_Sender/readme.md) | Deliver a message to email recipients. |
+| Start with a remote file | [SFTP Trigger](1__Elements_Library/6__Triggers/4__SFTP_Trigger/readme.md) | Poll a remote directory and start processing when a file arrives. |
+| Fetch a remote file | [SFTP Download](1__Elements_Library/2__Files/1__SFTP_Download/readme.md) | Retrieve a file during an active chain execution. |
+| Deliver a remote file | [SFTP Upload](1__Elements_Library/2__Files/4__SFTP_Upload/readme.md) | Transfer a file to a remote server. |
+| Read a temporary file | [File Read](1__Elements_Library/2__Files/2__File_Read/readme.md) | Load a file from the engine pod's temporary storage. |
+| Write a temporary file | [File Write](1__Elements_Library/2__Files/3__File_Write/readme.md) | Save data to a file in the engine pod's temporary storage. |
+| Invoke a service operation | [Service Call](1__Elements_Library/7__Senders/6__Service_Call/readme.md) | Select an operation from a service registered in CIP. |
+| Send an HTTP request | [HTTP Sender](1__Elements_Library/7__Senders/4__HTTP_Sender/readme.md) | Configure the HTTP destination and request directly. |
+| Query a GraphQL endpoint | [GraphQL Sender](1__Elements_Library/7__Senders/7__GraphQL_Sender/readme.md) | Send a GraphQL operation to a server. |
+| Invoke a subchain | [Chain Call](1__Elements_Library/1__Routing/6__Chain_Call/readme.md) | Pass processing to a chain that starts with a Chain Trigger. |
+| Accept a subchain call | [Chain Trigger](1__Elements_Library/6__Triggers/2__Chain_Trigger/readme.md) | Provide an entry point for a Chain Call from another chain. |
+| Map fields | [Mapper](1__Elements_Library/5__Transformation/2__Mapper/readme.md) | Define how source fields populate a target structure. |
+| Transform XML | [XSLT](1__Elements_Library/5__Transformation/4__XSLT/readme.md) | Apply an XSLT stylesheet to an XML document. |
+| Change message headers | [Header Modification](1__Elements_Library/5__Transformation/3__Headers_Modification/readme.md) | Set or remove headers on the Exchange. |
+| Apply custom logic | [Script](1__Elements_Library/5__Transformation/1__Script/readme.md) | Use Groovy to work with the message or Exchange properties. |
+| Manage shared context | [Context Storage](1__Elements_Library/4__Services/1__Context_Storage/readme.md) | Access non-sensitive context data through a context service. |
+| Choose a branch | [Condition](1__Elements_Library/1__Routing/5__Condition/readme.md) | Select a path by evaluating an expression. |
+| Repeat processing | [Loop](1__Elements_Library/1__Routing/8__Loop/readme.md) | Run a group of elements repeatedly. |
+| Combine branch results | [Split](1__Elements_Library/1__Routing/4__Split/readme.md) | Process separate branches and aggregate their results. |
+| Start independent branches | [Split Async](1__Elements_Library/1__Routing/10__Split_Async/readme.md) | Run branches asynchronously without combining their results. |
+| Define reusable steps | [Reuse](1__Elements_Library/1__Routing/2__Reuse/readme.md) | Group steps that several parts of the chain need. |
+| Invoke reusable steps | [Reuse Reference](1__Elements_Library/1__Routing/7__Reuse_Reference/readme.md) | Run a group defined by Reuse in the same chain. |
+| Handle exceptions | [Try-Catch-Finally](1__Elements_Library/1__Routing/9__Try-Catch-Finally/readme.md) | Catch failures or run cleanup steps. |
+| Limit calls to a failing dependency | [Circuit Breaker](1__Elements_Library/1__Routing/1__Circuit_Breaker/readme.md) | Suspend calls when failures reach the configured threshold. |
+| Resume from a saved point | [Checkpoint](1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md) | Preserve the context needed to retry part of a chain. |
+| Record a diagnostic message | [Log Record](1__Elements_Library/1__Routing/3__Log_Record/readme.md) | Write a log entry at a specific point in the flow. |
+| Organize the graph | [Swimlane](1__Elements_Library/8__Grouping/1__Swimlane/readme.md) | Visually group related elements on the canvas. |
+
+</details>
+
 ### Add Element to the Graph
 To add a new element, find the suitable one from the left (elements library) panel and then drag it to the graph space.
 
