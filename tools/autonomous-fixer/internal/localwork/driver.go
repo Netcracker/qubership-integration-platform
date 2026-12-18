@@ -297,7 +297,7 @@ func decodeDocumentationResponse(raw string) (workcycle.Response, error) {
 	if err := dec.Decode(&wire); err != nil {
 		return workcycle.Response{}, err
 	}
-	if tail := strings.TrimSpace(raw[dec.InputOffset():]); tail != "" && tail != raw[:dec.InputOffset()] {
+	if tail := strings.TrimSpace(raw[dec.InputOffset():]); tail != "" && tail != "}" && tail != raw[:dec.InputOffset()] {
 		return workcycle.Response{}, errors.New("expected one JSON value")
 	}
 	if wire.RootComment == nil {

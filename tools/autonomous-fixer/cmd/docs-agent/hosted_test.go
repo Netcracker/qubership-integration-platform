@@ -426,7 +426,8 @@ assert 'Complete the investigation, any needed edit, and your own final checks i
 assert 'one passing result for each required ID: diff_scope, source_facts, structure_links, documentation_index.' in prompt
 config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
 assert config['experimental']['subagent_depth'] == 0
-assert {'action': 'subagent', 'resource': '*', 'effect': 'deny'} in config['permissions']
+for action in ('subagent', 'websearch', 'question'):
+    assert {'action': action, 'resource': '*', 'effect': 'deny'} in config['permissions']
 provider = config['providers']['openrouter']['settings']
 assert provider['baseURL'].startswith('http://127.0.0.1:')
 assert provider['apiKey'] == 'qip-local-provider-relay'
