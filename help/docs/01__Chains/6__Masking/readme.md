@@ -39,6 +39,7 @@ To secure sensitive data use the **action menu** to  **Add New Masked Field** ![
 > - Masked fields can be configured to include parameters from the exchange object, including headers, exchange properties and body.
 > - Masking is only supported for **primitives** or **array of primitives** on any nesting level.
 > - Masking is supported for **json**, **xml**, **soap+xml**, **json-patch+json** and **x-www-form-urlencoded** content types only (type is being specified via *Content-Type* header).
+> - When the *Content-Type* header holds several values, such as `application/json` and `application/json;charset=UTF-8`, body masking uses the first value. If that value is not a valid content type, the session and the log record the body without masking, and the engine logs the warning `Failed to parse content type for sessions logging`.
 > - Data for fields, that were selected for masking will be replaced with six symbols "*" (e.g.: ******).
 > - All fields in the chain with the specified name are going to be masked. If there are two or more fields with the same name in the chain, then masking is going to be performed for all of them.
 > - When masking settings are updated for specific chain, it is required to redeploy the chain to apply the changes. Chain itself will be marked with **"Unsaved Changes"** label.
