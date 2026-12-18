@@ -37,6 +37,8 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -70,6 +72,8 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
             }
         });
         this.objectMapper = objectMapper.rebuild()
+                .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .disable(EnumFeature.WRITE_ENUMS_USING_TO_STRING)
                 .changeDefaultPropertyInclusion(inclusion -> inclusion
                         .withValueInclusion(JsonInclude.Include.ALWAYS)
                         .withContentInclusion(JsonInclude.Include.ALWAYS))
@@ -124,6 +128,10 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
         Object body = message.getBody();
         String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
+        if (body instanceof char[] chars && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)) {
+            body = new String(chars);
+            message.setBody(body);
+        }
         if (body instanceof ByteBuffer buffer && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)) {
             ByteBuffer remaining = buffer.slice();
             byte[] bytes = new byte[remaining.remaining()];
