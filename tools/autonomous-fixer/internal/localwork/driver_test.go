@@ -26,11 +26,12 @@ func fixture(t *testing.T) Config {
 		}
 	}
 	files := map[string]string{
-		filepath.Join(workspace, "AGENTS.md"):                         "Project conventions.",
-		filepath.Join(workspace, ".agents/skills/fix-issue/SKILL.md"): "Complete the contract and independent review.",
-		filepath.Join(workspace, "engine/code.txt"):                   "baseline",
-		filepath.Join(task, "task.md"):                                "Fix the preserved value. See the required policy annex.",
-		filepath.Join(task, "policy.md"):                              "Preserve literal values in the classic engine.",
+		filepath.Join(workspace, "AGENTS.md"):                               "Project conventions.",
+		filepath.Join(workspace, ".agents/skills/fix-issue/SKILL.md"):       "Interactive instructions.",
+		filepath.Join(workspace, ".agents/skills/fix-issue/engineering.md"): "Complete the contract and independent review.",
+		filepath.Join(workspace, "engine/code.txt"):                         "baseline",
+		filepath.Join(task, "task.md"):                                      "Fix the preserved value. See the required policy annex.",
+		filepath.Join(task, "policy.md"):                                    "Preserve literal values in the classic engine.",
 	}
 	for path, text := range files {
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {

@@ -1,13 +1,13 @@
 # The Kubernetes target and micro-engine
 
-Companion to `SKILL.md`, gates 2 and 4. Read it when the issue concerns micro-engine, a micro
+Companion to `engineering.md`, gates 2 and 4. Read it when the issue concerns micro-engine, a micro
 domain, the Helm chart, Istio, or the Gateway API, or when the fix touches `engine` and its
 `micro-engine` twin. Compose cannot run a micro domain; only the cluster can.
 
 Set the cluster up first with `e2e/k8s/bootstrap-cluster.sh`, which installs the Gateway API,
 Istio, camel-k, and metrics-server; `e2e/k8s/README.md` describes each step and the NodePorts.
 Any change to a cluster, the script included, needs the user's permission, because the auto-mode
-classifier blocks workload and route changes. Ask once at gate 0, in one message that lists every
+classifier blocks workload and route changes. Ask once during setup, in one message that lists every
 mutation the run needs, so the run does not stop at each one:
 
 - the bootstrap script, if the cluster is not set up;

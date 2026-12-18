@@ -10,6 +10,7 @@ import org.qubership.integration.platform.engine.configuration.ExchangePropertyA
 import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTimeoutException;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotScenarioInvocation;
 import org.qubership.integration.platform.engine.service.CheckpointSessionService;
@@ -128,10 +129,7 @@ class HttpDeadlineSnapshotFixtureProvider implements SnapshotFixtureProvider {
             if (timedOut) {
                 assertTrue(probe.processorFinishedAt() > started + timeout,
                         "The slow processor must finish after the generated deadline.");
-                Throwable failure = exchange.getException();
-                if (failure == null) {
-                    failure = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
-                }
+                Exception failure = SnapshotExchangeCompletion.failure(exchange);
                 ChainExecutionTimeoutException timeoutFailure = assertInstanceOf(ChainExecutionTimeoutException.class, failure);
                 Matcher message = TIMEOUT_MESSAGE.matcher(timeoutFailure.getMessage());
                 assertTrue(message.matches(), "The timeout failure must report its elapsed time and configured deadline.");

@@ -179,12 +179,17 @@ To initiate document generation, click ![file](img/file.svg) **"Generate DDS"** 
 ### Save and Deploy
 **`⛔ Not available via the VS Code extension`**
 
-To create a snapshot of the current graph and deploy it in one step, click **Save and Deploy** in the upper right corner. The **Save and Deploy** dialog contains:
+To create a snapshot of the current graph and deploy it in one step:
 
-- **Domains** - one or more engine domains to deploy the snapshot on. The field is mandatory and is prefilled with the domains the chain is already deployed on.
-- **Snapshot name** - name of the new snapshot, up to 255 characters. The field is optional. If you leave it blank, the platform names the snapshot automatically with the next number in the sequence (**V1**, **V2**, **V3**, etc.).
+1. Click **Save and Deploy** in the upper right corner. The dialog opens.
+2. Fill in the dialog fields:
 
-Click **Deploy**. The platform creates the snapshot, then deploys it to each selected domain and shows a notification for each step. **Deploy** stays disabled until you select at least one valid domain.
+   - **Domains** - one or more engine domains to deploy the snapshot on. The field is mandatory and is prefilled with the domains the chain is already deployed on.
+   - **Snapshot name** (optional) - name of the new snapshot, up to 255 characters. If you leave it blank, the platform names the snapshot automatically with the next number in the sequence (**V1**, **V2**, **V3**, etc.).
+
+3. Click **Deploy**. **Deploy** stays disabled until you select at least one valid domain.
+
+The platform creates the snapshot, then deploys it to each selected domain and shows a notification for each step.
 
 > ℹ️ You can rename a snapshot later in the table on the [Snapshots](../2__Snapshots/readme.md) tab.
 

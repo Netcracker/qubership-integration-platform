@@ -1,6 +1,6 @@
 # Reproducing and verifying, by module
 
-Companion to `SKILL.md`, gates 2 and 4.
+Companion to `engineering.md`, gates 2 and 4.
 
 ## Every module
 

@@ -146,3 +146,15 @@ func TestDocumentationWorkflowRetriesSavedPublication(t *testing.T) {
 		}
 	}
 }
+
+func TestDocsWorkSharesOneQueueAcrossIssues(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, work, _ := strings.Cut(string(data), "\n  work:\n")
+	work, _, _ = strings.Cut(work, "\n  publish:\n")
+	if !strings.Contains(work, "    concurrency:\n      group: qip-docs-work\n      queue: max\n      cancel-in-progress: false\n") {
+		t.Fatal("documentation requests must queue across issues without canceling active work")
+	}
+}

@@ -75,8 +75,8 @@ Click **Session ID value** in the respective row of sessions table to see the li
 
 - **Search field** - search box, provides ability to find particular session element by body/header/property field name or value.
 - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
-- ![arrows-alt](img/arrows-alt.svg) - expand all session elements.
-- ![shrink](img/shrink.svg) - collapse all session elements.
+- ![column-height](img/column-height.svg) - expand all session elements.
+- ![vertical-align-middle](img/vertical-align-middle.svg) - collapse all session elements.
 - ![Download|20](img/cloud-download.svg) - exports selected sessions.
 
 To go back, use "breadcrumb" navigation element.

@@ -1,6 +1,6 @@
 # Engineering on GitHub Actions
 
-In `hosted` mode, the engineering worker runs OpenCode 2.2.6 on a GitHub runner and calls the configured models through OpenRouter. The author follows the repository's `fix-issue` skill, edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
+In `hosted` mode, the engineering worker runs OpenCode 2.2.6 on a GitHub runner and calls the configured models through OpenRouter. The author follows the [engineering guide](../../.apm/skills/fix-issue/engineering.md), edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
 
 ## Repository setup
 

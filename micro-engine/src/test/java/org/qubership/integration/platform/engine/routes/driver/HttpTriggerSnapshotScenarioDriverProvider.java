@@ -28,7 +28,6 @@ import org.qubership.integration.platform.engine.camel.processors.session.ChainS
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
-import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeHeaders;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExecutionScenario;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotScenarioDriverDefinition;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotScenarioInvocation;
@@ -53,7 +52,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -105,7 +103,6 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
         private final Map<String, TriggerBinding> bindingsByInvocationId = new LinkedHashMap<>();
         private final List<TriggerBinding> bindings = new ArrayList<>();
         private final AtomicReference<Throwable> handlerFailure = new AtomicReference<>();
-        private final ConcurrentLinkedQueue<Exchange> routedExchanges = new ConcurrentLinkedQueue<>();
         private final Object lifecycleMonitor = new Object();
         private final int concurrentRequests;
         private final boolean servletMode;
@@ -117,7 +114,7 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
         private HttpTriggerSnapshotServletTransport servletTransport;
         private ExecutorService serverExecutor;
         private volatile CountDownLatch requestBarrier;
-        private volatile CountDownLatch servletCompletions = new CountDownLatch(0);
+        private volatile HttpTriggerCompletions completions;
         private boolean stopping;
 
         private HttpTriggerSnapshotScenarioDriver(
@@ -193,8 +190,7 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                 processors.put("chainFinishProcessor", exchange -> {
                     binding.chainFinishRecorder().process(exchange);
                     if (servletMode) {
-                        routedExchanges.add(exchange);
-                        servletCompletions.countDown();
+                        completions.servletCompleted(exchange);
                     }
                 });
                 processors.put("httpTriggerFinishProcessor", binding.httpTriggerFinishRecorder());
@@ -229,11 +225,11 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                 SnapshotScenarioInvocation invocation
         ) throws Exception {
             handlerFailure.set(null);
-            routedExchanges.clear();
+            int expected = servletMode ? expectedServletExchanges(invocation) : concurrentRequests;
+            completions = new HttpTriggerCompletions(expected);
             requestBarrier = new CountDownLatch(concurrentRequests);
             if (servletMode) {
                 applyServletAction(producerTemplate.getCamelContext(), invocation);
-                servletCompletions = new CountDownLatch(expectedServletExchanges(invocation));
                 bindings.forEach(candidate -> {
                     candidate.chainFinishRecorder().reset(concurrentRequests);
                     candidate.httpTriggerFinishRecorder().reset(concurrentRequests);
@@ -253,14 +249,15 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                         failure
                 );
             }
+            completions.await(scenario.getId(), invocation.getId(), COMPLETION_PROCESSOR_TIMEOUT_SECONDS);
             if (servletMode) {
-                verifyServletCompletions(invocation);
+                verifyServletCompletions(expected);
             } else {
                 assertCompletionProcessorInvocation("chainFinishProcessor", binding.chainFinishRecorder(), concurrentRequests);
                 if (binding.requiresHttpTriggerFinish()) {
                     assertCompletionProcessorInvocation("httpTriggerFinishProcessor", binding.httpTriggerFinishRecorder(), concurrentRequests);
                 }
-                if (routedExchanges.size() != concurrentRequests) {
+                if (completions.size() != concurrentRequests) {
                     throw new IllegalStateException("HTTP trigger did not capture one exchange per completed request.");
                 }
             }
@@ -272,9 +269,9 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                     "responses", responses.stream()
                             .sorted(Comparator.comparingInt(HttpResponse<String>::statusCode).thenComparing(HttpResponse::body))
                             .map(response -> Map.of("status", response.statusCode(), "body", response.body())).toList(),
-                    "completedExchanges", routedExchanges.size(),
-                    "distinctExchangeIds", Math.toIntExact(routedExchanges.stream().map(Exchange::getExchangeId).distinct().count()),
-                    "failedExchanges", Math.toIntExact(routedExchanges.stream().filter(exchange -> exchange.getException() != null).count())
+                    "completedExchanges", completions.size(),
+                    "distinctExchangeIds", completions.distinctExchangeIds(),
+                    "failedExchanges", completions.failedExchanges()
             ));
             return result;
         }
@@ -288,15 +285,11 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
             return expected;
         }
 
-        private void verifyServletCompletions(SnapshotScenarioInvocation invocation) throws InterruptedException {
-            int expected = expectedServletExchanges(invocation);
-            if (!servletCompletions.await(COMPLETION_PROCESSOR_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("HTTP servlet completion processors did not finish within five seconds.");
-            }
+        private void verifyServletCompletions(int expected) throws InterruptedException {
             int completed = bindings.stream().mapToInt(candidate -> candidate.chainFinishRecorder().getInvocationCount()).sum();
-            if (routedExchanges.size() != expected || completed != expected) {
+            if (completions.size() != expected || completed != expected) {
                 throw new IllegalStateException("HTTP servlet expected " + expected + " completed exchanges, but captured "
-                        + routedExchanges.size() + " exchanges and " + completed + " chain completions.");
+                        + completions.size() + " exchanges and " + completed + " chain completions.");
             }
             for (TriggerBinding candidate : bindings) {
                 int chainCompletions = candidate.chainFinishRecorder().getInvocationCount();
@@ -464,7 +457,7 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
                                 serverPort,
                                 binding.trigger().path()
                         ));
-                routedExchanges.add(exchange);
+                completions.bridgeCompleted(exchange);
                 if (responseBinding == null) {
                     writeResponse(httpExchange, exchange);
                 } else {
@@ -539,13 +532,8 @@ class HttpTriggerSnapshotScenarioDriverProvider implements SnapshotScenarioDrive
         }
 
         private Exchange toResultExchange(CamelContext camelContext, HttpResponse<String> response) {
-            Exchange result = new DefaultExchange(camelContext);
-            Exchange internalExchange = routedExchanges.peek();
-            if (internalExchange != null) {
-                internalExchange.getAllProperties().forEach(result::setProperty);
-                result.setException(internalExchange.getException());
-                SnapshotExchangeHeaders.capture(result, internalExchange);
-            }
+            Exchange captured = completions.first();
+            Exchange result = captured == null ? new DefaultExchange(camelContext) : captured;
             result.getMessage().setBody(response.body());
             response.headers().map().forEach((name, values) ->
                     result.getMessage().setHeader(
