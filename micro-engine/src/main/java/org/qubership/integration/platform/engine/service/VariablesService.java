@@ -123,7 +123,9 @@ public class VariablesService {
 
             Matcher matcher = VARIABLE_PATTERN.matcher(text);
             while (matcher.find()) {
-                if (mergedVariables.get(matcher.group(1)) == null) {
+                String expression = matcher.group(1);
+                if (!expression.contains(StringSubstitutor.DEFAULT_VAR_DEFAULT)
+                        && mergedVariables.get(expression) == null) {
                     throw new DeploymentRetriableException(
                         "Couldn't resolve variables. " + matcher.group(0) + " variable doesn't exist");
                 }

@@ -2,6 +2,8 @@ package org.qubership.integration.platform.engine.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.configuration.NamespaceProvider;
@@ -31,51 +33,84 @@ class VariablesServiceTest {
     private NamespaceProvider namespaceProvider;
 
     @Test
-    void shouldKeepVariableSyntaxLiteralInsideVariableValue() {
-        VariablesService service = service();
-        when(namespaceProvider.getNamespace()).thenReturn("namespace-a");
-        service.updateCommonVariables(new HashMap<>(Map.of(
-                "A", "value",
-                "B", "some-#{A}",
-                "C", "some-#{nonexistent}")));
+    void shouldKeepVariableSyntaxLiteralInScript() {
+        VariablesService service = serviceWithVariables();
 
         assertEquals(
                 "exchange.getMessage().setBody(\"some-#{A}\")",
                 service.injectVariables("exchange.getMessage().setBody(\"#{B}\")"));
-        assertEquals(
-                "exchange.getMessage().setBody(&quot;some-#{A}&quot;)",
-                service.injectVariables("exchange.getMessage().setBody(&quot;#{B}&quot;)", true));
-        assertEquals("some-#{nonexistent}", service.injectVariables("#{C}"));
     }
 
     @Test
-    void shouldThrowForMissingPlaceholderAlongsideLiteralVariableReference() {
-        VariablesService service = service();
-        when(namespaceProvider.getNamespace()).thenReturn("namespace-a");
-        service.updateCommonVariables(new HashMap<>(Map.of(
-                "A", "value",
-                "B", "some-#{A}")));
+    void shouldKeepVariableSyntaxLiteralInXml() {
+        VariablesService service = serviceWithVariables();
+
+        assertEquals(
+                "exchange.getMessage().setBody(&quot;some-#{A}&quot;)",
+                service.injectVariables("exchange.getMessage().setBody(&quot;#{B}&quot;)", true));
+    }
+
+    @Test
+    void shouldKeepUnknownReferenceInsideVariableValue() {
+        assertEquals("some-#{nonexistent}", serviceWithVariables().injectVariables("#{C}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldPreferVariableValueOverDefault(boolean escapeXml) {
+        assertEquals("value", serviceWithVariables().injectVariables("#{A:-fallback}", escapeXml));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldUseDefaultForMissingVariable(boolean escapeXml) {
+        assertEquals("fallback", serviceWithVariables().injectVariables("#{missing:-fallback}", escapeXml));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldThrowForMissingPlaceholderAlongsideLiteralVariableReference(boolean escapeXml) {
+        VariablesService service = serviceWithVariables();
 
         DeploymentRetriableException exception = assertThrows(
                 DeploymentRetriableException.class,
-                () -> service.injectVariables("#{B} #{missing}"));
+                () -> service.injectVariables("#{B} #{missing}", escapeXml));
 
         assertEquals("Couldn't resolve variables. #{missing} variable doesn't exist", exception.getMessage());
     }
 
     @Test
-    void shouldResolveCommonVariablesAndEscapeXmlWhenRequested() {
+    void shouldResolveCommonVariableAndNamespace() {
+        assertEquals("https://example.org/namespace-a",
+                serviceWithVariables().injectVariables("https://#{host}/#{namespace}"));
+    }
+
+    @Test
+    void shouldEscapeXmlWhenRequested() {
+        assertEquals("body=&lt;tag&amp;&gt;", serviceWithVariables().injectVariables("body=#{payload}", true));
+    }
+
+    @Test
+    void shouldRemoveEmptyQueryProperty() {
+        assertEquals("host=example.org", serviceWithVariables().injectVariables("host=#{host}&amp;empty=#{empty}"));
+    }
+
+    @Test
+    void shouldReturnNullForNullInput() {
+        assertNull(service().injectVariables(null));
+    }
+
+    private VariablesService serviceWithVariables() {
         VariablesService service = service();
         when(namespaceProvider.getNamespace()).thenReturn("namespace-a");
         service.updateCommonVariables(new HashMap<>(Map.of(
+                "A", "value",
+                "B", "some-#{A}",
+                "C", "some-#{nonexistent}",
                 "host", "example.org",
                 "payload", "<tag&>",
                 "empty", "")));
-
-        assertEquals("https://example.org/namespace-a", service.injectVariables("https://#{host}/#{namespace}"));
-        assertEquals("body=&lt;tag&amp;&gt;", service.injectVariables("body=#{payload}", true));
-        assertEquals("host=example.org", service.injectVariables("host=#{host}&amp;empty=#{empty}"));
-        assertNull(service.injectVariables(null));
+        return service;
     }
 
     private VariablesService service() {
