@@ -11,6 +11,7 @@ import {
 import "@testing-library/jest-dom";
 import { RestApiError } from "../../src/api/apiTypes";
 import type { Chain } from "../../src/api/apiTypes";
+import { ResourceRecoveryCancelledError } from "../../src/api/rest/vscodeExtensionApi";
 import ChainPage from "../../src/pages/ChainPage";
 
 const mockNavigate = jest.fn();
@@ -61,6 +62,7 @@ jest.mock("../../src/hooks/useChain", () => ({
 }));
 
 jest.mock("../../src/api/rest/vscodeExtensionApi", () => ({
+  ...jest.requireActual<object>("../../src/api/rest/vscodeExtensionApi"),
   get isVsCode() {
     return mockIsVsCode;
   },
@@ -130,6 +132,21 @@ describe("ChainPage", () => {
     render(<ChainPage />);
 
     await waitFor(() => expect(document.title).toBe("CIP"));
+  });
+
+  it("shows the missing resource and retries when recovery is dismissed", () => {
+    mockIsVsCode = true;
+    const message = 'Resource "script.groovy" is missing.';
+    mockChainError = new ResourceRecoveryCancelledError({
+      name: "ResourceRecoveryCancelledError",
+      message,
+    });
+    render(<ChainPage />);
+
+    expect(screen.getByText("Failed to open chain")).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(mockGetChain).toHaveBeenCalledWith();
   });
 
   it("should return to the chain list when the chain has no parent folder", () => {

@@ -920,6 +920,7 @@ export async function deleteElements(
     removedElements: [],
     updatedElements: [],
   };
+  const removedRoots: (Element | ElementSchema)[] = [];
   const chainElements = chain.content.elements as ElementSchema[];
   for (const elementId of elementIds) {
     const findElementResult = findElementById(chainElements, elementId);
@@ -931,7 +932,9 @@ export async function deleteElements(
       throw Error("ElementId not found");
     } else if (isSwimlane(element)) {
       const diff = await deleteSwimlane(fileUri, element, chain);
-      chainDiff.removedElements?.push(...(diff.removedElements as any[]));
+      const removedSwimlanes = diff.removedElements ?? [];
+      chainDiff.removedElements?.push(...removedSwimlanes);
+      removedRoots.push(...removedSwimlanes);
       chainDiff.updatedElements?.push(...(diff.updatedElements as any[]));
       continue;
     }
@@ -946,6 +949,7 @@ export async function deleteElements(
     );
 
     const removedElement = findAndRemoveElementById(chainElements, elementId)!;
+    removedRoots.push(removedElement);
 
     for (const childElement of getElementChildren(
       removedElement.children as ElementSchema[],
@@ -972,10 +976,7 @@ export async function deleteElements(
   }
 
   await fileApi.writeMainChain(fileUri, chain);
-  await deleteElementsPropertyFiles(
-    fileUri,
-    chainDiff.removedElements as any[],
-  );
+  await deleteElementsPropertyFiles(fileUri, removedRoots);
 
   return chainDiff;
 }
