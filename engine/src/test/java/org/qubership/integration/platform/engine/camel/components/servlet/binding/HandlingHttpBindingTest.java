@@ -31,15 +31,57 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HandlingHttpBindingTest {
+
+    @Test
+    void writesRemainingBufferBytesForSuccessAndFailure() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        byte[] content = "secretHItrailing".getBytes(StandardCharsets.UTF_8);
+        for (boolean direct : new boolean[]{false, true}) {
+            for (boolean failed : new boolean[]{false, true}) {
+                ByteBuffer buffer = direct ? ByteBuffer.allocateDirect(content.length) : ByteBuffer.allocate(content.length);
+                buffer.put(content).position(6).limit(8);
+                Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+                exchange.getMessage().setBody(buffer);
+                if (failed) {
+                    exchange.getMessage().setHeader(Exchange.HTTP_RESPONSE_CODE, 503);
+                    exchange.setException(new IllegalStateException("script failure"));
+                }
+                MockHttpServletResponse response = new MockHttpServletResponse();
+                binding.writeResponse(exchange, response);
+                assertArrayEquals("HI".getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
+                assertEquals(failed ? 503 : 200, response.getStatus());
+                assertEquals(6, buffer.position());
+                assertEquals(8, buffer.limit());
+            }
+        }
+    }
+
+    @Test
+    void writesEmptyRemainingBuffer() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        ByteBuffer buffer = ByteBuffer.wrap("secret".getBytes(StandardCharsets.UTF_8));
+        buffer.position(buffer.limit());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody(buffer);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        binding.writeResponse(exchange, response);
+        assertArrayEquals(new byte[0], response.getContentAsByteArray());
+        assertEquals(6, buffer.position());
+        assertEquals(6, buffer.limit());
+    }
 
     @Test
     void writesMapBodyAsJson() throws Exception {
