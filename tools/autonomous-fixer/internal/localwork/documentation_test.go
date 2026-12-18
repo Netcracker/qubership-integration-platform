@@ -18,6 +18,9 @@ import (
 func TestDocumentationAuthorNoChangeExample(t *testing.T) {
 	inv := workcycle.Invocation{Stage: doccycle.AuthorStage}
 	prompt := documentationPrompt(inv, t.TempDir(), "base")
+	if strings.Contains(prompt, "Findings: [") || strings.Contains(prompt, "documentation, findings,") {
+		t.Fatal("author prompt offers reviewer findings")
+	}
 	_, example, ok := strings.Cut(prompt, "Example of a complete no-change response:\n")
 	if !ok {
 		t.Fatal("author prompt has no complete no-change example")
@@ -581,13 +584,13 @@ func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testin
 
 func TestDocumentationSingleDecision(t *testing.T) {
 	const result = `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`
-	for _, input := range []string{result, "```json\n" + result + "\n```", result + "\n" + result} {
+	for _, input := range []string{result, result + "}", "```json\n" + result + "\n```", result + "\n" + result} {
 		got, err := decodeDocumentationResponse(input)
 		if err != nil || got.Documentation == nil || got.Documentation.IssueComment != "Covered." {
 			t.Errorf("input %q: %v", input, err)
 		}
 	}
-	for _, input := range []string{result + " {}", result + " trailing", result + strings.Replace(result, "Covered.", "Changed.", 1), result + result + " {}", "null"} {
+	for _, input := range []string{result + " {}", result + "}}", result + "} {}", result + " trailing", result + strings.Replace(result, "Covered.", "Changed.", 1), result + result + " {}", "null"} {
 		if _, err := decodeDocumentationResponse(input); err == nil {
 			t.Errorf("accepted %q", input)
 		}

@@ -98,6 +98,8 @@ func HostedDocumentationOpenCodeConfig(profile Profile, workspace, relayURL stri
 		return "", err
 	}
 	config["permissions"] = append(config["permissions"].([]map[string]string),
+		map[string]string{"action": "websearch", "resource": "*", "effect": "deny"},
+		map[string]string{"action": "question", "resource": "*", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "gh *", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "git push *", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "git commit *", "effect": "deny"},
