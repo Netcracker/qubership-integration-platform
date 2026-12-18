@@ -118,6 +118,144 @@ class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParse
     }
 
     @Test
+    @DisplayName("OpenAPI 3.1 resolves nested component refs without rewriting data values")
+    void openApi31ResolvesNestedSchemaKeywords() {
+        String spec = """
+                {
+                  "openapi": "3.1.0",
+                  "info": {"title": "Test", "version": "1.0.0"},
+                  "paths": {
+                    "/things": {
+                      "get": {
+                        "operationId": "getThings",
+                        "responses": {
+                          "200": {
+                            "description": "OK",
+                            "content": {
+                              "application/json": {
+                                "schema": {
+                                  "type": "object",
+                                  "properties": {
+                                    "byId": {
+                                      "type": "object",
+                                      "additionalProperties": {"$ref": "#/components/schemas/Address"}
+                                    },
+                                    "matrix": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "array",
+                                        "items": {"$ref": "#/components/schemas/Address"}
+                                      }
+                                    },
+                                    "composite": {
+                                      "properties": {"code": {"$ref": "#/components/schemas/Code"}},
+                                      "allOf": [{"properties": {"alias": {"$ref": "#/components/schemas/Address"}}}]
+                                    },
+                                    "excluded": {
+                                      "not": {"properties": {"value": {"$ref": "#/components/schemas/Address"}}}
+                                    },
+                                    "records": {
+                                      "type": "object",
+                                      "patternProperties": {"^item-": {"$ref": "#/components/schemas/Address"}}
+                                    },
+                                    "literal": {
+                                      "const": {"$ref": "#/components/schemas/Address"},
+                                      "enum": [{"$ref": "#/components/schemas/Address"}],
+                                      "default": {"$ref": "#/components/schemas/Address"},
+                                      "example": {"$ref": "#/components/schemas/Address"},
+                                      "examples": [{"$ref": "#/components/schemas/Address"}]
+                                    }
+                                  },
+                                  "definitions": {"Local": {"properties": {"value": {"$ref": "#/components/schemas/Address"}}}},
+                                  "$defs": {"DollarLocal": {"properties": {"value": {"$ref": "#/components/schemas/Code"}}}}
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "components": {
+                    "schemas": {
+                      "Address": {"type": "object", "properties": {"city": {"type": "string"}}},
+                      "Code": {"type": "integer"}
+                    }
+                  }
+                }
+                """;
+
+        ParsedOperation operation = parse(spec).getOperations().getFirst();
+        JsonNode responseSchema = operation.getResponseSchemas().get("200").get("application/json");
+
+        assertEquals("#/definitions/Address", responseSchema.at("/properties/byId/additionalProperties/$ref").asText());
+        assertEquals("#/definitions/Address", responseSchema.at("/properties/matrix/items/items/$ref").asText());
+        assertEquals("#/definitions/Code", responseSchema.at("/properties/composite/properties/code/$ref").asText());
+        assertEquals("#/definitions/Address", responseSchema.at("/properties/composite/allOf/0/properties/alias/$ref").asText());
+        assertEquals("#/definitions/Address", responseSchema.at("/properties/excluded/not/properties/value/$ref").asText());
+        assertEquals("#/definitions/Address", responseSchema.at("/properties/records/patternProperties/^item-/$ref").asText());
+        assertEquals("#/definitions/Address", responseSchema.at("/definitions/Local/properties/value/$ref").asText());
+        assertEquals("#/definitions/Code", responseSchema.at("/$defs/DollarLocal/properties/value/$ref").asText());
+        assertEquals("#/components/schemas/Address", responseSchema.at("/properties/literal/const/$ref").asText());
+        assertEquals("#/components/schemas/Address", responseSchema.at("/properties/literal/enum/0/$ref").asText());
+        assertEquals("#/components/schemas/Address", responseSchema.at("/properties/literal/default/$ref").asText());
+        assertEquals("#/components/schemas/Address", responseSchema.at("/properties/literal/example/$ref").asText());
+        assertEquals("#/components/schemas/Address", responseSchema.at("/properties/literal/examples/0/$ref").asText());
+        assertTrue(responseSchema.at("/definitions/Address").isObject());
+        assertTrue(responseSchema.at("/definitions/Code").isObject());
+    }
+
+    @Test
+    @DisplayName("OpenAPI 3.1 preserves prototype-sensitive component names")
+    void openApi31PreservesPrototypeNamedComponents() {
+        String spec = """
+                {
+                  "openapi": "3.1.0",
+                  "info": {"title": "Test", "version": "1.0.0"},
+                  "paths": {
+                    "/things": {
+                      "get": {
+                        "operationId": "getThings",
+                        "responses": {
+                          "200": {
+                            "description": "OK",
+                            "content": {
+                              "application/json": {
+                                "schema": {
+                                  "type": "object",
+                                  "properties": {
+                                    "constructorValue": {"$ref": "#/components/schemas/constructor"},
+                                    "prototypeValue": {"$ref": "#/components/schemas/__proto__"},
+                                    "__proto__": {"type": "boolean"},
+                                    "nested": {"type": "object", "properties": {"__proto__": {"type": "integer"}}}
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "components": {
+                    "schemas": {
+                      "constructor": {"type": "string"},
+                      "__proto__": {"type": "integer"}
+                    }
+                  }
+                }
+                """;
+
+        ParsedOperation operation = parse(spec).getOperations().getFirst();
+        JsonNode responseSchema = operation.getResponseSchemas().get("200").get("application/json");
+
+        assertEquals("string", responseSchema.at("/definitions/constructor/type").asText());
+        assertEquals("integer", responseSchema.at("/definitions/__proto__/type").asText());
+        assertEquals("boolean", responseSchema.at("/properties/__proto__/type").asText());
+        assertEquals("integer", responseSchema.at("/properties/nested/properties/__proto__/type").asText());
+    }
+
+    @Test
     @DisplayName("OpenAPI 3.1: JSON Schema 2020-12 keywords (const, numeric exclusiveMinimum) survive import")
     void openApi31PreservesJsonSchemaKeywords() {
         String spec = """

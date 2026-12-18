@@ -151,6 +151,79 @@ describe("OpenApiSpecificationParser", () => {
     expect(response.properties.id.type).toBe("string");
   });
 
+  it("preserves component definitions named after object prototype fields", async () => {
+    const schemas = JSON.parse(
+      '{"constructor":{"type":"string"},"__proto__":{"type":"integer"}}',
+    );
+    const content = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Prototype keys", version: "1.0.0" },
+      paths: {
+        "/items": {
+          get: {
+            operationId: "getItems",
+            responses: {
+              "200": {
+                description: "OK",
+                content: {
+                  "application/json": {
+                    schema: {
+                      type: "object",
+                      properties: {
+                        constructorValue: { $ref: "#/components/schemas/constructor" },
+                        constructorAgain: { $ref: "#/components/schemas/constructor" },
+                        protoValue: { $ref: "#/components/schemas/__proto__" },
+                        protoAgain: { $ref: "#/components/schemas/__proto__" },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas },
+    });
+    const operations = await operationsFor(content);
+    const schema = operations[0].responseSchemas["200"]["application/json"];
+
+    expect(Object.prototype.hasOwnProperty.call(schema.definitions, "constructor")).toBe(true);
+    expect(schema.definitions.constructor.type).toBe("string");
+    expect(Object.prototype.hasOwnProperty.call(schema.definitions, "__proto__")).toBe(true);
+    expect(schema.definitions["__proto__"].type).toBe("integer");
+  });
+
+  it("preserves schema properties named __proto__", async () => {
+    const properties = JSON.parse(
+      '{"__proto__":{"type":"boolean"},"nested":{"type":"object","properties":{"__proto__":{"type":"integer"}}}}',
+    );
+    const content = JSON.stringify({
+      openapi: "3.1.0",
+      info: { title: "Prototype property", version: "1.0.0" },
+      paths: {
+        "/items": {
+          get: {
+            operationId: "getItems",
+            responses: {
+              "200": {
+                description: "OK",
+                content: { "application/json": { schema: { type: "object", properties } } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const operations = await operationsFor(content);
+    const schema = operations[0].responseSchemas["200"]["application/json"];
+
+    expect(Object.prototype.hasOwnProperty.call(schema.properties, "__proto__")).toBe(true);
+    expect(schema.properties["__proto__"].type).toBe("boolean");
+    expect(Object.prototype.hasOwnProperty.call(schema.properties.nested.properties, "__proto__")).toBe(true);
+    expect(schema.properties.nested.properties["__proto__"].type).toBe("integer");
+  });
+
   describe("OpenAPI 3.2 bridge", () => {
     it("warns that 3.2 is imported through the 3.1 parser", async () => {
       const warnings: string[] = [];

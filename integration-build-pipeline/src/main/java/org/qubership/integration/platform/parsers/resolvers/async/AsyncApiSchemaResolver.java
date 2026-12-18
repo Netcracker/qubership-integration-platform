@@ -39,23 +39,21 @@ public class AsyncApiSchemaResolver extends CommonSchemaResolver implements Sche
     @Override
     public String resolveRef(String schemaRef, JsonNode componentsNode) {
 
-        JsonNode currentComponentsNode = componentsNode.deepCopy();
-
-        ObjectNode schemaNode = getSchemaNode(schemaRef, currentComponentsNode);
+        ObjectNode schemaNode = getSchemaNode(schemaRef, componentsNode);
 
         // A message that aliases another message, directly or through other aliases, is replaced with the message
         // it names before its payload is read. A reference already followed ends a cycle of aliases.
         Set<String> followed = new HashSet<>();
         while (schemaNode.get(REF_FIELD_NAME) instanceof TextNode ref && followed.add(ref.asText())) {
-            resolveInlineRef(schemaNode, currentComponentsNode);
+            resolveInlineRef(schemaNode, componentsNode);
         }
         convertPayloadToSchemaNode(schemaNode);
 
-        return resolveSchemaNode(schemaRef, schemaNode, currentComponentsNode);
+        return resolveSchemaNode(schemaRef, schemaNode, componentsNode);
     }
 
     public String resolveSchema(String name, ObjectNode schemaNode, JsonNode componentsNode) {
-        return resolveSchemaNode(encodeName(name), schemaNode, componentsNode.deepCopy());
+        return resolveSchemaNode(encodeName(name), schemaNode, componentsNode);
     }
 
     private String resolveSchemaNode(String schemaRef, ObjectNode schemaNode, JsonNode componentsNode) {
