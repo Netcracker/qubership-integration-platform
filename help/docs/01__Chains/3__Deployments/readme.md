@@ -48,6 +48,9 @@ Under the chain it is possible to navigate on "**Deployments**" tab. The followi
 ### Create Deployment
 
 Click **"Create deployment"** button marked with ![plus](img/plus.svg). The window for setting deployment parameters will appear. Fill in the following deployment parameters and click **"Deploy"**:
+
+> ⚠️ The catalog refuses a Classic Engine deployment if a Kafka or AMQP **Service Call** or **AsyncAPI Trigger** has no saved environment. It also refuses the deployment if the element's saved environment has no `properties` object. The catalog skips existing Classic Engine deployments that use the affected snapshot during updates. Create a new [snapshot](../2__Snapshots/readme.md) from the current service environment, then select it in **Snapshot**. For a direct API call, pass the new snapshot ID as `snapshotId` to `POST /v1/catalog/chains/{chainId}/deployments` or `POST /api/v1/cip/catalog/chains/{chainId}/deployments`.
+
 - **Domains** - choose one or more engine domains to deploy the snapshot on. Select from the list of existing domains, or type a name that does not exist yet to deploy on a new **Micro** domain (tagged with **`micro`**). Availability of each domain type depends on configuration — see [Domains](../../03__Admin_Tools/1__Domains/readme.md). Selecting several domains at once creates a separate deployment entry for each one.
 - **Snapshot** - version of chain you want to deploy.
 
