@@ -3,6 +3,8 @@ package org.qubership.integration.platform.engine.service;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.configuration.ApplicationConfiguration;
@@ -148,6 +150,53 @@ class VariablesServiceTest {
     }
 
     @Test
+    void shouldKeepVariableSyntaxLiteralInScript() {
+        VariablesService service = serviceWithVariables();
+
+        assertEquals(
+                "exchange.getMessage().setBody(\"some-#{A}\")",
+                service.injectVariables("exchange.getMessage().setBody(\"#{B}\")"));
+    }
+
+    @Test
+    void shouldKeepVariableSyntaxLiteralInXml() {
+        VariablesService service = serviceWithVariables();
+
+        assertEquals(
+                "exchange.getMessage().setBody(&quot;some-#{A}&quot;)",
+                service.injectVariables("exchange.getMessage().setBody(&quot;#{B}&quot;)", true));
+    }
+
+    @Test
+    void shouldKeepUnknownReferenceInsideVariableValue() {
+        assertEquals("some-#{nonexistent}", serviceWithVariables().injectVariables("#{C}"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldPreferVariableValueOverDefault(boolean escapeXml) {
+        assertEquals("value", serviceWithVariables().injectVariables("#{A:-fallback}", escapeXml));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldUseDefaultForMissingVariable(boolean escapeXml) {
+        assertEquals("fallback", serviceWithVariables().injectVariables("#{missing:-fallback}", escapeXml));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldThrowForMissingPlaceholderAlongsideLiteralVariableReference(boolean escapeXml) {
+        VariablesService service = serviceWithVariables();
+
+        DeploymentRetriableException exception = assertThrows(
+                DeploymentRetriableException.class,
+                () -> service.injectVariables("#{B} #{missing}", escapeXml));
+
+        assertEquals("Couldn't resolve variables. #{missing} variable doesn't exist", exception.getMessage());
+    }
+
+    @Test
     void shouldIgnoreInitializationErrorsWhenConfigured() {
         VariablesService service = service(false);
         KubeApiException exception = new KubeApiException("kube is unavailable");
@@ -167,6 +216,14 @@ class VariablesServiceTest {
         when(startupErrorHandlingConfiguration.ignoreVariablesErrors()).thenReturn(false);
 
         assertSame(exception, assertThrows(KubeApiException.class, service::initialize));
+    }
+
+    private VariablesService serviceWithVariables() {
+        VariablesService service = service(false);
+        when(applicationConfiguration.getNamespace()).thenReturn("namespace-a");
+        stubCommonVariables(Map.of("A", "value", "B", "some-#{A}", "C", "some-#{nonexistent}"));
+        service.refreshCommonVariables();
+        return service;
     }
 
     private VariablesService service(boolean defaultSecretEnabled) {
