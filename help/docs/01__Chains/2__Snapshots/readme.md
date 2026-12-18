@@ -25,6 +25,7 @@ There is a **"Snapshots"** tab, available for each particular chain. By navigati
 - **Labels** - list of colored snapshot labels, unique within particular snapshot. It might contain **custom** labels, entered on the snapshot by user via Cloud Integration Platform UI or **technical** labels, populated as part of the deployment via Samples Repository. **Custom** labels can be added or removed by clicking the cell. Click outside the cell to submit the changes. **Technical** labels cannot be updated manually.
 - **Created By** - username of snapshot creation.
 - **Created At** - the datetime of snapshot creation.
+    > ℹ️ The table opens sorted by **Created At** in descending order, so the newest snapshot is on top.
 - **Modified By** - username of snapshot modification.
 - **Modified At** - the datetime of snapshot modification.
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains next operations:
