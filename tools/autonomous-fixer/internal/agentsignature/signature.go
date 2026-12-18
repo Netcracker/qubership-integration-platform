@@ -96,7 +96,7 @@ func Strip(body string) string {
 		}
 		body = strings.TrimRight(body[:i], "\r\n \t")
 		start := strings.LastIndexByte(body, '\n') + 1
-		if strings.HasPrefix(body[start:], modelUsagePrefix) {
+		if strings.HasPrefix(body[start:], modelUsagePrefix) || strings.HasPrefix(body[start:], partialUsagePrefix) {
 			body = body[:start]
 		}
 	}

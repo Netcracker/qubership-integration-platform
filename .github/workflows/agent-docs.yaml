@@ -239,6 +239,11 @@ jobs:
     if: inputs.operation == 'run' && needs.prepare.outputs.base_sha != '' && needs.prepare.outputs.resolution != 'true' && (inputs.scheduled_basis == '' || needs.prepare.outputs.claimed == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Concurrent requests can reserve more OpenRouter credits than the account has.
+    concurrency:
+      group: qip-docs-work
+      queue: max
+      cancel-in-progress: false
     permissions:
       actions: read
       contents: read

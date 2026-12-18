@@ -93,6 +93,7 @@ func openRouterRelay(upstream *url.URL, key string, profiles []experimentruntime
 		var transportFailed bool
 		defer func() {
 			result.Provider = observation.Provider
+			result.ProviderErrorCode = observation.ProviderErrorCode
 			result.StreamOutcome = streamOutcome(stream, observation)
 			result.Outcome = relayOutcome(result, observation, r.Context().Err() != nil, transportFailed)
 			finish(result)
@@ -179,6 +180,10 @@ func streamOutcome(requested bool, observation openrouterusage.ResponseObservati
 
 func relayOutcome(result openrouterusage.RequestResult, observation openrouterusage.ResponseObservation, canceled, transportFailed bool) string {
 	switch {
+	case result.HTTPStatus == http.StatusForbidden && observation.WorkspaceBudgetExceeded:
+		return "workspace_budget_exceeded"
+	case result.HTTPStatus == http.StatusPaymentRequired && observation.CreditsInFlight:
+		return "credits_in_flight"
 	case result.HTTPStatus != 0 && (result.HTTPStatus < http.StatusOK || result.HTTPStatus >= http.StatusMultipleChoices):
 		return "http_error"
 	case observation.ProviderError:
@@ -187,7 +192,7 @@ func relayOutcome(result openrouterusage.RequestResult, observation openrouterus
 		return "canceled"
 	case transportFailed:
 		return "transport_error"
-	case observation.ReadFailed:
+	case observation.ReadFailed && !observation.Done:
 		return "read_error"
 	case result.StreamOutcome != "" && result.StreamOutcome != "complete":
 		return "stream_incomplete"
