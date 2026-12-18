@@ -34,6 +34,6 @@ func TestDocumentationUsesItsOwnRequiredSkill(t *testing.T) {
 		t.Fatal("changed workflow kind accepted")
 	}
 	if _, err := Build(workspace, task, Selection{}); err == nil {
-		t.Fatal("implementation accepted missing fix-issue skill")
+		t.Fatal("implementation accepted missing engineering guide")
 	}
 }

@@ -1,6 +1,6 @@
 # The local stack
 
-Companion to `SKILL.md`, gate 2. What to start, what each symptom means, and what breaks.
+Companion to `engineering.md`, gate 2. What to start, what each symptom means, and what breaks.
 
 ## Bring it up
 
@@ -11,12 +11,12 @@ curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8091/actuator/health  
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:4200/                  # 200: a UI server runs
 ```
 
-- Start the stack from the main checkout, `$REPO`, not from `$WT`: the worktree is removed when
-  the run ends, and the stack outlives it.
+- Start the stack from the main checkout, `$REPO`, not from `$WT`: the stack may outlive
+  the worktree.
 - A UI run needs a UI server on 4200 that serves `$WT`. When one answers, check which checkout it
   runs from, `readlink /proc/$(lsof -ti :4200 | head -1)/cwd`, and reuse it only when that is
   `$WT/ui`; leave it running. A server from another checkout shows that checkout's UI, and it may
-  belong to another session, so do not stop it: ask under rule 7 whether to. When nothing answers,
+  belong to another session, so do not stop it: ask the developer first. When nothing answers,
   start `npm -w @netcracker/qip-ui run dev` from `$WT` as a background command, with its output in
   `$TMP/vite.log`, and stop it at the end. Before Vite starts, `npm run dev` copies
   `help/docs` into the UI (`ui/.documentation-config.json` has `"source": "local"`). `vite` is
@@ -62,8 +62,9 @@ user has locally is visible there except uncommitted work, which is the point.
   file it runs from:
   `STACK_COMPOSE=$(docker inspect qip-runtime-catalog --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}')`.
 - `~/.m2` is shared with every other worktree; install nothing there (see `maven-verifier`).
-- Never `git stash`, `git checkout`, or `git add` in the user's checkout. Another run may be
-  using it at the same time; one run watched its stash disappear under another.
+- Leave the developer's checkout untouched unless they selected it for this task.
+  Never stash their work or switch branches there. For a requested commit, follow
+  [delivery.md](delivery.md) to preserve unrelated changes in the index.
 - A worktree created by the harness under `.claude/worktrees` guards against `git` commands
   that name a path outside it. Use plain `git` from inside that worktree and put scripts that
   mention Git in a file.

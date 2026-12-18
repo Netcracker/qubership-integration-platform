@@ -11,6 +11,8 @@ import (
 	"strings"
 )
 
+const EngineeringGuide = ".agents/skills/fix-issue/engineering.md"
+
 type Selection struct {
 	AttachmentsAsFiles bool     `json:"attachments_as_files,omitempty"`
 	Instructions       []string `json:"instructions"`
@@ -71,11 +73,11 @@ func Build(workspace, taskDir string, selection Selection) (Packet, error) {
 }
 
 func BuildForKind(workspace, taskDir string, selection Selection, kind string) (Packet, error) {
-	skill, err := requiredSkill(kind)
+	guidancePath, err := requiredGuidance(kind)
 	if err != nil {
 		return Packet{}, err
 	}
-	files := []File{{Root: "workspace", Path: "AGENTS.md"}, {Root: "workspace", Path: skill}, {Root: "task", Path: "task.md"}}
+	files := []File{{Root: "workspace", Path: "AGENTS.md"}, {Root: "workspace", Path: guidancePath}, {Root: "task", Path: "task.md"}}
 	for _, path := range selection.Instructions {
 		files = append(files, File{Root: "workspace", Path: path})
 	}
@@ -85,10 +87,10 @@ func BuildForKind(workspace, taskDir string, selection Selection, kind string) (
 	return build(workspace, taskDir, files, kind)
 }
 
-func requiredSkill(kind string) (string, error) {
+func requiredGuidance(kind string) (string, error) {
 	switch kind {
 	case "", "implementation":
-		return ".agents/skills/fix-issue/SKILL.md", nil
+		return EngineeringGuide, nil
 	case "documentation":
 		return ".agents/skills/docs-authoring/SKILL.md", nil
 	default:
@@ -97,7 +99,7 @@ func requiredSkill(kind string) (string, error) {
 }
 
 func build(workspace, taskDir string, files []File, kind string) (Packet, error) {
-	skill, err := requiredSkill(kind)
+	guidancePath, err := requiredGuidance(kind)
 	if err != nil {
 		return Packet{}, err
 	}
@@ -139,7 +141,7 @@ func build(workspace, taskDir string, files []File, kind string) (Packet, error)
 		}
 		fmt.Fprintf(&text, "\n--- END CONTEXT %s ---\n", key)
 	}
-	for _, required := range []string{"workspace:AGENTS.md", "workspace:" + skill, "task:task.md"} {
+	for _, required := range []string{"workspace:AGENTS.md", "workspace:" + guidancePath, "task:task.md"} {
 		if !seen[required] {
 			return Packet{}, fmt.Errorf("required context file %s is missing", required)
 		}

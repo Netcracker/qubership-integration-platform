@@ -18,8 +18,9 @@ a hand-made call and let the user decide whether to file or fix it.
 
 Present findings and stop. When a review, an investigation, or a batch of agents turns up
 problems, make no edit until the user picks which ones to fix — some are deliberate
-decisions, and some are worth reverting rather than patching. The `fix-issue` pipeline and
-`/planning:exec` are the exceptions: they act on their own review findings.
+decisions, and some are worth reverting rather than patching. An explicit request to run `fix-issue`, a controller assignment
+under `engineering.md` or `/planning:exec` authorizes fixes to confirmed review findings
+within the scope of that assignment.
 
 Write a comment only for a reason the code cannot show, and keep it to one line where
 possible. Add a Javadoc or a docstring only where a reader would get something wrong
