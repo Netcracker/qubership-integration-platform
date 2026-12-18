@@ -46,6 +46,7 @@ on:
           - integration-build-pipeline
           - integration-build-maven-plugin
           - parents
+          - testing-service
         default: engine
 
 concurrency:
@@ -69,6 +70,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Java
+        if: ${{ inputs.module != 'testing-service' }}
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           java-version: "21"
@@ -83,6 +85,7 @@ jobs:
       # jobs in a wave from racing for one entry — only the first to finish could
       # save it, and the rest logged "Unable to reserve cache".
       - name: Cache the Maven repository
+        if: ${{ inputs.module != 'testing-service' }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
@@ -93,6 +96,7 @@ jobs:
       # Install the parent POMs so the single-module deploy below resolves them
       # from the local repository. Signing is skipped: nothing leaves the runner.
       - name: Install the parent POMs locally
+        if: ${{ inputs.module != 'testing-service' }}
         env:
           MAVEN_GITHUB_USERNAME: ${{ github.actor }}
           MAVEN_GITHUB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
@@ -124,7 +128,7 @@ jobs:
         run: mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" -f parents/pom.xml deploy -pl base,spring,quarkus
 
       - name: Deploy SNAPSHOT to GitHub Packages
-        if: ${{ inputs.module != 'parents' }}
+        if: ${{ inputs.module != 'parents' && inputs.module != 'testing-service' }}
         working-directory: ${{ inputs.module }}
         env:
           MAVEN_GITHUB_USERNAME: ${{ github.actor }}
@@ -136,3 +140,42 @@ jobs:
           # relativePath), never siblings. Keep ${revision}${changelist} intact
           # (no -Drevision / -Dchangelist=) → publishes the current X.Y.Z-SNAPSHOT.
           mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" deploy
+
+      - name: Set up Go
+        if: ${{ inputs.module == 'testing-service' }}
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: testing-service/go.mod
+          cache-dependency-path: testing-service/go.sum
+
+      - name: Check, build, and test testing-service
+        if: ${{ inputs.module == 'testing-service' }}
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -eu
+          scripts/check-go-dependencies.sh testing-service
+          cd testing-service
+          go build ./...
+          go test ./...
+
+      - name: Compute the image tag
+        id: image-tag
+        if: ${{ inputs.module == 'testing-service' }}
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -eu
+          tag=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9_.\n-' '-')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Docker Build
+        if: ${{ inputs.module == 'testing-service' }}
+        uses: netcracker/qubership-workflow-hub/actions/docker-action@ac0b35120b940eaa644cdcfee7d4957038998ec2 # v2.0.9
+        with:
+          ref: ${{ github.ref }}
+          custom-image-name: qubership-integration-testing-service
+          tags: ${{ steps.image-tag.outputs.tag }}
+          component: '[{"name": "testing-service", "dockerfile": "./testing-service/Dockerfile", "build_context": "./testing-service"}]'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
