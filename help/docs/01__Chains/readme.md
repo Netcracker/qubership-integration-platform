@@ -77,8 +77,8 @@ Each **folder** contains the following parameters in the table:
 - **Actions menu** - list of operations accessed via the menu icon ![more](img/more.svg):
   - **_Create New Folder_** - opens pop-up to add new folder under this one.
   - **_Create New Chain_** - opens pop-up to create chain under the folder.
-  - **_Expand All_** - expands all folders (regardless of the nesting level) under the current one.
-  - **_Collapse All_** - collapses all child folders and the current one.
+  - **_Expand All_** - expands the current folder and all folders nested under it.
+  - **_Collapse All_** - collapses the current folder and all folders nested under it.
   - **_Copy link_** - copies folder link to clipboard. Following the link, you will open the same "**Chains**" page with expanded and highlighted folder.
   - **_Edit_** - opens pop-up to update the folder name.
   - **_Export_** - exports all the chains under the folder.
