@@ -91,6 +91,8 @@ For request and response schemas, assign `schema` inside the content type loop b
 | **Masking** → **Field** | `${field.name}` | Name of the masked field. | `customerName` |
 | Empty list | `<#if chain.elements.withErrorHandling?size == 0>` | Tests whether a list is empty. The template controls what to print in that case. | `<#if chain.masking.fields?size == 0>No masked fields.</#if>` |
 
+> ℹ️ **Document Preview** removes scripts, event handler attributes, and inline styles from HTML in the template output, while the downloaded `doc.md` keeps the output unchanged.
+
 The catalog supplies `requestSchema` and `responseSchema` when it can load the selected operation. Use `?has_content` to check that a map exists and has entries before listing its keys.
 This example lists response properties for each HTTP Service Call.
 
