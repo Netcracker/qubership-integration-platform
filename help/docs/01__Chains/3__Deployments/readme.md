@@ -47,9 +47,11 @@ Under the chain it is possible to navigate on "**Deployments**" tab. The followi
 
 ### Create Deployment
 
-> ⚠️ A snapshot can contain a Kafka or AMQP **Service Call** or **AsyncAPI Trigger** whose saved environment lacks the `properties` object. The catalog rejects new Classic Engine deployments that use such a snapshot and skips updates to existing deployments that use it.
+> ⚠️ **Warning:**
 >
-> Create a new [snapshot](../2__Snapshots/readme.md) from the current service environment and select it in **Snapshot**. For a single deployment, pass the new snapshot ID as `snapshotId` to `POST /v1/catalog/chains/{chainId}/deployments` or `POST /api/v1/cip/catalog/chains/{chainId}/deployments`. For bulk deployments, set `snapshotAction` to `CREATE_NEW` to rebuild the snapshots.
+> - If the saved environment of a Kafka or AMQP **Service Call** or **AsyncAPI Trigger** lacks the `properties` object, the catalog rejects new Classic Engine deployments that use the snapshot and skips updates to existing deployments that use it.
+> - Create a new [snapshot](../2__Snapshots/readme.md) from the current service environment and select it in **Snapshot**.
+> - For a single deployment, pass the new snapshot ID as `snapshotId` to `POST /v1/catalog/chains/{chainId}/deployments` or `POST /api/v1/cip/catalog/chains/{chainId}/deployments`. For bulk deployments, set `snapshotAction` to `CREATE_NEW` to rebuild the snapshots.
 
 Click **"Create deployment"** button marked with ![plus](img/plus.svg). The window for setting deployment parameters will appear. Fill in the following deployment parameters and click **"Deploy"**:
 
