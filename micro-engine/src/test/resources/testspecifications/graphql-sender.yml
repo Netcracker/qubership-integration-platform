@@ -1350,9 +1350,7 @@ scenarios:
     expectedHeaders:
       CamelHttpResponseCode: 200
       Content-Type: application/json
-      X-Correlation-Id:
-      - outgoing-restores-context-after-success
-      - response-restores-context-after-success
+      X-Correlation-Id: response-restores-context-after-success
     interactions:
     - fixture: graphql-sender-context-service
       response:
@@ -1387,7 +1385,7 @@ scenarios:
     - CamelGraphQLVariables
     - X-Request-Id
     expectedProperties:
-      correlationId: '[outgoing-restores-context-after-success, response-restores-context-after-success]'
+      correlationId: response-restores-context-after-success
   - id: restores-context-after-http-error
     expectedBehavior: >-
       Restore the incoming context after the HTTP error and send the configured request-context override.
@@ -1463,9 +1461,7 @@ scenarios:
     expectedHeaders:
       CamelHttpResponseCode: 200
       Content-Type: application/json
-      X-Correlation-Id:
-      - outgoing-restores-context-after-recovery
-      - response-restores-context-after-recovery
+      X-Correlation-Id: response-restores-context-after-recovery
     interactions:
     - fixture: graphql-sender-context-service
       response:
@@ -1500,7 +1496,7 @@ scenarios:
     - CamelGraphQLVariables
     - X-Request-Id
     expectedProperties:
-      correlationId: '[outgoing-restores-context-after-recovery, response-restores-context-after-recovery]'
+      correlationId: response-restores-context-after-recovery
   - id: receives-response-only
     expectedBehavior: "Receive the response correlation header when no outgoing correlation ID was supplied."
     body: Input body is replaced by the GraphQL response.

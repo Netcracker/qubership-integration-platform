@@ -7,6 +7,10 @@ import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.builder.RouteBuilderLifecycleStrategy;
 import org.apache.camel.dsl.xml.io.XmlRoutesBuilderLoader;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.model.ProcessDefinition;
+import org.apache.camel.model.RouteDefinition;
+import org.apache.camel.model.RoutesDefinition;
+import org.apache.camel.model.StepDefinition;
 import org.apache.camel.model.app.BeansDefinition;
 import org.apache.camel.spi.Resource;
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -227,6 +231,29 @@ class CustomXmlRoutesBuilderLoaderTest {
         assertEquals(routeIds, result);
         verify(delegateRouteBuilder).updateRoutesToCamelContext(camelContext);
         verify(sourceProcessingNotifier).notifySourceLoaded(resource);
+    }
+
+    @Test
+    void shouldRewriteLegacyRabbitRetryBeforeUpdatingRoutes() throws Exception {
+        RouteDefinition route = new RouteDefinition();
+        route.routeId("rabbit-route").from("rabbitmq-custom:orders?maximumRetryAttempts=1");
+        StepDefinition triggerStep = new StepDefinition();
+        ProcessDefinition triggerProcessor = new ProcessDefinition();
+        triggerProcessor.setRef("rabbitMqTriggerProcessor");
+        triggerStep.getOutputs().add(triggerProcessor);
+        route.getOutputs().add(triggerStep);
+        RoutesDefinition routeCollection = new RoutesDefinition();
+        routeCollection.getRoutes().add(route);
+
+        when(delegateRouteBuilder.getRouteCollection()).thenReturn(routeCollection);
+        when(delegateRouteBuilder.configureRoutes(camelContext)).thenReturn(routeCollection);
+        when(delegateRouteBuilder.updateRoutesToCamelContext(camelContext)).thenAnswer(invocation -> {
+            assertEquals("rabbitmq-custom:orders?maximumRetryAttempts=0", route.getInput().getUri());
+            return Set.of("rabbit-route");
+        });
+        RouteBuilder wrappedRouteBuilder = wrapRouteBuilder(delegateRouteBuilder);
+
+        assertEquals(Set.of("rabbit-route"), wrappedRouteBuilder.updateRoutesToCamelContext(camelContext));
     }
 
     @Test

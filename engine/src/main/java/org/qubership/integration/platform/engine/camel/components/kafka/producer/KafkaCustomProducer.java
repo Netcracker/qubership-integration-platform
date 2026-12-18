@@ -22,18 +22,21 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.internals.RecordHeader;
+import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.apache.kafka.common.serialization.BytesSerializer;
+import org.apache.kafka.common.utils.Bytes;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomEndpoint;
+import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
-
-import static org.apache.camel.component.kafka.producer.support.ProducerUtil.tryConvertToSerializedType;
 
 public class KafkaCustomProducer extends DefaultAsyncProducer {
 
@@ -43,6 +46,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
     private Producer kafkaProducer;
     private final KafkaCustomEndpoint endpoint;
     private final KafkaCustomConfiguration configuration;
+    private final KafkaLegacyHeaderCompatibility legacyHeaderCompatibility;
     private ExecutorService workerPool;
     private boolean shutdownWorkerPool;
     private volatile boolean closeKafkaProducer;
@@ -55,6 +59,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         super(endpoint);
         this.endpoint = endpoint;
         this.configuration = endpoint.getConfiguration();
+        this.legacyHeaderCompatibility = new KafkaLegacyHeaderCompatibility(configuration.getLegacyHeaderNames());
 
         endpointTopic = URISupport.extractRemainderPath(URI.create(endpoint.getEndpointUri()), true);
         configPartitionKey = configuration.getPartitionKey();
@@ -148,6 +153,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
 
     protected Iterator<KeyValueHolder<Object, ProducerRecord<Object, Object>>> createRecordIterable(
         Exchange exchange, Message message) {
+        legacyHeaderCompatibility.applyLegacyOverrides(message);
         String topic = evaluateTopic(message);
 
         // extracting headers which need to be propagated
@@ -161,10 +167,11 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
     }
 
     protected ProducerRecord<Object, Object> createRecord(Exchange exchange, Message message) {
+        legacyHeaderCompatibility.applyLegacyOverrides(message);
         String topic = evaluateTopic(message);
 
         Long timeStamp = null;
-        Object overrideTimeStamp = message.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(message, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
             LOG.debug("Using override TimeStamp: {}", overrideTimeStamp);
@@ -177,19 +184,32 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         Object msgKey = getOverrideKey(message);
 
         if (msgKey != null) {
-            msgKey = tryConvertToSerializedType(exchange, msgKey, configuration.getKeySerializer());
+            msgKey = convertValueForSerializer(exchange, msgKey, configuration.getKeySerializer());
         }
 
         // must convert each entry of the iterator into the value according to
         // the serializer
-        Object value = tryConvertToSerializedType(exchange, message.getBody(), configuration.getValueSerializer());
+        Object value = convertValueForSerializer(exchange, message.getBody(), configuration.getValueSerializer());
 
         return new ProducerRecord<>(topic, msgPartitionKey, timeStamp, msgKey, value, propagatedHeaders);
     }
 
+    static Object convertValueForSerializer(Exchange exchange, Object value, String serializer) {
+        if (value instanceof ByteBuffer buffer && buffer.position() > 0
+                && (ByteArraySerializer.class.getName().equals(serializer)
+                || BytesSerializer.class.getName().equals(serializer))) {
+            // Camel's ByteBuffer converter reads from index zero through the buffer limit.
+            ByteBuffer copy = buffer.duplicate();
+            byte[] bytes = new byte[copy.remaining()];
+            copy.get(bytes);
+            return BytesSerializer.class.getName().equals(serializer) ? Bytes.wrap(bytes) : bytes;
+        }
+        return ProducerUtil.tryConvertToSerializedType(exchange, value, serializer);
+    }
+
     private Object getOverrideKey(Message message) {
         if (ObjectHelper.isEmpty(configKey)) {
-            return message.getHeader(KafkaConstants.KEY);
+            return legacyHeaderCompatibility.getHeaderValue(message, KafkaConstants.KEY);
         }
 
         return configKey;
@@ -197,7 +217,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
 
     private Integer getOverridePartitionKey(Message message) {
         if (ObjectHelper.isEmpty(configPartitionKey)) {
-            return message.getHeader(KafkaConstants.PARTITION_KEY, Integer.class);
+            return legacyHeaderCompatibility.getHeaderValue(message, KafkaConstants.PARTITION_KEY, Integer.class);
         }
 
         return configPartitionKey;
@@ -211,7 +231,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
 
     private String evaluateTopic(Message message) {
         // must remove header so it's not propagated.
-        Object overrideTopic = message.removeHeader(KafkaConstants.OVERRIDE_TOPIC);
+        Object overrideTopic = legacyHeaderCompatibility.removeHeaderValue(message, KafkaConstants.OVERRIDE_TOPIC);
         if (overrideTopic != null) {
             LOG.debug("Using override topic: {}", overrideTopic);
             return overrideTopic.toString();
@@ -299,7 +319,10 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
     @Override
     public boolean process(Exchange exchange, AsyncCallback callback) {
         final KafkaProducerCallBack producerCallBack
-                = new KafkaProducerCallBack(exchange, callback, workerPool, configuration.isRecordMetadata());
+                = new KafkaProducerCallBack(exchange, doneSync -> {
+                    legacyHeaderCompatibility.applyRecordMetadata(exchange.getMessage());
+                    callback.done(doneSync);
+                }, workerPool, configuration.isRecordMetadata());
 
         Message message = exchange.getMessage();
         Object body = message.getBody();
@@ -329,6 +352,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         final Future<RecordMetadata> future = kafkaProducer.send(producerRecord);
 
         postProcessMetadata(exchange, future);
+        legacyHeaderCompatibility.applyRecordMetadata(message);
     }
 
     private void processIterableSync(Exchange exchange, Message message) throws ExecutionException, InterruptedException {
@@ -355,6 +379,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
         }
 
         postProcessMetadata(futures, recordMetadata);
+        legacyHeaderCompatibility.applyRecordMetadata(message);
     }
 
     private void postProcessMetadata(
@@ -374,6 +399,7 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
             List<RecordMetadata> metadataList = Collections.singletonList(metadata);
 
             ProducerUtil.setRecordMetadata(key, metadataList);
+            legacyHeaderCompatibility.applyRecordMetadata(key);
 
             return metadataList;
         }
@@ -409,7 +435,10 @@ public class KafkaCustomProducer extends DefaultAsyncProducer {
             KafkaProducerMetadataCallBack metadataCallBack = new KafkaProducerMetadataCallBack(
                 key, configuration.isRecordMetadata());
 
-            DelegatingCallback delegatingCallback = new DelegatingCallback(cb, metadataCallBack);
+            DelegatingCallback delegatingCallback = new DelegatingCallback((metadata, exception) -> {
+                metadataCallBack.onCompletion(metadata, exception);
+                legacyHeaderCompatibility.applyRecordMetadata(key);
+            }, cb);
 
             kafkaProducer.send(record, delegatingCallback);
         } else {
