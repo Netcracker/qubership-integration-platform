@@ -40,9 +40,9 @@ Table contains sessions, aggregated by correlation identifier, if it is availabl
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search field** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
+  - **Search sessions** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
   > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Chain**, **Status**, **Start Time**, **Finish Time**, and **Engine**. The **Chain** filter supports **Contains**, **Does not contain**, **Starts with**, and **Ends with** conditions. Text matching for **Chain** and **Engine** is case-insensitive.
+  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Chain**, **Status**, **Start Time**, **Finish Time**, and **Engine**. Text matching for **Chain** and **Engine** is case-insensitive.
   - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
   - ![Delete|20](img/delete.svg) - deletes selected session(s).
   - ![Download|20](img/cloud-download.svg) - exports selected sessions.
@@ -61,7 +61,7 @@ Click **Session ID value** in the respective row of sessions table to see the li
 - **Element Type** - type of the element, according to the library of elements.
 
 **Control panel**
-- **Search field** - search box, provides ability to find particular session element by body/header/property field name or value.
+- **Search session elements** - search box, provides ability to find particular session element by body/header/property field name or value.
 - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
 - ![column-height](img/column-height.svg) - expand all session elements.
 - ![vertical-align-middle](img/vertical-align-middle.svg) - collapse all session elements.

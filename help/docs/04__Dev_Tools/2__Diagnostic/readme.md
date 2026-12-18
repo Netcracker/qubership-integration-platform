@@ -41,7 +41,7 @@ Current page is available under the "Dev Tools" section.
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search** field - allows to find validation or validated entity by its name.
+  - **Search validations** - allows to find validation or validated entity by its name.
   - ![filter](img/filter.svg) - opens filter pop-up.
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except Name.
   - Button **"Run Diagnostic"** - starts validation process by selected items.

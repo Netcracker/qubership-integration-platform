@@ -28,7 +28,7 @@ To open CIP Help:
 
 1. Log in to <ins>Web UI</ins>.
 2. Navigate to some page or popup of some CIP element. Click icon ![question-circle](img/question-circle.svg) (for the page - top-right side, for the CIP element popup - top left side near the element type in curly brackets). The appropriate page opens in a new browser tab.
-3. Use **pages navigation tree** on the left side of CIP Helper to go through the pages and **"Search Documentation... ![search](img/search.svg)"** text field to find particular information by full-text search.
+3. Use **pages navigation tree** on the left side of CIP Helper to go through the pages and the **"Search documentation..."** text field marked with ![search](img/search.svg) to find particular information by full-text search.
 
 ## Export/Import
 **`⛔ Not available via the VS Code extension`**

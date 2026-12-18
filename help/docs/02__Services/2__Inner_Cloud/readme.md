@@ -45,7 +45,7 @@ Table with Inner Cloud services is accessible by navigating to **Services** → 
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search field** - search box, provides ability to find respective data in the table.
+  - **Search services** - search box, provides ability to find respective data in the table.
   - ![refresh](img/refresh.svg) - reloads the table.
   - ![cloud-sync](img/cloud-sync.svg) - Service Discovery.
   - ![filter](img/filter.svg) - opens filter pop-up.
@@ -167,7 +167,7 @@ identified in the **path** (parameters, mentioned in the **{ }** are ignored). R
 
 At the top of the table the following options are available:
   - **To Specifications** - returns to the list of specifications in the current group.
-  - **Search field** - filters operations by name, method, or path. Search is case-insensitive, and every space-separated term must match. For example, `GET /users` matches operations containing both terms.
+  - **Search operations** - filters operations by name, method, or path. Search is case-insensitive, and every space-separated term must match. For example, `GET /users` matches operations containing both terms.
 
     > ℹ️ In the Web UI, `%` matches any number of characters and `_` matches one character. The VS Code Extension treats both as literal characters.
 
