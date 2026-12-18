@@ -17,7 +17,7 @@ func renderSorted(t *testing.T, sorting model.SortOptions, sortingFields *[]stri
 	db := bun.NewDB(nil, pgdialect.New())
 	query, err := AddSorting(db.NewSelect().Table("t"), sorting, sortingFields)
 	require.NoError(t, err)
-	sql, err := query.AppendQuery(db.Formatter(), nil)
+	sql, err := query.AppendQuery(db.QueryGen(), nil)
 	require.NoError(t, err)
 	return string(sql)
 }

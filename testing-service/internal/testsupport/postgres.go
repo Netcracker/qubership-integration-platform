@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/migrate"
@@ -112,7 +111,9 @@ func Migrations(t *testing.T) migrate.MigrationSlice {
 // idempotent.
 func (d *Database) Apply(t *testing.T, migration migrate.Migration) {
 	t.Helper()
-	require.NoErrorf(t, migration.Up(context.Background(), d.Bun), "migration %s", migration.Name)
+
+	migrator := migrate.NewMigrator(d.Bun, nil)
+	require.NoErrorf(t, migration.Up(context.Background(), migrator, &migration), "migration %s", migration.Name)
 }
 
 // Migrate applies every migration the module ships.
