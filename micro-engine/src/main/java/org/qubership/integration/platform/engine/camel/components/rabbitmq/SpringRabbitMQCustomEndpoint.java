@@ -89,6 +89,13 @@ public class SpringRabbitMQCustomEndpoint extends SpringRabbitMQEndpoint {
     }
 
     @Override
+    public Map<String, Object> getQueueArgs() {
+        Map<String, Object> queueArgs = super.getQueueArgs();
+        queueArgs.putIfAbsent("durable", false);
+        return queueArgs;
+    }
+
+    @Override
     public Producer createProducer() {
         return new SpringRabbitMQCustomProducer(this);
     }
