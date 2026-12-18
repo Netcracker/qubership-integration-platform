@@ -38,7 +38,7 @@ The table lists the test cases of the chain. The following columns are available
 
 **Control panel**
 
-- **Search field** - narrows the list to the rows whose text matches. Like **Filter**, the search is applied by the service, so it also covers rows that are not loaded yet.
+- **Search test cases** - narrows the list to the rows whose text matches. Like **Filter**, the search is applied by the service, so it also covers rows that are not loaded yet.
 - **Filter** - opens the filter pop-up. Filters are applied by the service, so they also cover rows that are not loaded yet.
 - **Column settings** - opens the pop-up that adjusts visibility and order of the columns. The selection survives a page reload.
 - **Refresh** - reloads the table.
@@ -106,7 +106,7 @@ The table lists the endpoint mocks of the chain. **Name**, **Description**, **En
 
 **Readiness**, **Rules** and **Active Rules** have no place here: a mock has no readiness, and the counts of its request matchers are shown in the **Endpoint Mock Details** side panel instead. Every column of this table can be sorted on.
 
-The control panel offers **Search**, **Filter**, **Column settings**, **Refresh**, **Export selected endpoint mocks**, **Delete selected endpoint mocks** and **Create an endpoint mock**. There is no run action: a mock is exercised by the test case whose chain reaches it. Clicking a row opens the **Endpoint Mock Details** side panel.
+The control panel offers **Search endpoint mocks**, **Filter**, **Column settings**, **Refresh**, **Export selected endpoint mocks**, **Delete selected endpoint mocks** and **Create an endpoint mock**. There is no run action: a mock is exercised by the test case whose chain reaches it. Clicking a row opens the **Endpoint Mock Details** side panel.
 
 ### Create an Endpoint Mock
 Click **Create an endpoint mock** and fill in the dialog:
@@ -153,7 +153,7 @@ Both editors use the same table. A row is one rule, and it has the following col
 - **Parameters** - the values the condition needs, which differ per condition.
 - **Enabled** - only enabled rules are evaluated.
 
-The toolbar above the table adds a rule, deletes the checked rules, and enables or disables them in bulk. A local search filters the rows already in the table; typing in it clears the checked rows, so a bulk action never reaches a row the search has hidden.
+The toolbar above the table adds a rule, deletes the checked rules, and enables or disables them in bulk. The **Search matchers** field filters the rows already in the table; typing in it clears the checked rows, so a bulk action never reaches a row the search has hidden.
 
 > ℹ️ Press **Enter** or click outside the **Name** or **Description** cell to apply a valid edit to the test case or endpoint mock draft. Click **Save** to save the draft.
 
@@ -219,7 +219,7 @@ The table lists the case runs of the chain, sorted by start time descending. The
 
 **Control panel**
 
-- **Refresh**, **Search**, **Filter** and **Column settings**, as on the other tables.
+- **Refresh**, **Search test case runs**, **Filter** and **Column settings**, as on the other tables.
 - **Restart selected test case runs** - creates a new test run over the same test cases.
 - **Cancel selected test case runs** - cancels the checked case runs. The button is offered only while a checked case run is still queued, since that is the only state the service cancels.
 - **Export selected test case runs** - downloads the checked case runs as a CSV file.
@@ -240,7 +240,7 @@ Click the **Id** of a case run, or an **Errors** count above zero, to open the v
 - **Description** - description of the rule.
 - **Message** - what the check reported, for example the expected and the actual value.
 
-The toolbar offers **Refresh**, **Column settings**, a local search and **Export selected validation errors**.
+The toolbar offers **Refresh**, **Column settings**, **Search validation errors**, and **Export selected validation errors**.
 
 Failures outside the rules are recorded here as well - a test case with no trigger reference, a trigger that cannot be resolved or activated, or a test case that no longer exists. Such a row carries the message but no rule.
 
