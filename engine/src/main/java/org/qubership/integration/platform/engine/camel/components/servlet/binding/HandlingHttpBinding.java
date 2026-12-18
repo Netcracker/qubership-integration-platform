@@ -61,7 +61,11 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
         jackson2Trees.addSerializer(JsonNode.class, new StdSerializer<JsonNode>(JsonNode.class) {
             @Override
             public void serialize(JsonNode value, JsonGenerator generator, SerializationContext context) {
-                generator.writeRawValue(value.toString());
+                if (value.isMissingNode()) {
+                    generator.writeNull();
+                } else {
+                    generator.writeRawValue(value.toString());
+                }
             }
         });
         this.objectMapper = objectMapper.rebuild()
