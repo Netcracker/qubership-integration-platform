@@ -16,6 +16,7 @@
 
 package org.qubership.integration.platform.engine.camel.components.servlet.binding;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.apache.camel.Exchange;
 import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.spring.SpringCamelContext;
@@ -27,21 +28,112 @@ import org.qubership.integration.platform.engine.camel.converters.JacksonFallbac
 import org.qubership.integration.platform.engine.configuration.MapperConfiguration;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HandlingHttpBindingTest {
+
+    enum NamedValue {
+        @JsonProperty("custom")
+        VALUE
+    }
+
+    @Test
+    void writesDatesAsTimestampsExceptSqlTime() throws Exception {
+        TimeZone original = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+        try {
+            HandlingHttpBinding binding = new HandlingHttpBinding(
+                    new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+            Calendar calendar = Calendar.getInstance();
+            calendar.setTimeInMillis(1000);
+            Time time = new Time(1000);
+            Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+            exchange.getMessage().setBody(Map.of("date", new Date(1000), "timestamp", new Timestamp(1000),
+                    "calendar", calendar, "time", time));
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            binding.writeResponse(exchange, response);
+            tools.jackson.databind.JsonNode json = new ObjectMapper().readTree(response.getContentAsString());
+            assertEquals(1000, json.get("date").asLong());
+            assertEquals(1000, json.get("timestamp").asLong());
+            assertEquals(1000, json.get("calendar").asLong());
+            assertEquals(new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                    new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(time)).asText(),
+                    json.get("time").asString());
+            assertEquals(true, json.get("time").isString());
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
+    void writesEnumNamesAndFiltersEnumKeys() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Map<Object, Object> body = new LinkedHashMap<>();
+        body.put(HttpStatus.OK, "remove");
+        body.put("status", HttpStatus.OK);
+        body.put("annotated", NamedValue.VALUE);
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody(body);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        binding.writeResponse(exchange, response);
+        ObjectMapper parser = new ObjectMapper();
+        assertEquals(parser.readTree("{\"OK\":\"remove\",\"status\":\"OK\",\"annotated\":\"custom\"}"),
+                parser.readTree(response.getContentAsString()));
+        exchange.getMessage().setBody(body);
+        exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "OK");
+        MockHttpServletResponse filtered = new MockHttpServletResponse();
+        binding.writeResponse(exchange, filtered);
+        assertEquals(parser.readTree("{\"status\":\"OK\",\"annotated\":\"custom\"}"),
+                parser.readTree(filtered.getContentAsString()));
+    }
+
+    @Test
+    void writesCharacterArraysLikeStrings() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        assertAll(List.of("plain text", "{\"id\":1,\"name\":\"A\"}").stream().map(text -> () -> {
+            MockHttpServletResponse stringResponse = new MockHttpServletResponse();
+            MockHttpServletResponse arrayResponse = new MockHttpServletResponse();
+            Exchange stringExchange = new DefaultExchange(new DefaultCamelContext());
+            Exchange arrayExchange = new DefaultExchange(new DefaultCamelContext());
+            stringExchange.getMessage().setBody(text);
+            arrayExchange.getMessage().setBody(text.toCharArray());
+            if (text.startsWith("{")) {
+                stringExchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");
+                arrayExchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");
+            }
+            binding.writeResponse(stringExchange, stringResponse);
+            binding.writeResponse(arrayExchange, arrayResponse);
+            if (text.startsWith("{")) {
+                ObjectMapper parser = new ObjectMapper();
+                assertEquals(parser.readTree("{\"name\":\"A\"}"), parser.readTree(stringResponse.getContentAsString()));
+                assertEquals(parser.readTree(stringResponse.getContentAsString()), parser.readTree(arrayResponse.getContentAsString()));
+            } else {
+                assertEquals(text, stringResponse.getContentAsString());
+                assertEquals(stringResponse.getContentAsString(), arrayResponse.getContentAsString());
+            }
+        }));
+    }
 
     @Test
     void writesRemainingBufferBytesForSuccessAndFailure() throws Exception {
