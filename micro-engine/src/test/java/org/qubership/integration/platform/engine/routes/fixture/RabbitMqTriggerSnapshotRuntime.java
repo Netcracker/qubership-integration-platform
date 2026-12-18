@@ -12,6 +12,7 @@ import org.apache.camel.ExchangePattern;
 import org.apache.camel.component.springrabbit.SpringRabbitMQConstants;
 import org.apache.camel.component.springrabbit.SpringRabbitMQEndpoint;
 import org.apache.camel.support.DefaultExchange;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureRequestExpectation;
@@ -248,9 +249,7 @@ public final class RabbitMqTriggerSnapshotRuntime implements AutoCloseable {
 
     void completed(Exchange exchange, String consumerId) throws InterruptedException {
         Exchange snapshot = copy(exchange, consumerId);
-        if (snapshot.getException() == null && !exchange.getExchangeExtension().isFailureHandled()) {
-            snapshot.setException(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class));
-        }
+        snapshot.setException(SnapshotExchangeCompletion.failure(exchange));
         if (completionHeld != null && completionHeldOnce.compareAndSet(false, true)) {
             completionHeld.countDown();
             assertTrue(releaseCompletion.await(30, TimeUnit.SECONDS), "RabbitMQ fixture did not release route completion.");
