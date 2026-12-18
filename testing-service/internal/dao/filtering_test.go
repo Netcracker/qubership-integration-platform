@@ -44,7 +44,7 @@ func renderSelect(t *testing.T, build func(bun.QueryBuilder) (bun.QueryBuilder, 
 		return narrowed
 	})
 	require.NoError(t, failure)
-	sql, err := query.AppendQuery(db.Formatter(), nil)
+	sql, err := query.AppendQuery(db.QueryGen(), nil)
 	require.NoError(t, err)
 	return string(sql)
 }
@@ -359,7 +359,7 @@ func TestApplySpecificationNarrowsTheQuery(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	sql, err := query.AppendQuery(db.Formatter(), nil)
+	sql, err := query.AppendQuery(db.QueryGen(), nil)
 	require.NoError(t, err)
 	assert.Equal(t, `SELECT * FROM "t" WHERE (("t"."name" = 'orders'))`, string(sql))
 }

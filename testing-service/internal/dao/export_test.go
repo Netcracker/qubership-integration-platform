@@ -19,7 +19,7 @@ import (
 // decide when its rows are locked.
 func ClaimTestsRunStatement(db *bun.DB) (string, error) {
 	query, args := buildClaimTestsRunQuery(nil)
-	statement, err := db.NewRaw(query, args...).AppendQuery(db.Formatter(), nil)
+	statement, err := db.NewRaw(query, args...).AppendQuery(db.QueryGen(), nil)
 	if err != nil {
 		return "", err
 	}

@@ -21,6 +21,19 @@ spec:
       labels:
         app: {{ .Release.Name }}-testing-service-{{ .Values.global.blueGreenVersion }}
     spec:
+      {{- if .Values.global.qip.testingService.dbaas.enabled }}
+      serviceAccountName: {{ .Release.Name }}-testing-service
+      {{- if ne .Values.global.qip.testingService.dbaas.m2mAuthMode "legacy" }}
+      volumes:
+        - name: dbaas-m2m-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: dbaas
+                  expirationSeconds: 3600
+                  path: token
+      {{- end }}
+      {{- end }}
       containers:
         - env:
             - name: CIP_TESTING_CATALOG_ADDRESS
@@ -49,6 +62,24 @@ spec:
                 configMapKeyRef:
                   key: CIP_TESTING_POSTGRES_SCHEMA
                   name: {{ .Release.Name }}-testing-service-env
+            {{- if .Values.global.qip.testingService.dbaas.enabled }}
+            # DBaaS provisions the database, so this release's PostgreSQL address and
+            # credentials are not passed.
+            - name: CIP_TESTING_DBAAS_ENABLED
+              value: "true"
+            - name: MICROSERVICE_NAME
+              value: cip-testing-service
+            - name: MICROSERVICE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: M2M_AUTH_MODE
+              value: {{ .Values.global.qip.testingService.dbaas.m2mAuthMode | quote }}
+            - name: API_DBAAS_ADDRESS
+              value: {{ .Values.global.qip.testingService.dbaas.aggregatorAddress | quote }}
+            - name: DBAAS_AGENT
+              value: {{ .Values.global.qip.testingService.dbaas.agentAddress | quote }}
+            {{- else }}
             # The credentials are passed on their own rather than spliced into the
             # DSN below. Only kubelet can expand $(VAR), and it cannot encode what
             # it expands, so a password holding `#`, `/` or `?` would cut the URL
@@ -72,11 +103,18 @@ spec:
             # and the schema declared above.
             - name: CIP_TESTING_POSTGRES_DSN
               value: "postgres://$(POSTGRES_URL)?sslmode=disable&search_path=$(CIP_TESTING_POSTGRES_SCHEMA)"
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           image: ghcr.io/netcracker/qubership-integration-testing-service:{{ .Values.image.tag }}
           imagePullPolicy: IfNotPresent
+          {{- if and .Values.global.qip.testingService.dbaas.enabled (ne .Values.global.qip.testingService.dbaas.m2mAuthMode "legacy") }}
+          volumeMounts:
+            - name: dbaas-m2m-token
+              mountPath: /var/run/secrets/tokens/dbaas
+              readOnly: true
+          {{- end }}
           livenessProbe:
             httpGet:
               path: /health

@@ -171,6 +171,11 @@ global:
       # enabled: true above, and the configmap renders it off while the testing
       # service is off.
       engineMockingEnabled: false
+      dbaas:
+        enabled: false
+        m2mAuthMode: k8s
+        aggregatorAddress: http://dbaas-aggregator.dbaas:8080
+        agentAddress: http://dbaas-agent:8080
     deploy:
       classic:
         enabled: true

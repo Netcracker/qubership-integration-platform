@@ -10,9 +10,9 @@ import (
 func AddPagination(query *bun.SelectQuery, options model.PaginationOptions, maxLimit int) *bun.SelectQuery {
 	q := query
 	if options.Offset > 0 {
-		q = q.Offset(options.Offset)
+		q = q.Offset(int64(options.Offset))
 	}
-	return q.Limit(effectiveLimit(options.Limit, maxLimit))
+	return q.Limit(int64(effectiveLimit(options.Limit, maxLimit)))
 }
 
 // effectiveLimit falls back to maxLimit for a request that asks for nothing or
