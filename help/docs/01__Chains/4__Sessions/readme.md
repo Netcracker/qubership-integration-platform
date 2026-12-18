@@ -54,7 +54,7 @@ Table contains current chain's sessions, aggregated by correlation identifier, i
 **Control panel**
 
 Placed on top of the table. Provides next capabilities:
-  - **Search field** - search box, provides ability to find particular session(s) by body field name, body field value, header name or header value.
+  - **Search field** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Status**, **Start Time**, **Finish Time**, and **Engine**.
     > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
   - ![delete](img/delete.svg) - deletes selected session(s).
