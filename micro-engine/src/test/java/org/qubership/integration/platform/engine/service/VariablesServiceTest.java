@@ -148,6 +148,41 @@ class VariablesServiceTest {
     }
 
     @Test
+    void shouldKeepVariableSyntaxLiteralInsideVariableValue() {
+        VariablesService service = service(false);
+        when(applicationConfiguration.getNamespace()).thenReturn("namespace-a");
+        stubCommonVariables(Map.of(
+                "A", "value",
+                "B", "some-#{A}",
+                "C", "some-#{nonexistent}"));
+
+        service.refreshCommonVariables();
+
+        assertEquals(
+                "exchange.getMessage().setBody(\"some-#{A}\")",
+                service.injectVariables("exchange.getMessage().setBody(\"#{B}\")"));
+        assertEquals(
+                "exchange.getMessage().setBody(&quot;some-#{A}&quot;)",
+                service.injectVariables("exchange.getMessage().setBody(&quot;#{B}&quot;)", true));
+        assertEquals("some-#{nonexistent}", service.injectVariables("#{C}"));
+    }
+
+    @Test
+    void shouldThrowForMissingPlaceholderAlongsideLiteralVariableReference() {
+        VariablesService service = service(false);
+        when(applicationConfiguration.getNamespace()).thenReturn("namespace-a");
+        stubCommonVariables(Map.of("A", "value", "B", "some-#{A}"));
+
+        service.refreshCommonVariables();
+
+        DeploymentRetriableException exception = assertThrows(
+                DeploymentRetriableException.class,
+                () -> service.injectVariables("#{B} #{missing}"));
+
+        assertEquals("Couldn't resolve variables. #{missing} variable doesn't exist", exception.getMessage());
+    }
+
+    @Test
     void shouldIgnoreInitializationErrorsWhenConfigured() {
         VariablesService service = service(false);
         KubeApiException exception = new KubeApiException("kube is unavailable");
