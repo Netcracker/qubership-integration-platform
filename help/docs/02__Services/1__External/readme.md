@@ -238,7 +238,7 @@ There are several environments might be created for single service, but **only o
 3. Specify the **Labels** - optional parameters which allows to define the necessary label(s) for environment using (e.g. Development, Production, etc.).
 4. Only for **kafka** or **amqp** protocol, choose **Source type:** **MaaS** or **Manual**.
 5. Specify environment **Address**, which defines the URL for the current environment. For an external HTTP service, you can enter a design-time variable such as `#{API_BASE}`. See [Variables](../../03__Admin_Tools/2__Variables/readme.md) for secured references and when to redeploy. This field is disabled, when Source type is "MaaS" or route registration on **Egress** is disabled in global environment settings.
-6. Add **Properties** required by the connection:
+6. Add **properties**:
   - To add new property, click the icon ![right](img/right.svg) near the section **"Properties"**, press button ![plus](img/plus.svg), enter suitable data and click **`Enter`**.
   - To bulk create/update of environment properties, turn on the slider **"Show as key-value"**, put pairs of property name and value and click **`Enter`**. See the format below:
   ```text
@@ -310,8 +310,6 @@ To switch the environment, click the radio button near appropriate environment a
 
 **`⛔ Not available via the VS Code extension`**
 
-> ℹ️ If a service environment omits `properties`, the catalog treats it as an empty map when it builds a snapshot. Kafka and AMQP **Service Call** and **AsyncAPI Trigger** elements still receive MaaS placeholders where applicable.
-
 To import the service(s), click the icon ![cloud-upload](img/cloud-upload.svg), drag and drop **.zip** file into import area
 or click **"browse"** link and select **single** file with respective format from the explorer menu.
 When appropriate file is added to the window, click **"Import"** button to start the import process.
@@ -338,6 +336,8 @@ During the import, system follows next logic:
 > For example, when protobuf file **proto_1** has a statement
 > "_**import test/proto/types/active/proto_2.proto**_", it means that **proto_2** file must be placed
 > to "_**test/proto/types/active/**_" folder in the archive.
+
+A service environment in the import archive can omit `properties`. The system handles it as an empty `properties: {}` object, and a chain that uses the environment deploys without connection properties from it.
 
 When import is completed, system displays import result table with the following columns:
 
