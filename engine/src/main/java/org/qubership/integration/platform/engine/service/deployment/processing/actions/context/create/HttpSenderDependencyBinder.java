@@ -21,6 +21,9 @@ import io.micrometer.core.instrument.binder.httpcomponents.hc5.MicrometerHttpCli
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.component.http.HttpClientConfigurer;
 import org.apache.camel.spring.SpringCamelContext;
+import org.apache.hc.client5.http.entity.DeflateInputStreamFactory;
+import org.apache.hc.client5.http.entity.GZIPInputStreamFactory;
+import org.apache.hc.client5.http.entity.InputStreamFactory;
 import org.apache.hc.client5.http.impl.ChainElement;
 import org.apache.hc.core5.http.*;
 import org.apache.hc.core5.http.protocol.HttpContext;
@@ -39,6 +42,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.net.URISyntaxException;
+import java.util.LinkedHashMap;
 import java.util.Optional;
 
 import static org.qubership.integration.platform.engine.service.deployment.processing.actions.context.create.helpers.ChainElementTypeHelper.isHttpTriggerElement;
@@ -126,6 +130,8 @@ public class HttpSenderDependencyBinder extends ElementProcessingAction {
 
             // disable automatic retries on error
             clientBuilder.disableAutomaticRetries();
+
+            // TODO: remove after updating camel to 4.22.2
             // httpclient 5.6+ decompresses the entity but keeps Content-Encoding/Content-Length/Content-MD5;
             // camel-http 4.18 trusts those headers (double gunzip, Content-Length-sized buffer).
             clientBuilder.addExecInterceptorBefore(
@@ -144,6 +150,11 @@ public class HttpSenderDependencyBinder extends ElementProcessingAction {
                         return response;
                     });
 
+            LinkedHashMap<String, InputStreamFactory> decoders = new LinkedHashMap<>();
+            decoders.put("gzip", GZIPInputStreamFactory.getInstance());
+            decoders.put("x-gzip", GZIPInputStreamFactory.getInstance());
+            decoders.put("deflate", DeflateInputStreamFactory.getInstance());
+            clientBuilder.setContentDecoderRegistry(decoders);
         };
         String elementId = elementProperties.getElementId();
         context.getRegistry().bind(elementId, HttpClientConfigurer.class, httpClientConfigurer);
