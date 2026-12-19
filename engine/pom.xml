@@ -20,7 +20,7 @@
 
   <properties>
     <revision>1.9.2</revision>
-    <changelist>-SNAPSHOT</changelist>
+    <changelist>-gzip-fix-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>

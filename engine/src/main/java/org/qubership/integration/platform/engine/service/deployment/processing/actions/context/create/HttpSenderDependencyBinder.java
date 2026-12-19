@@ -128,6 +128,9 @@ public class HttpSenderDependencyBinder extends ElementProcessingAction {
 
             // disable automatic retries on error
             clientBuilder.disableAutomaticRetries();
+            // disable automatic content compression. After updating the HTTP client to version 5.6.4,
+            // it stopped removing the `Accept-Encoding` header after decompressing the response body.
+            clientBuilder.disableContentCompression();
         };
         String elementId = elementProperties.getElementId();
         context.getRegistry().bind(elementId, HttpClientConfigurer.class, httpClientConfigurer);
