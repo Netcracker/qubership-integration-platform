@@ -22,9 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.component.http.HttpClientConfigurer;
 import org.apache.camel.spring.SpringCamelContext;
 import org.apache.hc.client5.http.impl.ChainElement;
-import org.apache.hc.core5.http.HttpRequest;
-import org.apache.hc.core5.http.HttpRequestInterceptor;
-import org.apache.hc.core5.http.HttpResponse;
+import org.apache.hc.core5.http.*;
 import org.apache.hc.core5.http.protocol.HttpContext;
 import org.qubership.integration.platform.engine.camel.client.http.interceptor.M2MFallbackHandler;
 import org.qubership.integration.platform.engine.model.ChainElementType;
@@ -128,9 +126,24 @@ public class HttpSenderDependencyBinder extends ElementProcessingAction {
 
             // disable automatic retries on error
             clientBuilder.disableAutomaticRetries();
-            // disable automatic content compression. After updating the HTTP client to version 5.6.4,
-            // it stopped removing the `Accept-Encoding` header after decompressing the response body.
-            clientBuilder.disableContentCompression();
+            // httpclient 5.6+ decompresses the entity but keeps Content-Encoding/Content-Length/Content-MD5;
+            // camel-http 4.18 trusts those headers (double gunzip, Content-Length-sized buffer).
+            clientBuilder.addExecInterceptorBefore(
+                    ChainElement.COMPRESS.name(),
+                    "stale-compression-headers-cleaner",
+                    (request, scope, chain) -> {
+                        ClassicHttpResponse response = chain.proceed(request, scope);
+                        HttpEntity entity = response.getEntity();
+                        if (entity != null
+                                && entity.getContentEncoding() == null
+                                && response.containsHeader(HttpHeaders.CONTENT_ENCODING)) {
+                            response.removeHeaders(HttpHeaders.CONTENT_ENCODING);
+                            response.removeHeaders(HttpHeaders.CONTENT_LENGTH);
+                            response.removeHeaders(HttpHeaders.CONTENT_MD5);
+                        }
+                        return response;
+                    });
+
         };
         String elementId = elementProperties.getElementId();
         context.getRegistry().bind(elementId, HttpClientConfigurer.class, httpClientConfigurer);
