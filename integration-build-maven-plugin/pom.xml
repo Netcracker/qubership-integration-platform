@@ -19,7 +19,7 @@
   <description>Builds QIP integration chains and services into a K8s CRs.</description>
 
   <properties>
-    <revision>1.9.2</revision>
+    <revision>1.9.3</revision>
     <changelist>-SNAPSHOT</changelist>
 
     <qip.integration-build-pipeline.revision>1.9.3</qip.integration-build-pipeline.revision>
