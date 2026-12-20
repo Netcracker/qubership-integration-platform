@@ -21,6 +21,7 @@ import org.apache.camel.spring.SpringCamelContext;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentConfiguration;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextCreated;
+import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextRoutesLoaded;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextStarted;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnBeforeDeploymentContextCreated;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnStopDeploymentContext;
@@ -34,6 +35,7 @@ import java.util.Collection;
 public class DeploymentProcessingService {
     private final Collection<DeploymentProcessingAction> beforeContextCreatedActions;
     private final Collection<DeploymentProcessingAction> afterContextCreatedActions;
+    private final Collection<DeploymentProcessingAction> afterContextRoutesLoadedActions;
     private final Collection<DeploymentProcessingAction> afterContextStartedActions;
     private final Collection<DeploymentProcessingAction> stopContextActions;
 
@@ -41,11 +43,13 @@ public class DeploymentProcessingService {
     public DeploymentProcessingService(
         @OnBeforeDeploymentContextCreated Collection<DeploymentProcessingAction> beforeContextCreatedActions,
         @OnAfterDeploymentContextCreated Collection<DeploymentProcessingAction> afterContextCreatedActions,
+        @OnAfterDeploymentContextRoutesLoaded Collection<DeploymentProcessingAction> afterContextRoutesLoadedActions,
         @OnAfterDeploymentContextStarted Collection<DeploymentProcessingAction> afterContextStartedActions,
         @OnStopDeploymentContext Collection<DeploymentProcessingAction> stopContextActions
     ) {
         this.beforeContextCreatedActions = beforeContextCreatedActions;
         this.afterContextCreatedActions = afterContextCreatedActions;
+        this.afterContextRoutesLoadedActions = afterContextRoutesLoadedActions;
         this.afterContextStartedActions = afterContextStartedActions;
         this.stopContextActions = stopContextActions;
     }
@@ -67,6 +71,16 @@ public class DeploymentProcessingService {
         log.debug("Applying deployment processing actions after context created for deployment {}",
             deploymentInfo.getDeploymentId());
         executeActions(afterContextCreatedActions, context, deploymentInfo, deploymentConfiguration);
+    }
+
+    public void processAfterRoutesLoaded(
+        SpringCamelContext context,
+        DeploymentInfo deploymentInfo,
+        DeploymentConfiguration deploymentConfiguration
+    ) {
+        log.debug("Applying deployment processing actions after routes loaded for deployment {}",
+            deploymentInfo.getDeploymentId());
+        executeActions(afterContextRoutesLoadedActions, context, deploymentInfo, deploymentConfiguration);
     }
 
     public void processAfterContextStarted(

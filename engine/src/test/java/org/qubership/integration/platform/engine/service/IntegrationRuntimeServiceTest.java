@@ -10,6 +10,7 @@ import org.apache.camel.model.language.GroovyExpression;
 import org.apache.camel.model.language.SimpleExpression;
 import org.apache.camel.observation.MicrometerObservationTracer;
 import org.apache.camel.spring.SpringCamelContext;
+import org.apache.camel.support.DefaultRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
@@ -48,12 +49,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -96,6 +101,40 @@ class IntegrationRuntimeServiceTest {
                 mock(SecurityAccessPolicyConverter.class),
                 (ObjectFactory<CamelDebugger>) mock(ObjectFactory.class),
                 (ObjectFactory<MicrometerObservationTracer>) mock(ObjectFactory.class));
+    }
+
+    @Test
+    void runsAfterRoutesLoadedActionsAfterRoutesAreLoaded() throws Exception {
+        IntegrationRuntimeService spyService = spy(service);
+        doNothing().when(spyService).loadRoutes(any(), anyString(), any());
+        SpringCamelContext context = mock(SpringCamelContext.class);
+        when(context.getRegistry()).thenReturn(new DefaultRegistry());
+        DeploymentInfo deploymentInfo = DeploymentInfo.builder().deploymentId("d1").chainId("c1").build();
+        DeploymentConfiguration configuration = DeploymentConfiguration.builder().build();
+
+        spyService.loadRoutesWithActions(context, deploymentInfo, configuration, "<routes/>");
+
+        var calls = inOrder(deploymentProcessingService, spyService);
+        calls.verify(deploymentProcessingService).processAfterContextCreated(context, deploymentInfo, configuration);
+        calls.verify(spyService).loadRoutes(eq(context), eq("<routes/>"), any());
+        calls.verify(deploymentProcessingService).processAfterRoutesLoaded(context, deploymentInfo, configuration);
+    }
+
+    @Test
+    void skipsAfterRoutesLoadedActionsWhenRoutesFailToLoad() throws Exception {
+        IntegrationRuntimeService spyService = spy(service);
+        RuntimeException failure = new RuntimeException("Failed to compile groovy script.");
+        doThrow(failure).when(spyService).loadRoutes(any(), anyString(), any());
+        SpringCamelContext context = mock(SpringCamelContext.class);
+        when(context.getRegistry()).thenReturn(new DefaultRegistry());
+        DeploymentInfo deploymentInfo = DeploymentInfo.builder().deploymentId("d1").chainId("c1").build();
+        DeploymentConfiguration configuration = DeploymentConfiguration.builder().build();
+
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> spyService.loadRoutesWithActions(context, deploymentInfo, configuration, "<routes/>"));
+
+        assertSame(failure, thrown);
+        verify(deploymentProcessingService, never()).processAfterRoutesLoaded(any(), any(), any());
     }
 
     @Test

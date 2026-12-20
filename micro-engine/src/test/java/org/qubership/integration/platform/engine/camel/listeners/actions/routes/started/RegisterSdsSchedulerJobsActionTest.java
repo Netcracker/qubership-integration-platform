@@ -1,4 +1,4 @@
-package org.qubership.integration.platform.engine.camel.listeners.actions.routes.added;
+package org.qubership.integration.platform.engine.camel.listeners.actions.routes.started;
 
 import org.apache.camel.Route;
 import org.apache.camel.spi.CamelEvent;
@@ -10,6 +10,9 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.listeners.helpers.SdsSchedulerJobsRegistrationHelper;
+import org.qubership.integration.platform.engine.camel.listeners.qualifiers.OnRouteAdded;
+import org.qubership.integration.platform.engine.camel.listeners.qualifiers.OnRouteStarted;
+import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
@@ -19,8 +22,11 @@ import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,13 +47,16 @@ class RegisterSdsSchedulerJobsActionTest {
     private SdsSchedulerJobsRegistrationHelper sdsSchedulerJobsRegistrationHelper;
 
     @Mock
-    private CamelEvent.RouteAddedEvent event;
+    private CamelEvent.RouteStartedEvent event;
 
     @Mock
     private Route route;
 
     @Mock
     private DeploymentInfo deploymentInfo;
+
+    @Mock
+    private ChainInfo chainInfo;
 
     @Mock
     private ElementInfo elementInfo;
@@ -63,7 +72,13 @@ class RegisterSdsSchedulerJobsActionTest {
         action.sdsService = sdsService;
         action.sdsSchedulerJobsRegistrationHelper = sdsSchedulerJobsRegistrationHelper;
 
-        when(event.getRoute()).thenReturn(route);
+        lenient().when(event.getRoute()).thenReturn(route);
+    }
+
+    @Test
+    void shouldBeSubscribedToRouteStartedEvents() {
+        assertTrue(RegisterSdsSchedulerJobsAction.class.isAnnotationPresent(OnRouteStarted.class));
+        assertFalse(RegisterSdsSchedulerJobsAction.class.isAnnotationPresent(OnRouteAdded.class));
     }
 
     @Test
@@ -100,6 +115,50 @@ class RegisterSdsSchedulerJobsActionTest {
             action.process(event);
 
             verifyNoInteractions(sdsService, sdsSchedulerJobsRegistrationHelper);
+        }
+    }
+
+    @Test
+    void shouldSkipElementWhenElementWasAlreadyRegistered() throws Exception {
+        when(elementInfo.getType()).thenReturn(SDS_TRIGGER_TYPE);
+        when(sdsSchedulerJobsRegistrationHelper.registered(deploymentInfo, elementInfo)).thenReturn(true);
+
+        try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class);
+             MockedStatic<ChainElementType> chainElementType = mockStatic(ChainElementType.class)) {
+            metadataUtil.when(() -> MetadataUtil.getBean(route, DeploymentInfo.class)).thenReturn(deploymentInfo);
+            metadataUtil.when(() -> MetadataUtil.getElementsInfo(route)).thenReturn(Stream.of(elementInfo));
+
+            chainElementType.when(() -> ChainElementType.fromString(SDS_TRIGGER_TYPE)).thenReturn(null);
+            chainElementType.when(() -> ChainElementType.isSdsTriggerElement(null)).thenReturn(true);
+
+            action.process(event);
+
+            verifyNoInteractions(sdsService);
+            verify(sdsSchedulerJobsRegistrationHelper, never()).markRegistered(deploymentInfo, elementInfo);
+        }
+    }
+
+    @Test
+    void shouldNotRegisterElementAgainWhenRouteStartsSecondTime() throws Exception {
+        action.sdsSchedulerJobsRegistrationHelper = new SdsSchedulerJobsRegistrationHelper();
+        when(deploymentInfo.getChain()).thenReturn(chainInfo);
+        when(chainInfo.getId()).thenReturn("chain-1");
+        when(elementInfo.getId()).thenReturn("element-1");
+        when(elementInfo.getType()).thenReturn(SDS_TRIGGER_TYPE);
+
+        try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class);
+             MockedStatic<ChainElementType> chainElementType = mockStatic(ChainElementType.class)) {
+            metadataUtil.when(() -> MetadataUtil.getBean(route, DeploymentInfo.class)).thenReturn(deploymentInfo);
+            metadataUtil.when(() -> MetadataUtil.getElementsInfo(route))
+                .thenAnswer(invocation -> Stream.of(elementInfo));
+
+            chainElementType.when(() -> ChainElementType.fromString(SDS_TRIGGER_TYPE)).thenReturn(null);
+            chainElementType.when(() -> ChainElementType.isSdsTriggerElement(null)).thenReturn(true);
+
+            action.process(event);
+            action.process(event);
+
+            verify(sdsService).registerSchedulerJobs(deploymentInfo, elementInfo);
         }
     }
 

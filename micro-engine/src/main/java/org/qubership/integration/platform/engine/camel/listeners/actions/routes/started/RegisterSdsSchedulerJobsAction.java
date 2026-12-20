@@ -1,4 +1,4 @@
-package org.qubership.integration.platform.engine.camel.listeners.actions.routes.added;
+package org.qubership.integration.platform.engine.camel.listeners.actions.routes.started;
 
 import io.quarkus.arc.properties.IfBuildProperty;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -7,18 +7,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.spi.CamelEvent;
 import org.qubership.integration.platform.engine.camel.listeners.EventProcessingAction;
 import org.qubership.integration.platform.engine.camel.listeners.helpers.SdsSchedulerJobsRegistrationHelper;
-import org.qubership.integration.platform.engine.camel.listeners.qualifiers.OnRouteAdded;
+import org.qubership.integration.platform.engine.camel.listeners.qualifiers.OnRouteStarted;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
 import org.qubership.integration.platform.engine.service.SdsService;
 
+import java.util.List;
+
 @Slf4j
-@OnRouteAdded
+@OnRouteStarted
 @ApplicationScoped
 @IfBuildProperty(name = "cip.sds.enabled", stringValue = "true")
-public class RegisterSdsSchedulerJobsAction implements EventProcessingAction<CamelEvent.RouteAddedEvent> {
+public class RegisterSdsSchedulerJobsAction implements EventProcessingAction<CamelEvent.RouteStartedEvent> {
     @Inject
     SdsService sdsService;
 
@@ -26,14 +28,18 @@ public class RegisterSdsSchedulerJobsAction implements EventProcessingAction<Cam
     SdsSchedulerJobsRegistrationHelper sdsSchedulerJobsRegistrationHelper;
 
     @Override
-    public void process(CamelEvent.RouteAddedEvent event) throws Exception {
+    public void process(CamelEvent.RouteStartedEvent event) throws Exception {
         DeploymentInfo deploymentInfo = MetadataUtil.getBean(event.getRoute(), DeploymentInfo.class);
-        MetadataUtil.getElementsInfo(event.getRoute())
+        List<ElementInfo> sdsTriggerElements = MetadataUtil.getElementsInfo(event.getRoute())
                 .filter(RegisterSdsSchedulerJobsAction::isSdsTrigger)
-                .forEach(elementInfo -> {
-                    sdsService.registerSchedulerJobs(deploymentInfo, elementInfo);
-                    sdsSchedulerJobsRegistrationHelper.markRegistered(deploymentInfo, elementInfo);
-                });
+                .toList();
+        for (ElementInfo elementInfo : sdsTriggerElements) {
+            if (sdsSchedulerJobsRegistrationHelper.registered(deploymentInfo, elementInfo)) {
+                continue;
+            }
+            sdsService.registerSchedulerJobs(deploymentInfo, elementInfo);
+            sdsSchedulerJobsRegistrationHelper.markRegistered(deploymentInfo, elementInfo);
+        }
     }
 
     private static boolean isSdsTrigger(ElementInfo elementInfo) {

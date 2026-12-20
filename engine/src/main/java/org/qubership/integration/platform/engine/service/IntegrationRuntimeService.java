@@ -165,7 +165,6 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         SecurityAccessPolicyConverter securityAccessPolicyConverter,
         ObjectFactory<CamelDebugger> camelDebuggerFactory,
         @Qualifier("camelObservationTracer") ObjectFactory<MicrometerObservationTracer> tracerFactory
-
     ) {
         this.serverConfiguration = serverConfiguration;
         this.quartzSchedulerService = quartzSchedulerService;
@@ -611,10 +610,19 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
             context.setStreamCachingStrategy(streamCachingStrategy);
         }
 
-        deploymentProcessingService.processAfterContextCreated(context, deploymentInfo, deploymentConfiguration);
-
-        this.loadRoutes(context, configurationXml, GroovyLanguageWithResettableCache.bindTo(context));
+        loadRoutesWithActions(context, deploymentInfo, deploymentConfiguration, configurationXml);
         return context;
+    }
+
+    void loadRoutesWithActions(
+        SpringCamelContext context,
+        DeploymentInfo deploymentInfo,
+        DeploymentConfiguration deploymentConfiguration,
+        String configurationXml
+    ) throws Exception {
+        deploymentProcessingService.processAfterContextCreated(context, deploymentInfo, deploymentConfiguration);
+        loadRoutes(context, configurationXml, GroovyLanguageWithResettableCache.bindTo(context));
+        deploymentProcessingService.processAfterRoutesLoaded(context, deploymentInfo, deploymentConfiguration);
     }
 
     private ClassResolver getClassResolver(
@@ -653,7 +661,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     /**
      * Upload routes to a new context from provided configuration
      */
-    private void loadRoutes(
+    void loadRoutes(
         SpringCamelContext context,
         String xmlConfiguration,
         GroovyLanguageWithResettableCache groovyLanguage
