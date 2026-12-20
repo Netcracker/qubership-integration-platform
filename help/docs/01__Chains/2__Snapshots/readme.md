@@ -29,10 +29,10 @@ There is a **"Snapshots"** tab, available for each particular chain. By navigati
 - **Modified By** - username of snapshot modification.
 - **Modified At** - the datetime of snapshot modification.
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains next operations:
-  - ![delete](img/delete.svg) **Delete** - deletes snapshot(s).
-  - ![rollback](img/rollback.svg)**Revert to** - reverts to the selected snapshot version.
-  - ![file-text](img/file-text.svg)**Show XML** - opens pop-up with XML definition for the snapshot.
-  - ![column-width](img/column-width.svg) **Show Diagram** - opens snapshot sequence diagram.
+  - **Delete** - deletes snapshot(s).
+  - **Revert to** - reverts to the selected snapshot version.
+  - **Show XML** - opens pop-up with XML definition for the snapshot.
+  - **Show diagram** - opens snapshot sequence diagram.
 
 **Control panel**
 

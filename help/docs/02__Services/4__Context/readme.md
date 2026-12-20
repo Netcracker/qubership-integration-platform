@@ -30,9 +30,9 @@ Table with **Context** services is accessible by navigating to **Services** → 
 - **Modified At** - datetime of entity modifying (hidden by default).
 - **Modified By** - shows the user, who modified an entity (hidden by default).
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu under each service. Contains next operations:
-  - **Edit** ![edit](img/edit.svg) - opens pop-up to change service name, description or set of **custom** labels.
-  - **Delete** ![delete](img/delete.svg) - deletes entity.
-  - **Export** ![cloud-download](img/cloud-download.svg) - allows to export the entity.
+  - **Edit** - opens pop-up to change service name, description or set of **custom** labels.
+  - **Delete** - deletes entity.
+  - **Export** - allows to export the entity.
 
 **Control panel**
 
