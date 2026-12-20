@@ -7,7 +7,7 @@ CIP is an open-source integration solution built on [Apache Camel](https://camel
 The documents from this directory are consumed by:
 
 - [Qubership Integration UI](../ui) — web interface for designing and managing integration chains
-- [Qubership Integration VSCode Extension](../vscode-extension) — Visual Studio Code extension for working with QIP
+- [Qubership Integration VSCode Extension](../vscode-extension) — Visual Studio Code extension for working with CIP
 
 ## Documentation Structure
 
