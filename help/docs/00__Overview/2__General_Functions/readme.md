@@ -206,7 +206,7 @@ The tenant is set during login, when you select the domain.
 ## Go to Home Page
 **`⛔ Not available via the VS Code extension`**
 
-In the top-left corner, the “CIP” button returns you to the home page, which lists all chains and chain folders.
+To return to the home page from any screen, click the CIP logo ![CIP logo](img/logo.svg) in the top-left corner of the header. The home page is the **Chains** list, which shows all chains and chain folders.
 
 ## Switch between Blue and Green versions
 **`⛔ Not available via the VS Code extension`**
