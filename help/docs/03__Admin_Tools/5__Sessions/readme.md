@@ -47,7 +47,7 @@ At the top of the table the following options are available:
   - ![Delete|20](img/delete.svg) - deletes selected session(s).
   - ![Download|20](img/cloud-download.svg) - exports selected sessions.
   - ![Upload|20](img/cloud-upload.svg) - opens pop-up for session import.
-  - ![Refresh|20](img/refresh.svg) - reloads the table.
+  - ![Refresh|20](img/sync.svg) - refreshes session table.
 
 > ℹ️ Imported sessions will be highlighted in the table. For such sessions, references to the chain and chain elements won't be available.
 

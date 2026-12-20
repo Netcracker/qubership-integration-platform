@@ -50,7 +50,7 @@ The toolbar above the table has the following controls:
 - ![Redeploy](img/send.svg) **Redeploy** - redeploys the chains of the selected rows. See [Redeploy](#redeploy).
 - ![Add Roles](img/plus.svg) **Add Roles** - adds roles to the selected endpoints. See [Add Roles](#add-roles).
 - ![Delete Roles](img/minus.svg) **Delete Roles** - removes roles from the selected endpoints. See [Remove Roles](#remove-roles).
-- ![Refresh](img/refresh.svg) **Refresh** - reloads the table.
+- - ![Refresh](img/sync.svg)  - refreshes the table.
 
 > ℹ️ **Redeploy** is shown only to users with permission to create deployments. **Add Roles** and **Delete Roles** are shown only to users with permission to update chains.
 

@@ -65,7 +65,7 @@ Audit allows tracking most of the actions in UI. Click on the expandable section
 | Import Instructions                | Update    | Update existing import instruction.                                                                                                                                       |
 | Import Instructions                | Delete    | Delete import instruction.                                                                                                                                                |
 | Import Instructions                | Import    | Upload import instructions.                                                                                                                                               |
-| Exchange                           | Delete    | Terminate the exchange manually on ["Live Exchanges"](../8__Live_Exchanges/readme.md) tab.                                                                        |
+| Exchange                           | Delete    | Terminate the exchange manually on ["Live Exchanges"](../8__Live_Exchanges/readme.md) tab.                                                                                |
 
 </details>
 
@@ -106,7 +106,7 @@ At the top of the table the following options are available:
 - **Search audit log** - search box, provides ability to find respective data in the table.
 - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter audit logs by **Action Time**, **Initiator**, **Operation**, **Entity Type**, **Entity Name**, **Parent Name**, **Entity Id**, **Parent Id**, and **Request Id**.
 - ![setting](img/setting.svg) - Column settings.
-- ![refresh](img/refresh.svg) - reloads the table.
+- ![Refresh](img/sync.svg) - Refresh the table..
 - ![cloud-download](img/cloud-download.svg) - Export Action Logs.
 
 > ℹ️ The table loads 20 records per page. Scroll down to load the next page.
@@ -119,7 +119,7 @@ To export audit table to Excel file, find and click export ![cloud-download](img
 > ℹ️ Resulted file will always have "Action date" values converted to **GMT** time zone.
 
 ### Refresh Logs
-Click ![refresh](img/refresh.svg) to reload the Audit table without reloading the page.
+To refresh Audit table, simply click button ![Refresh](img/sync.svg), presented in the menu or refresh the page itself.
 
 ## Data Storage
 
