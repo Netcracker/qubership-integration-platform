@@ -41,7 +41,7 @@ At the top of the table the following options are available:
 - ![send](img/send.svg) -  redeploys chain(s) with unsaved changes.
 - ![plus](img/plus.svg) - opens pop-up that allows to add new role(s) to desired endpoints.
 - ![minus](img/minus.svg) - opens pop-up that allows to remove the role(s) from desired endpoints.
-- ![redo](img/redo.svg)  - refreshes the table.
+- ![Refresh](img/sync.svg)  - refreshes the table.
 
 ### View Details
 Click the specific table line, that corresponds to the endpoint in order to open additional "Endpoint Details" window. Besides the info, available in the table, this window additionally shows:
@@ -75,7 +75,7 @@ To quickly select all colored rows, simply click colored **"Select Unsaved Chain
 marked with icon ![carry-out](img/carry-out.svg) on top of the table.
 
 ### Refresh
-To update actual list of all endpoints and related data, use ![redo](img/redo.svg) button.
+To update actual list of all endpoints and related data, use ![Refresh](img/sync.svg) button.
 
 ## Configuration
 

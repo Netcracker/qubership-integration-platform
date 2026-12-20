@@ -36,7 +36,7 @@ The control panel is positioned at the top right of the table and provides the f
 - ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Session ID**.
 - ![filter](img/filter.svg) - opens filter pop-up.
 - ![setting](img/setting.svg) - column settings.
-- ![redo](img/redo.svg) - refresh the table.
+- ![Refresh](img/sync.svg) - refresh the table.
 
 ### Terminate Exchange
 To terminate a live exchange, locate the relevant row in the Live Exchanges table, click  ![stop](img/stop.svg) ("Terminate" button) at the far right, and then click the "Yes" button to confirm your choice.
