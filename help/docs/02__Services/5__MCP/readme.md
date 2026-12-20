@@ -24,8 +24,8 @@ Table with MCP services is accessible by navigating to **Services** -> **MCP** t
 - **Modified At** - datetime of entity modifying (hidden by default).
 - **Modified By** - shows the user, who modified an entity (hidden by default).
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu under each service. Contains next operations:
-  - **Delete** ![delete](img/delete.svg) - deletes entity.
-  - **Export** ![cloud-download](img/cloud-download.svg) - allows to export the entity.
+  - **Delete** - deletes entity.
+  - **Export** - allows to export the entity.
 
 **Control panel**
 

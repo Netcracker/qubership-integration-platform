@@ -35,12 +35,12 @@ Table with Inner Cloud services is accessible by navigating to **Services** → 
 - **Modified At** - datetime of entity modifying (hidden by default).
 - **Modified By** - shows the user, who modified an entity (hidden by default).
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu under each service. Contains next operations:
-  - **Edit** ![edit](img/edit.svg) - opens pop-up to change service name, description or set of **custom** labels.
-  - **Delete** ![delete](img/delete.svg) - deletes entity.
-  - **Add Specification Group** ![plus](img/plus.svg) - allows to add a specification group.
-  - **Expand All** ![column-height](img/column-height.svg) - fully expands the entity.
-  - **Collapse All** ![vertical-align-middle](img/vertical-align-middle.svg) - fully collapses the entity.
-  - **Export** ![cloud-download](img/cloud-download.svg) - allows to export the entity.
+  - **Edit** - opens pop-up to change service name, description or set of **custom** labels.
+  - **Delete** - deletes entity.
+  - **Add Specification Group** - allows to add a specification group.
+  - **Expand All** - fully expands the entity.
+  - **Collapse All** - fully collapses the entity.
+  - **Export** - allows to export the entity.
 
 **Control panel**
 
@@ -97,9 +97,9 @@ When service is clicked, the system shows the table with all specification group
 Column visibility and order can be adjusted using the ![setting](img/setting.svg) button located above the table in the top-right corner of the page.
 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
-- **Expand** ![down](img/down.svg) / **Collapse** ![up](img/up.svg) - fully expands or collapses the entity.
-- **Add Specification** ![plus](img/plus.svg) - allows to add a new specification to the group.
-- **Delete** ![delete](img/delete.svg) - deletes the specification group, all specifications in the group, and their imported API definition files.
+- **Expand** / **Collapse** - fully expands or collapses the entity.
+- **Add Specification** - allows to add a new specification to the group.
+- **Delete** - deletes the specification group, all specifications in the group, and their imported API definition files.
 
 **Control panel**
 
@@ -137,13 +137,13 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 - **Modified By** - shows the user, who modified an entity.
 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
-- ![down](img/down.svg) / ![up](img/up.svg) - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
-- ![stop](img/stop.svg) - deprecates the specification, that makes it unavailable for newly added chain elements.
-- ![delete](img/delete.svg) - deletes the specification and its imported API definition files.
+- **Expand** / **Collapse** - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
+- **Deprecate** - deprecates the specification, that makes it unavailable for newly added chain elements.
+- **Delete** - deletes the specification and its imported API definition files.
 
   > ℹ️ The **"Delete"** action is available only for deprecated specifications.
 
-- ![cloud-download](img/cloud-download.svg) - exports the specification.
+- **Export** - exports the specification.
 
 **Control panel**
 
