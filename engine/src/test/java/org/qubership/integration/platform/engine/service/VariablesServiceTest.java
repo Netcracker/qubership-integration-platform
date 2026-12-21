@@ -6,17 +6,27 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.engine.configuration.ApplicationAutoConfiguration;
 import org.qubership.integration.platform.engine.configuration.NamespaceProvider;
+import org.qubership.integration.platform.engine.controlplane.ChainRouteRegistry;
+import org.qubership.integration.platform.engine.controlplane.ControlPlaneService;
 import org.qubership.integration.platform.engine.errorhandling.DeploymentRetriableException;
 import org.qubership.integration.platform.engine.kubernetes.KubeOperator;
+import org.qubership.integration.platform.engine.model.deployment.update.DeploymentConfiguration;
+import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.deployment.update.DeploymentRouteUpdate;
+import org.qubership.integration.platform.engine.model.deployment.update.RouteType;
+import org.qubership.integration.platform.engine.service.deployment.processing.actions.context.before.RegisterRoutesInControlPlaneAction;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -98,6 +108,26 @@ class VariablesServiceTest {
     @Test
     void shouldReturnNullForNullInput() {
         assertNull(service().injectVariables(null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"B", "C"})
+    void shouldPreserveLiteralReferencesWhenRegisteringRoutes(String name) {
+        VariablesService variables = serviceWithVariables();
+        ControlPlaneService controlPlane = mock(ControlPlaneService.class);
+        String path = "http://backend/#{" + name + "}";
+        DeploymentRouteUpdate route = DeploymentRouteUpdate.builder()
+                .type(RouteType.EXTERNAL_SENDER).variableName("prefix").path(path).build();
+        DeploymentConfiguration configuration = DeploymentConfiguration.builder().routes(List.of(route)).build();
+        variables.resolveVariablesInRoutes(configuration);
+        String resolved = route.getPath();
+        ChainRouteRegistry registry = new ChainRouteRegistry();
+        RegisterRoutesInControlPlaneAction registration = new RegisterRoutesInControlPlaneAction(
+                controlPlane, mock(ApplicationAutoConfiguration.class), registry);
+
+        registration.execute(null, DeploymentInfo.builder().chainId("chain").deploymentId("id").build(), configuration);
+
+        assertEquals(resolved, registry.getUnsharedRoutes("chain", "id").getFirst().getPath());
     }
 
     private VariablesService serviceWithVariables() {

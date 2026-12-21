@@ -21,23 +21,18 @@ import static java.util.Objects.nonNull;
 @ApplicationScoped
 @IfBuildProperty(name = "cip.control-plane.routes.registration.enabled", stringValue = "true", enableIfMissing = true)
 public class RouteRegistrationService {
-    private final VariablesService variablesService;
     private final ControlPlaneService controlPlaneService;
     private final ApplicationConfiguration applicationConfiguration;
 
     public RouteRegistrationService(
-            VariablesService variablesService,
             ControlPlaneService controlPlaneService,
             ApplicationConfiguration applicationConfiguration
     ) {
-        this.variablesService = variablesService;
         this.controlPlaneService = controlPlaneService;
         this.applicationConfiguration = applicationConfiguration;
     }
 
     public void registerRoutes(Collection<RouteRegistrationInfo> routes) {
-        routes = resolveVariablesInRoutes(routes);
-
         // external triggers routes
         List<RouteRegistrationInfo> gatewayTriggersRoutes = routes.stream()
                 .filter(route -> RouteType.triggerRouteWithGateway(route.getType()))
@@ -81,24 +76,6 @@ public class RouteRegistrationService {
                 route.toBuilder().type(RouteType.PRIVATE_TRIGGER).build());
             default -> Stream.empty();
         };
-    }
-
-    private Collection<RouteRegistrationInfo> resolveVariablesInRoutes(Collection<RouteRegistrationInfo> routes) {
-        return routes.stream()
-                .map(route ->
-                    isVariableResolutionRequired(route)
-                        ? route.toBuilder()
-                            .path(variablesService.injectVariables(route.getPath()))
-                            .build()
-                        : route)
-                .toList();
-    }
-
-    private boolean isVariableResolutionRequired(RouteRegistrationInfo route) {
-        return nonNull(route.getVariableName())
-            && (RouteType.EXTERNAL_SENDER == route.getType()
-                    || RouteType.EXTERNAL_SERVICE == route.getType())
-            && variablesService.hasVariableReferences(route.getPath());
     }
 
     public static @NotNull RouteRegistrationInfo formatServiceRoutes(RouteRegistrationInfo route) {

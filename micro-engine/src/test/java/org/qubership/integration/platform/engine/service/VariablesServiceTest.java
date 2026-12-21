@@ -7,17 +7,22 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.engine.camel.dsl.preprocess.preprocessors.VariablesInjectorPreprocessor;
 import org.qubership.integration.platform.engine.configuration.ApplicationConfiguration;
 import org.qubership.integration.platform.engine.configuration.camel.StartupErrorHandlingConfiguration;
 import org.qubership.integration.platform.engine.consul.KVNotFoundException;
 import org.qubership.integration.platform.engine.consul.updates.UpdateGetterHelper;
+import org.qubership.integration.platform.engine.controlplane.ControlPlaneService;
 import org.qubership.integration.platform.engine.errorhandling.DeploymentRetriableException;
 import org.qubership.integration.platform.engine.errorhandling.KubeApiException;
 import org.qubership.integration.platform.engine.kubernetes.KubeOperator;
+import org.qubership.integration.platform.engine.metadata.RouteRegistrationInfo;
+import org.qubership.integration.platform.engine.metadata.RouteType;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -216,6 +221,23 @@ class VariablesServiceTest {
         when(startupErrorHandlingConfiguration.ignoreVariablesErrors()).thenReturn(false);
 
         assertSame(exception, assertThrows(KubeApiException.class, service::initialize));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"B", "C"})
+    void shouldPreserveLiteralReferencesWhenRegisteringRoutes(String name) throws Exception {
+        VariablesService variables = serviceWithVariables();
+        ControlPlaneService controlPlane = mock(ControlPlaneService.class);
+        String path = "http://backend/#{" + name + "}";
+        String resolved = new VariablesInjectorPreprocessor(variables).apply(path);
+        RouteRegistrationInfo route = RouteRegistrationInfo.builder()
+                .type(RouteType.EXTERNAL_SENDER).variableName("prefix").path(resolved).build();
+        RouteRegistrationService registration = new RouteRegistrationService(
+                controlPlane, applicationConfiguration);
+
+        registration.registerRoutes(List.of(route));
+
+        verify(controlPlane).postEgressGatewayRoutes(argThat(posted -> resolved.equals(posted.getPath())));
     }
 
     private VariablesService serviceWithVariables() {
