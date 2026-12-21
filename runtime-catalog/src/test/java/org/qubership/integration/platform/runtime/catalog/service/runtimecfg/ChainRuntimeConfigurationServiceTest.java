@@ -100,7 +100,7 @@ class ChainRuntimeConfigurationServiceTest {
         for (JsonNode entry : resource.at("/spec/kv")) {
             exported.put(entry.path("key").textValue(), objectMapper.readTree(entry.path("value").textValue()));
         }
-        String prefix = "/config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
+        String prefix = "config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
         assertEquals(Map.of(prefix + "orders", objectMapper.readTree(orders),
             prefix + "payments", objectMapper.readTree(payments)), exported);
     }
@@ -117,7 +117,7 @@ class ChainRuntimeConfigurationServiceTest {
 
         JsonNode resource = YAML_MAPPER.readTree(service.exportAsCustomResource("chain-logs"));
 
-        String prefix = "/config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
+        String prefix = "config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
         List<String> exportedKeys = resource.findValues("key").stream().map(JsonNode::textValue).toList();
 
         assertEquals(List.of(prefix + "sibling"), exportedKeys);

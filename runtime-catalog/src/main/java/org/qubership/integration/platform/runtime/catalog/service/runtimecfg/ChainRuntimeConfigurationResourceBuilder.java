@@ -68,7 +68,11 @@ public class ChainRuntimeConfigurationResourceBuilder {
             + consulKeysProperties.getChains();
     }
 
-    public String buildChainRuntimeConfigKey(String chainId) {
-        return buildRuntimeConfigKeyPrefix() + "/" + chainId;
+    private String buildChainRuntimeConfigKey(String chainId) {
+        return removeLeadingSlash(buildRuntimeConfigKeyPrefix()) + "/" + chainId;
+    }
+
+    private String removeLeadingSlash(String path) {
+        return path.startsWith("/") ? path.substring(1) : path;
     }
 }

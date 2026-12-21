@@ -46,10 +46,28 @@ class ChainRuntimeConfigurationResourceBuilderTest {
         assertEquals("ConsulKV", resource.path("kind").textValue());
         assertEquals("orders-logs", resource.at("/metadata/name").textValue());
         JsonNode entry = resource.at("/spec/kv/0");
-        assertEquals("/config/{{ .Values.NAMESPACE }}/engine/runtime/chains/orders", entry.path("key").textValue());
+        assertEquals("config/{{ .Values.NAMESPACE }}/engine/runtime/chains/orders", entry.path("key").textValue());
         assertEquals(objectMapper.readTree("""
             {"maskingEnabled":false,"maskedFields":[{"name":"token"}]}
             """), objectMapper.readTree(entry.path("value").textValue()));
+    }
+
+    @Test
+    void writesTheSameKeysWhenTheTemplateHasNoLeadingSlash() throws Exception {
+        ConsulKeysProperties keys = new ConsulKeysProperties();
+        keys.setPrefix("/config/dev");
+        keys.setPrefixTemplate("config/{{ .Values.NAMESPACE }}");
+        keys.setEngineConfigRoot("/engine");
+        keys.setRuntimeConfigurations("/runtime");
+        keys.setChains("/chains");
+        ChainRuntimeConfigurationResourceBuilder builder =
+            new ChainRuntimeConfigurationResourceBuilder(objectMapper, keys);
+        var configuration = ChainRuntimeConfigurationImpl.builder().maskingEnabled(false).build();
+
+        JsonNode resource = YAML_MAPPER.readTree(builder.build("orders-logs", Map.of("orders", configuration)));
+
+        assertEquals("config/{{ .Values.NAMESPACE }}/engine/runtime/chains/orders",
+            resource.at("/spec/kv/0/key").textValue());
     }
 
     @Test
