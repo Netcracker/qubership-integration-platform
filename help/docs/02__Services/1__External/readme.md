@@ -337,6 +337,8 @@ During the import, system follows next logic:
 > "_**import test/proto/types/active/proto_2.proto**_", it means that **proto_2** file must be placed
 > to "_**test/proto/types/active/**_" folder in the archive.
 
+A service environment in the import archive can omit `properties`. The system handles it as an empty `properties: {}` object, and a chain that uses the environment deploys without connection properties from it.
+
 When import is completed, system displays import result table with the following columns:
 
 - **Name** - name of the service participated in import operation.

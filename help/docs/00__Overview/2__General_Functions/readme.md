@@ -5,11 +5,11 @@
 
 Notifications ![bell](img/bell.svg) are implemented to communicate interactively with the user. It provides the ability to track the process of system changes. Notifications are divided into 3 types:
 
-![exclamation-circle-blue](img/info-circle.svg) **Success** - some process or operation was ended without errors and exceptions (e.g. service discovery was completed or chain was deployed successfully).
+![Info](img/info-circle.svg) **Info** - informational messages, for example when service discovery completes or a chain is deployed successfully.
 
-![exclamation-circle-warn](img/exclamation-circle-warn.svg) **Warning** - warning messages in some operations (e.g. chain has Draft deployment status).
+![Warning](img/exclamation-circle-warn.svg) **Warning** - warning messages, for example when a chain has the Draft deployment status.
 
-![close-circle](img/close-circle.svg) **Error** - error messages (e.g. chain was not deployed or some required parameter is not filled in chain element).
+![Error](img/close-circle.svg) **Error** - error messages, for example when a chain was not deployed or a required parameter is missing in a chain element.
 
 Each notification has the following structure:
 1. **Service** (optional) - name of the CIP service where the change occurred.
@@ -182,7 +182,15 @@ For some table columns the following sort options are available:
 
 ## Table Settings
 
-Most of the tables in the system can be adjusted not only by extending/shrinking column size, but also by controlling each column's visibility and sequence. To do so, click the gear button ![setting](img/setting.svg) at the top of the table and adjust properties accordingly. Some of the columns can't be hidden or moved - this is explained for exact columns in respective design articles.
+Most of the tables in the system can be adjusted not only by extending/shrinking column size, but also by controlling each column's visibility and sequence. To do so, click the gear button ![setting](img/setting.svg) at the top of the table and adjust properties accordingly. Some of the columns can't be hidden or moved - this is explained for exact columns in respective pages.
+
+The following table settings are saved locally by the browser and restored when you reopen the table or reload the page:
+- Filter rules entered in the filter dialog.
+- Column filters in table headers, sorting, column visibility and order, and column width.
+
+Search text and selected rows are not saved.
+
+Click **Reset** in the column settings pop-up to restore the table's default columns and widths and clear its filters and sorting. To clear all saved UI preferences for the host, see [Reset UI Configuration](#reset-ui-configuration).
 
 ## View User Details
 **`⛔ Not available via the VS Code extension`**
@@ -194,7 +202,6 @@ Click the user icon ![user](img/user.svg) at the top right of the screen to see 
 - tenant ID
 
 The tenant is set during login, when you select the domain.
-
 
 ## Go to Home Page
 **`⛔ Not available via the VS Code extension`**
@@ -210,11 +217,10 @@ To switch between Blue and Green configuration versions in CIP, use the selector
 **`⛔ Not available via the VS Code extension`**
 
 The system saves the state of some UI elements while the user works with them. Such elements are mentioned below:
-- **Table filters** - selected columns, conditions and values.
-- **Table columns** - sorting results, visibility and sequence.
+- [Table settings](#table-settings).
 - **Left panel** for sections "Services", "Admin Tools", "Dev Tools" - expanded or collapsed view.
 
-To reset saved configuration, click user icon ![user](img/user.svg) on top right of the screen and then click ![redo](img/redo.svg) "Reset UI preferences" button.
+To clear all saved UI preferences for the host and reload the page, click user icon ![user](img/user.svg) on top right of the screen and then click ![redo](img/redo.svg) **Reset UI preferences** button.
 
 ## Theme Settings
 <ins>Web UI</ins>
