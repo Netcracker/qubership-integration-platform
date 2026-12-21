@@ -222,6 +222,7 @@
       "POST /v2/import",
       "POST /v2/secret/{secretName}",
       "POST /v2/secured-variables",
+      "POST /v3/chains/runtime-configuration/export",
       "POST /v3/import",
       "POST /v3/import/chains/diff",
       "POST /v3/import/chains/extract",
