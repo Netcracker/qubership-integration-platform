@@ -35,6 +35,7 @@ The control panel is positioned at the top right of the table and provides the f
 - Placeholder **"exchanges per engine"** - allows the user to adjust the number of exchanges displayed per engine instance.
 - ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Session ID**.
 - ![filter](img/filter.svg) - opens filter pop-up.
+- ![setting](img/setting.svg) - column settings.
 - ![Refresh](img/sync.svg) - refresh the table.
 
 ### Terminate Exchange

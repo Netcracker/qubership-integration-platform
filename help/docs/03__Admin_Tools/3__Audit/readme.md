@@ -108,7 +108,7 @@ At the top of the table the following options are available:
 - **Search audit log** - search box, provides ability to find respective data in the table.
 - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter audit logs by **Action Time**, **Initiator**, **Operation**, **Entity Type**, **Entity Name**, **Parent Name**, **Entity Id**, **Parent Id**, and **Request Id**.
 - ![setting](img/setting.svg) - Column settings.
-- ![Refresh](img/sync.svg) - Refresh the table..
+- ![Refresh](img/sync.svg) - Refresh.
 - ![cloud-download](img/cloud-download.svg) - Export Action Logs.
 
 > ℹ️ The table loads 20 records per page. Scroll down to load the next page.
