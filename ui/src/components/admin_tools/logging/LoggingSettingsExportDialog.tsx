@@ -47,7 +47,7 @@ export const LoggingSettingsExportDialog: React.FC<
   );
 
   const onFinish = useCallback(
-    async (values: LoggingSettingsExportProps) => {
+    (values: LoggingSettingsExportProps) => {
       setConfirmLoading(true);
       try {
         const result = onSubmit(values);
