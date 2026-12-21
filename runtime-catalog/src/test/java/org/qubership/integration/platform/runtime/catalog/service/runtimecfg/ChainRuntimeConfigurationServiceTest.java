@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +30,9 @@ import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainF
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +43,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.qubership.integration.platform.runtime.catalog.testutils.TestUtils.YAML_MAPPER;
 
 @ExtendWith(MockitoExtension.class)
 class ChainRuntimeConfigurationServiceTest {
@@ -61,10 +65,44 @@ class ChainRuntimeConfigurationServiceTest {
     void setUp() {
         ConsulKeysProperties keys = new ConsulKeysProperties();
         keys.setPrefix("/config/test");
+        keys.setPrefixTemplate("/config/{{ .Values.NAMESPACE }}");
         keys.setEngineConfigRoot("/cip-engine-configurations");
         keys.setRuntimeConfigurations("/runtime-configurations");
         keys.setChains("/chains");
-        service = new ChainRuntimeConfigurationService(chainFinderService, consulClient, objectMapper, actionLogger, keys);
+        service = new ChainRuntimeConfigurationService(chainFinderService, consulClient, objectMapper, actionLogger,
+            keys, new ChainRuntimeConfigurationResourceBuilder(objectMapper, keys));
+    }
+
+    @Test
+    void exportsNoConsulKeysBeforeTheFirstCacheUpdate() throws Exception {
+        JsonNode resource = YAML_MAPPER.readTree(service.exportAsCustomResource("empty-logs"));
+
+        assertEquals("empty-logs", resource.at("/metadata/name").textValue());
+        assertEquals(List.of(), resource.findValues("key"));
+    }
+
+    @Test
+    void exportsEachCachedConfigurationWithoutItsConsulVersion() throws Exception {
+        String orders = "{\"sessionsLoggingLevel\":\"DEBUG\"}";
+        String payments = "{\"maskingEnabled\":false}";
+        KeyResponse first = settings("orders", orders);
+        first.setModifyIndex(7L);
+        KeyResponse second = settings("payments", payments);
+        second.setModifyIndex(9L);
+        when(consulClient.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(first, second)));
+        service.updateRuntimeConfigurationCache();
+
+        JsonNode resource = YAML_MAPPER.readTree(service.exportAsCustomResource("chain-logs"));
+
+        assertEquals("chain-logs", resource.at("/metadata/name").textValue());
+        Map<String, JsonNode> exported = new HashMap<>();
+        for (JsonNode entry : resource.at("/spec/kv")) {
+            exported.put(entry.path("key").textValue(), objectMapper.readTree(entry.path("value").textValue()));
+        }
+        String prefix = "/config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
+        assertEquals(Map.of(prefix + "orders", objectMapper.readTree(orders),
+            prefix + "payments", objectMapper.readTree(payments)), exported);
     }
 
     @ParameterizedTest

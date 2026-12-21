@@ -32,6 +32,8 @@ tags:
   name: chain-roles-controller
 - description: Chain Runtime Configuration Controller
   name: chain-runtime-configuration-controller
+- description: Chain Runtime Configuration Export Controller
+  name: chain-runtime-configuration-export-controller
 - description: Common Variables Controller
   name: common-variables-controller
 - description: Common Variables Controller V2
@@ -144,7 +146,7 @@ paths:
   /v1/catalog/actions-log/export:
     get:
       description: Export action log as a file
-      operationId: export_1
+      operationId: export_2
       parameters:
       - description: Timestamp from
         in: query
@@ -5832,6 +5834,25 @@ paths:
           description: OK
       tags:
       - secured-variable-controller-v-2
+  /v3/chains/runtime-configuration/export:
+    post:
+      operationId: export_1
+      parameters:
+      - description: Resource name
+        in: query
+        name: resourceName
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            '*/*':
+              schema:
+                type: object
+          description: OK
+      tags:
+      - chain-runtime-configuration-export-controller
   /v3/chains/{chainId}/runtime-configuration:
     get:
       description: Get runtime configuration for a specified chain

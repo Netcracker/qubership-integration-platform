@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.tuple.Pair;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,11 @@ class ChainRuntimeConfigurationReaderTest {
     private ChainFinderService chainFinderService;
     @Mock
     private ActionsLogService actionLogger;
+    @Mock
+    private ChainRuntimeConfigurationResourceBuilder chainRuntimeConfigurationResourceBuilder;
+    @Mock
+    private ObjectMapper objectMapper;
+    @Mock
 
     private ChainRuntimeConfigurationService service;
 
@@ -45,7 +51,8 @@ class ChainRuntimeConfigurationReaderTest {
         keys.setRuntimeConfigurations("/runtime-configurations");
         keys.setChains("/chains");
         service = new ChainRuntimeConfigurationService(chainFinderService, consulClient,
-                new MapperAutoConfiguration().primaryObjectMapper(), actionLogger, keys);
+                new MapperAutoConfiguration().primaryObjectMapper(), actionLogger, keys,
+                chainRuntimeConfigurationResourceBuilder);
     }
 
     @Test

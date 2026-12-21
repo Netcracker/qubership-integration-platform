@@ -62,6 +62,7 @@ public class ChainRuntimeConfigurationService {
     private final ObjectReader runtimeConfigurationReader;
     private final ActionsLogService actionLogger;
     private final ConsulKeysProperties consulKeysProperties;
+    private final ChainRuntimeConfigurationResourceBuilder chainRuntimeConfigurationResourceBuilder;
 
     @Autowired
     public ChainRuntimeConfigurationService(
@@ -69,7 +70,8 @@ public class ChainRuntimeConfigurationService {
         ConsulClient consulClient,
         @Qualifier("primaryObjectMapper") ObjectMapper objectMapper,
         ActionsLogService actionLogger,
-        ConsulKeysProperties consulKeysProperties
+        ConsulKeysProperties consulKeysProperties,
+        ChainRuntimeConfigurationResourceBuilder chainRuntimeConfigurationResourceBuilder
     ) {
         this.chainFinderService = chainFinderService;
         this.consulClient = consulClient;
@@ -82,6 +84,7 @@ public class ChainRuntimeConfigurationService {
             .forType(ChainRuntimeConfigurationImpl.class);
         this.actionLogger = actionLogger;
         this.consulKeysProperties = consulKeysProperties;
+        this.chainRuntimeConfigurationResourceBuilder = chainRuntimeConfigurationResourceBuilder;
     }
 
     public Optional<ChainRuntimeConfiguration> getRuntimeConfiguration(String chainId) {
@@ -306,5 +309,11 @@ public class ChainRuntimeConfigurationService {
             .parentName(chain.getName())
             .operation(operation)
             .build());
+    }
+
+    public String exportAsCustomResource(String resourceName) {
+        Map<String, ChainRuntimeConfiguration> configurationMap = cache.value().entrySet().stream()
+            .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().value()));
+        return chainRuntimeConfigurationResourceBuilder.build(resourceName, configurationMap);
     }
 }

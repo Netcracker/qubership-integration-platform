@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "consul.keys")
 public class ConsulKeysProperties {
     private String prefix;
+    private String prefixTemplate;
     private String engineConfigRoot;
     private String deploymentsUpdate;
     private String enginesState;

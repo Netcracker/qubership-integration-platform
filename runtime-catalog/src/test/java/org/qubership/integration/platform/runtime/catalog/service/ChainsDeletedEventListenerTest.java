@@ -7,6 +7,7 @@ import org.qubership.integration.platform.runtime.catalog.configuration.MapperAu
 import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient;
 import org.qubership.integration.platform.runtime.catalog.events.ChainsDeletedEvent;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationResourceBuilder;
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -75,7 +76,7 @@ class ChainsDeletedEventListenerTest {
 
     @Configuration
     @EnableTransactionManagement
-    @Import(ChainRuntimeConfigurationService.class)
+    @Import({ChainRuntimeConfigurationService.class, ChainRuntimeConfigurationResourceBuilder.class})
     static class Config {
         @Bean
         ObjectMapper primaryObjectMapper() {
