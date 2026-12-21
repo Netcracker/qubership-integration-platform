@@ -17,6 +17,8 @@ import org.qubership.integration.platform.engine.model.deployment.update.Deploym
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.model.deployment.update.ElementProperties;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -131,6 +133,25 @@ class McpToolRegistrarTest {
 
         assertFalse(callResult.isError());
         assertEquals(List.of(new McpSchema.TextContent("{\"result\":\"ok\"}")), callResult.content());
+    }
+
+    @Test
+    void callHandlerAnswersRemainingBufferBytes() {
+        for (boolean direct : List.of(false, true)) {
+            for (int position : List.of(6, 8)) {
+                ByteBuffer buffer = direct ? ByteBuffer.allocateDirect(8) : ByteBuffer.allocate(8);
+                buffer.put("prefixHI".getBytes(StandardCharsets.UTF_8));
+                buffer.flip();
+                buffer.position(position);
+                Exchange result = new DefaultExchange(new DefaultCamelContext());
+                result.getMessage().setBody(buffer);
+
+                assertEquals(List.of(new McpSchema.TextContent(position == 6 ? "HI" : "")), callTool(result).content());
+                assertEquals(position, buffer.position());
+                context.getRegistry().unbind(McpToolRegistrar.TOOL_SPECIFICATIONS);
+                context.getRegistry().unbind(McpToolRegistrar.TOOL_TARGETS);
+            }
+        }
     }
 
     @Test
