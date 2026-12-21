@@ -24,9 +24,11 @@ Settings must be specified for configuring either via Consul or via Environment 
 
 ---
 
-**[Sessions]** data is managed via [Index State Management (ISM)](https://docs.opensearch.org/latest/im-plugin/ism/index/) policy (specifically via "[opensearch-index-management](https://docs.opensearch.org/latest/install-and-configure/plugins/)" plugin). Policy start is being controlled by [plugins.index\_state\_management.job\_interval](https://docs.opensearch.org/latest/im-plugin/ism/settings/) parameter, also provided as OOB OpenSearch functionality.
+[**Sessions**](../../03__Admin_Tools/5__Sessions/readme.md) data is managed via [Index State Management (ISM)](https://docs.opensearch.org/latest/im-plugin/ism/index/) policy (specifically via "[opensearch-index-management](https://docs.opensearch.org/latest/install-and-configure/plugins/)" plugin). Policy start is being controlled by [plugins.index\_state\_management.job\_interval](https://docs.opensearch.org/latest/im-plugin/ism/settings/) parameter, also provided as OOB OpenSearch functionality.
 
 ![Sessions retention policy](img/sessions_policy.svg)
+
+> ℹ️ The engine updates the session index template at startup. OpenSearch cannot change the mapping of an existing index, so older indices keep their previous mapping until the retention policy rotates them out and deletes them. Searches that depend on a newer mapping can miss documents in older indices.
 
 Please refer to the detailed description of parameters, involved in session index control:
 
@@ -42,7 +44,7 @@ Please refer to the detailed description of parameters, involved in session inde
 
 ---
 
-Cloud integration platform allows to configure proper retention logic for **[Checkpoints]** via next parameters, that shall be specified during deployment:
+Cloud integration platform allows to configure proper retention logic for [**Checkpoints**](../../01__Chains/1__Graph/1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md) via next parameters, that shall be specified during deployment:
 
 | Consul Parameter                          | Mandatory   | CIP Microservice                  | Default Value   | Description                                                               | Sample                                                                                |
 |:------------------------------------------|:------------|:----------------------------------|:----------------|:--------------------------------------------------------------------------|:--------------------------------------------------------------------------------------|
@@ -53,7 +55,7 @@ Cloud integration platform allows to configure proper retention logic for **[Che
 
 ---
 
-Cloud integration platform allows to configure proper retention logic for **[Action Logs]** via next parameters, that shall be specified during deployment:
+Cloud integration platform allows to configure proper retention logic for [**Action Logs**](../../03__Admin_Tools/3__Audit/readme.md) via next parameters, that shall be specified during deployment:
 
 | Consul Parameter                 | Mandatory | CIP Microservice                   | Default Value  | Description                                                                                                   | Sample                                                                                |
 |:---------------------------------|:----------|:-----------------------------------|:---------------|:--------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------|
@@ -62,7 +64,7 @@ Cloud integration platform allows to configure proper retention logic for **[Act
 
 ### DPT Kafka Topics Retention
 
-Cloud integration platform allows to configure proper retention logic forKafka topics,related to **[DPT events]** and [Retry events from DPT (via Kafka)](../../05__How_To/6__Retry_Events_From_DPT_Via_Kafka/readme.md). Retention is controlled via next parameters, that shall be specified during deployment:
+Cloud integration platform allows to configure proper retention logic forKafka topics,related to [DPT events](../../06__Observability/1__Platform_Logging/readme.md#dpt-logs) and [Retry events from DPT (via Kafka)](../../05__How_To/6__Retry_Events_From_DPT_Via_Kafka/readme.md). Retention is controlled via next parameters, that shall be specified during deployment:
 
 | Environment Parameter                       | Mandatory | Default Value | Description                                                                                                                                                                                                                                                                                                                         |    Sample |
 |:--------------------------------------------|:----------|--------------:|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------:|
@@ -71,7 +73,7 @@ Cloud integration platform allows to configure proper retention logic forKafka t
 
 ### Snapshots Retention
 
-Cloud integration Platform allows to configure proper retention logic for **[Snapshots]** of chains. Retention is controlled via next parameters, that shall be specified at the time of deployment:
+Cloud integration Platform allows to configure proper retention logic for [**Snapshots**](../../01__Chains/2__Snapshots/readme.md) of chains. Retention is controlled via next parameters, that shall be specified at the time of deployment:
 
 | Environment Parameter        | Consul Parameter               | CIP Microservice                   | Mandatory | Default Value  | Description                                                      | Sample                                                                         |
 |:-----------------------------|:-------------------------------|:-----------------------------------|:----------|:---------------|:-----------------------------------------------------------------|:-------------------------------------------------------------------------------|
@@ -80,7 +82,7 @@ Cloud integration Platform allows to configure proper retention logic for **[Sna
 
 ### Context Records Retention
 
-Cloud integration Platform allows to configure proper retention logic for context records generated when **[Context Storage]** element is utilized within chains. Retention is controlled via next parameter, that shall be specified at the time of deployment:
+Cloud integration Platform allows to configure proper retention logic for context records generated when [**Context Storage**](../../01__Chains/1__Graph/1__Elements_Library/4__Services/1__Context_Storage/readme.md) element is utilized within chains. Retention is controlled via next parameter, that shall be specified at the time of deployment:
 
 | Environment Parameter           | Consul Parameter                 | CIP Microservice                  | Mandatory | Default Value  | Description                                                            | Sample                                              |
 |:--------------------------------|:---------------------------------|:----------------------------------|:----------|:---------------|:-----------------------------------------------------------------------|:----------------------------------------------------|
@@ -88,7 +90,7 @@ Cloud integration Platform allows to configure proper retention logic for contex
 
 ### Idempotency Records Retention
 
-Cloud integration Platform allows to configure proper retention logic for idempotency records created in cases where **"Idempotency"** feature is enabled in applicable triggers within the chain *(refer **[Triggers]** pages for more details)*. Retention is controlled via next parameter, that shall be specified at the time of deployment:
+Cloud integration Platform allows to configure proper retention logic for idempotency records created in cases where **"Idempotency"** feature is enabled in applicable triggers within the chain *(refer to the [**Idempotency**](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md#idempotency-tab) tab of the HTTP Trigger page for more details)*. Retention is controlled via next parameter, that shall be specified at the time of deployment:
 
 | Environment Parameter               | Consul Param                                 | CIP Microservice                  | Mandatory | Default Value  | Description                                   | Sample                                             |
 |:------------------------------------|:---------------------------------------------|:----------------------------------|:----------|:---------------|:----------------------------------------------|:---------------------------------------------------|
