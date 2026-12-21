@@ -190,7 +190,7 @@ def triage_funnel(links, steps):
         rest = '<td bgcolor="#eff3f8" height="11"></td>' if width < 100 else ""
         rows += f"""<tr><td width="37%" style="padding:6px 6px 6px 0;font-size:14px">{name}</td>
         <td>{table("<tr>"+fill+rest+"</tr>")}</td>
-        <td align="right" width="16%" style="font-size:16px">{links.count(name,numbers)}</td></tr>"""
+        <td align="right" width="16%" style="font-size:16px">{links.count(name, numbers)}</td></tr>"""
     failed = links.count("Failed or interrupted classifications", steps["failed"])
     skipped = links.count("Without a classification attempt", steps["skipped"])
     return section(
@@ -209,7 +209,7 @@ def documentation(links, docs):
         ("PRs awaiting merge at publication", docs.awaiting, "pr", "#f0f3ff"),
     ]:
         cells += f"""<td valign="top" width="50%" bgcolor="{color}" style="padding:14px;font-size:14px">
-        <b style="font-size:25px">{links.count(label,numbers,kind)}</b><br>{label}</td>"""
+        <b style="font-size:25px">{links.count(label, numbers, kind)}</b><br>{label}</td>"""
     content = table("<tr>" + cells + "</tr>") + note(
         "Confirmed manual dry runs · "
         + links.count("Confirmed manual dry runs", docs.previews)
@@ -234,7 +234,7 @@ def recoveries(url, recovered):
     for issue, (failed, later, pr) in sorted(recovered.items()):
         outcome = link(f"{url}/pull/{pr}", f"PR #{pr}") if pr else "No edits"
         rows += f"""<tr><td style="padding:7px 4px">{link(f"{url}/issues/{issue}", f"#{issue}")}</td>
-        <td>{run_links(failed)}</td><td>{link(later["html_url"],"Passed")} · {outcome}</td></tr>"""
+        <td>{run_links(failed)}</td><td>{link(later["html_url"], "Passed")} · {outcome}</td></tr>"""
     return f"""<div style="background:#eaf8f3;padding:11px 13px;border-left:3px solid #19a783;
     font-size:14px;margin:14px 0">
     <b>Documentation recoveries</b><br>Failed attempts · {count} &nbsp;
