@@ -349,7 +349,7 @@ func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
 	}
 }
 
-func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testing.T) {
+func TestDocumentationAuthorBindsTwoMissingPrefixesWithoutAnotherTurn(t *testing.T) {
 	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
 	step := "step-0001-docs-author"
 	proof := filepath.Join(cfg.OutputDirectory, "evidence", step, "checks.txt")
@@ -362,7 +362,7 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 		IssueComment: "The change affects repository maintenance and requires no product help update.",
 		Claims: []workcycle.DocClaim{{
 			ID: "maintainer-workflow", Behavior: "The automation records the result.", Attribution: "change_related",
-			SourceEvidence: []string{link, proof}, DocumentationEvidence: []string{proof}, Action: "Keep the current help.",
+			SourceEvidence: []string{link, proof, filepath.Join(filepath.Dir(proof), "source.txt")}, DocumentationEvidence: []string{proof}, Action: "Keep the current help.",
 		}},
 		SeparateFindings: []workcycle.DocClaim{{
 			ID: "old-link", Behavior: "An unrelated link is stale.", Attribution: "preexisting_independent", NeedsChange: true,
@@ -374,16 +374,14 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 		t.Fatal(err)
 	}
 	first := strings.ReplaceAll(string(original), `"`+proof+`"`, `"`+missing+`"`)
-	patch, err := json.Marshal(map[string]string{missing: proof})
-	if err != nil {
-		t.Fatal(err)
-	}
+	first = strings.ReplaceAll(first, filepath.Join(filepath.Dir(proof), "source.txt"), filepath.Join(filepath.Dir(missing), "source.txt"))
 	runtime := hostedContinuationFixture(t,
 		hostedAuthorTurn{Session: hostedFixtureSession, Text: first, EvidenceText: "original check", ReadOnly: true, EvidenceFiles: map[string]string{
+			"source.txt":                "source details",
 			"node_modules/checks.txt":   "dependency file",
 			"node_modules/package.json": `{"name":"dependency"}`,
 		}},
-		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(patch)},
+		hostedAuthorTurn{},
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
@@ -400,22 +398,16 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 	if observation.Before.ID != observation.After.ID {
 		t.Errorf("candidate after repair = %q, want %q", observation.After.ID, observation.Before.ID)
 	}
-	if !slices.Equal(observation.Declaration.Evidence, []string{proof, link}) {
-		t.Errorf("report evidence = %v, want [%q %q]", observation.Declaration.Evidence, proof, link)
+	if expected := []string{proof, link, filepath.Join(filepath.Dir(proof), "source.txt")}; !slices.Equal(observation.Declaration.Evidence, expected) {
+		t.Errorf("report evidence = %v, want %v", observation.Declaration.Evidence, expected)
 	}
 	var manifest map[string]string
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, step, "evidence-sha256.json"), &manifest)
 	if manifest[proof] != bytesDigest([]byte("original check")) {
 		t.Errorf("evidence digest for %q = %q, want the original check's digest", proof, manifest[proof])
 	}
-	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, step, "evidence-repair", "prompt.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	initialError := fmt.Sprintf("evidence file is missing: %q: lstat %s: no such file or directory", missing, badRoot)
-	if !strings.Contains(string(prompt), initialError) || !strings.Contains(string(prompt), fmt.Sprintf("%q", proof)) ||
-		strings.Contains(string(prompt), "node_modules") || strings.Contains(string(prompt), "original check") {
-		t.Errorf("repair prompt = %q, want the exact validation error and the intended path", prompt)
+	if _, err := os.Stat(filepath.Join(cfg.OutputDirectory, step, "evidence-repair")); !os.IsNotExist(err) {
+		t.Fatal("expected local evidence binding without a repair turn")
 	}
 }
 
@@ -464,8 +456,8 @@ func TestDocumentationAuthorRepairsUnambiguousRelativeEvidence(t *testing.T) {
 				return
 			}
 			want := []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{proof}}}
-			if err != nil || !reflect.DeepEqual(got.Checks, want) || archiveErr != nil {
-				t.Fatalf("Run() checks = %+v, %v, archive error = %v, want %+v from same-session repair", got.Checks, err, archiveErr, want)
+			if err != nil || !reflect.DeepEqual(got.Checks, want) || !os.IsNotExist(archiveErr) {
+				t.Fatalf("Run() checks = %+v, %v, archive error = %v, want %+v without another turn", got.Checks, err, archiveErr, want)
 			}
 		})
 	}

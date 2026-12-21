@@ -63,9 +63,15 @@ The queue uses the same repository and project permissions as manual documentati
 
 Manual runs, commands, and the queue check implementation links before starting model work. An issue mention in a PR
 that changes only agent instructions, skills, or their configuration does not establish a product implementation.
-A closing link or a verified issue-specific commit still counts. For a mixed PR with an ambiguous link, check the PR
-listed in the run summary. The summary identifies the closing relationship and quotes the mention when it appears in the
-PR title or description.
+A closing link or a verified issue-specific commit establishes the implementation. If another merged PR
+mentions the issue, the author can inspect it in the same session. This requires a confirmed implementation,
+an explicit issue reference in each additional PR's title or description, and a complete list of changed files.
+The controller pins the merge commits, skips Jev and supplies each additional diff separately. The author checks
+whether the extra changes affect the original issue. If the evidence is inconclusive, the author asks for help.
+Parent reviews and duplicate resolution still require verified relationships.
+
+If the run stops before authoring, check the linked PRs and excerpts in the run summary.
+A link from the GitHub timeline alone does not establish what a PR implemented.
 
 The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
@@ -119,6 +125,15 @@ The command uses the same eligibility, concurrency, and duplicate checks as the 
 
 Keep Codex subscription authentication on your local machine. Hosted work uses the separately billed OpenRouter key. The work job uses a read-only workflow token for checkout and artifact download. The work job receives no publication credentials. The queue, publisher, reconciler, and stop notification use the configured GitHub credentials for their own operations.
 
+The hosted runner installs the locked version of `marked` for the help index outside the candidate checkout.
+The author checks old and new data separately, including migrations and recovery steps. For each new claim
+and UI label, the author must cite the source or test that supports it. Review these details in the PR.
+A successful index build only confirms that the help can be indexed.
+
+When an evidence path has the wrong absolute prefix but the exact path inside the current stage is valid,
+the controller restores that prefix locally. It also resolves unambiguous relative paths within the stage.
+It verifies the resulting files against the same evidence inventory.
+
 A queue run builds `docs-agent` once from the trusted workflow commit. Later jobs in that run download the binary by artifact ID. A standalone run builds its own binary during preparation.
 
 - `docs-prepared-*` contains the frozen plan and, for model work, the context packet. `docs-prepare-log-*` contains the preparation log.
@@ -134,7 +149,7 @@ Keep the workflow artifacts until publication finishes. For a transient publicat
 
 `docs-agent prepare` reads the issue, its project status, and merged implementing PRs. A PR that closes
 the issue can qualify even when it changes only tests. Preparation uses strong closing relationships to
-select implementations and reports ambiguous production references before authoring. The command accepts
+select implementations and identifies additional PRs for the author to inspect. The command accepts
 an already-closed issue in documentation review. Preparation requires the original PR head SHA and a positive commit count
 for every merge. An ordinary merge identifies the head by its second parent. For squash, rebase, and nested
 merges, preparation checks the commit count against Git history and verifies the landed changes. If preparation cannot identify the implementing range, it stops before calling Jev.

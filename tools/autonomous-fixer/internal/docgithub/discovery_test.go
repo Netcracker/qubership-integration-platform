@@ -681,3 +681,51 @@ func TestAgentOnlyReferenceRequiresTheWholeDiff(t *testing.T) {
 		})
 	}
 }
+
+func TestConfirmedImplementationAllowsSupplementaryReview(t *testing.T) {
+	c, api, original := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = "Improve navigation"
+	api.referenceBody = "Includes a regression test for #1."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Complete || len(p.Plan.ImplementingPRs) != 1 || p.Plan.ImplementingPRs[0].Number != 2 || len(p.Limitations) == 0 || !strings.Contains(strings.Join(p.Limitations, " "), "regression test for #1") {
+		t.Fatalf("unexpected primary or supplementary evidence: %+v", p)
+	}
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(p.Plan) || scheduleBasis(original) == scheduleBasis(p.Plan) {
+		t.Fatalf("discovery did not pin the supplemental PR: %+v, %v", report, err)
+	}
+	if _, err := Revalidate(t.Context(), c, p.Plan); err != nil {
+		t.Fatal(err)
+	}
+	api.reference = nil
+	if _, err := Revalidate(t.Context(), c, p.Plan); err == nil {
+		t.Fatal("accepted a missing supplemental PR")
+	}
+}
+
+func TestSupplementalPRDoesNotReplaceMissingEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, primary, mention string
+		files                  int
+	}{
+		{"no primary implementation", "help/docs/topic.md", "Follow-up to #1", 1},
+		{"incomplete listing", "engine/main.go", "Follow-up to #1", 2},
+		{"foreign issue number", "engine/main.go", "Follow-up to other/repo#1", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, api, _ := scheduleFixture(t)
+			api.implementationFile = tc.primary
+			api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+			api.referenceBody, api.referenceFileCount = tc.mention, tc.files
+			_, err := PrepareReview(t.Context(), c, 1, 12)
+			if hold := AsReviewHold(err); hold == nil || hold.Reason != "ambiguous-implementations" {
+				t.Fatalf("expected a hold for %s, got %v", tc.name, err)
+			}
+		})
+	}
+}

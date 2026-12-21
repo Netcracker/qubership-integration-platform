@@ -46,3 +46,14 @@ func (p Plan) matchesRelationships(evidence relationshipEvidence) bool {
 	}
 	return Digest(p.RelatedDocumentation) == Digest(evidence.Children) && Digest(p.Resolution) == Digest(evidence.Resolution)
 }
+
+func (e relationshipEvidence) supplementalForReview() []SupplementalPR {
+	if len(e.PRs) == 0 || len(e.Children) > 0 || len(e.Ambiguous) != len(e.Supplemental) {
+		return nil
+	}
+	return e.Supplemental
+}
+
+func (p Plan) matchesSupplemental(e relationshipEvidence) bool {
+	return len(p.SupplementalPRs) == len(e.Ambiguous) && Digest(p.SupplementalPRs) == Digest(e.supplementalForReview())
+}

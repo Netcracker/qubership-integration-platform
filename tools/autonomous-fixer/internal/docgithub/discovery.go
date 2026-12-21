@@ -59,9 +59,10 @@ func scheduleBasis(plan Plan) string {
 	return Digest(struct {
 		Repository, Item, Issue, Title, BodyHash string
 		ImplementingPRs                          []docpacket.PR
+		SupplementalPRs                          []SupplementalPR                 `json:",omitempty"`
 		Resolution                               *IntakeResolution                `json:",omitempty"`
 		RelatedDocumentation                     []docpacket.RelatedDocumentation `json:",omitempty"`
-	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs, plan.Resolution, plan.RelatedDocumentation})
+	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs, plan.SupplementalPRs, plan.Resolution, plan.RelatedDocumentation})
 }
 
 func projectReviewIssues(ctx context.Context, c *Client, number int) ([]int, []ScheduleSkip, error) {

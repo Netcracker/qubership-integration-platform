@@ -37,16 +37,20 @@ func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
 		{route: "docs-no-change", patch: false},
 	} {
 		t.Run(fmt.Sprintf("%s-patch-%t", tc.route, tc.patch), func(t *testing.T) {
-			checkHostedHandoff(t, tc.route, tc.patch, false)
+			checkHostedHandoff(t, tc.route, tc.patch, false, false)
 		})
 	}
 }
 
 func TestHostedDocumentationPreservesRejectedDiff(t *testing.T) {
-	checkHostedHandoff(t, "docs-assess", true, true)
+	checkHostedHandoff(t, "docs-assess", true, true, false)
 }
 
-func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
+func TestSupplementalPRRequiresAuthorAndSurvivesHandoff(t *testing.T) {
+	checkHostedHandoff(t, "docs-assess", false, false, true)
+}
+
+func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplemental bool) {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -92,6 +96,24 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 		ID: "issue-1", Scope: "Complete issue change", Repository: plan.Repository, Issue: issue,
 		BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: []string{"engine/file.go"},
 		Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}}, Complete: true,
+	}
+	if supplemental {
+		writeFixtureFile(t, filepath.Join(source, "engine/consumer.go"), "updated consumer", 0600)
+		writeFixtureFile(t, filepath.Join(source, "ui/package-lock.json"), "dependency contents", 0600)
+		if err := git(ctx, source, "add", "."); err != nil {
+			t.Fatal(err)
+		}
+		if err := git(ctx, source, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "reference issue"); err != nil {
+			t.Fatal(err)
+		}
+		head, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sha = strings.TrimSpace(string(head))
+		plan.BaseSHA, packet.DocsSHA = sha, sha
+		plan.SupplementalPRs = []docgithub.SupplementalPR{{Number: 3, MergeSHA: sha}}
+		packet.MarkImplementationIncomplete("Review supplemental PR #3.")
 	}
 	plan.PacketSHA256 = docgithub.Digest(packet)
 	plan.ID = docgithub.Digest(plan)
@@ -185,6 +207,13 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 		t.Fatal(workErr)
 	}
 	models := []string{jev.DefaultModel}
+	if supplemental {
+		models = nil
+		diff, err := os.ReadFile(filepath.Join(handoff, "task", "supplemental-3.diff"))
+		if err != nil || !strings.Contains(string(diff), "updated consumer") || strings.Contains(string(diff), "dependency contents") {
+			t.Fatalf("unexpected supplemental diff %q: %v", diff, err)
+		}
+	}
 	if route != "docs-no-change" {
 		models = append(models, "openai/gpt-6-luna")
 	}
@@ -236,6 +265,9 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	if route != "docs-no-change" {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>"
 	}
+	if supplemental {
+		wantSignature = "<sub>🤖 openai/gpt-6-luna medium in=100 cached=0 out=10 usd=0.001</sub>"
+	}
 	if patch {
 		wantPage = "# Help\n\nUpdated instruction.\n"
 	}
@@ -250,7 +282,11 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	if err := read(filepath.Join(publishedRun, "report.json"), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Request.DocumentationEntry.Route != route || report.Workflow != "docs-author" || len(report.Observations) != len(models)-1 {
+	wantObservations := 1
+	if route == "docs-no-change" {
+		wantObservations = 0
+	}
+	if report.Request.DocumentationEntry.Route != route || report.Workflow != "docs-author" || len(report.Observations) != wantObservations {
 		t.Fatalf("unexpected author report: %s, %s, %d observations", report.Request.DocumentationEntry.Route, report.Workflow, len(report.Observations))
 	}
 	if route == "docs-write" {

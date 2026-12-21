@@ -65,6 +65,13 @@ type Project struct {
 	ReviewStatus   string `json:"review_status"`
 	DoneStatus     string `json:"done_status"`
 }
+type SupplementalPR struct {
+	Number   int    `json:"number"`
+	MergeSHA string `json:"merge_sha"`
+	Title    string `json:"title"`
+	Excerpt  string `json:"excerpt,omitempty"`
+}
+
 type Plan struct {
 	PacketSHA256         string                           `json:"packet_sha256,omitempty"`
 	IssueState           string                           `json:"issue_state"`
@@ -79,6 +86,7 @@ type Plan struct {
 	DefaultBranch        string                           `json:"default_branch"`
 	BaseSHA              string                           `json:"base_sha"`
 	Project              Project                          `json:"project"`
+	SupplementalPRs      []SupplementalPR                 `json:"supplemental_prs,omitempty"`
 	ImplementingPRs      []docpacket.PR                   `json:"implementing_prs"`
 	Resolution           *IntakeResolution                `json:"resolution,omitempty"`
 	RelatedDocumentation []docpacket.RelatedDocumentation `json:"related_documentation,omitempty"`
@@ -95,6 +103,11 @@ func (p Plan) Validate() error {
 	p.ID = ""
 	if p.Version != "docs-plan-v2" || (p.IssueState != "open" && p.IssueState != "closed") || p.Repository == "" || p.IssueNumber <= 0 || p.IssueNodeID == "" || p.IssueTitle == "" || p.IssueBodyHash == "" || len(p.BaseSHA) != 40 || p.DefaultBranch == "" || p.Project.ID == "" || p.Project.ItemID == "" || p.Project.StatusFieldID == "" || p.Project.ReviewOptionID == "" || p.Project.DoneOptionID == "" || id != Digest(p) {
 		return fmt.Errorf("invalid documentation publication plan")
+	}
+	for _, pr := range p.SupplementalPRs {
+		if len(p.ImplementingPRs) == 0 || p.hasChildReviews() || p.Resolution != nil || pr.Number <= 0 || !validCommitSHA.MatchString(pr.MergeSHA) {
+			return fmt.Errorf("invalid supplemental PR in documentation plan")
+		}
 	}
 	if p.RelationshipBasis != "" {
 		basis, err := hex.DecodeString(p.RelationshipBasis)
