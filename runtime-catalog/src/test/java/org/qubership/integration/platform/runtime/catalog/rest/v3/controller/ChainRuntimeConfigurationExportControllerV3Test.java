@@ -66,7 +66,7 @@ class ChainRuntimeConfigurationExportControllerV3Test {
     }
 
     private static Stream<String> validResourceNames() {
-        return Stream.of("a", "1", "logs-1.prod", "a".repeat(252));
+        return Stream.of("a", "1", "logs-1.prod", "a--b.c.d", "a".repeat(252), "a.".repeat(125) + "ab");
     }
 
     @ParameterizedTest
@@ -79,6 +79,6 @@ class ChainRuntimeConfigurationExportControllerV3Test {
 
     private static Stream<String> invalidResourceNames() {
         return Stream.of("", " ", "Logs", "logs_prod", "-logs", "logs-", ".logs", "logs.", "logs..prod",
-            "logs.-prod", "logs-.prod", "a".repeat(253));
+            "logs.-prod", "logs-.prod", "a".repeat(253), "a.".repeat(3000) + "a");
     }
 }

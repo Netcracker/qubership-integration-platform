@@ -33,7 +33,7 @@ public class ChainRuntimeConfigurationExportControllerV3 {
         @RequestParam(required = true)
         @Parameter(description = "Resource name")
         @Size(min = 1, max = 252)
-        @Pattern(regexp = "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$")
+        @Pattern(regexp = "^(?!.*(?:\\.\\.|\\.-|-\\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
         String resourceName
     ) {
         String content = chainRuntimeConfigurationService.exportAsCustomResource(resourceName);

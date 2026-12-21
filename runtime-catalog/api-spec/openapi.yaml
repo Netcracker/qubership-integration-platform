@@ -5846,7 +5846,7 @@ paths:
           type: string
           maxLength: 252
           minLength: 1
-          pattern: "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$"
+          pattern: "^(?!.*(?:\\.\\.|\\.-|-\\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$"
       responses:
         "200":
           content:
