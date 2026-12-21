@@ -6,7 +6,7 @@
   <parent>
     <groupId>org.qubership.integration.platform</groupId>
     <artifactId>qip-parent-quarkus</artifactId>
-    <version>1.9.2-SNAPSHOT</version>
+    <version>1.9.2-1-camel-up-SNAPSHOT</version>
     <relativePath>../parents/quarkus/pom.xml</relativePath>
   </parent>
 
@@ -20,7 +20,7 @@
 
   <properties>
     <revision>1.9.2</revision>
-    <changelist>-SNAPSHOT</changelist>
+    <changelist>-1-camel-up-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
