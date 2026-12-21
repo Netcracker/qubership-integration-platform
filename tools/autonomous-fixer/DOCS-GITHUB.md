@@ -133,7 +133,7 @@ When a change affects stored data, the author checks new and existing records se
 For each new claim and UI label, the author must cite the source or test that supports it. Review these details in the PR.
 A successful index build only confirms that the help can be indexed.
 
-The author uses `DOCS_SCRATCH` for generated indexes and temporary files. To run the local documentation
+The author uses `DOCS_SCRATCH` for generated indices and temporary files. To run the local documentation
 fetch against the edited checkout, the author runs `(cd "$DOCS_SCRATCH" && node "$DOCS_FETCH")` and inspects
 `$DOCS_SCRATCH/public/doc`. Only the verification records belong in `DOCS_EVIDENCE`.
 
