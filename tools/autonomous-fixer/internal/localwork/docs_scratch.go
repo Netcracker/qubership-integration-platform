@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 )
 
-func documentationScratch(dir, workspace, evidence string) ([]string, error) {
+func prepareDocumentationEnvironment(dir, workspace, evidence string) ([]string, error) {
 	scratch := filepath.Join(dir, "scratch")
 	if err := os.Mkdir(scratch, 0700); err != nil {
 		return nil, err

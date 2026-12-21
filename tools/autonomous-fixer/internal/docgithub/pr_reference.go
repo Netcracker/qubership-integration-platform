@@ -40,23 +40,29 @@ func describePullRequest(pr linkedPR, issue int, closesIssue bool, mention *rege
 		Title: limitReferenceText(title, prTitleLimit), TextMentionsIssue: mention.MatchString(title),
 	}
 	for raw := range strings.SplitSeq(pr.BodyText, "\n") {
-		line := referenceLine(raw)
-		if match := mention.FindStringSubmatchIndex(line); match != nil {
+		if excerpt := referenceExcerpt(raw, mention, prExcerptLimit); excerpt != "" {
 			ref.TextMentionsIssue = true
-			ref.BodyExcerpt = limitReferenceText(referenceWindow(line, match[2], prExcerptLimit), prExcerptLimit)
+			ref.BodyExcerpt = excerpt
 			break
 		}
 	}
 	return ref
 }
 
-func supplementalExcerpt(body string, mention *regexp.Regexp) string {
-	text := referenceLine(body)
+func supplementalExcerpt(pr linkedPR, mention *regexp.Regexp) string {
+	if excerpt := referenceExcerpt(pr.BodyText, mention, supplementalExcerptLimit); excerpt != "" {
+		return excerpt
+	}
+	return referenceExcerpt(pr.Title, mention, supplementalExcerptLimit)
+}
+
+func referenceExcerpt(raw string, mention *regexp.Regexp, limit int) string {
+	text := referenceLine(raw)
 	match := mention.FindStringSubmatchIndex(text)
 	if match == nil {
 		return ""
 	}
-	return limitReferenceText(referenceWindow(text, match[2], supplementalExcerptLimit), supplementalExcerptLimit)
+	return limitReferenceText(referenceWindow(text, match[2], limit), limit)
 }
 
 func referenceWindow(line string, mentionStart, limit int) string {

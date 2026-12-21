@@ -103,11 +103,11 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		return response, err
 	}
 	if inv.Stage == doccycle.AuthorStage {
-		paths, err := documentationScratch(dir, d.Config.Workspace, stepEvidence)
+		docsEnv, err := prepareDocumentationEnvironment(dir, d.Config.Workspace, stepEvidence)
 		if err != nil {
 			return response, err
 		}
-		env = append(env, paths...)
+		env = append(env, docsEnv...)
 	}
 	version := exec.CommandContext(ctx, command.Program, "--version")
 	version.Env = env

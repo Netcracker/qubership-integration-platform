@@ -589,16 +589,21 @@ func TestDocumentationSingleDecision(t *testing.T) {
 	}
 }
 
-func TestDocumentationPrefixRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
-	root := t.TempDir()
+func TestDocumentationLocalRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	d, err := Prepare(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := cfg.OutputDirectory
 	stage := filepath.Join(root, "step-0001-docs-author")
 	evidence := filepath.Join(root, "evidence", filepath.Base(stage))
-	for _, dir := range []string{stage, filepath.Join(evidence, "fetch-work")} {
+	for _, dir := range []string{stage, filepath.Join(evidence, "fetch-work"), filepath.Join(evidence, "logs")} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	log := filepath.Join(evidence, "index.log")
+	log := filepath.Join(evidence, "logs", "index.log")
 	if err := os.WriteFile(log, []byte("index built"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -610,15 +615,18 @@ func TestDocumentationPrefixRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	d := Driver{evidence: filepath.Dir(evidence)}
-	bad := filepath.Join(root, "missing", "evidence", filepath.Base(stage), "index.log")
-	r := workcycle.Response{Evidence: []string{bad}}
-	got, err := d.repairDocumentationEvidence(t.Context(), Config{}, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence))
-	if err != nil || !slices.Equal(got.Evidence, []string{log}) {
-		t.Fatalf("local correction = %v, %v", got.Evidence, err)
+	bad := filepath.Join(root, "missing", "evidence", filepath.Base(stage), "logs", "index.log")
+	for _, ref := range []string{bad, "logs/index.log", "index.log"} {
+		r := workcycle.Response{Evidence: []string{ref}}
+		got, err := d.repairDocumentationEvidence(t.Context(), cfg, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence))
+		if err != nil || !slices.Equal(got.Evidence, []string{log}) {
+			t.Errorf("local correction of %q = %v, %v", ref, got.Evidence, err)
+		}
 	}
-	r.Evidence = append(r.Evidence, filepath.Join(link, "index.log"))
-	if _, err := d.repairDocumentationEvidence(t.Context(), Config{}, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence)); doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceScope) {
-		t.Fatalf("expected rejection of a cited file outside the stage, got %v", err)
+	for _, ref := range []string{filepath.Join(link, "index.log"), "fetch-work/help/index.log"} {
+		r := workcycle.Response{Evidence: []string{bad, ref}}
+		if _, err := d.repairDocumentationEvidence(t.Context(), cfg, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence)); doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceScope) {
+			t.Fatalf("expected rejection of %q outside the stage, got %v", ref, err)
+		}
 	}
 }

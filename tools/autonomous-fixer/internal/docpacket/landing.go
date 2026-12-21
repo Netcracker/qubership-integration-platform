@@ -1,6 +1,7 @@
 package docpacket
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -9,6 +10,42 @@ import (
 )
 
 type commitRange struct{ base, tip string }
+
+type verifiedLanding struct {
+	commitRange
+	head, merge, evidence string
+}
+
+func resolveCommit(git func(...string) ([]byte, error), ref string) (string, error) {
+	b, err := git("rev-parse", "--verify", ref+"^{commit}")
+	return strings.TrimSpace(string(b)), err
+}
+
+func (c Config) verifyLanding(ctx context.Context, git func(...string) ([]byte, error), pr PR, docsSHA string) (verifiedLanding, error) {
+	var result verifiedLanding
+	if pr.Target != "main" {
+		return result, fmt.Errorf("PR #%d targets %q; supply only linked main pull requests", pr.Number, pr.Target)
+	}
+	merge, e := resolveCommit(git, pr.MergeSHA)
+	if e != nil {
+		return result, e
+	}
+	if _, e = git("merge-base", "--is-ancestor", merge, docsSHA); e != nil {
+		return result, fmt.Errorf("documentation revision %s does not contain PR #%d merge %s: %w", docsSHA, pr.Number, merge, e)
+	}
+	if c.ResolvePRHead == nil {
+		return result, fmt.Errorf("resolve landed changes for PR #%d: provide the original PR head SHA and commit count to verify the landed changes", pr.Number)
+	}
+	head, e := c.ResolvePRHead(ctx, pr)
+	if e != nil {
+		return result, fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e)
+	}
+	change, evidence, e := landedRange(git, head, merge)
+	if e != nil {
+		return result, fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e)
+	}
+	return verifiedLanding{change, head.SHA, merge, evidence}, nil
+}
 
 func landedRange(git func(...string) ([]byte, error), head PRHead, tip string) (commitRange, string, error) {
 	parentList, err := git("show", "--no-patch", "--format=%P", tip)

@@ -744,3 +744,28 @@ func TestSupplementalPRIncludesCauseAndFixAroundMention(t *testing.T) {
 		t.Errorf("missing context or unbounded excerpt: %q", text)
 	}
 }
+
+func TestSupplementalPRPreservesMentionAtEndOfTitle(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = strings.Repeat("Long description. ", 7) + "Fix navigation for #1"
+	api.referenceBody = "The change affects the parent folder."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	if excerpt := p.Plan.SupplementalPRs[0].Excerpt; !strings.Contains(excerpt, "Fix navigation for #1") {
+		t.Fatalf("missing title reference in %q", excerpt)
+	}
+}
+
+func TestSupplementalPRMustMatchUnresolvedNumber(t *testing.T) {
+	e := relationshipEvidence{implementationLinks: implementationLinks{
+		PRs: []docpacket.PR{{Number: 1}}, Ambiguous: []int{2}, Supplemental: []SupplementalPR{{Number: 3}},
+	}}
+	p := Plan{SupplementalPRs: e.Supplemental}
+	if len(e.supplementalForReview()) != 0 || p.matchesSupplemental(e) {
+		t.Fatal("PR #3 cannot resolve a reference to PR #2")
+	}
+}

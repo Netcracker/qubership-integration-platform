@@ -106,7 +106,7 @@ func (p Plan) Validate() error {
 	}
 	for _, pr := range p.SupplementalPRs {
 		if len(p.ImplementingPRs) == 0 || p.hasChildReviews() || p.Resolution != nil || pr.Number <= 0 || !validCommitSHA.MatchString(pr.MergeSHA) {
-			return fmt.Errorf("invalid supplemental PR in documentation plan")
+			return fmt.Errorf("invalid supplemental PR #%d in documentation plan for issue #%d", pr.Number, p.IssueNumber)
 		}
 	}
 	if p.RelationshipBasis != "" {

@@ -26,31 +26,37 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
+type handoffScenario struct {
+	route                                    string
+	patch, omitCheck, supplemental, lockOnly bool
+}
+
 func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
-	for _, tc := range []struct {
-		route string
-		patch bool
-	}{
+	for _, tc := range []handoffScenario{
 		{route: "docs-write", patch: true},
 		{route: "docs-assess", patch: true},
 		{route: "docs-assess", patch: false},
 		{route: "docs-no-change", patch: false},
 	} {
 		t.Run(fmt.Sprintf("%s-patch-%t", tc.route, tc.patch), func(t *testing.T) {
-			checkHostedHandoff(t, tc.route, tc.patch, false, false)
+			checkHostedHandoff(t, tc)
 		})
 	}
 }
 
 func TestHostedDocumentationPreservesRejectedDiff(t *testing.T) {
-	checkHostedHandoff(t, "docs-assess", true, true, false)
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", patch: true, omitCheck: true})
 }
 
 func TestSupplementalPRRequiresAuthorAndSurvivesHandoff(t *testing.T) {
-	checkHostedHandoff(t, "docs-assess", false, false, true)
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", supplemental: true})
 }
 
-func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplemental bool) {
+func TestLockfileOnlySupplementalPRSurvivesHandoff(t *testing.T) {
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", supplemental: true, lockOnly: true})
+}
+
+func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -97,9 +103,12 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 		BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: []string{"engine/file.go"},
 		Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}}, Complete: true,
 	}
-	if supplemental {
-		writeFixtureFile(t, filepath.Join(source, "engine/consumer.go"), "updated consumer", 0600)
-		writeFixtureFile(t, filepath.Join(source, "ui/package-lock.json"), "dependency contents", 0600)
+	if tc.supplemental {
+		if !tc.lockOnly {
+			writeFixtureFile(t, filepath.Join(source, "engine/consumer.go"), "updated consumer", 0600)
+		}
+		writeFixtureFile(t, filepath.Join(source, "package-lock.json"), "root dependency contents", 0600)
+		writeFixtureFile(t, filepath.Join(source, "ui/package-lock.json"), "nested dependency contents", 0600)
 		if err := git(ctx, source, "add", "."); err != nil {
 			t.Fatal(err)
 		}
@@ -118,13 +127,19 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 	plan.PacketSHA256 = docgithub.Digest(packet)
 	plan.ID = docgithub.Digest(plan)
 	task := "The existing instruction matches the implementation.\n"
-	if patch {
+	if tc.patch {
 		task = "Update the outdated instruction.\n"
 	}
-	if omitCheck {
+	if tc.omitCheck {
 		task += "Omit a required check in the fixture response.\n"
 	}
 	writeFixtureFile(t, filepath.Join(prepared, "task.md"), task, 0600)
+	cfg := docpacket.Config{RepositoryPath: source, DocsRef: sha, ResolvePRHead: func(_ context.Context, pr docpacket.PR) (docpacket.PRHead, error) {
+		return docpacket.PRHead{SHA: pr.MergeSHA, CommitCount: 1}, nil
+	}}
+	if err := prepareSupplementalDiffs(ctx, cfg, plan.SupplementalPRs, prepared); err != nil {
+		t.Fatal(err)
+	}
 	if err := save(filepath.Join(prepared, "plan.json"), plan); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +162,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 		switch r.URL.Path {
 		case "/api/alpha/decisions":
 			choices := map[string]string{"documentation_action": "no_change", "documentation_reason": "outside_help_scope", "change_attribution": "unchanged"}
-			if route != "docs-no-change" {
+			if tc.route != "docs-no-change" {
 				choices = map[string]string{"documentation_action": "needed", "documentation_reason": "stale_guidance", "change_attribution": "change_related"}
 			}
 			answers := make(map[string]jev.Answer)
@@ -157,7 +172,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 					probabilities[option] = 0
 				}
 				probabilities[choices[name]] = 1
-				if route == "docs-assess" && name == "documentation_action" {
+				if tc.route == "docs-assess" && name == "documentation_action" {
 					probabilities[choices[name]] = .68
 					probabilities["no_change"] = .32
 				}
@@ -179,7 +194,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 		"--runtime", runtime, "--runtime-version", "opencode v2.2.6", "--model", "openrouter/openai/gpt-6-luna", "--effort", "medium",
 		"--handoff", handoff,
 	})
-	if omitCheck {
+	if tc.omitCheck {
 		if workErr == nil || workErr.Error() != "missing required documentation checks: documentation_index" {
 			t.Fatalf("unexpected work error: %v", workErr)
 		}
@@ -207,14 +222,17 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 		t.Fatal(workErr)
 	}
 	models := []string{jev.DefaultModel}
-	if supplemental {
+	if tc.supplemental {
 		models = nil
 		diff, err := os.ReadFile(filepath.Join(handoff, "task", "supplemental-3.diff"))
-		if err != nil || !strings.Contains(string(diff), "updated consumer") || strings.Contains(string(diff), "dependency contents") {
+		if err != nil || strings.Contains(string(diff), "updated consumer") == tc.lockOnly ||
+			!strings.Contains(string(diff), "\tpackage-lock.json\n") ||
+			!strings.Contains(string(diff), "\tui/package-lock.json\n") || !strings.Contains(string(diff), "omits package-lock.json") ||
+			strings.Contains(string(diff), "dependency contents") {
 			t.Fatalf("unexpected supplemental diff %q: %v", diff, err)
 		}
 	}
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		models = append(models, "openai/gpt-6-luna")
 	}
 	for _, want := range models {
@@ -232,12 +250,12 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 	}
 	expected := []string{"feedback.json"}
 	excluded := []string{"work/step-0001-docs-author/home", "work/step-0001-docs-author/stdout.jsonl", "work/evidence/step-0001-docs-author/unlisted", "work/step-0002-docs-review"}
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		expected = append(expected, "work/provider-usage.json", "work/step-0001-docs-author/observed-agent.json")
 	} else {
 		excluded = append(excluded, "work/provider-usage.json", "work/step-0001-docs-author")
 	}
-	if patch {
+	if tc.patch {
 		expected = append(expected, "work/candidate-files/help/docs/readme.md")
 	} else {
 		excluded = append(excluded, "work/candidate-files")
@@ -262,13 +280,13 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 	}
 	patched, err := os.ReadFile(filepath.Join(publisherWorkspace, "help/docs/readme.md"))
 	wantPage, wantSignature := "# Help\n\nOld instruction.\n", "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.004</sub>"
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>"
 	}
-	if supplemental {
+	if tc.supplemental {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium in=100 cached=0 out=10 usd=0.001</sub>"
 	}
-	if patch {
+	if tc.patch {
 		wantPage = "# Help\n\nUpdated instruction.\n"
 	}
 	if err != nil || string(patched) != wantPage {
@@ -283,13 +301,13 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck, supplement
 		t.Fatal(err)
 	}
 	wantObservations := 1
-	if route == "docs-no-change" {
+	if tc.route == "docs-no-change" {
 		wantObservations = 0
 	}
-	if report.Request.DocumentationEntry.Route != route || report.Workflow != "docs-author" || len(report.Observations) != wantObservations {
+	if report.Request.DocumentationEntry.Route != tc.route || report.Workflow != "docs-author" || len(report.Observations) != wantObservations {
 		t.Fatalf("unexpected author report: %s, %s, %d observations", report.Request.DocumentationEntry.Route, report.Workflow, len(report.Observations))
 	}
-	if route == "docs-write" {
+	if tc.route == "docs-write" {
 		rejectInvalidAuthorProof(t, plan, publishedRun, publisherWorkspace)
 	}
 	leaked := filepath.Join(output, "task/task.md")
@@ -464,7 +482,7 @@ assert Path(os.environ['DOCS_FETCH']) == Path.cwd() / 'ui/scripts/fetch-document
 docs = json.loads((scratch / '.documentation-config.json').read_text())['documentation']
 assert docs == {'source': 'local', 'path': str(Path.cwd() / 'help/docs')}
 assert 'DOCS_SCRATCH' in prompt and 'DOCS_EVIDENCE' in prompt
-assert 'prior state prevents the update' in prompt
+assert 'If prior state can prevent an update' in prompt
 assert 'Complete the investigation, any needed edit, and your own final checks in this session.' in prompt
 assert 'one passing result for each required ID: diff_scope, source_facts, structure_links, documentation_index.' in prompt
 config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])
