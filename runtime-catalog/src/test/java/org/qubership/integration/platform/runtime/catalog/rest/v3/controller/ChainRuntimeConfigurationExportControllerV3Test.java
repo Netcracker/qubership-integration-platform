@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -11,6 +12,8 @@ import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.Cha
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,5 +55,30 @@ class ChainRuntimeConfigurationExportControllerV3Test {
         mockMvc.perform(post(PATH)).andExpect(status().isBadRequest());
 
         verifyNoInteractions(service);
+    }
+
+    @ParameterizedTest
+    @MethodSource("validResourceNames")
+    void acceptsValidResourceNames(String name) throws Exception {
+        when(service.exportAsCustomResource(name)).thenReturn("kind: ConsulKV");
+
+        mockMvc.perform(post(PATH).param("resourceName", name)).andExpect(status().isOk());
+    }
+
+    private static Stream<String> validResourceNames() {
+        return Stream.of("a", "1", "logs-1.prod", "a".repeat(252));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidResourceNames")
+    void rejectsInvalidResourceNamesBeforeExport(String name) throws Exception {
+        mockMvc.perform(post(PATH).param("resourceName", name)).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(service);
+    }
+
+    private static Stream<String> invalidResourceNames() {
+        return Stream.of("", " ", "Logs", "logs_prod", "-logs", "logs-", ".logs", "logs.", "logs..prod",
+            "logs.-prod", "logs-.prod", "a".repeat(253));
     }
 }

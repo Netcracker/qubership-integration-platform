@@ -2,6 +2,8 @@ package org.qubership.integration.platform.runtime.catalog.rest.v3.controller;
 
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.extern.slf4j.Slf4j;
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,8 @@ public class ChainRuntimeConfigurationExportControllerV3 {
     public ResponseEntity<Object> export(
         @RequestParam(required = true)
         @Parameter(description = "Resource name")
+        @Size(min = 1, max = 252)
+        @Pattern(regexp = "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*$")
         String resourceName
     ) {
         String content = chainRuntimeConfigurationService.exportAsCustomResource(resourceName);
