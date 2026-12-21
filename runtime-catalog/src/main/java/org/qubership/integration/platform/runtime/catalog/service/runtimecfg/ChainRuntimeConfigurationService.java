@@ -313,6 +313,7 @@ public class ChainRuntimeConfigurationService {
 
     public String exportAsCustomResource(String resourceName) {
         Map<String, ChainRuntimeConfiguration> configurationMap = cache.value().entrySet().stream()
+            .filter(entry -> nonNull(entry.getValue().value()))
             .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().value()));
         return chainRuntimeConfigurationResourceBuilder.build(resourceName, configurationMap);
     }

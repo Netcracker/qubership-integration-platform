@@ -106,6 +106,24 @@ class ChainRuntimeConfigurationServiceTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"invalid-json", "null"})
+    void omitsMalformedConfigurationsFromTheExport(String malformed) throws Exception {
+        KeyResponse chain = settings(CHAIN_ID, malformed);
+        KeyResponse sibling = settings("sibling", "{\"sessionsLoggingLevel\":\"INFO\"}");
+        when(consulClient.waitForKVChanges(SETTINGS_KEY, false, 0, "20s"))
+            .thenReturn(Pair.of(10L, List.of(chain, sibling)));
+
+        service.updateRuntimeConfigurationCache();
+
+        JsonNode resource = YAML_MAPPER.readTree(service.exportAsCustomResource("chain-logs"));
+
+        String prefix = "/config/{{ .Values.NAMESPACE }}/cip-engine-configurations/runtime-configurations/chains/";
+        List<String> exportedKeys = resource.findValues("key").stream().map(JsonNode::textValue).toList();
+
+        assertEquals(List.of(prefix + "sibling"), exportedKeys);
+    }
+
+    @ParameterizedTest
     @CsvSource({"debug, DEBUG", "UNKNOWN,"})
     void rejectsInvalidEnumValuesWithoutChangingSharedMapper(String logLevel, SessionsLoggingLevel sharedLevel) throws Exception {
         String json = """
