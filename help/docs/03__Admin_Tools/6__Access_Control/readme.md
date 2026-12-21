@@ -73,7 +73,7 @@ The **Roles** field starts with the roles that the selected endpoints already ha
 
 - An **RBAC** endpoint keeps its access control type.
 - A **NONE** endpoint becomes **RBAC**.
-- An **ABAC** endpoint is skipped. If every selected endpoint is **ABAC**, the window doesn't open, and the notification **"Can't apply roles to ABAC endpoint"** appears.
+- An **ABAC** endpoint is skipped. If every selected endpoint is **ABAC**, the window doesn't open.
 
 > ℹ️ With several endpoints selected, the "Roles" field holds the roles of all of them, so each endpoint also receives the roles of the others.
 
@@ -91,11 +91,7 @@ The selected roles are removed from every selected endpoint that has them:
 - A **NONE** endpoint has no roles, so it doesn't change.
 - An **ABAC** endpoint is skipped, the same way as in [Add Roles](#add-roles).
 
-### Role Update and Redeploy Failures
-
-The **Add Roles** and **Remove Roles** windows save the roles of all selected endpoints or of none. If one selected endpoint can't be updated, for example because its HTTP Trigger was deleted, the operation fails and no endpoint changes.
-
-With **Redeploy selected chain to apply changes** checked, the roles are saved first, and then the chains are redeployed. A failed redeploy doesn't undo the saved roles. Instead, the notification **"Roles updated, but some chains were not deployed"** or **"Roles deleted, but some chains were not deployed"** appears. The chains that failed stay highlighted, so you can [redeploy](#redeploy) them later.
+With **Redeploy selected chain to apply changes** checked in either window, the roles are saved first, and then the chains are redeployed. For what happens when either step fails, see [Role Update and Redeploy Failures](#role-update-and-redeploy-failures).
 
 ### Redeploy
 
@@ -107,7 +103,22 @@ A role change takes effect only after its chain is redeployed. Redeploy from thi
 
 **Redeploy** is available only when every selected row is highlighted.
 
-Every selected chain is redeployed, even when another one fails. When all of them succeed, the notification **"Selected chains are deployed."** appears. Otherwise, the error notification names each chain that failed, and the table reloads. A chain that failed stays highlighted.
+When every chain is redeployed, the notification **"Selected chains are deployed."** appears. For what happens when a chain can't be redeployed, see [Role Update and Redeploy Failures](#role-update-and-redeploy-failures).
+
+### Role Update and Redeploy Failures
+
+The **Add Roles** and **Remove Roles** windows save the roles of all selected endpoints or of none, so a rejected save changes no endpoint. Redeploying is a separate step: a failed redeploy doesn't undo roles that were already saved.
+
+| Operation                                                                                           | Situation                                                                                                                     | Notification                                                                                                     | Result                                                                                                                                                      |
+|-----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Add Roles**, **Delete Roles**                                                                     | No row is selected.                                                                                                           | **"No selection"**                                                                                               | The window doesn't open.                                                                                                                                    |
+| **Add Roles**, **Delete Roles**                                                                     | Every selected endpoint is **ABAC**.                                                                                          | **"Can't apply roles to ABAC endpoint"**                                                                         | The window doesn't open.                                                                                                                                    |
+| **Add Roles**, **Delete Roles**                                                                     | Some selected endpoints are **ABAC**.                                                                                         | None                                                                                                             | The window opens for the other endpoints. The **ABAC** endpoints are skipped.                                                                               |
+| **Remove Roles** window                                                                             | **Delete** is clicked with no role selected.                                                                                  | **"Please select at least one role to delete"**                                                                  | The window stays open.                                                                                                                                      |
+| **Add Roles** or **Remove Roles** window                                                            | A selected endpoint changed after the table loaded: its HTTP Trigger was deleted, or its access control type became **ABAC**. | **"Failed to update roles"** or **"Failed to delete roles"**                                                     | No endpoint changes, and nothing is redeployed. The window stays open. Click ![Refresh](img/redo.svg) **Refresh** to reload the table before you try again. |
+| **Add Roles** or **Remove Roles** window, with **Redeploy selected chain to apply changes** checked | The roles are saved, but one or more chains fail to redeploy.                                                                 | **"Roles updated, but some chains were not deployed"** or **"Roles deleted, but some chains were not deployed"** | The roles stay saved. The window closes, and the table reloads. The chains that failed stay highlighted, so you can [redeploy](#redeploy) them later.       |
+| **Redeploy**                                                                                        | One or more chains fail to redeploy.                                                                                          | **"Failed to deploy chains"**                                                                                    | **The other chains are redeployed.** The table reloads, and the chains that failed stay highlighted.                                                        |
+| **Redeploy**                                                                                        | A selected chain no longer exists, for example because it was deleted after the table loaded.                                 | **"Failed to deploy chains"**                                                                                    | **No chain is redeployed.** The table reloads.                                                                                                              |
 
 ## Configuration
 
