@@ -5,76 +5,122 @@
 ## Description
 
 ---
-This tab allows user to easily and quickly control access to every chain endpoint
-(exposed by particular chain via [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md))
-by managing the access control type and respective configurations.
-Without opening each separate chain, user could use single **"Access Control"** page to view access control configurations,
-change access control type (NONE <-> RBAC), change list of roles,
-and apply changes via redeploying the chains, reusing previous deployment settings (logging, engines, etc.)
+The **Access Control** tab lists every endpoint that a chain exposes through an
+[HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md),
+together with its access control settings. From this one page, without opening each chain, you can:
+
+- review the access control type, roles, and ABAC parameters of every endpoint;
+- add roles to endpoints or remove them, which also switches an endpoint between **NONE** and **RBAC**;
+- redeploy the changed chains so that the new settings take effect. A redeploy keeps the chain's current deployment settings, such as engine domains and logging.
+
+For how the engine checks access on a call, and how to set up the matching policies, see
+[Set Up Chain Availability via Access Control](../../05__How_To/2__Set_Up_Chain_Availability_Via_Access_Control/readme.md).
 
 ## Process Initialization
 
 ---
-User is able to access "**Access Control**" tab, that is available under "**Admin Tools**" section. There, user is able to manually update required access control configuration for chains, that contain HTTP Trigger element and apply changes via re-deploying the chain from the same window.
+Open **Admin Tools** and select **Access Control** in the left menu.
 
 ## User Interface
 
 ---
+
 ### View Table
-Tab "Access Control" contains a table, representing the unique endpoint, that is exposed by particular chain via [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md), with next available columns and elements:
-- **Endpoint** - specifies the endpoint, that is configured in HTTP Trigger for particular chain. When clicked, opens additional menu with all endpoint details.
-- **Type** - Type of the endpoint (External/Internal).
-- **Access Control Type** - specifies the type of access configured for the HTTP Trigger (_RBAC/ABAC/NONE_).
-- **Roles** - list of roles, configured for HTTP Trigger. Applicable to display list of roles (as blue chips) only for _RBAC_ access control type; for _NONE/ABAC_ - displayed as hyphen (-).
-- **Attributes** - set of applied parameters for attribute based access control endpoint (chain) configuration. Applicable to display parameters only for _ABAC_ access control type; for _NONE/RBAC_ - displayed as hyphen (-).
-    > ℹ️ Click **"Details"** reference on the respective row to open popover with ABAC parameters (_Operation_, _Resource Type_ and _Resource/Resource Map_) in read-only mode.
-- **Chain** - name of the chain, that exposes the endpoint. Navigates to the chain by click.
-- **Chain Status** - current status of the related chain.
 
-**Control panel**
+Each row of the table is one endpoint, that is, one HTTP Trigger of a chain. The table has the following columns:
 
-At the top of the table the following options are available:
-- **Search access control** - search box, provides ability to find respective data in the table.
-- ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter endpoints by **Endpoint**, **Type**, **Access Control Type**, **Roles**, **Chain**, and **Chain Status**.
-- ![setting](img/setting.svg) - opens column settings.
-- ![carry-out](img/carry-out.svg) - selects unsaved chains.
-- ![send](img/send.svg) -  redeploys chain(s) with unsaved changes.
-- ![plus](img/plus.svg) - opens pop-up that allows to add new role(s) to desired endpoints.
-- ![minus](img/minus.svg) - opens pop-up that allows to remove the role(s) from desired endpoints.
-- ![refresh](img/refresh.svg) - reloads the table.
+- **Endpoint** - the path configured in the HTTP Trigger. Click it to open the HTTP Trigger on the chain graph in a new browser tab.
+- **Type** - the route type of the endpoint: **External**, **Private**, **External, Private**, or **Internal**.
+- **Access Control Type** - **RBAC**, **ABAC**, or **NONE**.
+- **Roles** - the roles of an **RBAC** endpoint, shown as blue tags. For other types, the column shows a dash.
+- **Attributes** - for an **ABAC** endpoint, a **Details** link that opens the **ABAC Parameters** window. The window shows **Resource Type**, **Operation**, and **Resource Map** or **Resource String** in read-only mode. For other types, the column shows a dash.
+- **Chain** - the name of the chain that exposes the endpoint. Click it to open the chain.
+- **Chain Status** - the deployment status of the chain.
+
+A highlighted row belongs to a deployed chain that has unsaved changes: changes that are not deployed yet, such as roles added on this page.
+
+**Toolbar**
+
+The toolbar above the table has the following controls:
+
+- **Search access control** - finds rows by endpoint path, chain name or ID, element ID, role, access control type, route type, or chain status.
+- ![Filter](img/filter.svg) - opens the **Filter** dialog. You can filter by **Endpoint**, **Type**, **Access Control Type**, **Roles**, **Chain**, and **Chain Status**.
+- ![Column settings](img/setting.svg) - opens the column settings.
+- ![Select Unsaved Chains](img/check-square.svg) **Select Unsaved Chains** - selects every highlighted row.
+- ![Redeploy](img/send.svg) **Redeploy** - redeploys the chains of the selected rows. See [Redeploy](#redeploy).
+- ![Add Roles](img/plus.svg) **Add Roles** - adds roles to the selected endpoints. See [Add Roles](#add-roles).
+- ![Delete Roles](img/minus.svg) **Delete Roles** - removes roles from the selected endpoints. See [Remove Roles](#remove-roles).
+- ![Refresh](img/refresh.svg) **Refresh** - reloads the table.
+
+> ℹ️ **Redeploy** is shown only to users with permission to create deployments. **Add Roles** and **Delete Roles** are shown only to users with permission to update chains.
 
 ### View Details
-Click the specific table line, that corresponds to the endpoint in order to open additional "Endpoint Details" window. Besides the info, available in the table, this window additionally shows:
-- **Unsaved Changes label** - label that indicates unsaved changes available for chain.
-- **Entity ID** – element ID that holds the endpoint (basically, element ID of the HTTP Trigger).
-- **Entity Name** – element name that holds the endpoint (basically, it is a name of the HTTP Trigger).
-- **Chain ID** – identifier of the chain, that contains the http trigger.
-- **Entity Update Date** – last update date of the endpoint (it is change date of HTTP Trigger).
+
+Click a row, outside its links and checkbox, to open the **Endpoint Details** panel. It repeats the columns of the table and adds:
+
+- **Unsaved Changes** - a label shown when the row is highlighted.
+- **Chain ID** - the identifier of the chain that exposes the endpoint.
 
 ### Add Roles
-Mark required endpoint(s) with the checkbox and click ![plus](img/plus.svg) button to open an extra window, that helps to specify new role(s) in the respective box. There are following rules applied within the operation according to "Access Control Type" value:
-- for _RBAC_ - added roles will be appended to the existing list, that already configured for selected endpoints.
-- for _NONE_ - "Access Control Type" will be transitioned to "RBAC" (new value) with the applied list of roles.
-- for _ABAC_ - operation will be prohibited and respective notification will occur if at least one row having this access control type is selected.
 
-Use respective checkbox on the **"Add Roles"** window to apply the changes by redeploying related chain(s).
+1. Select one or more endpoints in the table.
+2. Click ![Add Roles](img/plus.svg) **Add Roles**. The **Add Roles** window opens.
+3. In **Roles**, type each new role and press Enter.
+4. To make the change take effect right away, check **Redeploy selected chain to apply changes**.
+5. Click **Save**.
+
+The **Roles** field starts with the roles that the selected endpoints already have. These roles can't be removed in this window. Saving gives every selected endpoint all the roles in the field, in addition to its own:
+
+- An **RBAC** endpoint keeps its access control type.
+- A **NONE** endpoint becomes **RBAC**.
+- An **ABAC** endpoint is skipped. If every selected endpoint is **ABAC**, the window doesn't open.
+
+> ℹ️ With several endpoints selected, the "Roles" field holds the roles of all of them, so each endpoint also receives the roles of the others.
 
 ### Remove Roles
-Mark required endpoint(s) with the checkbox and click ![minus](img/minus.svg) button to open an extra window, that will show full list of roles available for selected endpoints. There are following rules applied within the operation according to "Access Control Type" value:
-- for _RBAC_ - removing the role from the box (and then saving the changes) will remove it from any endpoint that has been selected. If there are no assigned roles left for endpoint (chain), "Access Control Type" will be transitioned to "NONE".
-- for _NONE_ - nothing is changed.
-- for _ABAC_ - operation will be prohibited and respective notification will occur if at least one row having this access control type is selected.
 
-Use respective checkbox on the **"Remove Roles"** window to apply the changes by redeploying related chain(s).
+1. Select one or more endpoints in the table.
+2. Click ![Delete Roles](img/minus.svg) **Delete Roles**. The **Remove Roles** window opens.
+3. In **Roles**, select the roles to remove. The list holds every role of the selected endpoints.
+4. To make the change take effect right away, check **Redeploy selected chain to apply changes**.
+5. Click **Delete**.
+
+The selected roles are removed from every selected endpoint that has them:
+
+- An **RBAC** endpoint that has no roles left becomes **NONE**.
+- A **NONE** endpoint has no roles, so it doesn't change.
+- An **ABAC** endpoint is skipped, the same way as in [Add Roles](#add-roles).
+
+With **Redeploy selected chain to apply changes** checked in either window, the roles are saved first, and then the chains are redeployed. For what happens when either step fails, see [Role Update and Redeploy Failures](#role-update-and-redeploy-failures).
 
 ### Redeploy
-Chain must be redeployed from **"Access Control"** or standard **"Deployment"** tab in order to apply the changes.
-When working with **"Access Control"** table, only colored records that contain not deployed changes
-and related to **Deployed** chains are available for redeployment (in other cases, respective button is disabled).
-To quickly select all colored rows, simply click colored **"Select Unsaved Chains"**
-marked with icon ![carry-out](img/carry-out.svg) on top of the table.
+
+A role change takes effect only after its chain is redeployed. Redeploy from this page, or from the
+[Deployments](../../01__Chains/3__Deployments/readme.md) tab of the chain.
+
+1. Select the highlighted rows to redeploy. To select all of them, click ![Select Unsaved Chains](img/check-square.svg) **Select Unsaved Chains**.
+2. Click ![Redeploy](img/send.svg) **Redeploy**, and confirm in the **Redeploy Chains** window.
+
+**Redeploy** is available only when every selected row is highlighted.
+
+When every chain is redeployed, the notification **"Selected chains are deployed."** appears. For what happens when a chain can't be redeployed, see [Role Update and Redeploy Failures](#role-update-and-redeploy-failures).
+
+### Role Update and Redeploy Failures
+
+The **Add Roles** and **Remove Roles** windows save the roles of all selected endpoints or of none, so a rejected save changes no endpoint. Redeploying is a separate step: a failed redeploy doesn't undo roles that were already saved.
+
+| Operation                                                                                           | Situation                                                                                                                     | Notification                                                                                                     | Result                                                                                                                                                         |
+|-----------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Add Roles**, **Delete Roles**                                                                     | No row is selected.                                                                                                           | **"No selection"**                                                                                               | The window doesn't open.                                                                                                                                       |
+| **Add Roles**, **Delete Roles**                                                                     | Every selected endpoint is **ABAC**.                                                                                          | **"Can't apply roles to ABAC endpoint"**                                                                         | The window doesn't open.                                                                                                                                       |
+| **Add Roles**, **Delete Roles**                                                                     | Some selected endpoints are **ABAC**.                                                                                         | None                                                                                                             | The window opens for the other endpoints. The **ABAC** endpoints are skipped.                                                                                  |
+| **Remove Roles** window                                                                             | **Delete** is clicked with no role selected.                                                                                  | **"Please select at least one role to delete"**                                                                  | The window stays open.                                                                                                                                         |
+| **Add Roles** or **Remove Roles** window                                                            | A selected endpoint changed after the table loaded: its HTTP Trigger was deleted, or its access control type became **ABAC**. | **"Failed to update roles"** or **"Failed to delete roles"**                                                     | No endpoint changes, and nothing is redeployed. The window stays open. Click ![Refresh](img/refresh.svg) **Refresh** to reload the table before you try again. |
+| **Add Roles** or **Remove Roles** window, with **Redeploy selected chain to apply changes** checked | The roles are saved, but one or more chains fail to redeploy.                                                                 | **"Roles updated, but some chains were not deployed"** or **"Roles deleted, but some chains were not deployed"** | The roles stay saved. The window closes, and the table reloads. The chains that failed stay highlighted, so you can [redeploy](#redeploy) them later.          |
+| **Redeploy**                                                                                        | One or more chains fail to redeploy.                                                                                          | **"Failed to deploy chains"**                                                                                    | **The other chains are redeployed.** The table reloads, and the chains that failed stay highlighted.                                                           |
+| **Redeploy**                                                                                        | A selected chain no longer exists, for example because it was deleted after the table loaded.                                 | **"Failed to deploy chains"**                                                                                    | **No chain is redeployed.** The table reloads.                                                                                                                 |
 
 ## Configuration
 
 ---
-Initially, all endpoints, mentioned in this section are built by fetching the data from all existing chains. All additional configurations (e.g. updating roles) is done via UI elements available on "**Access Control**" tab under "**Admin** **Tools**" section.
+The table is built from the HTTP Triggers of all existing chains. It needs no configuration of its own.
