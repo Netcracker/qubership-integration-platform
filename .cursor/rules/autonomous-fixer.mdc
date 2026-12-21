@@ -7,8 +7,8 @@ The fixer is a separate Go module. Its command entry points are under `cmd/`. Th
 GitHub Actions workflows are under `.github/workflows/agent-*.yaml`. When changing a workflow
 input, receipt, or artifact, check both the producer and the consumer.
 
-- For engineering work, follow `GITHUB-ACTIONS.md` in the module. The author runs the repository's
-  `fix-issue` skill, verifies the product, and delegates reviews. Keep GitHub write credentials
+- For engineering work, follow `GITHUB-ACTIONS.md` in the module. The author follows
+  `.agents/skills/fix-issue/engineering.md`, verifies the product, and delegates reviews. Keep GitHub write credentials
   in the trusted jobs. The publisher checks the candidate against the admitted run, base, and scope.
 - For PR follow-up, change CI diagnostics in `internal/agentci`, coordination in
   `internal/autofollow`, and revision admission and publication in `internal/hostedrevision`.

@@ -131,11 +131,11 @@ query getVehicle {
 | Name      | M         | String    | Specifies key name. Non-alphanumeric characters will be URL encoded.                                                                                                   | FieldOne |
 | Value     | M         | String    | Specifies key-value. Non-alphanumeric characters will be URL encoded.<br><br>ℹ️ Large values must not be entered due to technical limitations of the encoding method. | ValueOne |
 
-### "Prepare request" Tab
+### "Prepare Request" Tab
 The tab is responsible for choosing an action on receiving the request. Possible actions:
 - **None** - no specific actions.
 - **Scripting** - groovy script (specified in the code block) will be executed on request. More information is available in [Script](../../5__Transformation/1__Script/readme.md).
-- **Mapping** - specific mapping rules will be applied on request, with no possibility to edit schemes, that come with service call. More additional information available in [Mapper](../../5__Transformation/2__Mapper/readme.md).
+- **Mapper** - use the [Mapper](../../5__Transformation/2__Mapper/readme.md) to transform the message into the request that the service expects.
 
 > ℹ️ For **GraphQL** and **Protobuf** specification there is no ability to select request body schema for mapping from the API Specification. Please, define it manually.
 
@@ -208,7 +208,7 @@ This tab is specifically designed to control validation message format, that wil
 The tab is responsible for configuring the handling logic based on response code, which can either be selected from list of predefined response codes in API Specification or new one (custom) can be created by entering the code number and clicking **`Enter`** button. Once it is defined, next actions become available for selection:
 - **None** - no specific actions will be performed.
 - **Scripting** - script, specified in the code block, will be executed for added code/range. Additional information is available in specialized section: [Script](../../5__Transformation/1__Script/readme.md).
-- **Mapping** - system shows mapper interface, that allows the structure of the response message to be mapped to the desired/target message structure, while also applying transformations, if necessary. Specific mapping rules will be applied to added code/range, with no possibility to edit schemes, that come with service call. Additional information is available in specialized section: [Mapper](../../5__Transformation/2__Mapper/readme.md).
+- **Mapper** - use the [Mapper](../../5__Transformation/2__Mapper/readme.md) to transform the response for the selected status code or range.
 
 > ℹ️ For **GraphQL** and **Protobuf** specification there is no ability to select response body schema for mapping from the API Specification. Please, define it manually.
 
@@ -237,5 +237,5 @@ The tab is responsible for configuring common Service call parameters.
 
 ---
 - Header ```Authorization``` will be removed by the system before sending the message to the Kafka or RabbitMQ services.
-- For GraphQL calls, the outgoing request body cannot be overridden through the **Prepare request** tab. The body is constructed from **Query**, **Operation Name**, and **Variables JSON** on the **Endpoint** tab.
+- For GraphQL calls, the outgoing request body cannot be overridden through the **Prepare Request** tab. The body is constructed from **Query**, **Operation Name**, and **Variables JSON** on the **Endpoint** tab.
 - For external HTTP calls, the Kubernetes egress route contains the resolved hostname and port. If a secured variable supplies the environment address, the route can also contain its path.

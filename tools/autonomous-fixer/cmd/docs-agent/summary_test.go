@@ -276,3 +276,39 @@ func TestWorkSummaryWritesUnknownDiagnostics(t *testing.T) {
 		t.Fatalf("unexpected activity %+v", summary)
 	}
 }
+
+func TestDocsProcessExit(t *testing.T) {
+	stop, _ := describeWorkStop(workcycle.Report{Status: "rejected", Error: "exit status 1"}, "failure", true)
+	if stop == nil || stop.Reason != "runtime-exit" {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+}
+
+func TestDocsLastRequest(t *testing.T) {
+	run, out := t.TempDir(), t.TempDir()
+	writeFixtureFile(t, filepath.Join(run, "work", "report.json"), `{"status":"rejected","error":"exit status 1"}`, 0600)
+	writeFixtureFile(t, filepath.Join(run, "work", "step-0001-docs-author", openrouterusage.TraceFilename), `{"requests":[{"http_status":200,"outcome":"completed"},{"http_status":429,"outcome":"http_error","provider":"private text","stream_outcome":"not_received"}]}`, 0600)
+	if err := writeWorkSummary("", run, out, "failure", ""); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "summary.json"))
+	if err != nil || !strings.Contains(string(data), "HTTP 429") || strings.Contains(string(data), "private text") {
+		t.Fatalf("invalid diagnostics %s: %v", data, err)
+	}
+}
+
+func TestDocsCreditReservationGuidance(t *testing.T) {
+	stop := &workStop{Reason: "runtime-exit"}
+	describeLastRequest(stop, 20, openrouterusage.Request{RequestResult: openrouterusage.RequestResult{HTTPStatus: 402, ProviderErrorCode: 402, Outcome: "credits_in_flight"}})
+	if !strings.Contains(stop.Detail, "HTTP 402") || !strings.Contains(stop.NextStep, "other requests") {
+		t.Fatalf("missing guidance: %+v", stop)
+	}
+}
+
+func TestDocsWorkspaceBudget(t *testing.T) {
+	stop := &workStop{Reason: "runtime-exit"}
+	describeLastRequest(stop, 2, openrouterusage.Request{RequestResult: openrouterusage.RequestResult{HTTPStatus: 403, ProviderErrorCode: 403, Outcome: "workspace_budget_exceeded"}})
+	if !strings.Contains(stop.Detail, "HTTP 403") || !strings.Contains(stop.NextStep, "workspace budget") {
+		t.Fatalf("missing budget guidance: %+v", stop)
+	}
+}

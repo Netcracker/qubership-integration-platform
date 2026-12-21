@@ -1,5 +1,5 @@
 name: qubership-integration-platform
-version: 0.0.1
+version: 0.1.0
 description: APM project for qubership-integration-platform
 targets:
   - cursor
@@ -8,9 +8,12 @@ targets:
 dependencies:
   apm:
     - Netcracker/qubership-ai-packages/agent-packages/english-developer-style
-    - Netcracker/qubership-ai-packages/agent-packages/codex-review
     - Netcracker/qubership-ai-agent-telemetry/agent-packages/ai-agent-telemetry
     - Netcracker/qubership-ai-packages/agent-packages/change-description-authoring/.apm/skills/change-description-authoring
+    # Pin both skills to the same revision so section references stay aligned.
+    # Import only the skill directories to keep the global test-authoring rule out of AGENTS.md.
+    - Netcracker/qubership-ai-packages/agent-packages/root-cause-fix/.apm/skills/root-cause-fix#689d8d2abdb572b9a6b4c0ac56039334b417d158
+    - Netcracker/qubership-ai-packages/agent-packages/test-authoring/.apm/skills/test-authoring#689d8d2abdb572b9a6b4c0ac56039334b417d158
 devDependencies:
   apm:
     - Netcracker/qubership-ai-packages/agent-packages/apm-authoring

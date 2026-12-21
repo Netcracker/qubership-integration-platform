@@ -17,6 +17,7 @@ import org.apache.kafka.common.header.Header;
 import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureRequestExpectation;
@@ -283,9 +284,7 @@ public final class KafkaTriggerSnapshotRuntime implements AutoCloseable {
 
     void completed(Exchange exchange) {
         Exchange snapshot = copy(exchange);
-        if (snapshot.getException() == null && !exchange.getExchangeExtension().isFailureHandled()) {
-            snapshot.setException(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class));
-        }
+        snapshot.setException(SnapshotExchangeCompletion.failure(exchange));
         invocationCompletions.add(snapshot);
         allCompleted.add(id(snapshot));
         completions.add(snapshot);

@@ -6,7 +6,7 @@
     <parent>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-parent-quarkus</artifactId>
-        <version>1.9.0-SNAPSHOT</version>
+        <version>1.9.3-SNAPSHOT</version>
         <relativePath>../parents/quarkus/pom.xml</relativePath>
     </parent>
 
@@ -20,11 +20,12 @@
         <changelist>-SNAPSHOT</changelist>
 
         <maven.compiler.release>21</maven.compiler.release>
-        <quarkus.platform.version>3.33.3</quarkus.platform.version>
+        <quarkus.platform.version>3.33.5</quarkus.platform.version>
         <a2a.version>1.1.0.Final</a2a.version>
         <!-- Flow 0.14.0 and Quarkus LangChain4j 1.12.2 target the Quarkus 3.33 LTS line. -->
         <quarkus-flow.version>0.14.0</quarkus-flow.version>
         <quarkus-langchain4j.version>1.12.2</quarkus-langchain4j.version>
+        <opennlp-tools.version>2.5.12</opennlp-tools.version>
         <skipITs>true</skipITs>
         <wiremock.version>3.10.0</wiremock.version>
         <groovy.version>4.0.30</groovy.version>
@@ -142,6 +143,11 @@
         <dependency>
             <groupId>io.quarkiverse.langchain4j</groupId>
             <artifactId>quarkus-langchain4j-anthropic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.opennlp</groupId>
+            <artifactId>opennlp-tools</artifactId>
+            <version>${opennlp-tools.version}</version>
         </dependency>
         <dependency>
             <groupId>com.knuddels</groupId>

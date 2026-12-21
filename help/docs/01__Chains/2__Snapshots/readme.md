@@ -25,6 +25,7 @@ There is a **"Snapshots"** tab, available for each particular chain. By navigati
 - **Labels** - list of colored snapshot labels, unique within particular snapshot. It might contain **custom** labels, entered on the snapshot by user via Cloud Integration Platform UI or **technical** labels, populated as part of the deployment via Samples Repository. **Custom** labels can be added or removed by clicking the cell. Click outside the cell to submit the changes. **Technical** labels cannot be updated manually.
 - **Created By** - username of snapshot creation.
 - **Created At** - the datetime of snapshot creation.
+    > ℹ️ The table opens sorted by **Created At** in descending order, so the newest snapshot is on top.
 - **Modified By** - username of snapshot modification.
 - **Modified At** - the datetime of snapshot modification.
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains next operations:
@@ -51,7 +52,10 @@ To delete snapshot(s), mark all suitable rows with ticks in the snapshot table v
 > ℹ️ Besides the UI option for manual deletion, a scheduled task automatically deletes snapshots older than the configured interval *(default is set to 14 days)*. Once deleted, these snapshots cannot be restored.
 
 ### Revert Chain to the Particular Snapshot
-To revert chain to the particular version, select **"Revert to"** option in actions menu. After this a popup with the confirmation will be opened. Then the graph will be shown with all the information and the elements that were saved in the chosen snapshot.
+
+Select **Revert to** from the snapshot's actions menu and confirm. CIP restores the editable graph.
+Each domain continues to run its deployed snapshot. To change the running version,
+deploy the snapshot on the intended domain.
 
 > ℹ️ In case there are unsaved changes in the chain and revert has been requested - the snapshot with all unsaved changes will be automatically created (saved) before reverting to the previous version.
 

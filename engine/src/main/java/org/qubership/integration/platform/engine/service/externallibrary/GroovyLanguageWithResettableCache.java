@@ -20,6 +20,7 @@ import groovy.lang.Script;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.CamelContext;
 import org.apache.camel.language.groovy.GroovyLanguage;
+import org.apache.camel.support.LRUCacheFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -33,6 +34,19 @@ public class GroovyLanguageWithResettableCache extends GroovyLanguage {
 
     public GroovyLanguageWithResettableCache() {
         super();
+        useStrongScriptCache();
+    }
+
+    // Camel's default cache holds scripts softly, so the GC drops them under memory pressure and
+    // every evaluation then recompiles through the shared classloader.
+    private void useStrongScriptCache() {
+        try {
+            Field field = GroovyLanguage.class.getDeclaredField("scriptCache");
+            field.setAccessible(true);
+            field.set(this, LRUCacheFactory.newLRUCache(16, 1000, true));
+        } catch (Exception exception) {
+            log.error("Failed to replace groovy script cache with a strong one", exception);
+        }
     }
 
     // A stopping context clears the script cache of every language it resolved, so each context gets its own
