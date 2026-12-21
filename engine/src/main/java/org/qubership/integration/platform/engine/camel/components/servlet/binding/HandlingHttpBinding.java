@@ -20,8 +20,6 @@ import com.arakelian.json.ImmutableJsonFilterOptions;
 import com.arakelian.json.JsonFilter;
 import com.arakelian.json.JsonReader;
 import com.arakelian.json.JsonWriter;
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
@@ -32,15 +30,8 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.camel.components.servlet.ServletCustomFilterStrategy;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JsonGenerator;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.SerializationContext;
-import tools.jackson.databind.cfg.DateTimeFeature;
-import tools.jackson.databind.cfg.EnumFeature;
-import tools.jackson.databind.module.SimpleModule;
-import tools.jackson.databind.ser.std.StdSerializer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -57,28 +48,16 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     @Autowired
     public HandlingHttpBinding(ServletCustomFilterStrategy servletCustomFilterStrategy,
-                               @Qualifier("jsonMapper") ObjectMapper objectMapper) {
+                               HttpResponseObjectMapperConfiguration responseMapperConfiguration) {
         super();
         setHeaderFilterStrategy(servletCustomFilterStrategy);
-        SimpleModule jackson2Trees = new SimpleModule();
-        jackson2Trees.addSerializer(JsonNode.class, new StdSerializer<JsonNode>(JsonNode.class) {
-            @Override
-            public void serialize(JsonNode value, JsonGenerator generator, SerializationContext context) {
-                if (value.isMissingNode()) {
-                    generator.writeNull();
-                } else {
-                    generator.writeRawValue(value.toString());
-                }
-            }
-        });
-        this.objectMapper = objectMapper.rebuild()
-                .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
-                .disable(EnumFeature.WRITE_ENUMS_USING_TO_STRING)
-                .changeDefaultPropertyInclusion(inclusion -> inclusion
-                        .withValueInclusion(JsonInclude.Include.ALWAYS)
-                        .withContentInclusion(JsonInclude.Include.ALWAYS))
-                .addModule(jackson2Trees)
-                .build();
+        this.objectMapper = responseMapperConfiguration.objectMapper();
+    }
+
+    HandlingHttpBinding(ServletCustomFilterStrategy servletCustomFilterStrategy, ObjectMapper objectMapper) {
+        super();
+        setHeaderFilterStrategy(servletCustomFilterStrategy);
+        this.objectMapper = new HttpResponseObjectMapperConfiguration(objectMapper).objectMapper();
     }
 
     @Override
@@ -126,31 +105,38 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     @Override
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
+        prepareResponseBody(message, exchange);
+        super.doWriteResponse(message, response, exchange);
+    }
+
+    private void prepareResponseBody(Message message, Exchange exchange) throws IOException {
         Object body = message.getBody();
-        String contentType = message.getHeader(Exchange.CONTENT_TYPE, String.class);
-        if (body instanceof char[] chars && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)) {
+        boolean javaSerialized = HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(
+                message.getHeader(Exchange.CONTENT_TYPE, String.class));
+        if (body instanceof char[] chars && !javaSerialized) {
             body = new String(chars);
-            message.setBody(body);
         }
-        if (body instanceof ByteBuffer buffer && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)) {
+        if (body instanceof ByteBuffer buffer && !javaSerialized) {
             ByteBuffer remaining = buffer.slice();
             byte[] bytes = new byte[remaining.remaining()];
             remaining.get(bytes);
-            message.setBody(bytes);
             body = bytes;
         }
-        if (body != null && !HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(contentType)
-                && (body instanceof Map<?, ?> || (!(body instanceof String) && !(body instanceof InputStream)
-                && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null))) {
-            message.setBody(objectMapper.writeValueAsString(body));
-            if (message.getHeader(Exchange.CONTENT_TYPE) == null) {
-                message.setHeader(Exchange.CONTENT_TYPE, "application/json");
-            }
+        boolean structured = isStructuredBody(body, javaSerialized, exchange);
+        if (structured) {
+            body = objectMapper.writeValueAsString(body);
         }
+        message.setBody(body);
         if (!exchange.isFailed()) {
             filterFieldsInResponse(message, exchange);
         }
-        super.doWriteResponse(message, response, exchange);
+    }
+
+    private boolean isStructuredBody(Object body, boolean javaSerialized, Exchange exchange) {
+        return body != null && !javaSerialized && (body instanceof Map<?, ?>
+                || (!(body instanceof String) && !(body instanceof InputStream) && !(body instanceof byte[])
+                && !(body instanceof ByteBuffer)
+                && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null));
     }
 
     private void sendInternalException(Throwable e, HttpServletResponse response) throws IOException {
@@ -202,4 +188,5 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
     private List<String> parseResponseFilterFields(String filterFields) {
         return List.of(StringUtils.stripAll(filterFields.replace('.', '/').split(",")));
     }
+
 }
