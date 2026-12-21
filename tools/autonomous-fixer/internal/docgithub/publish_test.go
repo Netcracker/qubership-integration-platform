@@ -818,7 +818,8 @@ func TestPublicationStopsForStaleMovedOrUnauthorizedTask(t *testing.T) {
 func TestRelatedIssueFooterKeepsExamplesAndProse(t *testing.T) {
 	const prose = "See #1 for the affected screen.\n```/agent docs```"
 	const example = "~~~text\nRelated #1\n~~~"
-	lines, count := relatedIssueLines(prose+"\n"+example+"\nRelated #1\r\nRelated #1", 1)
+	links := parseDocumentationLinks(prose+"\n"+example+"\nRelated #1\r\nRelated #1", Plan{IssueNumber: 1})
+	lines, count := links.kept, links.count
 	if got := strings.Join(lines, "\n"); got != prose+"\n"+example || count != 2 {
 		t.Errorf("kept %q and found %d footer lines", got, count)
 	}
@@ -1222,5 +1223,18 @@ func TestLegacyDocumentationCommentWithoutVisibleSignature(t *testing.T) {
 	}
 	if _, err := decodePublicationState(old + "\n\n<sub>🤖 other</sub>"); err == nil {
 		t.Fatal("accepted a different author")
+	}
+}
+
+func TestDocumentationReferencesIgnoreFencedExamples(t *testing.T) {
+	plan := Plan{IssueNumber: 1}
+	for _, fence := range []string{"~~~", "```"} {
+		body := fence + "text\nRelated #2\nCloses #3\n" + fence + "\n\n" + documentationLink(plan)
+		if err := validateDocumentationPRBody(body, plan); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateDocumentationPRBody(body+"\nRelated #2", plan); err == nil {
+			t.Fatal("accepted a conflicting issue after the example")
+		}
 	}
 }
