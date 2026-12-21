@@ -1,0 +1,28 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "payments",
+    "service": "PaymentService",
+    "rpcMethod": "UpdateMetadata",
+    "javaPackage": "payments"
+  },
+  "operationId": "PaymentService.UpdateMetadata",
+  "method": "UpdateMetadata",
+  "path": "payments.PaymentService",
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {
+        "orderId": "A",
+        "count": 2,
+        "active": true
+      }
+    ],
+    "rejected": [
+      null,
+      "orderId",
+      []
+    ]
+  }
+}

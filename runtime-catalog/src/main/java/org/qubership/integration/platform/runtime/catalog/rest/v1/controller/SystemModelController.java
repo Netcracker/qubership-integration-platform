@@ -84,12 +84,18 @@ public class SystemModelController {
     }
 
     @GetMapping(value = "/{modelId}/source", produces = "text/plain")
-    @Operation(description = "Get raw contents of specification source")
-    public String getSystemModelSource(@PathVariable @Parameter(description = "Specification id") String modelId) {
+    @Operation(description = "Get specification source text")
+    public String getSystemModelSource(
+            @PathVariable @Parameter(description = "Specification id") String modelId,
+            @RequestParam(required = false, defaultValue = "false")
+            @Parameter(description = "Returns the main source by default. When true, composes multi-file GraphQL SDL with zero or one marked root. Uses the first stored source when several GraphQL roots are marked. Other formats return the main source.")
+            boolean composed) {
         if (log.isDebugEnabled()) {
-            log.debug("Request to get system model {} source", modelId);
+            log.debug("Request to get system model {} source (composed={})", modelId, composed);
         }
-        return systemModelService.getMainSystemModelSource(modelId);
+        return composed
+                ? systemModelService.getComposedSystemModelSource(modelId)
+                : systemModelService.getMainSystemModelSource(modelId);
     }
 
     @PostMapping(value = "/deprecated", produces = "application/json")
@@ -111,8 +117,7 @@ public class SystemModelController {
     @Operation(description = "Delete specification")
     public ResponseEntity<Void> deleteSystemModel(@PathVariable @Parameter(description = "Specification id") String modelId) {
         log.info("Request to delete system model {}", modelId);
-        SystemModel systemModel = systemModelService.getSystemModel(modelId);
-        systemModelService.deleteSystemModel(systemModel);
+        systemModelService.deleteSystemModel(modelId);
         return ResponseEntity.noContent().build();
     }
 

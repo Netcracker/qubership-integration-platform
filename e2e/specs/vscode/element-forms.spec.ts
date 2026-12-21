@@ -18,7 +18,6 @@
  * - `getOperations` answering `[]`: the service call lost `createOrder`;
  * - `getEnvironments` answering `[]`: the additional parameters lost `soTimeout`;
  * - `getApiSpecifications` answering `[]`: the picked service brought no `widgets` specification;
- * - `getLatestApiSpecification` throwing: the specification stayed empty after the service changed;
  * - `getEnvironment` answering `{}`: the base path lost the address;
  * - `getContextServices` and `getMcpServices` each answering `[]`: the form showed no service name;
  * - `getSpecificationModelSource` answering nothing, as before the #1214 fix: the mapper's schema
@@ -166,8 +165,9 @@ test.describe("element forms", () => {
     await expect(form.getByText("widgets", { exact: true })).toBeVisible();
     await expect(form.getByText("1.0.0", { exact: true })).toBeVisible();
     expect(messages.answered()).toEqual(
-      expect.arrayContaining(["getServices", "getService", "getEnvironments", "getApiSpecifications", "getOperations", "getLatestApiSpecification"]),
+      expect.arrayContaining(["getServices", "getService", "getEnvironments", "getApiSpecifications", "getOperations"]),
     );
+    expect(messages.answered()).not.toContain("getLatestApiSpecification");
   });
 
   test("a service call saves a custom response code", async ({ vscode }) => {

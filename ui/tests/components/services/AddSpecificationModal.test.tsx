@@ -1,11 +1,6 @@
 /**
  * @jest-environment jsdom
  */
-// The import modal serves two backends, and its file picker is the one place that has to tell them
-// apart. The catalog unpacks a zip server side (`MultipartFileUtils.extractArchives`); the VS Code
-// extension has no unpacker, and an archive that reaches its import is refused as a format whose
-// protocol cannot be detected. So the list of offered extensions narrows where the api is the
-// extension's, and these cases pin that it narrows there and nowhere else.
 import {
   act,
   fireEvent,
@@ -21,8 +16,13 @@ import {
   ApiSpecificationType,
   ElementWithChainName,
   ImportSpecificationResult,
+  SerializedFile,
   SpecApiFile,
 } from "../../../src/api/apiTypes.ts";
+import {
+  VSCodeExtensionApi,
+  VSCodeMessageWrapper,
+} from "../../../src/api/rest/vscodeExtensionApi.ts";
 import { openSelect } from "../../helpers/antdSelect.ts";
 
 Object.defineProperty(globalThis, "matchMedia", {
@@ -37,13 +37,6 @@ Object.defineProperty(globalThis, "matchMedia", {
     removeEventListener: jest.fn(),
     dispatchEvent: jest.fn(),
   })),
-});
-
-// A class of its own rather than the real one: the modal only asks `api instanceof
-// VSCodeExtensionApi`, and the real module pulls the whole api layer in behind it.
-jest.mock("../../../src/api/rest/vscodeExtensionApi.ts", () => {
-  class VSCodeExtensionApi {}
-  return { __esModule: true, VSCodeExtensionApi, isVsCode: false };
 });
 
 function doneImport(
@@ -107,13 +100,14 @@ const mockRequestFailed = jest.fn();
 const mockNotifyWarning = jest.fn();
 
 jest.mock("../../../src/hooks/useNotificationService", () => ({
-  useNotificationService: () => ({
-    requestFailed: (description: string, error: unknown) =>
-      mockRequestFailed(description, error),
-    warning: (message: string, description?: string) =>
-      mockNotifyWarning(message, description),
-  }),
+  useNotificationService: () => mockNotifications,
 }));
+const mockNotifications = {
+  requestFailed: (description: string, error: unknown) =>
+    mockRequestFailed(description, error),
+  warning: (message: string, description?: string) =>
+    mockNotifyWarning(message, description),
+};
 
 const mockCloseContainingModal = jest.fn();
 
@@ -122,10 +116,6 @@ jest.mock("../../../src/ModalContextProvider", () => ({
     closeContainingModal: () => mockCloseContainingModal(),
   }),
 }));
-
-const { VSCodeExtensionApi } = jest.requireMock<{
-  VSCodeExtensionApi: new () => unknown;
-}>("../../../src/api/rest/vscodeExtensionApi.ts");
 
 function renderModal(
   context: "catalog" | "extension",
@@ -212,43 +202,20 @@ describe("AddSpecificationModal", () => {
     mockCloseContainingModal.mockClear();
   });
 
-  it("should offer an archive when the api is the catalog's", async () => {
-    renderModal("catalog");
+  it.each(["catalog", "extension"] as const)(
+    "offers ZIP files in the %s picker",
+    async (context) => {
+      renderModal(context);
 
-    expect(
-      await screen.findByText(/Supported file types:.*\.zip/),
-    ).toBeInTheDocument();
-    expect(fileInput().accept).toContain(".zip");
-  });
-
-  it("should offer no archive when the api is the extension's", async () => {
-    renderModal("extension");
-
-    const hint = await screen.findByText(/Supported file types:/);
-    expect(hint).toHaveTextContent(".wsdl");
-    expect(hint).not.toHaveTextContent(".zip");
-    const accept = fileInput().accept;
-    expect(accept).toContain(".graphqls");
-    expect(accept).not.toContain(".zip");
-  });
-
-  it("should refuse an archive by name when the api is the extension's", async () => {
-    renderModal("extension");
-    await screen.findByText(/Supported file types:/);
-
-    fireEvent.change(fileInput(), {
-      target: { files: [new File(["PK"], "orders.zip")] },
-    });
-
-    // `validateFiles` names the file and the list it was checked against, so the message itself
-    // tells the user an archive is not one of them.
-    await waitFor(() =>
-      expect(mockWarning).toHaveBeenCalledWith(
-        expect.stringContaining("Unsupported file type(s): orders.zip"),
-      ),
-    );
-    expect(mockWarning.mock.calls[0][0]).not.toContain(".zip,");
-  });
+      expect(
+        await screen.findByText(/Supported file types:/),
+      ).toHaveTextContent(".zip");
+      expect(fileInput().accept).toContain(".zip");
+      expect(
+        screen.queryByRole("button", { name: "Choose folder" }),
+      ).toBeNull();
+    },
+  );
 
   it("should show the file content with no tab strip when the file tab is the only tab", async () => {
     renderModal("catalog");
@@ -292,6 +259,59 @@ describe("AddSpecificationModal", () => {
     expect(screen.queryByRole("button", { name: /Add \d+ Files/ })).toBeNull();
   });
 
+  it("should skip unrelated lookups when adding a version from a file", () => {
+    renderModal("extension");
+    expect(mockApiCalls.getSpecApiFiles).not.toHaveBeenCalled();
+    expect(mockApiCalls.getRootFolders).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "should hide chain generation in the extension (groupMode=%s)",
+    async (groupMode) => {
+      renderModal("extension", { isImplementedService: true, groupMode });
+      if (groupMode) {
+        fireEvent.click(await screen.findByRole("tab", { name: "From File" }));
+      }
+      expect(
+        await screen.findByText(/Supported file types:/),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "From Chain" })).toBeNull();
+    },
+  );
+
+  it("should add generated operations to the selected group", async () => {
+    renderModal(
+      "catalog",
+      { isImplementedService: true },
+      {
+        getRootFolders: jest.fn().mockResolvedValue([{ id: "chain-1" }]),
+        getElementsByType: jest
+          .fn()
+          .mockResolvedValue([trigger({ name: "Trigger A" })]),
+      },
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: "From Chain" }));
+    const card = (await screen.findByText("Trigger A")).closest<HTMLElement>(
+      ".ant-card",
+    )!;
+    fireEvent.click(within(card).getByRole("checkbox"));
+    expect(screen.queryByPlaceholderText("Enter group name")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() =>
+      expect(mockApiCalls.modifyHttpTriggerProperties).toHaveBeenCalledWith(
+        "any-chain",
+        "group-1",
+        ["trigger-1"],
+      ),
+    );
+    expect(mockApiCalls.importSpecification).toHaveBeenCalledWith(
+      "group-1",
+      [expect.any(File)],
+      "service-1",
+    );
+    expect(mockApiCalls.importSpecificationGroup).not.toHaveBeenCalled();
+  });
+
   it("should name the file and chain tabs for adding", async () => {
     renderModal("catalog", { isImplementedService: true });
     expect(
@@ -311,6 +331,86 @@ describe("AddSpecificationModal", () => {
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
   });
 
+  it.each([
+    {
+      groupMode: true,
+      method: "importSpecificationGroup",
+      metadata: { systemId: "service-1", name: "orders" },
+    },
+    {
+      groupMode: false,
+      method: "importSpecification",
+      metadata: { systemId: "service-1", specificationGroupId: "group-1" },
+    },
+  ])(
+    "should send each selected file through $method",
+    async ({ groupMode, method, metadata }) => {
+      const postMessage = jest.fn(({ data }: VSCodeMessageWrapper<unknown>) => {
+        window.postMessage(
+          {
+            requestId: data.requestId,
+            payload:
+              data.type === method ||
+              data.type === "getImportSpecificationResult"
+                ? doneImport()
+                : [],
+          },
+          "*",
+        );
+      });
+      Object.defineProperty(globalThis, "acquireVsCodeApi", {
+        configurable: true,
+        value: () => ({ postMessage }),
+      });
+      try {
+        mockApi = new VSCodeExtensionApi();
+        render(
+          <AddSpecificationModal
+            systemId="service-1"
+            specificationGroupId={groupMode ? undefined : "group-1"}
+            groupMode={groupMode}
+          />,
+        );
+        if (groupMode) {
+          fireEvent.click(
+            await screen.findByRole("tab", { name: "From File" }),
+          );
+        }
+        expect(
+          screen.queryByRole("button", { name: "Choose folder" }),
+        ).toBeNull();
+        const picker = fileInput();
+        const paths = ["orders.yaml", "types.yaml"];
+        const files = paths.map((path, index) => {
+          const content = Uint8Array.of(index).buffer;
+          const file = new File([content], path.split("/").pop()!);
+          return Object.defineProperties(file, {
+            arrayBuffer: { value: async () => content },
+          });
+        });
+        fireEvent.change(picker, { target: { files } });
+        fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+        await waitFor(() =>
+          expect(mockCloseContainingModal).toHaveBeenCalled(),
+        );
+        const request = postMessage.mock.calls
+          .map(([message]) => message)
+          .find(({ data }) => data.type === method);
+        expect(request?.command).toBe("cip");
+        const payload = request?.data.payload as { files: SerializedFile[] };
+        expect(payload).toMatchObject(metadata);
+        expect(
+          payload.files.map(({ name, content }) => [name, content]),
+        ).toEqual(
+          paths.map((path, index) => [path, Uint8Array.of(index).buffer]),
+        );
+      } finally {
+        Reflect.deleteProperty(globalThis, "acquireVsCodeApi");
+      }
+    },
+  );
+
   it("should import a chosen file, close the modal, and report warnings", async () => {
     const onSuccess = jest.fn();
     let resolveImport!: (value: ImportSpecificationResult) => void;
@@ -328,7 +428,7 @@ describe("AddSpecificationModal", () => {
       },
     );
 
-    expect(await screen.findByText("Add Specification")).toBeInTheDocument();
+    expect(await screen.findByText("Add API Version")).toBeInTheDocument();
     fireEvent.change(fileInput(), {
       target: { files: [new File(["a"], "a.yaml")] },
     });
@@ -356,39 +456,49 @@ describe("AddSpecificationModal", () => {
     );
   });
 
-  it("should report a failed file import and let the user retry", async () => {
-    renderModal(
-      "catalog",
-      {},
+  it.each([
+    [
+      "upload",
       {
         importSpecification: jest
           .fn()
           .mockRejectedValue(new Error("import down")),
       },
-    );
+    ],
+    [
+      "processing",
+      {
+        getImportSpecificationResult: jest
+          .fn()
+          .mockResolvedValue(doneImport({ errorMessage: "import down" })),
+      },
+    ],
+  ])(
+    "should let the user retry after a file import fails during %s",
+    async (_phase, overrides) => {
+      renderModal("catalog", {}, overrides);
 
-    await screen.findByText(/Supported file types:/);
-    fireEvent.change(fileInput(), {
-      target: { files: [new File(["a"], "a.yaml")] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await screen.findByText(/Supported file types:/);
+      fireEvent.change(fileInput(), {
+        target: { files: [new File(["a"], "a.yaml")] },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() =>
-      expect(mockRequestFailed).toHaveBeenCalledWith(
-        "import down",
-        expect.any(Error),
-      ),
-    );
-    expect(mockCloseContainingModal).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
-  });
+      await waitFor(() =>
+        expect(mockRequestFailed).toHaveBeenCalledWith(
+          "import down",
+          expect.any(Error),
+        ),
+      );
+      expect(mockCloseContainingModal).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+    },
+  );
 
   it("should name a group after the chosen file and import it under an edited name", async () => {
     renderModal("catalog", { groupMode: true });
 
-    expect(
-      await screen.findByText("Add Specification Group"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Add API Group")).toBeInTheDocument();
     fireEvent.change(fileInput(), {
       target: { files: [new File(["{}"], "orders.json")] },
     });
@@ -414,7 +524,7 @@ describe("AddSpecificationModal", () => {
     const onSuccess = jest.fn();
     renderModal(
       "catalog",
-      { isImplementedService: true, onSuccess },
+      { isImplementedService: true, groupMode: true, onSuccess },
       {
         getRootFolders: jest
           .fn()
@@ -555,7 +665,7 @@ describe("AddSpecificationModal", () => {
   it("should report chain loading and generation failures", async () => {
     renderModal(
       "catalog",
-      { isImplementedService: true },
+      { isImplementedService: true, groupMode: true },
       {
         getRootFolders: jest.fn().mockRejectedValue(new Error("folders down")),
         generateApiSpecification: jest
@@ -564,13 +674,13 @@ describe("AddSpecificationModal", () => {
       },
     );
 
+    fireEvent.click(await screen.findByRole("tab", { name: "From Chain" }));
     await waitFor(() =>
       expect(mockRequestFailed).toHaveBeenCalledWith(
         "folders down",
         expect.any(Error),
       ),
     );
-    fireEvent.click(await screen.findByRole("tab", { name: "From Chain" }));
     expect(await screen.findByText("No chains found")).toBeInTheDocument();
 
     mockApiCalls.getRootFolders.mockResolvedValue([{ id: "chain-1" }]);

@@ -1,0 +1,3 @@
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+id: orders
+name: Orders

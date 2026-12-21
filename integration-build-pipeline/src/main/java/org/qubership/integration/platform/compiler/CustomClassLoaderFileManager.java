@@ -43,6 +43,7 @@ public class CustomClassLoaderFileManager extends ForwardingJavaFileManager<Java
     ) throws IOException {
         return StandardLocation.CLASS_PATH.equals(location)
                 && kinds.contains(JavaFileObject.Kind.CLASS)
+                && !packageName.isEmpty()
                 && !packageName.startsWith("java.")
                 ? finder.find(packageName)
                 : super.list(location, packageName, kinds, recurse);

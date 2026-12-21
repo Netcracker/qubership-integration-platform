@@ -39,12 +39,12 @@ export const useServiceFilters = (): {
       { id: "CREATED", name: "Created", conditions: DateFilterConditions },
       {
         id: "SPECIFICATION_GROUP",
-        name: "Specification Group",
+        name: "API Group",
         conditions: StringFilterConditions,
       },
       {
         id: "SPECIFICATION_VERSION",
-        name: "Specification Version",
+        name: "API Version",
         conditions: StringFilterConditions,
       },
       { id: "URL", name: "URL", conditions: AdvancedFilterConditions },

@@ -105,7 +105,7 @@ export const ServiceDiscoveryButton: React.FC<ServiceDiscoveryButtonProps> = ({
           response.discoveredSpecificationIds.length ===
         0
       ) {
-        endMessage = endMessage + " There are no specification updates.";
+        endMessage = endMessage + " There are no API updates.";
       }
 
       showNotification(endMessage, isWarning);

@@ -272,9 +272,11 @@ export function selectAsyncResolver(
 ): AsyncApiSpecificationResolver | null {
   switch ((protocol ?? "").toLowerCase()) {
     case "kafka":
+    case "kafka-secure":
     case "kafka-streams":
       return new KafkaSpecificationResolver();
     case "amqp":
+    case "amqps":
     case "rabbit":
     case "rabbitmq":
       return new AmqpSpecificationResolver();

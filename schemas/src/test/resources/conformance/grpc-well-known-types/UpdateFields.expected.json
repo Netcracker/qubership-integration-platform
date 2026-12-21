@@ -1,0 +1,26 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "payments",
+    "service": "PaymentService",
+    "rpcMethod": "UpdateFields",
+    "javaPackage": "payments"
+  },
+  "operationId": "PaymentService.UpdateFields",
+  "method": "UpdateFields",
+  "path": "payments.PaymentService",
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "orderId,items.quantity"
+    ],
+    "rejected": [
+      {
+        "paths": [
+          "order_id"
+        ]
+      }
+    ]
+  }
+}

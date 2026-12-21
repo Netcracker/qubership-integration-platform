@@ -29,6 +29,7 @@ import org.qubership.integration.platform.runtime.catalog.service.ActionsLogServ
 import org.qubership.integration.platform.runtime.catalog.service.SpecificationGroupService;
 import org.qubership.integration.platform.runtime.catalog.service.SystemModelService;
 import org.qubership.integration.platform.runtime.catalog.util.ExportImportUtils;
+import org.qubership.integration.platform.util.XmlSourceEncoding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.util.Pair;
 import org.springframework.stereotype.Service;
@@ -104,8 +105,7 @@ public class SpecificationExportService {
         if (source == null) {
             throw new EntityNotFoundException(NO_SPECIFICATION_SOURCE_ERROR_MESSAGE);
         }
-        byte[] sourceBytes = source.getBytes();
-        fos.write(sourceBytes, 0, sourceBytes.length);
+        fos.writeBytes(XmlSourceEncoding.toBytes(source));
     }
 
     public void logSpecificationExport(SystemModel specification) {

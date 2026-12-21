@@ -1,0 +1,11 @@
+schema {
+  query: Query
+}
+
+type Query {
+  lastChange: Mutation
+}
+
+type Mutation {
+  audit: String
+}

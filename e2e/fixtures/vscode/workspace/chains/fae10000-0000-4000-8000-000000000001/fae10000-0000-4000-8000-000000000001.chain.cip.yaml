@@ -1,0 +1,26 @@
+---
+id: "fae10000-0000-4000-8000-000000000001"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain"
+name: "Call the first Payments API"
+content:
+  labels: []
+  elements:
+  - id: "fae10000-0000-4000-8000-000000000002"
+    name: "Get customer"
+    type: "service-call"
+    properties:
+      handleValidationAction: "default"
+      integrationOperationId: "get-customer"
+      integrationOperationMethod: "GET"
+      integrationOperationPath: "/customers"
+      integrationOperationProtocolType: "http"
+      integrationOperationSkipEmptyQueryParameters: false
+      integrationSpecificationGroupId: "payments"
+      integrationSpecificationId: "payments-v1"
+      integrationSystemId: "fae10000-0000-4000-8000-000000000000"
+      propagateContext: true
+      retryCount: 0
+      retryDelay: 5000
+      systemType: "EXTERNAL"
+  deployAction: "SNAPSHOT"
+  migrations: "[100, 101, 102, 103, 104, 105, 106, 107, 108, 109]"

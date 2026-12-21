@@ -135,7 +135,10 @@ public class JsonSchemaFormatTest {
         boolean isTopLevelEntity = topLevelAllOfRef.equals(ID_PREFIX + "common-properties/top-level-entity-properties");
         if (isTopLevelEntity) {
             String schemaName = resource.getFilename().replace(SCHEMA_FILE_SUFFIX, "");
-            String expectedFileExt = schemaName + ".cip";
+            String expectedFileExt = switch (schemaName) {
+                case "external-service", "internal-service", "implemented-service" -> "service.cip";
+                default -> schemaName + ".cip";
+            };
             assertEquals(expectedFileExt, metaInfo.get("fileExtension"), resource.getFilename() + ": 'fileExtension' field must match!");
         }
     }

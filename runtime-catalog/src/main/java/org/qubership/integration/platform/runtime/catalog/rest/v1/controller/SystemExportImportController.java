@@ -18,14 +18,17 @@ package org.qubership.integration.platform.runtime.catalog.rest.v1.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.extensions.Extension;
 import io.swagger.v3.oas.annotations.extensions.ExtensionProperty;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.SchemaProperty;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
+import org.qubership.integration.platform.runtime.catalog.exception.ExceptionDTO;
 import org.qubership.integration.platform.runtime.catalog.model.exportimport.system.ImportSystemResult;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.imports.ImportSystemStatus;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.controller.ImportControllerV3;
@@ -35,6 +38,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -47,6 +51,7 @@ import java.util.List;
 @RequestMapping({"/v1", "/api/v1/cip/systems-catalog"})
 @Tag(name = "system-export-import-controller", description = "System Export Import Controller")
 public class SystemExportImportController {
+    private static final String MODEL_ID = "usedSystemModelId";
     private final SystemExportImportService systemExportImportService;
 
     @Autowired
@@ -56,10 +61,26 @@ public class SystemExportImportController {
 
     @RequestMapping(method = {RequestMethod.GET, RequestMethod.POST}, value = "/export/system",
             produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)
-    @Operation(description = "Export services as an archive")
+    @Operation(
+            description = "Export services as an archive",
+            parameters = @Parameter(name = MODEL_ID, in = ParameterIn.QUERY,
+                    description = "Repeat this parameter once per API version to preserve commas in IDs. "
+                            + "Overrides usedSystemModelIds when CIP_EXPORT_REMOVE_UNUSED_SPECS is enabled.",
+                    array = @ArraySchema(schema = @Schema(type = "string"))),
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "OK",
+                            content = @Content(mediaType = MediaType.APPLICATION_OCTET_STREAM_VALUE,
+                                    schema = @Schema(type = "object"))),
+                    @ApiResponse(responseCode = "409",
+                            description = "A selected service or API version cannot be represented in the requested export format",
+                            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                                    schema = @Schema(implementation = ExceptionDTO.class)))
+            })
     public ResponseEntity<Object> exportSystems(@RequestParam(required = false) @Parameter(description = "List of service ids, separated by comma") List<String> systemIds,
-                                                @RequestParam(required = false) @Parameter(description = "If specified, only these specifications will be exported") List<String> usedSystemModelIds) {
-        byte[] zip = systemExportImportService.exportSystemsRequest(systemIds, usedSystemModelIds);
+                                                @RequestParam(required = false) @Parameter(description = "Exports only these specification version IDs when CIP_EXPORT_REMOVE_UNUSED_SPECS=true (the default). When CIP_EXPORT_REMOVE_UNUSED_SPECS=false, all versions of the selected services are exported regardless of this parameter.") List<String> usedSystemModelIds,
+                                                @Parameter(hidden = true) @RequestParam MultiValueMap<String, String> parameters) {
+        List<String> selectedIds = parameters.getOrDefault(MODEL_ID, usedSystemModelIds);
+        byte[] zip = systemExportImportService.exportSystemsRequest(systemIds, selectedIds);
         if (zip == null) {
             return ResponseEntity.noContent().build();
         }

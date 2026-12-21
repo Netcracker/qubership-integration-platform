@@ -1,0 +1,22 @@
+{
+  "operationId": "readOrder",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "readOrder",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "sourceHash": "4d878c98c318409dd76bc91f3ae07e06b68afcdfd37dd02166b4abc7225b6413",
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "ORD-1"
+    ],
+    "rejected": [
+      7
+    ]
+  }
+}

@@ -67,15 +67,75 @@ public class SystemModelService extends SystemModelBaseService {
             Set<String> modelIds = CollectionUtils.emptyIfNull(specGroup.getSystemModels()).stream()
                     .map(SystemModel::getId)
                     .collect(Collectors.toSet());
-            SystemModel modelDuplicate = systemModelRepository.findByIdInAndSpecificationGroupIdNot(modelIds,
+            SystemModel modelDuplicate = systemModelRepository.findFirstByIdInAndSpecificationGroupIdNot(modelIds,
                     specGroup.getId());
 
             if (modelDuplicate != null) {
                 throw new DuplicateKeyException(
-                        String.format("Specification with id=%s already exists on another specification group %s",
-                                modelDuplicate.getId(), modelDuplicate.getSpecificationGroup().getId()));
+                        String.format("Specification %s belongs to group %s and cannot be imported into group %s",
+                                modelDuplicate.getId(), modelDuplicate.getSpecificationGroup().getId(), specGroup.getId()));
             }
         }
+    }
+
+    public record ImportDeletions(Set<String> chains, Set<String> versions, Set<String> groups, Set<String> services) {
+        public boolean affectsOwners() {
+            return !versions.isEmpty() || !groups.isEmpty() || !services.isEmpty();
+        }
+    }
+
+    public record ArchiveOwnershipConflict(String apiId, String message) {}
+
+    public Optional<ArchiveOwnershipConflict> findArchiveOwnershipConflict(
+            Map<String, String> archiveOwners, ImportDeletions deletions) {
+        List<String> ids = new ArrayList<>(archiveOwners.keySet());
+        Map<String, Boolean> removableServices = new HashMap<>();
+        Map<String, Boolean> removableGroups = new HashMap<>();
+        int batchSize = 1000;
+        for (int offset = 0; offset < ids.size(); offset += batchSize) {
+            List<String> batch = ids.subList(offset, Math.min(offset + batchSize, ids.size()));
+            for (SystemModel model : systemModelRepository.findAllWithOwnersByIdIn(batch)) {
+                String groupId = archiveOwners.get(model.getId());
+                if (groupId.equals(model.getSpecificationGroup().getId())) {
+                    continue;
+                }
+                if (deletions == null || !deletions.affectsOwners()
+                        || !isOwnershipCleared(model, deletions, removableServices, removableGroups)) {
+                    String message = "API " + model.getId() + " belongs to group "
+                            + model.getSpecificationGroup().getId() + " and cannot be imported into group " + groupId;
+                    return Optional.of(new ArchiveOwnershipConflict(model.getId(), message));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private boolean isOwnershipCleared(
+            SystemModel model, ImportDeletions deletions,
+            Map<String, Boolean> removableServices, Map<String, Boolean> removableGroups) {
+        SpecificationGroup owner = model.getSpecificationGroup();
+        String serviceId = owner.getSystem().getId();
+        if (deletions.services().contains(serviceId)
+                && Boolean.TRUE.equals(removableServices.computeIfAbsent(serviceId,
+                        id -> !elementHelperService.isSystemUsedByElement(id, deletions.chains())))) {
+            return true;
+        }
+        if (canDeleteVersion(model, deletions)) {
+            return true;
+        }
+        if (deletions.groups().contains(owner.getId())) {
+            return removableGroups.computeIfAbsent(owner.getId(), id -> {
+                List<SystemModel> surviving = owner.getSystemModels().stream()
+                        .filter(version -> !canDeleteVersion(version, deletions)).toList();
+                return !elementHelperService.isSpecificationUsedByElement(id, surviving, deletions.chains());
+            });
+        }
+        return false;
+    }
+
+    private boolean canDeleteVersion(SystemModel version, ImportDeletions deletions) {
+        return deletions.versions().contains(version.getId())
+                && !elementHelperService.isSpecificationUsedByElement(null, List.of(version), deletions.chains());
     }
 
     public SystemModel getSystemModelOrElseNull(String modelId) {
@@ -121,17 +181,11 @@ public class SystemModelService extends SystemModelBaseService {
         return isNull(data) ? null : Pair.of(data, name);
     }
 
+    @Transactional(noRollbackFor = SpecificationDeleteException.class)
     public Optional<SystemModel> deleteSystemModelByIdIfExists(String modelId) {
-        Optional<SystemModel> specificationOptional = systemModelRepository.findById(modelId);
-        if (specificationOptional.isPresent()) {
-            if (elementHelperService.isSystemModelUsedByElement(modelId)) {
-                throw new IllegalArgumentException("Specification used by one or more chains");
-            }
-
-            unlinkAndDelete(specificationOptional.get());
-        }
-
-        return specificationOptional;
+        Optional<SystemModel> specification = systemModelRepository.findById(modelId);
+        specification.ifPresent(this::deleteUnusedModel);
+        return specification;
     }
 
     /**
@@ -172,14 +226,19 @@ public class SystemModelService extends SystemModelBaseService {
         specification.addLabels(newLabels);
     }
 
-    public void deleteSystemModel(SystemModel model) {
+    @Transactional
+    public void deleteSystemModel(String modelId) {
+        SystemModel model = getSystemModel(modelId);
         if (!model.isDeprecated()) {
             throw new SpecificationDeleteException("Specification must be deprecated");
         }
-        if (elementHelperService.isSystemModelUsedByElement(model.getId())) {
+        deleteUnusedModel(model);
+    }
+
+    private void deleteUnusedModel(SystemModel model) {
+        if (elementHelperService.isSpecificationUsedByElement(null, List.of(model))) {
             throw new SpecificationDeleteException("Specification used by one or more chains");
         }
-
         unlinkAndDelete(model);
     }
 

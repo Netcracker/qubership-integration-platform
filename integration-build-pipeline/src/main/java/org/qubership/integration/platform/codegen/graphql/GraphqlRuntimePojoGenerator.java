@@ -21,7 +21,9 @@ import com.graphql_java_generator.plugin.conf.GenerateCodeCommonConfiguration;
 import com.graphql_java_generator.plugin.conf.PluginMode;
 import com.graphql_java_generator.plugin.generate_code.ExceptionThrower;
 import com.graphql_java_generator.plugin.generate_code.GenerateCodeGenerator;
+import com.graphql_java_generator.plugin.language.Field;
 import com.graphql_java_generator.plugin.language.Type;
+import com.graphql_java_generator.plugin.language.impl.ObjectType;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.tuple.Pair;
 import org.apache.velocity.Template;
@@ -32,6 +34,7 @@ import org.apache.velocity.runtime.resource.loader.ClasspathResourceLoader;
 import org.qubership.integration.platform.codegen.model.CodegenSpecificationSource;
 import org.qubership.integration.platform.codegen.model.CodegenSystemModel;
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
+import org.qubership.integration.platform.parsers.impl.GraphqlSources;
 
 import java.io.StringWriter;
 import java.lang.reflect.InvocationTargetException;
@@ -40,8 +43,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
-
+import java.util.stream.Stream;
 
 /**
  * This class based on {@link GenerateCodeGenerator}
@@ -81,23 +85,37 @@ public class GraphqlRuntimePojoGenerator {
             throw new Exception(message);
         }
 
-        List<CodegenSpecificationSource> sources = model.getSpecificationSources();
+        List<CodegenSpecificationSource> sources = GraphqlSources.filterSdlSources(
+                model.getSpecificationSources(), CodegenSpecificationSource::getName);
         if (sources.isEmpty()) {
             String message = String.format("System model %s specification sources are empty", model.getId());
             throw new Exception(message);
         }
 
-        String source = sources.get(0).getSource();
-        return generateCode(source);
+        List<CodegenSpecificationSource> roots = sources.stream().filter(CodegenSpecificationSource::isMainSource).toList();
+        if (roots.size() > 1) {
+            return generateCode(List.of(model.getSpecificationSources().getFirst()));
+        }
+        CodegenSpecificationSource root = roots.isEmpty() ? sources.getFirst() : roots.getFirst();
+        return generateCode(GraphqlSources.orderedSources(sources, root));
     }
 
-    private Map<String, String> generateCode(String specificationSource) throws Exception {
-        parser.parseSchema(specificationSource);
+    private Map<String, String> generateCode(List<CodegenSpecificationSource> specificationSources) throws Exception {
+        parser.parseSourceSchemas(specificationSources);
 
         Map<String, String> result = new HashMap<>();
 
         log.debug("Generating objects");
-        result.putAll(generateCodeForObjects(parser.getObjectTypes(), "object", resolveTemplate(CodeTemplate.OBJECT)));
+        List<ObjectType> objectTypes = parser.getObjectTypes().stream().filter(Objects::nonNull).toList();
+        Set<String> referencedTypes = Stream.concat(objectTypes.stream(), parser.getInterfaceTypes().stream())
+                .flatMap(type -> type.getFields().stream())
+                .map(Field::getGraphQLTypeSimpleName)
+                .collect(Collectors.toSet());
+        List<ObjectType> dtoTypes = objectTypes.stream()
+                .filter(type -> (!"query".equals(type.getRequestType()) && !"mutation".equals(type.getRequestType()))
+                        || referencedTypes.contains(type.getName()) || !type.getImplementz().isEmpty())
+                .toList();
+        result.putAll(generateCodeForObjects(dtoTypes, "object", resolveTemplate(CodeTemplate.OBJECT)));
 
         log.debug("Generating interfaces");
         result.putAll(generateCodeForObjects(parser.getInterfaceTypes(), "interface", resolveTemplate(CodeTemplate.INTERFACE)));
@@ -107,9 +125,6 @@ public class GraphqlRuntimePojoGenerator {
 
         log.debug("Generating enums");
         result.putAll(generateCodeForObjects(parser.getEnumTypes(), "enum", resolveTemplate(CodeTemplate.ENUM)));
-
-        result.remove(getFullyQualifiedClassName(GraphqlCodegenConstants.CODEGEN_QUERY_CLASS));
-        result.remove(getFullyQualifiedClassName(GraphqlCodegenConstants.CODEGEN_MUTATION_CLASS));
 
         return result;
     }

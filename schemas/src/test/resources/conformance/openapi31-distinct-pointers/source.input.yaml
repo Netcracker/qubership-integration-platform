@@ -1,0 +1,26 @@
+openapi: 3.1.0
+info: { title: Orders, version: "1.0" }
+paths:
+  /orders:
+    post:
+      operationId: createOrder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                literal: { $ref: '#/components/schemas/Envelope/properties/party~1properties~1id' }
+                nested: { $ref: '#/components/schemas/Envelope/properties/party/properties/id' }
+      responses:
+        '204': { description: Done }
+components:
+  schemas:
+    Envelope:
+      type: object
+      properties:
+        party/properties/id: { type: string }
+        party:
+          type: object
+          properties:
+            id: { type: integer }

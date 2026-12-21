@@ -1,0 +1,10 @@
+{
+  "operationId": "sendOrder",
+  "method": "send",
+  "path": "orders.created",
+  "typed": {
+    "type": "asyncapi",
+    "method": "send",
+    "channel": "orders.created"
+  }
+}

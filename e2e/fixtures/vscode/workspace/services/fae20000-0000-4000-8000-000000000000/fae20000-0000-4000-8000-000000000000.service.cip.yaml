@@ -1,0 +1,5 @@
+id: "fae20000-0000-4000-8000-000000000000"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/external-service"
+name: Workspace diagnostics
+content:
+  protocol: GRAPHQL

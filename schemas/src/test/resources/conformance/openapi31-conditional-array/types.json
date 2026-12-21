@@ -1,0 +1,11 @@
+{
+  "Item": {
+    "type": "string"
+  },
+  "HasOne": {
+    "minItems": 1
+  },
+  "HasTwo": {
+    "minItems": 2
+  }
+}

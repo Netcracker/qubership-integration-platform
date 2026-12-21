@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { Uri } from "vscode";
-import { FILE_EXTENSIONS } from "./response/file/fileExtensions";
+import { FILE_EXTENSIONS, hasFileExtension } from "./response/file/fileExtensions";
 
 export type EditorViewTypes = {
   chain: string;
@@ -20,18 +20,17 @@ let editorViewTypes: EditorViewTypes = { ...DEFAULT_EDITOR_VIEW_TYPES };
 
 export function getEditorViewTypeForUri(uri: Uri): string {
   const fileExtensions = FILE_EXTENSIONS;
-  const filePath = uri.path;
 
-  if (filePath.endsWith(fileExtensions.chain)) {
+  if (hasFileExtension(uri, fileExtensions.chain)) {
     return editorViewTypes.chain;
   }
-  if (filePath.endsWith(fileExtensions.service)) {
+  if (hasFileExtension(uri, fileExtensions.service)) {
     return editorViewTypes.service;
   }
-  if (filePath.endsWith(fileExtensions.contextService)) {
+  if (hasFileExtension(uri, fileExtensions.contextService)) {
     return editorViewTypes.contextService;
   }
-  if (filePath.endsWith(fileExtensions.mcpService)) {
+  if (hasFileExtension(uri, fileExtensions.mcpService)) {
     return editorViewTypes.mcpService;
   }
 

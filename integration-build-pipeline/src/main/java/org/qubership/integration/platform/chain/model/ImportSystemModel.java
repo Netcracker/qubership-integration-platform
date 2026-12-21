@@ -43,6 +43,10 @@ public interface ImportSystemModel extends Entity {
 
     boolean isDeprecated();
 
+    default boolean isApi() {
+        return false;
+    }
+
     String getVersion();
 
     SystemModelSource getSource();

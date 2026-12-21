@@ -1,0 +1,15 @@
+{
+  "typed": {
+    "type": "graphql",
+    "operationType": "subscription",
+    "sdl": "orderChanged: String"
+  },
+  "path": "orderChanged: String",
+  "method": "subscription",
+  "operationId": "orderChanged",
+  "requestSchema": null,
+  "specification": {
+    "operation": "orderChanged: String"
+  },
+  "responseSchemas": null
+}

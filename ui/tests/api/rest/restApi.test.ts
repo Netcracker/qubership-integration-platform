@@ -5,12 +5,16 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 
 const mockPost = jest.fn();
+const mockDelete = jest.fn();
 const mockGet = jest.fn();
+const mockPatch = jest.fn();
 
 jest.mock("axios", () => {
   const mockInstance = {
     post: (...args: unknown[]) => mockPost(...args),
+    delete: (...args: unknown[]) => mockDelete(...args),
     get: (...args: unknown[]) => mockGet(...args),
+    patch: (...args: unknown[]) => mockPatch(...args),
     defaults: { baseURL: "" },
     interceptors: {
       request: { use: jest.fn() },
@@ -45,6 +49,48 @@ describe("RestApi - filterServices and searchServices", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     restApi = new RestApi();
+  });
+
+  it.each(["Orders%3A public", "Orders%3F public"])(
+    "fetches the composed source using the literal API ID %s",
+    async (modelId) => {
+      mockGet.mockResolvedValue({ data: "type Query { status: String }" });
+
+      const source = await restApi.getSpecificationModelSource(modelId);
+
+      expect(mockGet).toHaveBeenCalledWith(
+        expect.stringContaining(
+          `/systems-catalog/models/${modelId.replace("%", "%25").replace(" ", "%20")}/source`,
+        ),
+        { params: { composed: true } },
+      );
+      expect(source).toBe("type Query { status: String }");
+    },
+  );
+
+  it.each([
+    ["orders#blue", "orders%23blue"],
+    ["orders?preview", "orders%3Fpreview"],
+    ["orders%23blue", "orders%2523blue"],
+  ])("deletes exactly the selected API version %s", async (id, encoded) => {
+    await restApi.deleteSpecificationModel(id);
+    expect(mockDelete).toHaveBeenCalledWith(
+      expect.stringContaining(`/systems-catalog/models/${encoded}`),
+    );
+  });
+
+  it("sends only edited fields in a service patch", async () => {
+    const labels = [{ name: "reviewed", technical: false }];
+    mockPatch.mockResolvedValue({
+      data: { id: "service", name: "Orders", labels },
+    });
+
+    await restApi.updateService("service", { labels });
+
+    expect(mockPatch).toHaveBeenCalledWith(
+      expect.stringContaining("/systems-catalog/systems/service"),
+      { labels },
+    );
   });
 
   it("getServices sends GET without chain usage by default", async () => {
@@ -294,4 +340,24 @@ describe("RestApi - createSnapshot", () => {
       );
     },
   );
+});
+
+describe("RestApi service exports", () => {
+  it.each([
+    { ids: ["a", "b"], field: "usedSystemModelIds", values: ["a,b"] },
+    { ids: ["a,b"], field: "usedSystemModelId", values: ["a,b"] },
+    { ids: ["a,b", "c"], field: "usedSystemModelId", values: ["a,b", "c"] },
+  ])("exports $ids without splitting an ID", async ({ ids, field, values }) => {
+    mockPost.mockResolvedValueOnce({ data: new Blob() });
+    await new RestApi().exportServices(["orders"], ids);
+    const form = mockPost.mock.calls.at(-1)?.[1] as FormData;
+    expect(form.getAll(field)).toEqual(values);
+    expect(
+      form.has(
+        field === "usedSystemModelIds"
+          ? "usedSystemModelId"
+          : "usedSystemModelIds",
+      ),
+    ).toBe(false);
+  });
 });

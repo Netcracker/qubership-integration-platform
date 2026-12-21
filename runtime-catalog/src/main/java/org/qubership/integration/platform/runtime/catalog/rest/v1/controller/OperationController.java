@@ -26,6 +26,7 @@ import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.OperationI
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.OperationMapper;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.OperationSchemasMapper;
 import org.qubership.integration.platform.runtime.catalog.service.OperationService;
+import org.qubership.integration.platform.runtime.catalog.service.OperationService.OperationWithSchemas;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.InvalidDataAccessResourceUsageException;
 import org.springframework.http.ResponseEntity;
@@ -94,13 +95,8 @@ public class OperationController {
         if (log.isDebugEnabled()) {
             log.debug("Request to get operation {} with schemas", operationId);
         }
-        Operation operation;
-        if (mode.equals("light")) {
-            operation = operationService.getOperationLight(operationId);
-            return operationSchemasMapper.toOperationSchemasDTO(operation);
-        }
-        operation = operationService.getOperation(operationId);
-        return operationSchemasMapper.toOperationSchemasDTO(operation);
+        OperationWithSchemas result = operationService.getOperationWithSchemas(operationId, mode.equals("light"));
+        return operationSchemasMapper.toOperationSchemasDTO(result.operation(), result.schemas());
     }
 
     @GetMapping(value = "/{operationId}/info", produces = "application/json")
@@ -109,7 +105,8 @@ public class OperationController {
         if (log.isDebugEnabled()) {
             log.debug("Request to get operation {} info", operationId);
         }
-        return ResponseEntity.ok(operationMapper.toOperationInfoDTO(operationService.getOperation(operationId)));
+        OperationWithSchemas result = operationService.getOperationWithSchemas(operationId, false);
+        return ResponseEntity.ok(operationMapper.toOperationInfoDTO(result.operation(), result.schemas()));
     }
 
     @GetMapping(value = "/{operationId}/specification", produces = "application/json")

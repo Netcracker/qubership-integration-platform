@@ -1,0 +1,21 @@
+{
+  "operationId": "readShort",
+  "path": "/short",
+  "method": "GET",
+  "typed": {
+    "type": "openapi",
+    "path": "/short",
+    "method": "get"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      "abcde"
+    ],
+    "rejected": [
+      "abcdef",
+      5
+    ]
+  }
+}

@@ -14,7 +14,7 @@ test.describe("frozen corpus floors against migrations and samples", () => {
     // The lists are read off the class names, so a `V110` landing in the tree shows up here rather
     // than in a runtime failure months later.
     expect(currentMigrationVersions("chain")).toEqual([100, 101, 102, 103, 104, 105, 106, 107, 108, 109]);
-    expect(currentMigrationVersions("service")).toEqual([100, 101, 102]);
+    expect(currentMigrationVersions("service")).toEqual([100, 101, 102, 103]);
     expect(currentMigrationVersions("mcp")).toEqual([100]);
   });
 

@@ -69,7 +69,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -109,6 +111,7 @@ public class ChainImportService {
     private final ChainModelMapper chainModelMapper;
     private final ChainReader chainReader;
     private final BulkDeploymentService bulkDeploymentService;
+    private final ImportedOperationIds importedOperationIds;
 
     @Value("${cip.build.artifact-descriptor-version}")
     private String artifactDescriptorVersion;
@@ -133,7 +136,8 @@ public class ChainImportService {
             Collection<ChainImportFileMigration> chainImportFileMigrations,
             ChainModelMapper chainModelMapper,
             ChainReader chainReader,
-            BulkDeploymentService bulkDeploymentService
+            BulkDeploymentService bulkDeploymentService,
+            ImportedOperationIds importedOperationIds
     ) {
         this.yamlMapper = yamlMapper;
         this.transactionTemplate = transactionTemplate;
@@ -154,6 +158,7 @@ public class ChainImportService {
         this.chainModelMapper = chainModelMapper;
         this.chainReader = chainReader;
         this.bulkDeploymentService = bulkDeploymentService;
+        this.importedOperationIds = importedOperationIds;
     }
 
     public List<ImportChainPreviewDTO> getChainsImportPreview(File importDirectory, ChainImportInstructionsConfig instructionsConfig) {
@@ -369,6 +374,12 @@ public class ChainImportService {
         try {
             String chainId = chainExternalEntity.getId();
             String externalHash = ChainUtils.getChainFilesHash(chainFilesDir, artifactDescriptorVersion);
+            Set<String> restoredIds = importedOperationIds.restoreChainLinks(chainExternalEntity.getContent().getElements());
+            if (!restoredIds.isEmpty()) {
+                String resolvedHash = externalHash + ":" + String.join(",", restoredIds);
+                externalHash = HexFormat.of().formatHex(
+                        MessageDigest.getInstance("SHA-256").digest(resolvedHash.getBytes(StandardCharsets.UTF_8)));
+            }
 
             if (validateByHash && isSameHash(chainId, externalHash)) {
                 log.info(CHAINS_HASH_MATCHED_LOG_MESSAGE, chainId);
