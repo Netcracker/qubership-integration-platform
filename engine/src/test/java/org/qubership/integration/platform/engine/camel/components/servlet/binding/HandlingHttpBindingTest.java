@@ -30,7 +30,16 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.annotation.JsonNaming;
+import tools.jackson.databind.annotation.JsonSerialize;
+import tools.jackson.databind.ser.std.StdSerializer;
+import tools.jackson.databind.util.RawValue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.ByteBuffer;
@@ -41,6 +50,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
@@ -50,6 +60,82 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HandlingHttpBindingTest {
+
+    static class LegacyAcronymBean {
+        public String getID() {
+            return "id-value";
+        }
+
+        public String getURL() {
+            return "url-value";
+        }
+    }
+
+    static class QuotedInvoiceSerializer extends StdSerializer<Long> {
+        QuotedInvoiceSerializer() {
+            super(Long.class);
+        }
+
+        @Override
+        public void serialize(Long value, JsonGenerator generator, SerializationContext context) {
+            generator.writeString(value.toString());
+        }
+    }
+
+    static class ContextualStringSerializer extends StdSerializer<String> {
+        private final String propertyName;
+
+        ContextualStringSerializer() {
+            this("uncontextualized");
+        }
+
+        private ContextualStringSerializer(String propertyName) {
+            super(String.class);
+            this.propertyName = propertyName;
+        }
+
+        @Override
+        public ValueSerializer<?> createContextual(SerializationContext context, BeanProperty property) {
+            return new ContextualStringSerializer(property.getName());
+        }
+
+        @Override
+        public void serialize(String value, JsonGenerator generator, SerializationContext context) {
+            generator.writeString(propertyName + ":" + value);
+        }
+    }
+
+    static class ContextualResponse {
+        @JsonSerialize(using = ContextualStringSerializer.class)
+        public String primary = "value";
+
+        @JsonSerialize(using = ContextualStringSerializer.class)
+        public String secondary = "value";
+    }
+
+    static class ProviderResponseSerializer extends StdSerializer<Object> {
+        ProviderResponseSerializer() {
+            super(Object.class);
+        }
+
+        @Override
+        public void serialize(Object value, JsonGenerator generator, SerializationContext context) {
+            generator.writeStartObject();
+            generator.writeName("nested");
+            context.writeValue(generator, new SerializedResponse());
+            generator.writeEndObject();
+        }
+    }
+
+    @JsonSerialize(using = ProviderResponseSerializer.class)
+    static class ProviderResponse {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    static class SerializedResponse {
+        @JsonSerialize(using = QuotedInvoiceSerializer.class)
+        public long invoiceId = 9007199254740993L;
+    }
 
     enum NamedValue {
         @JsonProperty("custom")
@@ -75,8 +161,8 @@ class HandlingHttpBindingTest {
             assertEquals(1000, json.get("date").asLong());
             assertEquals(1000, json.get("timestamp").asLong());
             assertEquals(1000, json.get("calendar").asLong());
-            assertEquals(new com.fasterxml.jackson.databind.ObjectMapper().readTree(
-                    new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(time)).asText(),
+            assertEquals(new tools.jackson.databind.ObjectMapper().readTree(
+                    new tools.jackson.databind.ObjectMapper().writeValueAsString(time)).asText(),
                     json.get("time").asString());
             assertEquals(true, json.get("time").isString());
         } finally {
@@ -186,38 +272,184 @@ class HandlingHttpBindingTest {
         binding.writeResponse(exchange, response);
 
         assertEquals("{\"key\":\"value\"}", response.getContentAsString());
-        assertEquals("application/json", response.getContentType());
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
     }
 
     @Test
-    void preservesNullsAndNestedJackson2Trees() throws Exception {
+    void preservesResponseSerializationWithJackson3Types() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        ObjectMapper jackson3 = new ObjectMapper();
+        Map<Object, Object> body = new LinkedHashMap<>();
+        body.put("bean", new LegacyAcronymBean());
+        body.put("beans", List.of(new LegacyAcronymBean()));
+        body.put("nestedNull", null);
+        body.put("localeKey", Locale.US);
+        body.put("localeValue", Locale.US);
+        body.put("wrappedLocale", new tools.jackson.databind.node.POJONode(Locale.US));
+        body.put("raw", Map.of("value", new RawValue("{\"kept\":true}")));
+        body.put("tree", jackson3.readTree("{\"node\":true}"));
+        body.put("dateKey", Map.of(new Date(1000L), "date"));
+        body.put("isoKey", Map.of("1970-01-01T00:00:01.000+00:00", "string"));
+        body.put("dateValue", new Date(1000L));
+        body.put("annotated", new SerializedResponse());
+        body.put("annotations", Map.of("list", List.of(new SerializedResponse()),
+                "map", Map.of("invoice", new SerializedResponse())));
+        body.put("contextual", new ContextualResponse());
+        body.put("provider", new ProviderResponse());
+        body.put("jackson3Tree", new ObjectMapper().readTree("{\"native\":true}"));
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody(body);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        tools.jackson.databind.JsonNode json = jackson3.readTree(response.getContentAsString());
+        assertAll("response serialization: " + json,
+                () -> assertEquals("id-value", json.get("bean").get("ID").asText()),
+                () -> assertEquals("url-value", json.get("bean").get("URL").asText()),
+                () -> assertEquals("id-value", json.get("beans").get(0).get("ID").asText()),
+                () -> assertEquals("url-value", json.get("beans").get(0).get("URL").asText()),
+                () -> assertEquals(true, json.get("nestedNull").isNull()),
+                () -> assertEquals(true, json.at("/raw/value/kept").asBoolean()),
+                () -> assertEquals(true, json.get("tree").get("node").asBoolean()),
+                () -> assertEquals("date", json.get("dateKey").get("1970-01-01T00:00:01.000+00:00").asText()),
+                () -> assertEquals("string", json.get("isoKey").get("1970-01-01T00:00:01.000+00:00").asText()),
+                () -> assertEquals(1000, json.get("dateValue").asLong()),
+                () -> assertEquals("9007199254740993", json.get("annotated").get("invoice_id").asText()),
+                () -> assertEquals("9007199254740993", json.get("annotations").get("list").get(0)
+                        .get("invoice_id").asText()),
+                () -> assertEquals("9007199254740993", json.get("annotations").get("map").get("invoice")
+                        .get("invoice_id").asText()),
+                () -> assertEquals("primary:value", json.get("contextual").get("primary").asText()),
+                () -> assertEquals("secondary:value", json.get("contextual").get("secondary").asText()),
+                () -> assertEquals("9007199254740993", json.get("provider").get("nested").get("invoice_id").asText()),
+                () -> assertEquals(true, json.get("jackson3Tree").get("native").asBoolean()),
+                () -> assertEquals("en_US", json.get("localeKey").asText()),
+                () -> assertEquals("en_US", json.get("localeValue").asText()),
+                () -> assertEquals("en_US", json.get("wrappedLocale").asText()));
+
+        exchange.getMessage().setBody(new SerializedResponse());
+        exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "full_name");
+        MockHttpServletResponse filtered = new MockHttpServletResponse();
+        binding.writeResponse(exchange, filtered);
+        tools.jackson.databind.JsonNode filteredJson = jackson3.readTree(filtered.getContentAsString());
+        assertEquals(false, filteredJson.has("full_name"));
+        assertEquals(false, filteredJson.has("fullName"));
+
+        exchange.getMessage().setBody(Map.of("raw", Map.of("value", new RawValue("{\"kept\":true}")),
+                "bean", new SerializedResponse()));
+        exchange.getMessage().setHeader(Exchange.HTTP_RESPONSE_CODE, 503);
+        exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "invoice_id");
+        exchange.setException(new IllegalStateException("script failure"));
+        MockHttpServletResponse failed = new MockHttpServletResponse();
+        binding.writeResponse(exchange, failed);
+        assertEquals(503, failed.getStatus());
+        tools.jackson.databind.JsonNode failedJson = jackson3.readTree(failed.getContentAsString());
+        assertEquals(true, failedJson.get("raw").get("value").get("kept").asBoolean());
+        assertEquals("9007199254740993", failedJson.get("bean").get("invoice_id").asText());
+    }
+
+    @Test
+    void doesNotUseLatin1RequestCharsetForJsonResponse() throws Exception {
         HandlingHttpBinding binding = new HandlingHttpBinding(
                 new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
         Exchange exchange = new DefaultExchange(new DefaultCamelContext());
-        com.fasterxml.jackson.databind.ObjectMapper jackson2 = new com.fasterxml.jackson.databind.ObjectMapper();
+        exchange.getMessage().setHeader(Exchange.CONTENT_TYPE, "text/plain; charset=ISO-8859-1");
+        exchange.getMessage().setBody(Map.of("message", "é"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
+        assertEquals("UTF-8", response.getCharacterEncoding());
+        String responseText = response.getContentAsString();
+        assertEquals("{\n  \"message\" : \"é\"\n}", responseText);
+        assertArrayEquals(responseText.getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
+    }
+
+    @Test
+    void declaresUtf8ForTextWithoutResponseContentType() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody("café".toCharArray());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        assertEquals("UTF-8", response.getCharacterEncoding());
+        assertArrayEquals("café".getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
+    }
+
+    @Test
+    void honorsExplicitResponseCharsetEvenWhenItMatchesRequestContentType() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        String contentType = "text/plain; charset=ISO-8859-1";
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getIn().setHeader(Exchange.CONTENT_TYPE, new String(contentType));
+        exchange.getOut().setHeader(Exchange.CONTENT_TYPE, new String(contentType));
+        exchange.getOut().setBody(Map.of("message", "café"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        assertEquals("text/plain;charset=ISO-8859-1", response.getContentType());
+        assertEquals("ISO-8859-1", response.getCharacterEncoding());
+        assertEquals("{\n  \"message\" : \"café\"\n}",
+                new String(response.getContentAsByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1));
+    }
+
+    @Test
+    void compressesPreparedJsonBytes() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody(Map.of("message", "café"));
+        exchange.getMessage().setHeader(Exchange.CONTENT_ENCODING, "gzip");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        byte[] bytes = response.getContentAsByteArray();
+        assertEquals("gzip", response.getHeader(Exchange.CONTENT_ENCODING));
+        assertEquals(0x1f, bytes[0] & 0xff);
+        assertEquals(0x8b, bytes[1] & 0xff);
+        try (java.util.zip.GZIPInputStream input = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(bytes))) {
+            assertEquals("{\n  \"message\" : \"café\"\n}", new String(input.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    @Test
+    void preservesNullsAndNestedJackson3Trees() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        tools.jackson.databind.ObjectMapper jackson3 = new tools.jackson.databind.ObjectMapper();
         Map<String, Object> nested = new LinkedHashMap<>();
         nested.put("note", null);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", 3);
         body.put("note", null);
         body.put("nested", nested);
-        body.put("trees", List.of(jackson2.readTree("{\"name\":\"value\"}"), jackson2.readTree("[1,2]")));
+        body.put("trees", List.of(jackson3.readTree("{\"name\":\"value\"}"), jackson3.readTree("[1,2]")));
         exchange.getMessage().setBody(body);
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         binding.writeResponse(exchange, response);
 
-        assertEquals(jackson2.readTree("{\"id\":3,\"note\":null,\"nested\":{\"note\":null},"
-                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson2.readTree(response.getContentAsString()));
+        assertEquals(jackson3.readTree("{\"id\":3,\"note\":null,\"nested\":{\"note\":null},"
+                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson3.readTree(response.getContentAsString()));
         assertEquals(200, response.getStatus());
-        assertEquals("application/json", response.getContentType());
+        assertEquals("application/json;charset=UTF-8", response.getContentType());
 
         exchange.getMessage().setBody(body);
         exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");
         MockHttpServletResponse filtered = new MockHttpServletResponse();
         binding.writeResponse(exchange, filtered);
-        assertEquals(jackson2.readTree("{\"note\":null,\"nested\":{\"note\":null},"
-                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson2.readTree(filtered.getContentAsString()));
+        assertEquals(jackson3.readTree("{\"note\":null,\"nested\":{\"note\":null},"
+                + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson3.readTree(filtered.getContentAsString()));
         assertEquals(200, filtered.getStatus());
     }
 
@@ -230,8 +462,8 @@ class HandlingHttpBindingTest {
         HandlingHttpBinding binding = new HandlingHttpBinding(
                 new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
         Exchange exchange = new DefaultExchange(new DefaultCamelContext());
-        com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
-        com.fasterxml.jackson.databind.JsonNode missing = parser.readTree("{}").path("missing");
+        tools.jackson.databind.ObjectMapper parser = new tools.jackson.databind.ObjectMapper();
+        tools.jackson.databind.JsonNode missing = parser.readTree("{}").path("missing");
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", 7);
         body.put("values", List.of(1, missing, 3));
@@ -266,7 +498,7 @@ class HandlingHttpBindingTest {
             try {
                 HandlingHttpBinding binding = new HandlingHttpBinding(
                         new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
-                com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
+                tools.jackson.databind.ObjectMapper parser = new tools.jackson.databind.ObjectMapper();
                 Object[] bodies = {List.of("one", "two"), Set.of("one"), new String[]{"one", "two"},
                     new int[]{1, 2}, new ResponseBean()};
                 String[] expected = {"[\"one\",\"two\"]", "[\"one\"]", "[\"one\",\"two\"]",
@@ -314,7 +546,7 @@ class HandlingHttpBindingTest {
 
                 binding.writeResponse(exchange, response);
 
-                com.fasterxml.jackson.databind.ObjectMapper parser = new com.fasterxml.jackson.databind.ObjectMapper();
+                tools.jackson.databind.ObjectMapper parser = new tools.jackson.databind.ObjectMapper();
                 assertEquals(503, response.getStatus());
                 assertEquals(parser.readTree("{\"error\":\"invalid\"}"), parser.readTree(response.getContentAsString()));
             } finally {
