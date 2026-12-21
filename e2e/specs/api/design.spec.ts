@@ -223,6 +223,7 @@ const CORPUS_MARKERS: Record<string, CorpusMarkers> = {
     labels: ["GET, /actuator/health"],
     participants: ["Internal service: http://qip-runtime-catalog:8080"],
   },
+  "http-response-serialization": { labels: ["Prepare HTTP Response"] },
   ...Object.fromEntries([
     ...HTTP_METHODS.map((value) => [
       axisFixtureName({ family: "http-sender", axisPath: "httpMethod", value }),
