@@ -19,9 +19,10 @@ type pullRequestReference struct {
 }
 
 const (
-	prTitleLimit   = 100
-	prExcerptLimit = 160
-	prExcerptCount = 8
+	prTitleLimit             = 100
+	prExcerptLimit           = 160
+	supplementalExcerptLimit = 1600
+	prExcerptCount           = 8
 )
 
 var safeReferenceText = strings.NewReplacer("@", "＠", "::", "∶∶", "##[", "＃＃[", "${{", "＄{{")
@@ -42,19 +43,28 @@ func describePullRequest(pr linkedPR, issue int, closesIssue bool, mention *rege
 		line := referenceLine(raw)
 		if match := mention.FindStringSubmatchIndex(line); match != nil {
 			ref.TextMentionsIssue = true
-			ref.BodyExcerpt = limitReferenceText(referenceWindow(line, match[2]), prExcerptLimit)
+			ref.BodyExcerpt = limitReferenceText(referenceWindow(line, match[2], prExcerptLimit), prExcerptLimit)
 			break
 		}
 	}
 	return ref
 }
 
-func referenceWindow(line string, mentionStart int) string {
-	if utf8.RuneCountInString(line) <= prExcerptLimit {
+func supplementalExcerpt(body string, mention *regexp.Regexp) string {
+	text := referenceLine(body)
+	match := mention.FindStringSubmatchIndex(text)
+	if match == nil {
+		return ""
+	}
+	return limitReferenceText(referenceWindow(text, match[2], supplementalExcerptLimit), supplementalExcerptLimit)
+}
+
+func referenceWindow(line string, mentionStart, limit int) string {
+	if utf8.RuneCountInString(line) <= limit {
 		return line
 	}
 	before := []rune(line[:mentionStart])
-	const room = prExcerptLimit / 2
+	room := limit / 2
 	if len(before) <= room {
 		return line
 	}

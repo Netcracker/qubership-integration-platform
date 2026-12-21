@@ -13,17 +13,37 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
+func repairableDocumentationEvidence(err error) bool {
+	code := doccycle.RejectionCodeOf(err)
+	return code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)
+}
+
 func (d *Driver) repairDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error) (workcycle.Response, error) {
-	repaired, err := d.withImmutableDeclarationInputs(ctx, evidence, func(_ workcycle.Snapshot, inventory map[string]string) (workcycle.Response, map[string]string, error) {
-		response, err := correctDocumentationEvidence(ctx, cfg, stageDir, evidence, env, stdout, original, inventory)
-		return response, nil, err
-	})
+	// A prefix-only correction runs no model and needs only the cited files.
+	repaired, corrections, err := correctEvidencePrefixes(original, evidence)
 	if err != nil {
-		return original, errors.Join(initialErr, err)
+		return original, err
 	}
-	repaired = normalizeDocumentationResponse(repaired, original.CandidateID)
-	if err := d.verifyArtifacts(repaired, evidence); err != nil {
-		return original, errors.Join(initialErr, err)
+	err = initialErr
+	if len(corrections) > 0 {
+		repaired = normalizeDocumentationResponse(repaired, original.CandidateID)
+		err = d.verifyArtifacts(repaired, evidence)
+		if err != nil && !repairableDocumentationEvidence(err) {
+			return original, err
+		}
+	}
+	if err != nil {
+		repaired, err = d.withImmutableDeclarationInputs(ctx, evidence, func(_ workcycle.Snapshot, inventory map[string]string) (workcycle.Response, map[string]string, error) {
+			response, err := correctDocumentationEvidence(ctx, cfg, stageDir, evidence, env, stdout, repaired, inventory)
+			return response, nil, err
+		})
+		if err != nil {
+			return original, errors.Join(initialErr, err)
+		}
+		repaired = normalizeDocumentationResponse(repaired, original.CandidateID)
+		if err := d.verifyArtifacts(repaired, evidence); err != nil {
+			return original, errors.Join(initialErr, err)
+		}
 	}
 	if err := writeJSON(filepath.Join(stageDir, "response-bound.json"), repaired); err != nil {
 		return original, err
@@ -65,7 +85,6 @@ func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evi
 	}
 	replacements := map[string]string{}
 	options := map[string][]string{}
-	marker := stageEvidenceMarker(evidence)
 	for ref := range missing {
 		paths := choices[filepath.Base(ref)]
 		if !filepath.IsAbs(ref) {
@@ -80,10 +99,6 @@ func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evi
 				return original, fmt.Errorf("relative reference %q matches %d stage evidence files", ref, len(paths))
 			}
 			replacements[ref] = paths[0]
-			continue
-		}
-		if exact := existingEvidenceWithCorrectPrefix(ref, evidence, marker); slices.Contains(paths, exact) {
-			replacements[ref] = exact
 			continue
 		}
 		if len(paths) == 0 {

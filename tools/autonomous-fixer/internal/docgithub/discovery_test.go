@@ -729,3 +729,18 @@ func TestSupplementalPRDoesNotReplaceMissingEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestSupplementalPRIncludesCauseAndFixAroundMention(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "engine/main.go"}
+	api.referenceFileCount = 1
+	api.referenceBody = strings.Repeat("Unrelated introduction. ", 180) + "\nA restart skipped cleanup for issue #1.\n\nMicroDomainService.deploy writes configuration first to prevent another rollout.\n" + strings.Repeat("Unrelated appendix. ", 180)
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	text := p.Plan.SupplementalPRs[0].Excerpt
+	if !strings.Contains(text, "issue #1") || !strings.Contains(text, "MicroDomainService.deploy") || len(text) >= len(api.referenceBody) {
+		t.Errorf("missing context or unbounded excerpt: %q", text)
+	}
+}

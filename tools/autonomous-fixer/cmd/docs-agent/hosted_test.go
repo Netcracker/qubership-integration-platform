@@ -458,6 +458,13 @@ prompt = Path(sys.argv[sys.argv.index('--file') + 1]).read_text()
 invocation = json.loads(prompt.split('Controller input:\n', 1)[1].split('\n\nSource base commit:', 1)[0])
 stage = invocation['stage']
 assert stage == 'docs-author'
+scratch = Path(os.environ['DOCS_SCRATCH'])
+assert scratch.is_dir() and not scratch.is_relative_to(Path(os.environ['DOCS_EVIDENCE']))
+assert Path(os.environ['DOCS_FETCH']) == Path.cwd() / 'ui/scripts/fetch-documentation.mjs'
+docs = json.loads((scratch / '.documentation-config.json').read_text())['documentation']
+assert docs == {'source': 'local', 'path': str(Path.cwd() / 'help/docs')}
+assert 'DOCS_SCRATCH' in prompt and 'DOCS_EVIDENCE' in prompt
+assert 'prior state prevents the update' in prompt
 assert 'Complete the investigation, any needed edit, and your own final checks in this session.' in prompt
 assert 'one passing result for each required ID: diff_scope, source_facts, structure_links, documentation_index.' in prompt
 config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])

@@ -340,7 +340,7 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 			if !implementation && completeListing && validCommitSHA.MatchString(pr.MergeCommit.OID) {
 				ref := describePullRequest(pr, number, false, mention)
 				if ref.TextMentionsIssue {
-					supplemental = append(supplemental, SupplementalPR{Number: n, MergeSHA: pr.MergeCommit.OID, Title: ref.Title, Excerpt: ref.BodyExcerpt})
+					supplemental = append(supplemental, SupplementalPR{Number: n, MergeSHA: pr.MergeCommit.OID, Title: ref.Title, Excerpt: supplementalExcerpt(pr.BodyText, mention)})
 				}
 			}
 			continue

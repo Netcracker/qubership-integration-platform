@@ -66,6 +66,7 @@ that changes only agent instructions, skills, or their configuration does not es
 A closing link or a verified issue-specific commit establishes the implementation. If another merged PR
 mentions the issue, the author can inspect it in the same session. This requires a confirmed implementation,
 an explicit issue reference in each additional PR's title or description, and a complete list of changed files.
+The author receives the text around the mention, including nearby explanations of the cause and fix.
 The controller pins the merge commits, skips Jev and supplies each additional diff separately. The author checks
 whether the extra changes affect the original issue. If the evidence is inconclusive, the author asks for help.
 Parent reviews and duplicate resolution still require verified relationships.
@@ -130,9 +131,14 @@ The author checks old and new data separately, including migrations and recovery
 and UI label, the author must cite the source or test that supports it. Review these details in the PR.
 A successful index build only confirms that the help can be indexed.
 
-When an evidence path has the wrong absolute prefix but the exact path inside the current stage is valid,
-the controller restores that prefix locally. It also resolves unambiguous relative paths within the stage.
-It verifies the resulting files against the same evidence inventory.
+The author uses `DOCS_SCRATCH` for generated indexes and temporary files. To run the local documentation
+fetch against the edited checkout, the author runs `(cd "$DOCS_SCRATCH" && node "$DOCS_FETCH")` and inspects
+`$DOCS_SCRATCH/public/doc`. Only the verification records belong in `DOCS_EVIDENCE`.
+
+If a cited path has the wrong absolute prefix, the controller first looks for the exact path within the current
+stage. It checks each cited file before accepting the correction. A reference that resolves outside the evidence
+directory still fails. If a repair needs another model turn, the controller also verifies that the entire evidence
+directory and the candidate stay unchanged.
 
 A queue run builds `docs-agent` once from the trusted workflow commit. Later jobs in that run download the binary by artifact ID. A standalone run builds its own binary during preparation.
 
