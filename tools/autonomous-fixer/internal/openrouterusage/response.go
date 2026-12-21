@@ -187,21 +187,30 @@ func (r *responseReader) observeProvider(raw json.RawMessage) {
 	r.observation.Provider = provider
 }
 
+func ObserveError(value json.RawMessage) ResponseObservation {
+	var failure struct {
+		Message string `json:"message"`
+		Code    int    `json:"code"`
+	}
+	var result ResponseObservation
+	if json.Unmarshal(value, &failure) == nil && failure.Code >= 400 && failure.Code <= 599 {
+		result.ProviderErrorCode = failure.Code
+		result.WorkspaceBudgetExceeded = failure.Code == 403 && strings.HasPrefix(failure.Message, "Workspace lifetime budget of ") && strings.Contains(failure.Message, " exceeded")
+		result.CreditsInFlight = failure.Code == 402 && strings.Contains(failure.Message, "in-flight requests")
+	}
+	return result
+}
+
 func (r *responseReader) observeProviderError(value, choices json.RawMessage) {
 	if r.observation.ProviderError {
 		return
 	}
 	if len(value) != 0 && !bytes.Equal(value, []byte("null")) {
 		r.observation.ProviderError = true
-		var failure struct {
-			Message string `json:"message"`
-			Code    int    `json:"code"`
-		}
-		if json.Unmarshal(value, &failure) == nil && failure.Code >= 400 && failure.Code <= 599 {
-			r.observation.ProviderErrorCode = failure.Code
-			r.observation.WorkspaceBudgetExceeded = failure.Code == 403 && strings.HasPrefix(failure.Message, "Workspace lifetime budget of ") && strings.Contains(failure.Message, " exceeded")
-			r.observation.CreditsInFlight = failure.Code == 402 && strings.Contains(failure.Message, "in-flight requests")
-		}
+		failure := ObserveError(value)
+		r.observation.ProviderErrorCode = failure.ProviderErrorCode
+		r.observation.WorkspaceBudgetExceeded = failure.WorkspaceBudgetExceeded
+		r.observation.CreditsInFlight = failure.CreditsInFlight
 		return
 	}
 	var finishes []struct {

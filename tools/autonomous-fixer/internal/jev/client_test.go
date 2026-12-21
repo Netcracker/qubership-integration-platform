@@ -49,7 +49,7 @@ func TestClassifyWire(t *testing.T) {
 	}
 }
 func TestAPIErrors(t *testing.T) {
-	for _, status := range []int{400, 401, 402, 429, 500, 503} {
+	for _, status := range []int{400, 401, 402, 403, 429, 500, 503} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			calls := 0
 			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +63,9 @@ func TestAPIErrors(t *testing.T) {
 			var apiErr *APIError
 			if !errors.As(err, &apiErr) || apiErr.StatusCode != status || apiErr.RequestID != "request-1" || apiErr.RetryAfter != "30" || calls != 1 {
 				t.Fatalf("unexpected error: %v", err)
+			}
+			if !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d %s", status, http.StatusText(status))) {
+				t.Fatalf("missing HTTP diagnostic: %v", err)
 			}
 			if strings.Contains(err.Error(), "private-test-token") || strings.Contains(err.Error(), "secret") {
 				t.Fatal("error exposed response data")
@@ -142,5 +145,25 @@ func TestValidateRequest(t *testing.T) {
 	}
 	if _, err := NewClient("token", Options{Endpoint: "https://example.com"}); err == nil {
 		t.Fatal("accepted arbitrary endpoint")
+	}
+}
+
+func TestDecisionsReportsOnlyRecognizedBudgetFailures(t *testing.T) {
+	for _, tc := range []struct {
+		status        int
+		message, want string
+	}{
+		{403, "Workspace lifetime budget of $50.00 exceeded. private", "Workspace lifetime budget exceeded"},
+		{402, "Other in-flight requests. private", "Credits reserved by in-flight requests"},
+		{403, "private", "Forbidden"},
+	} {
+		client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":%q}}`, tc.status, tc.message)
+		})
+		_, err := client.Classify(t.Context(), testRequest())
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "$50") {
+			t.Fatalf("unexpected diagnostic: %v", err)
+		}
 	}
 }
