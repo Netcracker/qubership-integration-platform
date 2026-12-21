@@ -33,10 +33,9 @@ The table displays a list of active exchanges, aggregated by session identifier.
 
 The control panel is positioned at the top right of the table and provides the following capabilities:
 - Placeholder **"exchanges per engine"** - allows the user to adjust the number of exchanges displayed per engine instance.
-- ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Session ID**.
+- ![refresh](img/refresh.svg) - reloads the table.
 - ![filter](img/filter.svg) - opens filter pop-up.
-- ![setting](img/setting.svg) - column settings.
-- ![redo](img/redo.svg) - refresh the table.
+- ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Session ID**.
 
 ### Terminate Exchange
 To terminate a live exchange, locate the relevant row in the Live Exchanges table, click  ![stop](img/stop.svg) ("Terminate" button) at the far right, and then click the "Yes" button to confirm your choice.

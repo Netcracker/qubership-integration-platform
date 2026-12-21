@@ -40,7 +40,7 @@ The table lists the test cases of the chain. The following columns are available
 
 - **Search field** - narrows the list to the rows whose text matches. Like **Filter**, the search is applied by the service, so it also covers rows that are not loaded yet.
 - **Filter** - opens the filter pop-up. Filters are applied by the service, so they also cover rows that are not loaded yet.
-- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. The selection survives a page reload.
+- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. Column settings, filters, and sorting survive a page reload.
 - **Refresh** - reloads the table.
 - **Run selected test cases** - starts a test run over the checked test cases.
 - **Export selected test cases** - downloads the checked test cases as an archive.

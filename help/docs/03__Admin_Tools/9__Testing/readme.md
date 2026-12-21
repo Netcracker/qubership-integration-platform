@@ -21,7 +21,9 @@ Click the **Admin Tools** main tab and expand **Testing** in the left menu. It c
 - **Endpoint Mocks** - the endpoint mocks of every chain.
 - **Test Runs** - the runs and, through them, their test case runs and validation errors.
 
-Every table here works the way the chain-level ones do: filters, a search field and column sorting all applied by the service, resizable columns, column settings that survive a page reload, rows loaded page by page as the table is scrolled, and a **Select all that match the filters** option in the selection menu while rows are still unloaded. That option covers the current search text as well as the filters, and changing a filter, the search text or the sort clears the selection. Clicking a row opens a read-only details side panel, except where the cell is a link.
+Every table here works the way the chain-level ones do: filters, a search field and column sorting all applied by the service, resizable columns, rows loaded page by page as the table is scrolled, and a **Select all that match the filters** option in the selection menu while rows are still unloaded. Filter rules, sorting, and column settings are saved and survive a page reload.
+That option covers the current search text as well as the filters, and changing a filter, the search text or the sort clears the selection.
+Clicking a row opens a read-only details side panel, except where the cell is a link.
 
 ### Test Cases Table View
 The same table as on the chain tab, with one column added and two toolbar differences.
