@@ -85,6 +85,7 @@ import { EndpointMockPage } from "./pages/testing/EndpointMockPage.tsx";
 import { EndpointMockGeneralTab } from "./components/testing/endpointMock/EndpointMockGeneralTab.tsx";
 import { EndpointMockResponseTab } from "./components/testing/endpointMock/EndpointMockResponseTab.tsx";
 import { EndpointMockRequestMatchersTab } from "./components/testing/endpointMock/EndpointMockRequestMatchersTab.tsx";
+import { LoggingPage } from "./components/admin_tools/logging/LoggingPage.tsx";
 
 const { Header, Content } = Layout;
 
@@ -197,6 +198,7 @@ const router = createBrowserRouter(
         <Route path="access-control" element={<AccessControl />} />
         <Route path="exchanges" element={<LiveExchanges />} />
         <Route path="detailed-design/templates" element={<DesignTemplates />} />
+        <Route path="logging" element={<LoggingPage />} />
         <Route path="testing" element={<TestingGuard />}>
           {testingEntityRoutes("admin-page")}
           <Route path="test-runs" element={<TestRuns />} />

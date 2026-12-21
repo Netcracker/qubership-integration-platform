@@ -1,6 +1,5 @@
 /**
  * @jest-environment jsdom
- * @jest-environment-options {"url":"http://localhost/chains/chain-42/masking"}
  */
 import { render, screen } from "@testing-library/react";
 import { Outlet } from "react-router";
@@ -17,6 +16,12 @@ jest.mock("../src/api/api", () => ({
   },
 }));
 jest.mock("../src/components/Navigation", () => () => null);
+jest.mock("../src/hooks/useTestingServiceAvailability", () => ({
+  useTestingServiceAvailability: () => ({
+    isAvailable: false,
+    isLoading: false,
+  }),
+}));
 jest.mock("../src/pages/ChainPage", () => ({
   default: Outlet,
   __esModule: true,
@@ -36,11 +41,25 @@ jest.mock("../src/components/Script", () => ({}));
 jest.mock("antd/es/upload/Dragger", () => ({}));
 jest.mock("exceljs", () => ({}));
 
-it("should replace a legacy Masking URL with the same chain's Logging tab", async () => {
+function openRoute(path: string) {
   installDataRouterGlobals();
-  const historyLength = window.history.length;
+  window.history.replaceState(null, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
   render(<App />);
+}
+
+it("should replace a legacy Masking URL with the same chain's Logging tab", async () => {
+  const historyLength = window.history.length;
+  openRoute("/chains/chain-42/masking");
   expect(await screen.findByText("authorization")).toBeInTheDocument();
   expect(window.location.pathname).toBe("/chains/chain-42/logging-settings");
   expect(window.history.length).toBe(historyLength);
+});
+
+it("should show the Logging page at /admintools/logging", async () => {
+  openRoute("/admintools/logging");
+  expect(
+    await screen.findByRole("heading", { name: "Logging" }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
 });
