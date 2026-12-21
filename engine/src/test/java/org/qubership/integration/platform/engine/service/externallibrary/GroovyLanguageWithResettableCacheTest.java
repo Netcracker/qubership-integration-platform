@@ -3,10 +3,13 @@ package org.qubership.integration.platform.engine.service.externallibrary;
 import groovy.lang.GroovyShell;
 import groovy.lang.Script;
 import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.language.groovy.GroovyLanguage;
+import org.apache.camel.support.LRUCacheFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.util.HashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +37,14 @@ class GroovyLanguageWithResettableCacheTest {
     void tearDown() {
         language.stop();
         camelContext.stop();
+    }
+
+    @Test
+    void shouldHoldScriptsInAStrongCache() throws Exception {
+        Field field = GroovyLanguage.class.getDeclaredField("scriptCache");
+        field.setAccessible(true);
+
+        assertEquals(LRUCacheFactory.newLRUCache(16, 1000, true).getClass(), field.get(language).getClass());
     }
 
     @Test

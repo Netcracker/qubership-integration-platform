@@ -16,10 +16,11 @@ type Request struct {
 }
 
 type RequestResult struct {
-	HTTPStatus    int    `json:"http_status,omitempty"`
-	Outcome       string `json:"outcome"`
-	StreamOutcome string `json:"stream_outcome,omitempty"`
-	Provider      string `json:"provider,omitempty"`
+	ProviderErrorCode int    `json:"provider_error_code,omitempty"`
+	HTTPStatus        int    `json:"http_status,omitempty"`
+	Outcome           string `json:"outcome"`
+	StreamOutcome     string `json:"stream_outcome,omitempty"`
+	Provider          string `json:"provider,omitempty"`
 	Generation
 }
 

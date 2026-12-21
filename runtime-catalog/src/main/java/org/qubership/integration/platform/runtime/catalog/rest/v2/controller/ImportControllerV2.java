@@ -105,7 +105,9 @@ public class ImportControllerV2 {
                     },
                     content = @Content(schema = @Schema(implementation = ImportAsyncAcknowledge.class))))
     public ResponseEntity<ImportAsyncAcknowledge> importFileAsync(@RequestParam("file") MultipartFile file,
-                                                                  @RequestParam(required = false) @Parameter(hidden = true) String chainCommitRequests,
+                                                                  @RequestParam(required = false)
+                                                                  @Parameter(description = "JSON array of ChainCommitRequest objects. Send in the query or multipart form.")
+                                                                  String chainCommitRequests,
                                                                   @RequestHeader Map<String, String> headers,
                                                                   @RequestHeader(required = false, value = "chain-labels") @Parameter(description = "List of labels to add on chains") List<String> technicalLabels,
                                                                   @RequestHeader(required = false, value = ImportControllerV3.SR_PACKAGE_NAME_HEADER) @Parameter(description = "Package name samples repository header") String packageName,

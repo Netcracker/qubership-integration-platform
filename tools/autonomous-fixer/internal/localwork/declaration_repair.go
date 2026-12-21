@@ -37,22 +37,30 @@ func decodeEngineeringDeclaration(raw string, response *workcycle.Response) (str
 	if originalErr == nil {
 		return "", nil
 	}
-	text := strings.TrimSpace(raw)
-	first, body, ok := strings.Cut(text, "\n")
-	first = strings.TrimSuffix(first, "\r")
-	if !ok || (first != "```json" && first != "```") {
+	body, ok := unwrapJSONFence(raw)
+	if !ok {
 		return "", originalErr
 	}
-	body = strings.TrimSpace(body)
-	if !strings.HasSuffix(body, "\n```") {
-		return "", originalErr
-	}
-	body = strings.TrimSuffix(body, "\n```")
 	*response = workcycle.Response{}
 	if err := parse(body); err != nil {
 		return "", errors.Join(originalErr, err)
 	}
 	return originalErr.Error(), nil
+}
+
+func unwrapJSONFence(raw string) (string, bool) {
+	text := strings.TrimSpace(raw)
+	first, body, ok := strings.Cut(text, "\n")
+	first = strings.TrimSuffix(first, "\r")
+	if !ok || (first != "```json" && first != "```") {
+		return raw, false
+	}
+	body = strings.TrimSpace(body)
+	if !strings.HasSuffix(body, "\n```") {
+		return raw, false
+	}
+	body = strings.TrimSuffix(body, "\n```")
+	return body, true
 }
 
 func stageEvidenceInventory(root string) (map[string]string, error) {

@@ -173,7 +173,9 @@ public class ContextSystemController {
                     @SchemaProperty(name = "systemIds", array = @ArraySchema(arraySchema = @Schema(description = "List of context ids, separated by comma"), schema = @Schema(type = "string")))
                 })))
     public ResponseEntity<List<ImportSystemResult>> importSystems(@RequestParam("file") MultipartFile file,
-                                                                  @RequestParam(required = false) @Parameter(hidden = true) List<String> systemIds) {
+                                                                  @RequestParam(required = false)
+                                                                  @Parameter(description = "Comma-separated context IDs. Send in the query or multipart form.")
+                                                                  List<String> systemIds) {
         List<ImportSystemResult> result = contextExportImportService.importContextSystemRequest(file, systemIds);
         if (result.isEmpty()) {
             return ResponseEntity.noContent().build();

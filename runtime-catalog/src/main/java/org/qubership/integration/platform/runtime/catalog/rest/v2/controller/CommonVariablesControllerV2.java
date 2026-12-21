@@ -61,7 +61,9 @@ public class CommonVariablesControllerV2 {
                 })))
     public ResponseEntity<ImportVariablesResult> importVariablesInternal(
             @RequestParam MultipartFile file,
-            @RequestParam(required = false) @Parameter(hidden = true) Set<String> variablesNames
+            @RequestParam(required = false)
+            @Parameter(description = "Names of the variables to import. Send in the query or multipart form.")
+            Set<String> variablesNames
     ) {
         log.info("Request to import common variables");
         ImportVariablesResult importVariablesResult = commonVariablesService.importVariables(file, variablesNames);

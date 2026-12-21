@@ -45,7 +45,16 @@ Under the chain it is possible to navigate on "**Deployments**" tab. The followi
 - **Created By**: The user who initiated the deployment.
 - **Created At**: The exact date and time of deployment.
 
+**Control panel**
+
+At the top of the table the following options are available:
+  - **Search deployments** - search box, provides ability to find respective data in the table.
+  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
+  - ![plus](img/plus.svg) - opens the **Create deployment** dialog.
+
 ### Create Deployment
+
 Click **"Create deployment"** button marked with ![plus](img/plus.svg). The window for setting deployment parameters will appear. Fill in the following deployment parameters and click **"Deploy"**:
 - **Domains** - choose one or more engine domains to deploy the snapshot on. Select from the list of existing domains, or type a name that does not exist yet to deploy on a new **Micro** domain (tagged with **`micro`**). Availability of each domain type depends on configuration — see [Domains](../../03__Admin_Tools/1__Domains/readme.md). Selecting several domains at once creates a separate deployment entry for each one.
 - **Snapshot** - version of chain you want to deploy.

@@ -90,6 +90,12 @@ func writeWorkSummary(prepared, run, output, outcome, checkIDs string) error {
 	}
 	progress := readDiagnostic[experimentruntime.Progress](run, "work/runtime-progress.json")
 	const stage = "work/step-0001-docs-author/"
+	if diagnostics.Stop != nil {
+		trace := readDiagnostic[openrouterusage.Trace](run, stage+openrouterusage.TraceFilename)
+		if n := len(trace.Requests); n > 0 {
+			describeLastRequest(diagnostics.Stop, n, trace.Requests[n-1])
+		}
+	}
 	profile := readDiagnostic[experimentruntime.Profile](run, stage+"profile.json")
 	session := readDiagnostic[agentsignature.Identity](run, stage+agentsignature.IdentityFilename)
 	diagnostics.JevActivity = describeClassifier(classifier, diagnostics.JevCost, outcome == "skipped")
@@ -101,6 +107,34 @@ func writeWorkSummary(prepared, run, output, outcome, checkIDs string) error {
 	}
 	fmt.Print(formatWorkSummary(diagnostics, workflowLogURL()))
 	return nil
+}
+
+func describeLastRequest(stop *workStop, n int, last openrouterusage.Request) {
+	result := last.Outcome
+	switch result {
+	case "workspace_budget_exceeded", "credits_in_flight", "completed", "http_error", "provider_error", "transport_error", "read_error", "canceled", "stream_incomplete", "in_progress":
+	default:
+		result = "unknown"
+	}
+	status := "no HTTP status"
+	if last.HTTPStatus >= 100 && last.HTTPStatus <= 599 {
+		status = fmt.Sprintf("HTTP %d", last.HTTPStatus)
+	}
+	if last.ProviderErrorCode != last.HTTPStatus && last.ProviderErrorCode >= 400 && last.ProviderErrorCode <= 599 {
+		status += fmt.Sprintf(", provider code %d", last.ProviderErrorCode)
+	}
+	stop.Detail += fmt.Sprintf(" OpenRouter request %d ended with %s (%s).", n, result, status)
+	if stop.Reason != "runtime-exit" {
+		return
+	}
+	switch {
+	case result == "workspace_budget_exceeded":
+		stop.NextStep = "Ask the OpenRouter administrator to check the workspace budget. This lifetime limit does not reset automatically."
+	case result == "credits_in_flight":
+		stop.NextStep = "Wait for other requests to finish and check the available OpenRouter credits before running the issue again."
+	case last.HTTPStatus == 402:
+		stop.NextStep = "Check the OpenRouter account balance and the key limit before running the issue again."
+	}
 }
 
 func readDiagnostic[T any](root, name string) T {

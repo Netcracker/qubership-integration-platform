@@ -11,6 +11,7 @@ import org.apache.camel.ExchangePattern;
 import org.apache.camel.component.google.pubsub.GooglePubsubConstants;
 import org.apache.camel.component.google.pubsub.consumer.GooglePubsubAcknowledge;
 import org.apache.camel.support.DefaultExchange;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotScenarioInvocation;
@@ -295,9 +296,7 @@ public final class PubSubTriggerSnapshotRuntime {
 
     void completed(Exchange exchange) {
         Exchange snapshot = copy(exchange);
-        if (snapshot.getException() == null && !exchange.getExchangeExtension().isFailureHandled()) {
-            snapshot.setException(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class));
-        }
+        snapshot.setException(SnapshotExchangeCompletion.failure(exchange));
         finished.add(snapshot);
         allCompletedIds.add(messageId(snapshot));
         completions.add(snapshot);

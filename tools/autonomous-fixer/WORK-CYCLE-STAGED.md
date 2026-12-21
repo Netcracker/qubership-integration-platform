@@ -50,11 +50,11 @@ It checks the same candidate and prior review evidence, then runs fresh verifica
 
 ## Context
 
-The packet always contains the complete root `AGENTS.md`, `.agents/skills/fix-issue/SKILL.md`, and `task.md`. The configuration explicitly selects required module instructions, skills, and task attachments. A referenced policy annex must be included in `attachments`; mentioning a path in prose does not include its contents. Selected files must exist, be nonempty, and stay within their declared roots.
+The packet always contains the complete root `AGENTS.md`, `.agents/skills/fix-issue/engineering.md`, and `task.md`. The configuration explicitly selects required module instructions, skills, and task attachments. A referenced policy annex must be included in `attachments`; mentioning a path in prose does not include its contents. Selected files must exist, be nonempty, and stay within their declared roots.
 
 The packet stores source names, full contents, and hashes. It is checked before and after each invocation. Nothing is shortened to fit an output budget. Codex receives the prompt on stdin. OpenCode receives the full prompt as a file attachment, avoiding the operating system's argument-length limit. These transport paths have local tests; they do not establish that a provider accepts every possible context length or that a model follows every instruction.
 
-The controller's stage instructions adapt the existing `fix-issue` process: GitHub intake and delivery, internal delegation, and old fixed-attempt limits do not run inside a stage. Repository engineering conventions still apply. Required guidance should be selected before starting; extra reference material remains available in the checkout.
+The controller handles GitHub intake, delivery and delegation outside each stage. Repository engineering conventions still apply. Required guidance should be selected before starting; extra reference material remains available in the checkout.
 
 ## Run configuration
 

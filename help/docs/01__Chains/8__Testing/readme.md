@@ -40,7 +40,7 @@ The table lists the test cases of the chain. The following columns are available
 
 - **Search field** - narrows the list to the rows whose text matches. Like **Filter**, the search is applied by the service, so it also covers rows that are not loaded yet.
 - **Filter** - opens the filter pop-up. Filters are applied by the service, so they also cover rows that are not loaded yet.
-- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. The selection survives a page reload.
+- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. Column settings, filters, and sorting survive a page reload.
 - **Refresh** - reloads the table.
 - **Run selected test cases** - starts a test run over the checked test cases.
 - **Export selected test cases** - downloads the checked test cases as an archive.
@@ -178,6 +178,12 @@ Changing the **Condition** of a rule clears its parameters, because the paramete
 > ℹ️ A rule that cannot be evaluated at run time does not stop the work around it. A mock carrying such a rule is passed over, and the call falls through to the next mock; a broken response validation rule is recorded as a validation error and the test case run still finishes.
 
 ### Run Test Cases
+
+Test cases run against the deployed snapshot. After editing or reverting the graph,
+deploy the desired snapshot before testing those changes. See **Create Deployment** in [Deployments](../3__Deployments/readme.md).
+If the chain runs on several domains, the testing service selects one. To verify a specific domain,
+send the request directly to its authorized endpoint.
+
 Select test cases in the table and click **Run selected test cases**. The service creates a **test run** over them and reports it with a notification naming the run identifier. The notification links to the run only when the cases were started from the cross-chain list under [Admin Tools](../../03__Admin_Tools/9__Testing/readme.md), because that is where the runs list lives and chain rights alone do not open it.
 
 While the run proceeds:

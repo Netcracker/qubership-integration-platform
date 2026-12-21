@@ -19,6 +19,7 @@ import org.apache.camel.component.jms.JmsMessage;
 import org.apache.camel.component.jms.StreamMessageInputStream;
 import org.apache.camel.support.DefaultExchange;
 import org.apache.qpid.jms.message.JmsStreamMessage;
+import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotExchangeCompletion;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureRequestExpectation;
@@ -375,9 +376,7 @@ public final class JmsTriggerSnapshotRuntime implements AutoCloseable {
     void completed(Exchange exchange) {
         CountDownLatch completion = firstCompletion;
         Exchange snapshot = copy(exchange);
-        if (snapshot.getException() == null && !exchange.getExchangeExtension().isFailureHandled()) {
-            snapshot.setException(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Exception.class));
-        }
+        snapshot.setException(SnapshotExchangeCompletion.failure(exchange));
         invocationCompletions.add(snapshot);
         completedIds.add(exchange.getMessage().getHeader("JMSMessageID", String.class));
         completed.add(snapshot);

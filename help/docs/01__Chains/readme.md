@@ -46,10 +46,7 @@ The screen shows a table of chains (marked with icon ![chain](img/chain.svg)) an
 - ![cloud-upload](img/cloud-upload.svg) - opens a pop-up for chain import. As part of the upload/import operation, the user can additionally select an option to create a snapshot for the imported chain or even deploy it to the selected engine as soon as the import is successfully completed.
 - ![delete](img/delete.svg) - deletes selected chains or folders.
 
-Table settings are saved in the browser's localStorage: visible columns, column order and width, sorting, and applied
-filters. They are restored when the table is reopened. Search text and selected rows are not saved.
-For example, enable **Created At** in **Column settings** and sort that column in descending order to keep newer chains
-at the top. **Reset** in **Column settings** restores the default columns and widths and clears sorting and filters.
+Table settings are restored when the table is reopened; see [Table Settings](../00__Overview/2__General_Functions/readme.md#table-settings) for the full list of saved settings and reset options. For example, enable **Created At** in **Column settings** and sort that column in descending order to keep newer chains at the top.
 
 Each **chain** contains the following parameters in the table:
 - **Name** - chain name, which is clickable reference to the chain [graph](1__Graph/readme.md).
@@ -77,8 +74,8 @@ Each **folder** contains the following parameters in the table:
 - **Actions menu** - list of operations accessed via the menu icon ![more](img/more.svg):
   - **_Create New Folder_** - opens pop-up to add new folder under this one.
   - **_Create New Chain_** - opens pop-up to create chain under the folder.
-  - **_Expand All_** - expands all folders (regardless of the nesting level) under the current one.
-  - **_Collapse All_** - collapses all child folders and the current one.
+  - **_Expand All_** - expands the current folder and all folders nested under it.
+  - **_Collapse All_** - collapses the current folder and all folders nested under it.
   - **_Copy link_** - copies folder link to clipboard. Following the link, you will open the same "**Chains**" page with expanded and highlighted folder.
   - **_Edit_** - opens pop-up to update the folder name.
   - **_Export_** - exports all the chains under the folder.
@@ -148,20 +145,22 @@ To create a chain using VS Code Extension, follow the steps outlined below:
 4. At the top of Visual Studio Code enter the name of the chain and click `Enter`. Next, it opens the CIP Extension UI with the "blueprint-like" environment on the "Graph" tab to design and configure the chain logic.
 
 ### Duplicate Chain
+
+Duplicating a chain gives the copy and each of its elements new IDs. Connections and references within the chain point to the copied elements. Calls to triggers in other chains keep their original targets. The copy has no snapshots or deployments.
+
+Both clients use the first available name in the sequence `<name> (1)`, `<name> (2)`, and so on.
+
 <ins>Web UI</ins>
 
-From the Chains and Folders View, click the action menu ![more](img/more.svg) of the chain and select **Duplicate**.
+In the **Chains and Folders View**, open the chain's actions menu ![More](img/more.svg) and select **Duplicate**. The web UI checks names in the source folder and creates the copy there.
 
 <ins>VS Code Extension</ins>
 
-Under the "Chains" section, right-click the chain and select **Duplicate Chain**. A notification in the bottom-right corner names the copy. The extension writes the copy to a new `<id>/<id>.chain.cip.yaml` folder beside the folder of the source chain, or under the workspace root when the source chain is stored there. Resource files, such as the `.groovy` files of Script elements, are copied under the new element IDs.
+In **CIP**, expand **Chains**, right-click the chain, and select **Duplicate Chain**. A notification shows the name of the copy. The extension preserves the chain's **Group** and checks names within that group in the same workspace folder.
 
-In both clients, the copy:
+> ℹ️ The duplicated chain has [**Deploy Action**](7__Properties/readme.md) set to **None**, regardless of the source chain's setting.
 
-- stays in the folder of the source chain;
-- is named `<name> (n)`, where `n` is the smallest number that no other chain in that folder uses;
-- gets new IDs for the chain and for each element, and the connections and references between elements point to the new IDs;
-- has no snapshots or deployments.
+The extension saves the copy as `<id>/<id>.chain.cip.yaml`, where `<id>` is the new chain ID.
 
 ### Move Chain or Folder
 **`⛔ Not available via the VS Code extension`**

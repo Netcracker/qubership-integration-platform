@@ -54,12 +54,12 @@ Table contains current chain's sessions, aggregated by correlation identifier, i
 **Control panel**
 
 Placed on top of the table. Provides next capabilities:
-  - **Search field** - search box, provides ability to find particular session(s) by body field name, body field value, header name or header value.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Status**, **Start Time**, **Finish Time**, and **Engine**.
+  - **Search field** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
+  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Status**, **Start Time**, **Finish Time**, and **Engine**. Text matching for **Engine** is case-insensitive.
     > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
   - ![delete](img/delete.svg) - deletes selected session(s).
   - ![cloud-download](img/cloud-download.svg) - exports the session.
-  - ![redo](img/redo.svg) - refreshes session table.
+  - ![refresh](img/refresh.svg) - reloads the table.
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
 
 ### Session view
@@ -75,8 +75,8 @@ Click **Session ID value** in the respective row of sessions table to see the li
 
 - **Search field** - search box, provides ability to find particular session element by body/header/property field name or value.
 - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
-- ![arrows-alt](img/arrows-alt.svg) - expand all session elements.
-- ![shrink](img/shrink.svg) - collapse all session elements.
+- ![column-height](img/column-height.svg) - expand all session elements.
+- ![vertical-align-middle](img/vertical-align-middle.svg) - collapse all session elements.
 - ![Download|20](img/cloud-download.svg) - exports selected sessions.
 
 To go back, use "breadcrumb" navigation element.

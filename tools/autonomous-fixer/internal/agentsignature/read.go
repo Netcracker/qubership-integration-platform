@@ -33,6 +33,7 @@ var stageName = regexp.MustCompile(`^step-[0-9]{4,}-[a-z-]+$`)
 var helperName = regexp.MustCompile(`^helper-[0-9]{4,}$`)
 
 const modelUsagePrefix = "Model usage (included in total) "
+const partialUsagePrefix = "Partial model usage (total unavailable) "
 
 type DocumentationUsage struct {
 	Signature
@@ -53,14 +54,21 @@ func (u DocumentationUsage) Line() string {
 		return ""
 	}
 	footer := u.Signature.Line()
-	if len(u.Models) < 2 || footer == "" {
+	prefix := modelUsagePrefix
+	if u.USD == nil {
+		prefix = partialUsagePrefix
+	}
+	if footer == "" || len(u.Models) == 0 {
+		return footer
+	}
+	if len(u.Models) == 1 && (u.USD != nil || u.Models[0].USD == nil) {
 		return footer
 	}
 	parts := make([]string, 0, len(u.Models))
 	for _, model := range u.Models {
 		parts = append(parts, "`"+model.fields()+"`")
 	}
-	return modelUsagePrefix + strings.Join(parts, " · ") + "\n\n" + footer
+	return prefix + strings.Join(parts, " · ") + "\n\n" + footer
 }
 
 func (u DocumentationUsage) Append(body string) string {

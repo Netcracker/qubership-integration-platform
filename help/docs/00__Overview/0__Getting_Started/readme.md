@@ -65,8 +65,21 @@ Click the chain name in the table to open its [Graph](../../01__Chains/1__Graph/
 canvas where you assemble the chain.
 
 Find **HTTP Trigger** in the left library panel and drag it onto the graph. Double-click it to open its
-configuration, then on the **"Endpoint"** tab select the **"Custom"** URI source and fill in **URI**, for example
-`/routes/myChain`. **HTTP Methods** is optional: leave it empty and every method can trigger the chain.
+configuration, then on the **"Endpoint"** tab select the **"Custom"** URI source and enter `myChain` in **URI**.
+The editor displays the route prefix separately. Leave **HTTP Methods** empty to allow all methods.
+
+Before creating a snapshot, open **Parameters** and check both route settings. **External route**
+is selected by default. Selecting **Private route** does not clear **External route**.
+The internal engine endpoint remains available with any of these settings.
+
+| Gateway registration | External route | Private route |
+| --- | --- | --- |
+| None (internal access only) | Clear | Clear |
+| Private only | Clear | Select |
+| Public only | Select | Clear |
+| Both | Select | Select |
+
+If route registration is disabled, ask your administrator which internal endpoint you can use.
 
 See [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) for the
 remaining tabs — request validation, failure response mapping, idempotency, and access control.
@@ -113,37 +126,37 @@ has confirmed. On **_Failed_**, hover over the engine's status to read the error
 
 ### 6. Call the Endpoint
 
-A deployed HTTP Trigger is always reachable from inside the Kubernetes network at:
+Use an endpoint that your client can reach on the domain you selected in step 5. Ask your platform
+administrator for the base URL and any required credentials. The base URL includes the scheme and
+host, without a route prefix or trailing slash.
 
-```text
-http://Cloud-integration-platform-engine:8080/routes/{{specified uri}}
-```
+| Client | Request URL for `myChain` |
+| --- | --- |
+| Inside the cluster with access to the engine service | `<engine-base-url>/routes/myChain` |
+| Through a registered public or private gateway route | `<gateway-base-url>/cip-routes/myChain` |
 
-To reach it from outside, mark **External route** or **Private route** on the trigger's **"Parameters"** tab and
-redeploy. The endpoint then also answers on the public or private gateway:
+For gateway access, use the gateway you selected in step 2. If you change the route settings, create and deploy a
+new snapshot before calling the endpoint.
 
-```text
-https://public-gateway-{{namespace}}.{{environment}}/cip-routes/{{specified uri}}
-https://private-gateway-{{namespace}}.{{environment}}/cip-routes/{{specified uri}}
-```
+Send a GET request to the appropriate URL with the credentials your environment requires. If you
+restricted **HTTP Methods**, use an allowed method. Check that the response body is `Body`, the value
+set by the Script in step 3. This confirms that the example worked even if the session list is empty.
 
-Both checkboxes are inactive when route registration is turned off by global environment settings.
+### 7. Inspect the Session (Optional)
 
-### 7. Read the Session
+Check **Session level** on the chain's [Logging](../../01__Chains/5__Logging/readme.md) tab.
+**Off** and **Error** omit successful calls. **Info** can show the HTTP Trigger without the Script.
+To inspect the Script, request **Debug** detail for one call.
 
-Each successful trigger creates a **session** — the record of the chain processing your request step by step. Open
-the **"Sessions"** tab and click the **ID** value to list the elements that took part, with their status, duration,
-and start and finish times.
+Use synthetic data and check [Masking](../../01__Chains/6__Masking/readme.md) before capturing headers
+and payloads. If your environment permits tracing, repeat the request with the HTTP header
+`TraceMe: true`. This leaves the chain's logging settings unchanged. Session sampling can still
+exclude the request.
 
-Click an element name to inspect what it did: the **Body** tab shows the payload before and after, **Headers** and
-**Exchange properties** show the before and after values of each entry, and **Technical context** lists the context
-headers the chain received.
-
-> ℹ️ Session records are populated according to the logging level set for the chain. If the **"Sessions"**
-> tab stays empty, check the chain's [Logging](../../01__Chains/5__Logging/readme.md) tab — **Sessions logging
-> level** of **Off** records nothing.
-
-See [Sessions](../../01__Chains/4__Sessions/readme.md) for searching, exporting, and retrying sessions.
+Open [Sessions](../../01__Chains/4__Sessions/readme.md) and click the **ID** of the new session.
+Select the Script element and compare the before and after values on the **Body** tab. The output
+should be `Body`. If you cannot find the session or the Script step, see
+**Symptoms** in [Troubleshooting](../../07__Troubleshooting/readme.md).
 
 ## Where to Go Next
 

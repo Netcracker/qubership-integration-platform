@@ -103,7 +103,7 @@ At the top of the table the following options are available:
 - **Search audit log** - search box, provides ability to find respective data in the table.
 - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter audit logs by **Action Time**, **Initiator**, **Operation**, **Entity Type**, **Entity Name**, **Parent Name**, **Entity Id**, **Parent Id**, and **Request Id**.
 - ![setting](img/setting.svg) - Column settings.
-- ![redo](img/redo.svg) - Refresh.
+- ![refresh](img/refresh.svg) - reloads the table.
 - ![cloud-download](img/cloud-download.svg) - Export Action Logs.
 
 > ℹ️ The table loads 20 records per page. Scroll down to load the next page.
@@ -116,7 +116,7 @@ To export audit table to Excel file, find and click export ![cloud-download](img
 > ℹ️ Resulted file will always have "Action date" values converted to **GMT** time zone.
 
 ### Refresh Logs
-To refresh Audit table, simply click button ![redo](img/redo.svg), presented in the menu or refresh the page itself.
+Click ![refresh](img/refresh.svg) to reload the Audit table without reloading the page.
 
 ## Data Storage
 
