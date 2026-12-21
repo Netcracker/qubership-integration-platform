@@ -52,7 +52,7 @@ Return a structured question when evidence, verification, or a decision about a 
 Return only the JSON object. Put decision, reason, claims, separate_findings, and publication drafts inside documentation. Put checks beside documentation. Omit top-level findings. If the issue and the shipped behavior differ, explain the difference in the relevant claim.
 Example of a complete no-change response:
 {"documentation":{"decision":"no_change","reason":"already_covered","summary":"The help lists the supported archive formats.","claims":[{"id":"archive-formats","behavior":"Import accepts ZIP archives.","attribution":"unchanged","needs_change":false,"source_evidence":["/absolute/evidence/import-source.md"],"documentation_evidence":["/absolute/evidence/import-help.md"],"action":"Keep the existing archive format guidance."}],"issue_comment":"The import guide already lists ZIP as a supported archive format."}}
-Put publication drafts inside documentation and replace the example paths with files from the current invocation. Top-level evidence is optional when the claims, checks, findings, or question already provide the relevant evidence references.
+Put publication drafts inside documentation and replace the example paths with files from the current invocation. Top-level evidence is optional when the claims, checks, or question already cite the relevant evidence.
 `
 	}
 	if inv.Stage == "docs-write" || inv.Stage == doccycle.AuthorStage {

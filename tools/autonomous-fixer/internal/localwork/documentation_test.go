@@ -18,7 +18,7 @@ import (
 func TestDocumentationAuthorNoChangeExample(t *testing.T) {
 	inv := workcycle.Invocation{Stage: doccycle.AuthorStage}
 	prompt := documentationPrompt(inv, t.TempDir(), "base")
-	if strings.Contains(prompt, "Findings: [") || strings.Contains(prompt, "documentation, findings,") {
+	if strings.Contains(prompt, "Findings: [") || strings.Contains(prompt, ", findings,") {
 		t.Fatal("author prompt offers reviewer findings")
 	}
 	_, example, ok := strings.Cut(prompt, "Example of a complete no-change response:\n")
