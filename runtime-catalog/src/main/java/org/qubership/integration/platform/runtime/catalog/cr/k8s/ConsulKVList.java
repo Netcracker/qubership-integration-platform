@@ -4,50 +4,26 @@ import com.google.gson.annotations.SerializedName;
 import io.kubernetes.client.common.KubernetesListObject;
 import io.kubernetes.client.openapi.models.V1ListMeta;
 import lombok.AllArgsConstructor;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.List;
 
+@Getter
+@Setter
 @NoArgsConstructor
 @AllArgsConstructor
 public class ConsulKVList implements KubernetesListObject {
-    public static final String SERIALIZED_NAME_API_VERSION = "apiVersion";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_API_VERSION)
+    @SerializedName("apiVersion")
     private String apiVersion;
 
-    public static final String SERIALIZED_NAME_KIND = "kind";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_KIND)
+    @SerializedName("kind")
     private String kind;
 
-    public static final String SERIALIZED_NAME_METADATA = "metadata";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_METADATA)
+    @SerializedName("metadata")
     private V1ListMeta metadata;
 
-    @Setter
     @SerializedName("items")
     private List<ConsulKV> items;
-
-    @Override
-    public V1ListMeta getMetadata() {
-        return metadata;
-    }
-
-    @Override
-    public String getApiVersion() {
-        return apiVersion;
-    }
-
-    @Override
-    public String getKind() {
-        return kind;
-    }
-
-    @Override
-    public List<ConsulKV> getItems() {
-        return items;
-    }
 }

@@ -3,59 +3,35 @@ package org.qubership.integration.platform.runtime.catalog.cr.k8s;
 import com.google.gson.annotations.SerializedName;
 import io.kubernetes.client.common.KubernetesObject;
 import io.kubernetes.client.openapi.models.V1ObjectMeta;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Data;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 import java.util.List;
 
 @Builder
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
 public class ConsulKV implements KubernetesObject {
     public static final String API_GROUP = "netcracker.com";
     public static final String API_VERSION = "v1";
-    public static final String KIND = "ConsulKV";
+    public static final String RESOURCE_KIND = "ConsulKV";
     public static final String LIST_KIND = "ConsulKVs";
 
-    public static final String SERIALIZED_NAME_API_VERSION = "apiVersion";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_API_VERSION)
+    @SerializedName("apiVersion")
     private String apiVersion;
 
-    public static final String SERIALIZED_NAME_KIND = "kind";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_KIND)
+    @SerializedName("kind")
     private String kind;
 
-    public static final String SERIALIZED_NAME_METADATA = "metadata";
-    @Setter
-    @SerializedName(SERIALIZED_NAME_METADATA)
+    @SerializedName("metadata")
     private V1ObjectMeta metadata;
 
-    public ConsulKV() {
-    }
-
-    public ConsulKV(String apiVersion, String kind, V1ObjectMeta metadata, ConsulKVSpec spec) {
-        this.apiVersion = apiVersion;
-        this.kind = kind;
-        this.metadata = metadata;
-        this.spec = spec;
-    }
-
-    @Override
-    public V1ObjectMeta getMetadata() {
-        return metadata;
-    }
-
-    @Override
-    public String getApiVersion() {
-        return apiVersion;
-    }
-
-    @Override
-    public String getKind() {
-        return kind;
-    }
-
-    @Getter
-    @Setter
     @SerializedName("spec")
     private ConsulKVSpec spec;
 

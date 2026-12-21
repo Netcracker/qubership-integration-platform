@@ -138,7 +138,7 @@ public class MicroDomainService {
     @PostConstruct
     public void init() {
         ModelMapper.addModelMap("camel.apache.org", "v1", "Integration", "Integrations", CamelKIntegration.class, CamelKIntegrationList.class);
-        ModelMapper.addModelMap(ConsulKV.API_GROUP, ConsulKV.API_VERSION, ConsulKV.KIND, ConsulKV.LIST_KIND, ConsulKV.class, ConsulKVList.class);
+        ModelMapper.addModelMap(ConsulKV.API_GROUP, ConsulKV.API_VERSION, ConsulKV.RESOURCE_KIND, ConsulKV.LIST_KIND, ConsulKV.class, ConsulKVList.class);
         ModelMapper.addModelMap("monitoring.coreos.com", "v1", "ServiceMonitor", "ServiceMonitors", V1ServiceMonitor.class, V1ServiceMonitorList.class);
         ModelMapper.addModelMap(GATEWAY_API_GROUP, GATEWAY_API_VERSION, "HTTPRoute", HTTP_ROUTES_PLURAL,
                 KubeCustomObject.class, KubeCustomObjectList.class);

@@ -30,7 +30,7 @@ public class ChainRuntimeConfigurationResourceBuilder {
     public String build(String resourceName, Map<String, ChainRuntimeConfiguration> chainRuntimeConfigurations) {
         ConsulKV consulKV = ConsulKV.builder()
             .apiVersion(ConsulKV.API_GROUP + "/" + ConsulKV.API_VERSION)
-            .kind(ConsulKV.KIND)
+            .kind(ConsulKV.RESOURCE_KIND)
             .metadata(new V1ObjectMetaBuilder()
                 .withName(resourceName)
                 .build()

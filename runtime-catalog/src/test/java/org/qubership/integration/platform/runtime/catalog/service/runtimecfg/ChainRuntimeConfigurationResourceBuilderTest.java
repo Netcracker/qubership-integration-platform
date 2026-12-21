@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
 import org.qubership.integration.platform.chain.impl.runtimecfg.MaskedFieldImpl;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
@@ -60,11 +61,10 @@ class ChainRuntimeConfigurationResourceBuilderTest {
         keys.setEngineConfigRoot("/engine");
         keys.setRuntimeConfigurations("/runtime");
         keys.setChains("/chains");
-        ChainRuntimeConfigurationResourceBuilder builder =
-            new ChainRuntimeConfigurationResourceBuilder(objectMapper, keys);
+        var builderWithoutSlash = new ChainRuntimeConfigurationResourceBuilder(objectMapper, keys);
         var configuration = ChainRuntimeConfigurationImpl.builder().maskingEnabled(false).build();
 
-        JsonNode resource = YAML_MAPPER.readTree(builder.build("orders-logs", Map.of("orders", configuration)));
+        JsonNode resource = YAML_MAPPER.readTree(builderWithoutSlash.build("orders-logs", Map.of("orders", configuration)));
 
         assertEquals("config/{{ .Values.NAMESPACE }}/engine/runtime/chains/orders",
             resource.at("/spec/kv/0/key").textValue());
@@ -77,8 +77,10 @@ class ChainRuntimeConfigurationResourceBuilderTest {
         };
         var configuration = ChainRuntimeConfigurationImpl.builder().maskedFields(List.of(unreadable)).build();
 
+        Map<String, ChainRuntimeConfiguration> configurations = Map.of("orders", configuration);
+
         RuntimeException failure = assertThrows(RuntimeException.class,
-            () -> builder.build("orders-logs", Map.of("orders", configuration)));
+            () -> builder.build("orders-logs", configurations));
 
         assertInstanceOf(JsonProcessingException.class, failure.getCause());
         assertTrue(failure.getMessage().contains("orders"),
