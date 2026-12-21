@@ -3,7 +3,7 @@
  */
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 
 const mockAvailability = { isAvailable: true, isLoading: false };
 
@@ -43,6 +43,25 @@ describe("AdminToolsSidebar", () => {
   beforeEach(() => {
     mockAvailability.isAvailable = true;
     mockAvailability.isLoading = false;
+  });
+
+  it("should navigate to the Logging page and select its menu item", () => {
+    render(
+      <MemoryRouter initialEntries={["/admintools/domains"]}>
+        <AdminToolsSidebar collapsed={false} />
+        <Routes>
+          <Route path="/admintools/logging" element={<h1>Logging page</h1>} />
+          <Route path="*" element={null} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByText("Logging"));
+
+    expect(
+      screen.getByRole("heading", { name: "Logging page" }),
+    ).toBeInTheDocument();
+    expect(submenuTitle("Logging")).toHaveClass("ant-menu-item-selected");
   });
 
   it("should show the Testing group when the service is available", () => {

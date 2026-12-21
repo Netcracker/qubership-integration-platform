@@ -34,6 +34,8 @@ class ChainRuntimeConfigurationReaderTest {
     private ChainFinderService chainFinderService;
     @Mock
     private ActionsLogService actionLogger;
+    @Mock
+    private ChainRuntimeConfigurationResourceBuilder chainRuntimeConfigurationResourceBuilder;
 
     private ChainRuntimeConfigurationService service;
 
@@ -45,7 +47,8 @@ class ChainRuntimeConfigurationReaderTest {
         keys.setRuntimeConfigurations("/runtime-configurations");
         keys.setChains("/chains");
         service = new ChainRuntimeConfigurationService(chainFinderService, consulClient,
-                new MapperAutoConfiguration().primaryObjectMapper(), actionLogger, keys);
+                new MapperAutoConfiguration().primaryObjectMapper(), actionLogger, keys,
+                chainRuntimeConfigurationResourceBuilder);
     }
 
     @Test

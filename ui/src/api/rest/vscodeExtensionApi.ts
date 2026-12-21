@@ -1340,6 +1340,10 @@ export class VSCodeExtensionApi implements Api {
   updateRuntimeConfiguration(): Promise<void> {
     throw new Error("Method updateRuntimeConfiguration not implemented.");
   }
+
+  exportRuntimeConfiguration(): Promise<File> {
+    throw new Error("Method exportRuntimeConfiguration not implemented.");
+  }
 }
 
 interface VSCodeApi<T> {

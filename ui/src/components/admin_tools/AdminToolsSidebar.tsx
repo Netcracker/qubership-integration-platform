@@ -70,6 +70,11 @@ const menuItems: SidebarMenuItem[] = [
     icon: <OverridableIcon name="liveExchanges" />,
     label: "Live Exchanges",
   },
+  {
+    key: "/admintools/logging",
+    icon: <OverridableIcon name="log-record" />,
+    label: "Logging",
+  }
 ];
 
 const testingMenuItem: SidebarMenuItem = {

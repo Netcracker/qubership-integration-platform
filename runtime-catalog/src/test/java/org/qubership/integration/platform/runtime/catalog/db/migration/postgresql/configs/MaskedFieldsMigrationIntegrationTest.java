@@ -12,6 +12,7 @@ import org.qubership.integration.platform.runtime.catalog.consul.exception.TxnCo
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
 import org.qubership.integration.platform.runtime.catalog.service.ActionsLogService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationResourceBuilder;
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -98,7 +99,7 @@ class MaskedFieldsMigrationIntegrationTest {
     private ApplicationContextRunner contextRunner(DataSource dataSource, ConsulClient client) {
         return new ApplicationContextRunner()
                 .withUserConfiguration(FlywayInitializer.class, ChainRuntimeConfigurationService.class,
-                        V114_000__MoveMaskedFieldsToConsul.class)
+                        ChainRuntimeConfigurationResourceBuilder.class, V114_000__MoveMaskedFieldsToConsul.class)
                 .withBean("configsDataSource", DataSource.class, () -> dataSource)
                 .withBean("primaryObjectMapper", ObjectMapper.class, () -> objectMapper)
                 .withBean(ChainFinderService.class, () -> mock(ChainFinderService.class))

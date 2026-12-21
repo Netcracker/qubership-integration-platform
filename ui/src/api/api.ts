@@ -737,6 +737,8 @@ export interface Api {
     chainId: string,
     configuration: ChainRuntimeConfiguration,
   ): Promise<void>;
+
+  exportRuntimeConfiguration(resourceName: string): Promise<File>;
 }
 
 export const api: Api = isVsCode ? new VSCodeExtensionApi() : new RestApi();

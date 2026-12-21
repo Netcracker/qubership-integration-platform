@@ -2623,4 +2623,13 @@ export class RestApi implements Api {
       configuration,
     );
   };
+
+  exportRuntimeConfiguration = async (resourceName: string): Promise<File> => {
+    const response = await this.instance.post<Blob>(
+      `${this.v3()}/chains/runtime-configuration/export`,
+      null,
+      { params: { resourceName }, responseType: "blob" },
+    );
+    return getFileFromResponse(response);
+  };
 }
