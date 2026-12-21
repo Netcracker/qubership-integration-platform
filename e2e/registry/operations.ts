@@ -639,7 +639,7 @@ export const operationRegistry: OperationEntry[] = [
   { service: "catalog", method: "POST", path: "/v2/import", controller: "import-controller-v-2", status: "covered" },
   { service: "catalog", method: "POST", path: "/v2/secret/{secretName}", controller: "secret-controller-v-2", status: "covered" },
   { service: "catalog", method: "POST", path: "/v2/secured-variables", controller: "secured-variable-controller-v-2", status: "covered" },
-  { service: "catalog", method: "POST", path: "/v3/chains/runtime-configuration/export", controller: "chain-runtime-configuration-export-controller", status: "not-reached", reason: "The API suite reads and updates individual chain settings but does not export the ConsulKV resource." },
+  { service: "catalog", method: "POST", path: "/v3/chains/runtime-configuration/export", controller: "chain-runtime-configuration-export-controller", status: "covered" },
   { service: "catalog", method: "POST", path: "/v3/import", controller: "import-controller-v-3", status: "covered" },
   { service: "catalog", method: "POST", path: "/v3/import/chains/diff", controller: "import-controller-v-3", status: "covered" },
   { service: "catalog", method: "POST", path: "/v3/import/chains/extract", controller: "import-controller-v-3", status: "covered" },

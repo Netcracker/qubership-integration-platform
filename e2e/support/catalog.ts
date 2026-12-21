@@ -2000,6 +2000,11 @@ export class Catalog {
     await this.call("put", `/v3/chains/${chainId}/runtime-configuration`, configuration);
   }
 
+  exportRuntimeConfiguration(resourceName?: string): Promise<APIResponse> {
+    const query = resourceName === undefined ? "" : `?resourceName=${encodeURIComponent(resourceName)}`;
+    return this.raw("post", `/v3/chains/runtime-configuration/export${query}`);
+  }
+
   getLoggingProperties(chainId: string): Promise<LoggingPropertiesSet> {
     return this.call("get", `/v1/chains/${chainId}/properties/logging`);
   }
