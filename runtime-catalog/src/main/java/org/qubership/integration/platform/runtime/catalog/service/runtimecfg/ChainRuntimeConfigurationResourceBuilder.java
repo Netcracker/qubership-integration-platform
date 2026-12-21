@@ -56,7 +56,7 @@ public class ChainRuntimeConfigurationResourceBuilder {
         try {
             return objectMapper.writeValueAsString(chainRuntimeConfiguration);
         } catch (JsonProcessingException e) {
-            String message = "Failed to serialize runtime configuration %s: " + e.getMessage();
+            String message = "Failed to serialize runtime configuration for chain " + chainId + ": " + e.getMessage();
             throw new RuntimeException(message, e);
         }
     }

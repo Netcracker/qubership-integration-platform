@@ -16,6 +16,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.qubership.integration.platform.runtime.catalog.testutils.TestUtils.YAML_MAPPER;
 
 class ChainRuntimeConfigurationResourceBuilderTest {
@@ -62,5 +63,7 @@ class ChainRuntimeConfigurationResourceBuilderTest {
             () -> builder.build("orders-logs", Map.of("orders", configuration)));
 
         assertInstanceOf(JsonProcessingException.class, failure.getCause());
+        assertTrue(failure.getMessage().contains("orders"),
+            "the failure should name the chain it could not serialize: " + failure.getMessage());
     }
 }
