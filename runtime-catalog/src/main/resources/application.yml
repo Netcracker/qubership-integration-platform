@@ -116,6 +116,7 @@ consul:
   url: ${CONSUL_URL:http://consul:8500}
   token: ${CONSUL_ADMIN_TOKEN:}
   keys:
+    prefixTemplate: "/config/{{ .Values.NAMESPACE }}"
     prefix: /config/${NAMESPACE}
     engine-config-root: /cip-engine-configurations
     runtime-configurations: /runtime-configurations
