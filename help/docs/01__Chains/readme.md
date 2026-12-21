@@ -36,7 +36,7 @@ The screen shows a table of chains (marked with icon ![chain](img/chain.svg)) an
     - Queue ([RabbitMQ Trigger](1__Graph/1__Elements_Library/6__Triggers/6__RabbitMQ_Trigger/readme.md), [RabbitMQ Sender](1__Graph/1__Elements_Library/7__Senders/1__RabbitMQ_Sender/readme.md),
     [AsyncAPI Trigger](1__Graph/1__Elements_Library/6__Triggers/3__AsyncAPI_Trigger/readme.md), [Service Call](1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md))
   - Folder name - if search query matches, all content (chains and child folders) under the folder will be shown.
-- ![refresh](img/refresh.svg) - reloads the current folder without reloading the page. Column settings, sorting, and filters stay active.
+- ![refresh](img/sync.svg) - reloads the current folder without reloading the page. Column settings, sorting, and filters stay active.
 - ![filter](img/filter.svg) - opens filter pop-up.
 - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns except **Name**.
 - ![difference](img/diff.svg) - compares selected chains.

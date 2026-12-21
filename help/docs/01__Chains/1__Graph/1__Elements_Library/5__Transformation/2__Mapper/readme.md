@@ -69,7 +69,7 @@ Mapper Table contains following columns:
     For Headers and Properties, while specifying name, it will be possible to see suggestions with matching names of parameters already existing in the chain. The list of suggestions won't contain nested properties. When data is created from suggestion it will preserve its type and structure.
   - **Clear** - allows to fully clear a specific section. Available for main sections and for nested attributes of "object" and "array of objects" types.
   - **Load** - allows to set global message scheme or specific attribute's scheme. Available for the Body section and for nested attributes of "object" and "array of objects" types.
-  - **Export** - allows to download global message scheme or specific attribute's scheme in JSON format. Available for nested attributes of "object" and "array of objects" types, and for the Body section when it holds an object.
+  - **Export** - allows to download global message scheme or specific attribute's scheme in JSON format. Available for nested attributes of "object" and "array of objects" types, and for the Body section when it holds an object or an array of objects.
   - **Namespaces** - allows to edit the XML namespaces of an attribute. Available for nested attributes of "object" and "array of objects" types when the message body is XML.
   - **Delete** - allows to remove an entity. Available for particular attribute only.
 

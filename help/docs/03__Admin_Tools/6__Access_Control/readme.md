@@ -37,7 +37,7 @@ At the top of the table the following options are available:
 - **Search access control** - search box, provides ability to find respective data in the table.
 - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter endpoints by **Endpoint**, **Type**, **Access Control Type**, **Roles**, **Chain**, and **Chain Status**.
 - ![setting](img/setting.svg) - opens column settings.
-- ![carry-out](img/carry-out.svg) - selects unsaved chains.
+- ![check-square](img/check-square.svg) - selects unsaved chains.
 - ![send](img/send.svg) -  redeploys chain(s) with unsaved changes.
 - ![plus](img/plus.svg) - opens pop-up that allows to add new role(s) to desired endpoints.
 - ![minus](img/minus.svg) - opens pop-up that allows to remove the role(s) from desired endpoints.
@@ -72,7 +72,7 @@ Chain must be redeployed from **"Access Control"** or standard **"Deployment"** 
 When working with **"Access Control"** table, only colored records that contain not deployed changes
 and related to **Deployed** chains are available for redeployment (in other cases, respective button is disabled).
 To quickly select all colored rows, simply click colored **"Select Unsaved Chains"**
-marked with icon ![carry-out](img/carry-out.svg) on top of the table.
+marked with icon ![check-square](img/check-square.svg) on top of the table.
 
 ### Refresh
 To update actual list of all endpoints and related data, use ![Refresh](img/sync.svg) button.
