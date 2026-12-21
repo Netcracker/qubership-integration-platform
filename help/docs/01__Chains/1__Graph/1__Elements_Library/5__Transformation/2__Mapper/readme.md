@@ -39,11 +39,10 @@ This view is accessible by "**Table**" sub-tab and specifically designed to allo
 
 There are next control elements available on the view:
 - **Source/Target** switcher - represent type of scheme current table refers to.
-- ![Filter|20](img/filter.svg) - opens filter pop-up. It's also available by clicking table column names.
-- ![Settings|20](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
 - **Search attributes** - search box, provides ability to find particular parameter(s) by name value, targets/sources value, description value, transformation value.
+- ![Settings|20](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
 - ![20](img/more.svg) - allows to choose the following options:
-  - **Save as markdown** - downloads target message structure in Markdown.
+  - **Save as Markdown** - downloads message structure in Markdown.
   - **Clear filters** - clears filters.
   - **Clear sorters** - clears sorters.
 
