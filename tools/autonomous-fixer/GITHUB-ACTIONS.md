@@ -185,4 +185,13 @@ A preview skips PR observation and email delivery. A rerun also skips delivery.
 
 The report counts engineering issues separately from attempts and lists PRs opened or merged during the week.
 It distinguishes available documentation publication receipts from dry runs. Missing receipts leave the outcome unknown.
+The email compares merged PRs, active runs, and pass rates with the preceding UTC week. Active runs exclude skipped events.
+**Needs attention** lists up to ten open fixer PRs at report time, including drafts from earlier weeks.
+A count for one issue or PR links directly to it. Group counts open the Actions summary, which lists the exact links.
+The triage chart counts classification steps that started, including failures before an HTTP request.
+For older triage jobs, the report reads the issue number from the runner log when available.
+A failed manual documentation run counts as recovered only if a later successful run in the same week
+published a no-change decision or a PR for that issue. A successful rerun of the same workflow also counts
+when its publication follows the failed attempt. Each run contributes its latest conclusion to the pass rate.
+Earlier failed attempts have separate links and do not increase the run count.
 Reported costs cover engineering attempts with available usage data. Runner minutes sum job durations, so parallel jobs count separately.
