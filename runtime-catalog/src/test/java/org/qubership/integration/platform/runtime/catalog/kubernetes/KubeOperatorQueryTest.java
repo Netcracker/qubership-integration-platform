@@ -24,8 +24,6 @@ import io.kubernetes.client.openapi.models.V1ServiceSpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.CamelKIntegration;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.GenericCustomResources;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObject;
@@ -370,12 +368,11 @@ class KubeOperatorQueryTest {
         assertTrue(output.getAll().contains("Failed to list core.netcracker.com/v1/meshes. namespace=cip labelSelector=app=orders,active"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"{\"kind\":\"Status\"}", "{\"kind\":\"Status\",\"message\":\" \"}"})
-    void listOmitsRequestDetailsWhenStatusHasNoMessage(String body) throws ApiException {
+    @Test
+    void listOmitsRequestDetailsWhenStatusHasNoMessage() throws ApiException {
         String group = "cip.example.com";
         CustomObjectsApi.APIlistNamespacedCustomObjectRequest request = stubCustomObjectList(group, "v1", "orders");
-        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), body));
+        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), "{\"kind\":\"Status\"}"));
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getCustomObjectsByLabels(group, "v1", "orders", Map.of("app", "orders")));

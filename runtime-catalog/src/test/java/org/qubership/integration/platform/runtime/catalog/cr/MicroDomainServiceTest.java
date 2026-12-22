@@ -720,15 +720,22 @@ class MicroDomainServiceTest {
         verify(kubeOperator, times(2)).createOrUpdateResource(cfg);
     }
 
-    @DisplayName("Deletes nothing when the domain has no integration")
+    @DisplayName("Deletes HTTP routes but skips integration resources when the integration is absent")
     @Test
-    void deleteIsNoOpWhenIntegrationAbsent() {
+    void deleteSkipsIntegrationResourcesWhenIntegrationAbsent() {
+        when(kubeOperator.getCustomObjectsByLabels(anyString(), anyString(), anyString(), any()))
+                .thenReturn(List.of(httpRoute("chain-route", "s1")));
         when(kubeOperator.getIntegrationsByLabels(any())).thenReturn(List.of());
 
         MicroDomainService service = newService(false);
         service.delete(DOMAIN);
 
+        verify(kubeOperator).deleteCustomObject("gateway.networking.k8s.io", "v1", "httproutes", "chain-route");
+        verify(kubeOperator).deleteCustomObject("gateway.networking.k8s.io", "v1", "httproutes", "engine-routes");
+        verify(kubeOperator).getIntegrationsByLabels(any());
+        verify(genericCustomResources, never()).getCustomResourceDefinitions();
         verify(kubeOperator, never()).deleteCamelKIntegration(anyString());
+        verify(kubeOperator, never()).deleteServiceMonitor(anyString());
         verify(kubeOperator, never()).deleteService(anyString());
         verify(kubeOperator, never()).deleteConfigMap(anyString());
         verify(kubeOperator, never()).deleteSecret(anyString());

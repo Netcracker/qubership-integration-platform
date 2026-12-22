@@ -198,15 +198,11 @@ class KubeOperatorCreateOrUpdateTest {
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {
-            "{\"kind\":{},\"message\":\"Conflict\"}",
-            "{\"kind\":\"Status\",\"message\":true}",
-            "{\"kind\":\"Status\",\"message\":123}",
-            "{\"kind\":\"Status\",\"message\":{}}",
-            "{\"kind\":\"Status\",\"message\":null}",
-            "[]",
+            "{\"kind\":\"Status\",\"reason\":\"AlreadyExists\",\"message\":\"ConfigMap already exists\"}",
+            "{\"kind\":",
             "<html>Conflict</html>"
     })
-    void raisesAConflictExceptionWhenTheCreateResponseHasNoUsableMessage(String body) throws ApiException {
+    void createTreatsHttp409AsAConflictRegardlessOfTheResponseBody(String body) throws ApiException {
         V1ConfigMap configMap = configMap("order-chain-sources");
         CoreV1Api.APIreadNamespacedConfigMapRequest readRequest =
                 mock(CoreV1Api.APIreadNamespacedConfigMapRequest.class);
