@@ -79,7 +79,7 @@ class EngineControllerTest {
 
     @Test
     @ExtendWith(OutputCaptureExtension.class)
-    void getEnginesKeepsTheOriginalKubernetesFailureInTheLogAndRedactsTheResponse(CapturedOutput output) throws Exception {
+    void getEnginesKeepsTheOriginalKubernetesFailureInTheLogAndOmitsItFromTheResponse(CapturedOutput output) throws Exception {
         String body = """
                 {"kind":"Status","code":403,"reason":"Forbidden","message":"Cannot list pods for cip-domain=orders in namespace team-blue."}
                 """.strip();
@@ -87,10 +87,10 @@ class EngineControllerTest {
 
         String response = mvc.perform(get("/api/v1/cip/catalog/domains/orders/engines").accept("application/json"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorMessage").value("Cannot list pods for [redacted] in namespace [redacted]."))
+                .andExpect(jsonPath("$.errorMessage").value("Failed to list Kubernetes resources."))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(response).doesNotContain("team-blue", "cip-domain", "orders", "audit-123", "Forbidden", "ApiException");
+        assertThat(response).doesNotContain("Cannot list pods", "team-blue", "cip-domain", "orders", "audit-123", "Forbidden", "ApiException");
         assertThat(output.getAll()).contains(
                 "Failed to list v1/pods. namespace=team-blue labelSelector=cip-domain=orders",
                 "io.kubernetes.client.openapi.ApiException", "HTTP response code: 403",

@@ -18,10 +18,6 @@ package org.qubership.integration.platform.runtime.catalog.kubernetes;
 
 import com.coreos.monitoring.models.V1ServiceMonitor;
 import com.coreos.monitoring.models.V1ServiceMonitorList;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonPrimitive;
 import com.google.gson.reflect.TypeToken;
 import io.kubernetes.client.common.KubernetesObject;
 import io.kubernetes.client.openapi.ApiClient;
@@ -47,8 +43,6 @@ import org.springframework.http.HttpStatus;
 
 import java.lang.reflect.Type;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static java.util.Objects.isNull;
@@ -56,8 +50,6 @@ import static org.qubership.integration.platform.runtime.catalog.kubernetes.Kube
 
 @Slf4j
 public class KubeOperator {
-    private static final Pattern ENCODED_BYTE = Pattern.compile("%([0-9a-fA-F]{2})");
-    private static final Pattern REDACTED_SELECTOR = Pattern.compile("\\[redacted](?:\\s*[,=]\\s*\\[redacted])+");
     private static final String BUILD_VERSION_LABEL = "app.kubernetes.io/version";
     private static final String REGEX_FOR_SEARCH_BLUEGREEN_SERVICE_NAME = ".*-v\\d+$";
     private static final String HTTP_ROUTE_KIND = "HTTPRoute";
@@ -347,7 +339,7 @@ public class KubeOperator {
         String operation = creating ? "create" : "replace";
         if (exception.getCode() == HttpStatus.CONFLICT.value()) {
             log.warn("Failed to {} {}. namespace={}", operation, path, namespace, exception);
-            return new KubeApiConflictException(resourceStatusMessage(operation, path, exception), exception);
+            return new KubeApiConflictException(resourceFailureMessage(operation), exception);
         }
         return resourceFailure(operation, path, exception);
     }
@@ -448,10 +440,10 @@ public class KubeOperator {
     private KubeApiException listFailure(String resource, String selector, Exception exception) {
         if (selector == null) {
             log.error("Failed to list {}. namespace={}", resource, namespace, exception);
-            return new KubeApiException(statusMessage("list", exception), exception);
+        } else {
+            log.error("Failed to list {}. namespace={} labelSelector={}", resource, namespace, selector, exception);
         }
-        log.error("Failed to list {}. namespace={} labelSelector={}", resource, namespace, selector, exception);
-        return new KubeApiException(statusMessage("list", exception, selector.split("[,=]")), exception);
+        return new KubeApiException("Failed to list Kubernetes resources.", exception);
     }
 
     private void handleDeleteFailure(String resource, String name, ApiException exception) {
@@ -465,53 +457,11 @@ public class KubeOperator {
 
     private KubeApiException resourceFailure(String operation, String path, Exception exception) {
         log.error("Failed to {} {}. namespace={}", operation, path, namespace, exception);
-        return new KubeApiException(resourceStatusMessage(operation, path, exception), exception);
+        return new KubeApiException(resourceFailureMessage(operation), exception);
     }
 
-    private String resourceStatusMessage(String operation, String path, Exception exception) {
-        String name = path.substring(path.lastIndexOf('/') + 1);
-        return statusMessage(operation, exception, name);
-    }
-
-    private String statusMessage(String operation, Exception exception, String... sensitiveValues) {
-        String fallback = "list".equals(operation)
-                ? "Failed to list Kubernetes resources."
-                : "Failed to " + operation + " the Kubernetes resource.";
-        if (!(exception instanceof ApiException apiException)) {
-            return fallback;
-        }
-        try {
-            JsonElement body = JSON.deserialize(apiException.getResponseBody(), JsonElement.class);
-            if (body instanceof JsonObject status && new JsonPrimitive("Status").equals(status.get("kind"))
-                    && status.get("message") instanceof JsonPrimitive message
-                    && message.isString() && !message.getAsString().isBlank()) {
-                return redactRequestContext(message.getAsString(), sensitiveValues);
-            }
-        } catch (JsonParseException ignored) {
-            // A proxy can return an HTML error page instead of a Kubernetes Status.
-        }
-        return fallback;
-    }
-
-    private String redactRequestContext(String message, String[] sensitiveValues) {
-        String decoded = ENCODED_BYTE.matcher(message).replaceAll(match -> {
-            char ch = (char) Integer.parseInt(match.group(1), 16);
-            return ch >= ' ' && ch <= '~' ? Matcher.quoteReplacement(String.valueOf(ch)) : match.group();
-        });
-        String result = decoded;
-        String tokens = Arrays.stream(sensitiveValues)
-                .filter(token -> !token.isBlank())
-                .sorted(Comparator.comparingInt(String::length).reversed())
-                .map(Pattern::quote)
-                .collect(Collectors.joining("|"));
-        if (!tokens.isEmpty()) {
-            result = result.replaceAll("(?<![\\w-])['\"]?(?:" + tokens + ")['\"]?(?![\\w-])", "[redacted]");
-            result = REDACTED_SELECTOR.matcher(result).replaceAll("[redacted]");
-        }
-        if (namespace != null && !namespace.isBlank()) {
-            result = result.replaceAll("(?<![a-zA-Z0-9-])" + Pattern.quote(namespace) + "(?![a-zA-Z0-9-])", "[redacted]");
-        }
-        return result.equals(decoded) ? message : result;
+    private String resourceFailureMessage(String operation) {
+        return "Failed to " + operation + " the Kubernetes resource.";
     }
 
     public List<KubeCustomObject> getServiceEntries() throws KubeApiException {

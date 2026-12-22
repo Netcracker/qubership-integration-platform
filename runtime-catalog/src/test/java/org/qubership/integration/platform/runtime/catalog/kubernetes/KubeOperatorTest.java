@@ -119,7 +119,7 @@ class KubeOperatorTest {
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getCustomObject(GROUP, VERSION, PLURAL, NAME));
 
-        assertEquals("Cannot read routes [redacted] in namespace [redacted].", exception.getMessage());
+        assertEquals("Failed to read the Kubernetes resource.", exception.getMessage());
     }
 
     // Finding 1: createOrUpdateResource must be able to apply a parsed HTTPRoute even when

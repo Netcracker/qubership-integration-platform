@@ -84,7 +84,7 @@ class KubeOperatorDeletionTest {
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteConfigMap(NAME));
 
-        assertEquals("User cannot delete resources.", exception.getMessage());
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -118,7 +118,7 @@ class KubeOperatorDeletionTest {
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteService(NAME));
 
-        assertEquals("Cannot delete services [redacted] in namespace [redacted].", exception.getMessage());
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
         assertTrue(output.getAll().contains("Failed to delete v1/services/order-chain. namespace=cip"));
         assertSame(apiException, exception.getOriginalException());
     }
@@ -150,7 +150,7 @@ class KubeOperatorDeletionTest {
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteSecret(NAME));
 
-        assertEquals("User cannot delete resources.", exception.getMessage());
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -188,7 +188,7 @@ class KubeOperatorDeletionTest {
         KubeApiException exception = assertThrows(KubeApiException.class, () ->
                 kubeOperator.deleteCustomObject(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL, NAME));
 
-        assertEquals("User cannot delete resources.", exception.getMessage());
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -230,7 +230,7 @@ class KubeOperatorDeletionTest {
     }
 
     @Test
-    void deleteCamelKIntegrationOmitsTheIntegrationLabelValueFromTheFallback() throws ApiException {
+    void deleteCamelKIntegrationOmitsTheIntegrationLabelValueFromTheMessage() throws ApiException {
         CustomObjectsApi.APIdeleteNamespacedCustomObjectRequest request =
                 stubCustomObjectDelete(CAMEL_K_GROUP, CAMEL_K_VERSION, INTEGRATIONS_PLURAL);
         when(request.execute()).thenThrow(new ApiException("Connection refused by internal host"));

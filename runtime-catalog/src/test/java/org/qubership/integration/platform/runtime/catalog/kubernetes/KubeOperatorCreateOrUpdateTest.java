@@ -156,7 +156,7 @@ class KubeOperatorCreateOrUpdateTest {
     }
 
     @Test
-    void redactsTheNamespaceWhenReadingAConfigMapBeforeDeploymentFails() throws ApiException {
+    void omitsTheResponseBodyWhenReadingAConfigMapBeforeDeploymentFails() throws ApiException {
         V1ConfigMap configMap = configMap("order-chain-sources");
         CoreV1Api.APIreadNamespacedConfigMapRequest request = mock(CoreV1Api.APIreadNamespacedConfigMapRequest.class);
         when(coreApi.readNamespacedConfigMap("order-chain-sources", NAMESPACE)).thenReturn(request);
@@ -167,7 +167,7 @@ class KubeOperatorCreateOrUpdateTest {
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.createOrUpdateResource(configMap));
 
-        assertEquals("Cannot read config maps in namespace [redacted].", exception.getMessage());
+        assertEquals("Failed to read the Kubernetes resource.", exception.getMessage());
     }
 
     @Test
@@ -191,7 +191,7 @@ class KubeOperatorCreateOrUpdateTest {
         KubeApiConflictException exception = assertThrows(KubeApiConflictException.class,
                 () -> kubeOperator.createOrUpdateResource(configMap));
 
-        assertEquals("ConfigMap [redacted] changed in namespace [redacted].", exception.getMessage());
+        assertEquals("Failed to replace the Kubernetes resource.", exception.getMessage());
         assertSame(conflict, exception.getCause());
     }
 
@@ -259,7 +259,7 @@ class KubeOperatorCreateOrUpdateTest {
     }
 
     @Test
-    void carriesTheApiServersRefusalInTheMessage() throws ApiException {
+    void omitsTheApiServerRefusalFromTheMessage() throws ApiException {
         KubeCustomObject httpRoute = customObject(GATEWAY_GROUP + "/" + GATEWAY_VERSION, "HTTPRoute", "orders-public");
         stubCustomObjectReadAsNotFound(GATEWAY_GROUP, GATEWAY_VERSION, HTTP_ROUTES_PLURAL, "orders-public");
         CustomObjectsApi.APIcreateNamespacedCustomObjectRequest createRequest =
@@ -270,7 +270,7 @@ class KubeOperatorCreateOrUpdateTest {
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(httpRoute));
 
-        assertEquals("spec.rules: Too many: 17: must have at most 16 items", exception.getMessage());
+        assertEquals("Failed to create the Kubernetes resource.", exception.getMessage());
     }
 
     @Test
