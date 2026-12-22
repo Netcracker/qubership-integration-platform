@@ -90,10 +90,10 @@ class EngineControllerTest {
 
         String response = mvc.perform(get("/api/v1/cip/catalog/domains/orders/engines").accept("application/json"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorMessage").value("Failed to list Kubernetes resources."))
+                .andExpect(jsonPath("$.errorMessage").value("Failed to list engine pods for micro-domain 'orders'."))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(response).doesNotContain("Cannot list pods", "team-blue", "cip-domain", "orders", "audit-123", "Forbidden", "ApiException");
+        assertThat(response).doesNotContain("Cannot list pods", "team-blue", "cip-domain", "audit-123", "Forbidden", "ApiException");
         assertThat(output.getAll()).contains(
                 "Failed to list v1/pods. namespace=team-blue labelSelector=cip-domain=orders",
                 "io.kubernetes.client.openapi.ApiException", "HTTP response code: 403",
@@ -107,10 +107,10 @@ class EngineControllerTest {
 
         String response = mvc.perform(get("/api/v1/cip/catalog/domains/orders/engines").accept("application/json"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorMessage").value("Failed to list Kubernetes resources."))
+                .andExpect(jsonPath("$.errorMessage").value("Failed to list engine pods for micro-domain 'orders'."))
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(response).doesNotContain("Proxy", "team-blue", "cip-domain", "orders", "audit-123", "ApiException");
+        assertThat(response).doesNotContain("Proxy", "team-blue", "cip-domain", "audit-123", "ApiException");
     }
 
     @Test
@@ -158,10 +158,26 @@ class EngineControllerTest {
         return new KubeOperator(client, "team-blue", mock(GenericCustomResources.class));
     }
 
+    @Test
+    void getDomainsIdentifiesMicroDomainDiscoveryWithoutRequestDetails() throws Exception {
+        MockMvc mvc = withMicroDomainSource(failingOperator("Forbidden in team-blue"), mock(EngineDomainUtils.class));
+
+        String response = mvc.perform(get("/api/v1/cip/catalog/domains").accept("application/json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("Failed to discover micro-domains."))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(response).doesNotContain("team-blue", "camel.apache.org", "audit-123", "Forbidden", "ApiException");
+    }
+
     private MockMvc withKubernetesFailure(String body) {
         KubeOperator operator = failingOperator(body);
         EngineDomainUtils domainUtils = mock(EngineDomainUtils.class);
         when(domainUtils.getDomainLabel()).thenReturn("cip-domain");
+        return withMicroDomainSource(operator, domainUtils);
+    }
+
+    private MockMvc withMicroDomainSource(KubeOperator operator, EngineDomainUtils domainUtils) {
         EngineService service = new EngineService(deploymentService, domainProperties,
                 List.of(new MicroDomainSource(operator, domainUtils)));
         EngineController endpoint = new EngineController(service, engineMapper, deploymentMapper,

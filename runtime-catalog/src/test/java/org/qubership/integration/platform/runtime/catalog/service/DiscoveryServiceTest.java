@@ -11,6 +11,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.stubbing.Answer;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.AutodiscoveryException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
 import org.qubership.integration.platform.runtime.catalog.persistence.TransactionHandler;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.ConfigParameter;
@@ -83,6 +84,45 @@ class DiscoveryServiceTest {
         assertThat(events).containsExactly(
                 "begin", "delete", "progress=0", "commit",
                 "begin", "result", "progress=100", "commit");
+    }
+
+    @Test
+    void reportsTheKubernetesOperationWithoutTheAsyncExceptionClass() {
+        when(operator.getServices()).thenThrow(new KubeApiException("internal"));
+
+        runFailedDiscovery();
+
+        assertThatThrownBy(service::getDiscoveryResult)
+                .isInstanceOf(AutodiscoveryException.class)
+                .hasMessage("Error in Autodiscovery service: Failed to list Kubernetes services.");
+    }
+
+    @Test
+    void preservesUnrelatedDiscoveryFailures() {
+        when(systemService.getAllDiscoveredServices()).thenThrow(new IllegalStateException("database is down"));
+
+        runFailedDiscovery();
+
+        assertThatThrownBy(service::getDiscoveryResult)
+                .isInstanceOf(AutodiscoveryException.class)
+                .hasMessage("Error in Autodiscovery service: java.lang.IllegalStateException: database is down");
+    }
+
+    private void runFailedDiscovery() {
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(transactionHandler).runInTransaction(any());
+
+        service.runDiscovery();
+
+        ArgumentCaptor<ConfigParameter> writes = ArgumentCaptor.forClass(ConfigParameter.class);
+        verify(configParameterService, timeout(5_000).times(3)).update(writes.capture());
+        ConfigParameter stored = writes.getAllValues().get(1);
+        assertThat(stored.getName()).isEqualTo("discoveryResult");
+        assertThat(writes.getAllValues().get(2).getString()).isEqualTo("100");
+        when(configParameterService.findByName("discovery", "discoveryProgress")).thenReturn(writes.getAllValues().get(2));
+        when(configParameterService.findByName("discovery", "discoveryResult")).thenReturn(stored);
     }
 
     @Test

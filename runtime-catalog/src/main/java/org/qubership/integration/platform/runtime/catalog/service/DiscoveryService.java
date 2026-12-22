@@ -32,6 +32,7 @@ import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.runtime.catalog.consul.ContextHeaders;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.AutodiscoveryException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.SpecificationDiscoveryException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeService;
 import org.qubership.integration.platform.runtime.catalog.model.system.OperationProtocol;
@@ -61,6 +62,7 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -68,6 +70,7 @@ import static io.swagger.v3.parser.util.DeserializationUtils.isJson;
 import static java.util.Objects.isNull;
 import static org.qubership.integration.platform.chain.model.EnvironmentSourceType.MAAS_BY_CLASSIFIER;
 import static org.qubership.integration.platform.chain.model.EnvironmentSourceType.MANUAL;
+import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeApiErrorHandler.withOperation;
 import static org.qubership.integration.platform.runtime.catalog.model.system.IntegrationSystemType.INTERNAL;
 import static org.qubership.integration.platform.runtime.catalog.model.system.SystemModelSource.DISCOVERED;
 
@@ -218,7 +221,9 @@ public class DiscoveryService {
 
     private void discoveryComplete(DiscoveryResultDTO result, Throwable throwable) {
         String errorMessage = null;
-        if (throwable != null) {
+        if (throwable instanceof CompletionException && throwable.getCause() instanceof KubeApiException failure) {
+            errorMessage = failure.getMessage();
+        } else if (throwable != null) {
             errorMessage = throwable.getMessage();
         }
         actionLogger.logAction(ActionLog.builder()
@@ -242,7 +247,7 @@ public class DiscoveryService {
         List<SpecificationDiscoveryErrorMsg> errorMessages = new ArrayList<>();
 
         List<IntegrationSystem> systems = systemService.getAllDiscoveredServices();
-        List<KubeService> services = operator.getServices();
+        List<KubeService> services = withOperation("list Kubernetes services", operator::getServices);
         percent = 99.0 / (services.size() + systems.size());
         log.debug("Percent step size: {}", percent);
 

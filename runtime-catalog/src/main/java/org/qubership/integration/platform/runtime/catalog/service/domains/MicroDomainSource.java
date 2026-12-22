@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 import static org.qubership.integration.platform.camelk.k8s.CamelKConstants.CAMEL_K_INTEGRATION_LABEL;
+import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeApiErrorHandler.withOperation;
 
 @Component
 @ConditionalOnProperty(prefix = "cip.deploy.micro", name = "enabled", havingValue = "true")
@@ -30,7 +31,8 @@ public class MicroDomainSource implements EngineDomainSource {
 
     @Override
     public List<EngineDomain> getDomains() throws KubeApiException {
-        return operator.getDeploymentsByLabel(CAMEL_K_INTEGRATION_LABEL).stream()
+        return withOperation("discover micro-domains", () -> operator.getDeploymentsByLabel(CAMEL_K_INTEGRATION_LABEL))
+                .stream()
                 .map(deployment -> EngineDomain.builder()
                         .id(deployment.getId())
                         .name(domainUtils.getDomainName(deployment))
@@ -44,6 +46,7 @@ public class MicroDomainSource implements EngineDomainSource {
 
     @Override
     public List<KubePod> getDomainPods(String domainName) throws KubeApiException {
-        return operator.getPodsByLabel(domainUtils.getDomainLabel(), domainName);
+        return withOperation("list engine pods for micro-domain '" + domainName + "'",
+                () -> operator.getPodsByLabel(domainUtils.getDomainLabel(), domainName));
     }
 }

@@ -48,6 +48,8 @@ import java.util.stream.Collectors;
 
 import static org.qubership.integration.platform.camelk.builders.chain.SourceConfigMapBuilder.SNAPSHOT_ID_LABEL;
 import static org.qubership.integration.platform.camelk.k8s.CamelKConstants.CAMEL_K_INTEGRATION_LABEL;
+import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeApiErrorHandler.operationConflict;
+import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeApiErrorHandler.withOperation;
 import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeUtil.getName;
 
 @Slf4j
@@ -271,20 +273,6 @@ public class MicroDomainService {
             return supplier.get();
         }
         throw new DomainTypeDisabledException(DomainType.MICRO);
-    }
-
-    private KubeApiConflictException operationConflict(String operation, KubeApiConflictException conflict) {
-        return new KubeApiConflictException("Failed to " + operation + " due to conflicting changes.", conflict);
-    }
-
-    private <T> T withOperation(String operation, Supplier<T> action) {
-        try {
-            return action.get();
-        } catch (KubeApiConflictException conflict) {
-            throw operationConflict(operation, conflict);
-        } catch (KubeApiException failure) {
-            throw new KubeApiException("Failed to " + operation + ".", failure);
-        }
     }
 
     private <T> T withDomainContext(String domain, String operation, Supplier<T> action) {
