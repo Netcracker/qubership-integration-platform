@@ -30,6 +30,7 @@ import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObjec
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObjectList;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.DomainTypeDisabledException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiConflictException;
+import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeUtil;
 import org.qubership.integration.platform.runtime.catalog.model.domains.DomainType;
@@ -39,6 +40,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -160,15 +162,16 @@ public class MicroDomainService {
      * instead of overwriting it; see {@code MicroDomainResourceBuildContextFactory}.
      */
     public List<KubeCustomObject> getExistingServiceEntries() {
-        return kubeOperator.getServiceEntries();
+        return withOperation("list Istio ServiceEntry resources", kubeOperator::getServiceEntries);
     }
 
     /** Same rationale as {@link #getExistingServiceEntries}, for {@code DestinationRule}. */
     public List<KubeCustomObject> getExistingDestinationRules() {
-        return kubeOperator.getDestinationRules();
+        return withOperation("list Istio DestinationRule resources", kubeOperator::getDestinationRules);
     }
 
     public void deploy(BuiltResources built) throws MicroDomainDeployError {
+        String operation = "read the integration before deployment";
         try {
             List<Object> resources = new ArrayList<>(Yaml.loadAll(built.yaml()));
             // With mount hot reload, the Camel-K operator resets the Integration's status and rolls its
@@ -188,10 +191,13 @@ public class MicroDomainService {
             resources.sort(Comparator.comparing(resource -> !first.test(resource)));
             for (Object resource : resources) {
                 applyObservation(resource, built.observations());
+                operation = resource instanceof KubernetesObject object ? "deploy " + object.getKind() : "deploy resources";
                 kubeOperator.createOrUpdateResource(resource);
             }
         } catch (KubeApiConflictException conflict) {
             throw conflict;
+        } catch (KubeApiException failure) {
+            throw new MicroDomainDeployError("Failed to " + operation + ".", failure);
         } catch (Exception exception) {
             log.error("Failed to deploy resources", exception);
             throw new MicroDomainDeployError("Failed to deploy resources: " + exception.getMessage(), exception);
@@ -267,32 +273,57 @@ public class MicroDomainService {
         throw new DomainTypeDisabledException(DomainType.MICRO);
     }
 
+    private <T> T withOperation(String operation, Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (KubeApiConflictException conflict) {
+            throw conflict;
+        } catch (KubeApiException failure) {
+            throw new KubeApiException("Failed to " + operation + ".", failure);
+        }
+    }
+
+    private <T> T withDomainContext(String domain, String operation, Supplier<T> action) {
+        return withOperation(operation + " for domain '" + domain + "'", action);
+    }
+
+    private void withDomainContext(String domain, String operation, Runnable action) {
+        withDomainContext(domain, operation, () -> {
+            action.run();
+            return null;
+        });
+    }
+
+    private Consumer<String> deleteResource(String domain, String resource, Consumer<String> delete) {
+        return name -> withDomainContext(domain, "delete " + resource, () -> delete.accept(name));
+    }
+
     public void delete(String name) {
         deleteHttpRoutes(name);
         deleteEngineRoutes(name);
         getAllIntegrationResources(name).ifPresent(resources -> {
             Optional.ofNullable(resources.integration)
                     .flatMap(KubeUtil::getName)
-                    .ifPresent(kubeOperator::deleteCamelKIntegration);
+                    .ifPresent(deleteResource(name, "the integration", kubeOperator::deleteCamelKIntegration));
             Optional.ofNullable(resources.serviceMonitor)
                     .flatMap(KubeUtil::getName)
-                    .ifPresent(kubeOperator::deleteServiceMonitor);
+                    .ifPresent(deleteResource(name, "the service monitor", kubeOperator::deleteServiceMonitor));
             Optional.ofNullable(resources.service)
                     .flatMap(KubeUtil::getName)
-                    .ifPresent(kubeOperator::deleteService);
+                    .ifPresent(deleteResource(name, "the service", kubeOperator::deleteService));
             Optional.ofNullable(resources.integrationsConfiguration)
                     .flatMap(KubeUtil::getName)
-                    .ifPresent(kubeOperator::deleteConfigMap);
+                    .ifPresent(deleteResource(name, "a ConfigMap", kubeOperator::deleteConfigMap));
             Optional.ofNullable(resources.integrationSources)
                     .ifPresent(configMaps ->
                             configMaps.stream()
                                     .map(KubeUtil::getName)
                                     .filter(Optional::isPresent)
                                     .map(Optional::get)
-                                    .forEach(kubeOperator::deleteConfigMap));
+                                    .forEach(deleteResource(name, "a ConfigMap", kubeOperator::deleteConfigMap)));
             Optional.ofNullable(resources.secret)
                     .flatMap(KubeUtil::getName)
-                    .ifPresent(kubeOperator::deleteSecret);
+                    .ifPresent(deleteResource(name, "the secret", kubeOperator::deleteSecret));
             Optional.ofNullable(resources.customResources)
                     .ifPresent(customResources -> {
                         log.info("Deleting {} generic custom resource(s) for domain '{}'", customResources.size(), name);
@@ -300,7 +331,9 @@ public class MicroDomainService {
                             KubeUtil.getName(customObject).ifPresent(customObjectName -> {
                                 GenericCustomResources.CustomResourceDefinition definition =
                                         genericCustomResources.definitionFor(customObject.getKind());
-                                kubeOperator.deleteCustomObject(definition.group(), definition.version(), definition.plural(), customObjectName);
+                                withDomainContext(name, "delete the " + definition.kind() + " resource",
+                                        () -> kubeOperator.deleteCustomObject(
+                                                definition.group(), definition.version(), definition.plural(), customObjectName));
                             })
                         );
                     });
@@ -330,7 +363,7 @@ public class MicroDomainService {
             integration.getSpec().getTraits().getMount().setResources(mounts);
             integration.setApiVersion("camel.apache.org/v1");
             integration.setKind("Integration");
-            kubeOperator.createOrUpdateResource(integration);
+            withDomainContext(domainName, "update the integration", () -> kubeOperator.createOrUpdateResource(integration));
             Optional.ofNullable(resources.integrationsConfiguration).ifPresent(configMap -> {
                 IntegrationsConfiguration integrationsConfiguration =
                         integrationConfigurationSerdes.getFromConfigMap(configMap);
@@ -342,10 +375,11 @@ public class MicroDomainService {
                         integrationConfigurationSerdes.toYaml(integrationsConfiguration)));
                 configMap.setApiVersion("v1");
                 configMap.setKind("ConfigMap");
-                kubeOperator.createOrUpdateResource(configMap);
+                withDomainContext(domainName, "update the integration configuration",
+                        () -> kubeOperator.createOrUpdateResource(configMap));
             });
             if (StringUtils.isNotBlank(cfgName)) {
-                kubeOperator.deleteConfigMap(cfgName);
+                withDomainContext(domainName, "delete a ConfigMap", () -> kubeOperator.deleteConfigMap(cfgName));
             }
             String snapshotLabel = k8sNameValidator.validate(snapshotId);
             deleteChainHttpRoutes(domainName, snapshotLabel::equals);
@@ -362,24 +396,25 @@ public class MicroDomainService {
 
     private Optional<IntegrationResources> getIntegrationResources(String domainName, boolean includeAdditionalResources) {
         String integrationName = getIntegrationResourceName(domainName);
-        Optional<CamelKIntegration> integration = kubeOperator.getIntegrationsByLabels(
-            Map.of(domainLabel, domainName, bgVersionLabel, bgVersion))
+        Optional<CamelKIntegration> integration = withDomainContext(domainName, "list integrations",
+                () -> kubeOperator.getIntegrationsByLabels(Map.of(domainLabel, domainName, bgVersionLabel, bgVersion)))
                 .stream()
                 .findFirst();
         if (integration.isEmpty()) {
             return Optional.empty();
         }
-        Optional<V1Service> service = kubeOperator
-                .getServicesByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName)
+        Optional<V1Service> service = withDomainContext(domainName, "list services",
+                () -> kubeOperator.getServicesByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName))
                 .stream()
                 .findFirst();
         Optional<V1ServiceMonitor> serviceMonitor = monitoringEnabled
-                ? kubeOperator
-                    .getServiceMonitorsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName)
+                ? withDomainContext(domainName, "list service monitors",
+                    () -> kubeOperator.getServiceMonitorsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName))
                     .stream()
                     .findFirst()
                 : Optional.empty();
-        List<V1ConfigMap> configMaps = kubeOperator.getConfigMapsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName);
+        List<V1ConfigMap> configMaps = withDomainContext(domainName, "list ConfigMaps",
+                () -> kubeOperator.getConfigMapsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName));
         String cfgName = getIntegrationCfgConfigMapName(domainName);
         Optional<V1ConfigMap> integrationsConfiguration = configMaps.stream()
                 .filter(cm -> cfgName.equals(getName(cm).orElse(null)))
@@ -391,13 +426,13 @@ public class MicroDomainService {
         Optional<V1Secret> secret = Optional.empty();
         List<KubeCustomObject> customResources = new ArrayList<>();
         if (includeAdditionalResources) {
-            secret = kubeOperator
-                .getSecretsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName)
+            secret = withDomainContext(domainName, "list secrets",
+                    () -> kubeOperator.getSecretsByLabel(CAMEL_K_INTEGRATION_LABEL, integrationName))
                 .stream()
                 .findFirst();
             genericCustomResources.getCustomResourceDefinitions().forEach((key, def) ->
-                customResources.addAll(kubeOperator.getCustomObjectsByLabelAndDefinition(
-                        CAMEL_K_INTEGRATION_LABEL, integrationName, def)));
+                customResources.addAll(withDomainContext(domainName, "list " + def.kind() + " resources",
+                        () -> kubeOperator.getCustomObjectsByLabelAndDefinition(CAMEL_K_INTEGRATION_LABEL, integrationName, def))));
         }
 
         return Optional.of(new IntegrationResources(
@@ -451,15 +486,18 @@ public class MicroDomainService {
         labels.put(domainLabel, k8sNameValidator.validate(name));
         labels.put(bgVersionLabel, bgVersion);
         labels.put(SNAPSHOT_ID_LABEL, null);
-        kubeOperator.getCustomObjectsByLabels(GATEWAY_API_GROUP, GATEWAY_API_VERSION, HTTP_ROUTES_PLURAL, labels).stream()
+        withDomainContext(name, "list HTTP routes",
+                () -> kubeOperator.getCustomObjectsByLabels(GATEWAY_API_GROUP, GATEWAY_API_VERSION, HTTP_ROUTES_PLURAL, labels))
+                .stream()
                 .filter(httpRoute -> snapshotLabelFilter.test(httpRoute.getMetadata().getLabels().get(SNAPSHOT_ID_LABEL)))
-                .forEach(httpRoute -> kubeOperator.deleteCustomObject(GATEWAY_API_GROUP, GATEWAY_API_VERSION,
-                        HTTP_ROUTES_PLURAL, httpRoute.getMetadata().getName()));
+                .forEach(httpRoute -> withDomainContext(name, "delete an HTTP route", () ->
+                        kubeOperator.deleteCustomObject(GATEWAY_API_GROUP, GATEWAY_API_VERSION,
+                                HTTP_ROUTES_PLURAL, httpRoute.getMetadata().getName())));
     }
 
     void deleteEngineRoutes(String name) {
         ResourceBuildContext<List<Snapshot>> context = getContextForDomain(name);
-        kubeOperator.deleteCustomObject(GATEWAY_API_GROUP, GATEWAY_API_VERSION, HTTP_ROUTES_PLURAL,
-                engineRoutesNamingStrategy.getName(context));
+        withDomainContext(name, "delete the engine HTTP route", () -> kubeOperator.deleteCustomObject(
+                GATEWAY_API_GROUP, GATEWAY_API_VERSION, HTTP_ROUTES_PLURAL, engineRoutesNamingStrategy.getName(context)));
     }
 }

@@ -26,6 +26,9 @@ import io.kubernetes.client.openapi.models.V1Service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.qubership.integration.platform.camelk.builders.IntegrationsConfigurationConfigMapBuilder;
 import org.qubership.integration.platform.camelk.integrations.configuration.IntegrationsConfiguration;
@@ -52,6 +55,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -75,6 +80,9 @@ class MicroDomainServiceTest {
     private static final String DOMAIN = "payments";
     private static final String INTEGRATION_RESOURCE_NAME = "int-res";
     private static final String CFG_CONFIG_MAP_NAME = "int-cfg";
+
+    private static final GenericCustomResources.CustomResourceDefinition MESH =
+            new GenericCustomResources.CustomResourceDefinition("core.netcracker.com", "v1", "Mesh", "meshes", true);
 
     private KubeOperator kubeOperator;
     private NamingStrategy<ResourceBuildContext<List<Snapshot>>> integrationResourceNamingStrategy;
@@ -375,7 +383,32 @@ class MicroDomainServiceTest {
                 assertThrows(MicroDomainDeployError.class, () -> service.deploy(built));
 
         assertSame(cause, error.getCause());
+        assertEquals("Failed to read the integration before deployment.", error.getMessage());
         verify(kubeOperator, never()).createOrUpdateResource(any());
+    }
+
+    @Test
+    void deployIdentifiesTheResourceKindWithoutTheServerMessage() {
+        MicroDomainService service = newService(false);
+        service.init();
+        doThrow(new KubeApiException("internal")).when(kubeOperator).createOrUpdateResource(any(KubeCustomObject.class));
+        BuiltResources built = new BuiltResources(deployManifest(), Map.of());
+
+        MicroDomainDeployError failure = assertThrows(MicroDomainDeployError.class, () -> service.deploy(built));
+
+        assertEquals("Failed to deploy HTTPRoute.", failure.getMessage());
+    }
+
+    @Test
+    void istioDiscoveryIdentifiesTheFailedLookup() {
+        MicroDomainService service = newService(false);
+        when(kubeOperator.getServiceEntries()).thenThrow(new KubeApiException("internal"));
+        when(kubeOperator.getDestinationRules()).thenThrow(new KubeApiException("internal"));
+
+        assertEquals("Failed to list Istio ServiceEntry resources.",
+                assertThrows(KubeApiException.class, service::getExistingServiceEntries).getMessage());
+        assertEquals("Failed to list Istio DestinationRule resources.",
+                assertThrows(KubeApiException.class, service::getExistingDestinationRules).getMessage());
     }
 
     @DisplayName("Wraps a failed apply in a MicroDomainDeployError that keeps the cause")
@@ -391,8 +424,7 @@ class MicroDomainServiceTest {
                 assertThrows(MicroDomainDeployError.class, () -> service.deploy(built));
 
         assertSame(cause, error.getCause());
-        assertEquals("Failed to deploy resources: boom", error.getMessage(),
-                "the error message has to carry the API server's refusal, since a caller sees nothing else");
+        assertEquals("Failed to deploy resources: boom", error.getMessage());
     }
 
     @DisplayName("Lets a KubeApiConflictException through unwrapped so a caller can retry it")
@@ -532,6 +564,158 @@ class MicroDomainServiceTest {
     }
 
     // ---- delete ----
+
+    @Test
+    void deleteIdentifiesTheFailedHttpRouteLookup() {
+        KubeApiException failure = new KubeApiException("Failed to list Kubernetes resources.");
+        when(kubeOperator.getCustomObjectsByLabels(anyString(), anyString(), anyString(), any())).thenThrow(failure);
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to list HTTP routes for domain 'payments'.", error.getMessage());
+        assertSame(failure, error.getOriginalException());
+    }
+
+    @Test
+    void deleteIdentifiesTheFailedChainRouteDeletion() {
+        when(kubeOperator.getCustomObjectsByLabels(anyString(), anyString(), anyString(), any()))
+                .thenReturn(List.of(httpRoute("route-a", "s1")));
+        doThrow(new KubeApiException("internal")).when(kubeOperator)
+                .deleteCustomObject(anyString(), anyString(), anyString(), eq("route-a"));
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to delete an HTTP route for domain 'payments'.", error.getMessage());
+    }
+
+    @Test
+    void deleteDistinguishesTheEngineRouteFromChainRoutes() {
+        doThrow(new KubeApiException("internal")).when(kubeOperator)
+                .deleteCustomObject(anyString(), anyString(), anyString(), eq("engine-routes"));
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to delete the engine HTTP route for domain 'payments'.", error.getMessage());
+    }
+
+    @Test
+    void deleteIdentifiesTheFailedCustomResourceLookup() {
+        stubNamingStrategies();
+        when(kubeOperator.getIntegrationsByLabels(any())).thenReturn(List.of(new CamelKIntegration()));
+        when(genericCustomResources.getCustomResourceDefinitions())
+                .thenReturn(Map.of("Mesh", MESH));
+        when(kubeOperator.getCustomObjectsByLabelAndDefinition(anyString(), anyString(), any()))
+                .thenThrow(new KubeApiException("internal"));
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to list Mesh resources for domain 'payments'.", error.getMessage());
+    }
+
+    private static Stream<Arguments> deletionFailures() {
+        return Stream.of(
+                failure("list integrations", op -> op.getIntegrationsByLabels(any())),
+                failure("list services", op -> op.getServicesByLabel(anyString(), anyString())),
+                failure("list service monitors", op -> op.getServiceMonitorsByLabel(anyString(), anyString())),
+                failure("list ConfigMaps", op -> op.getConfigMapsByLabel(anyString(), anyString())),
+                failure("list secrets", op -> op.getSecretsByLabel(anyString(), anyString())),
+                failure("delete the integration", op -> op.deleteCamelKIntegration(INTEGRATION_RESOURCE_NAME)),
+                failure("delete the service", op -> op.deleteService("svc")),
+                failure("delete the service monitor", op -> op.deleteServiceMonitor("monitor")),
+                failure("delete a ConfigMap", op -> op.deleteConfigMap(CFG_CONFIG_MAP_NAME)),
+                failure("delete the secret", op -> op.deleteSecret("secret")),
+                failure("delete the Mesh resource", op -> op.deleteCustomObject("core.netcracker.com", "v1", "meshes", "mesh")));
+    }
+
+    private static Arguments failure(String operation, Consumer<KubeOperator> call) {
+        return Arguments.of(operation, call);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("deletionFailures")
+    void deleteIdentifiesTheFailedOperation(String operation, Consumer<KubeOperator> call) {
+        stubNamingStrategies();
+        CamelKIntegration integration = new CamelKIntegration();
+        integration.setMetadata(new V1ObjectMeta().name(INTEGRATION_RESOURCE_NAME));
+        when(kubeOperator.getIntegrationsByLabels(any())).thenReturn(List.of(integration));
+        when(kubeOperator.getServicesByLabel(anyString(), anyString()))
+                .thenReturn(List.of(new V1Service().metadata(new V1ObjectMeta().name("svc"))));
+        when(kubeOperator.getServiceMonitorsByLabel(anyString(), anyString()))
+                .thenReturn(List.of(new V1ServiceMonitor().metadata(new V1ObjectMeta().name("monitor"))));
+        when(kubeOperator.getConfigMapsByLabel(anyString(), anyString())).thenReturn(List.of(configMap(CFG_CONFIG_MAP_NAME, null)));
+        when(kubeOperator.getSecretsByLabel(anyString(), anyString()))
+                .thenReturn(List.of(new V1Secret().metadata(new V1ObjectMeta().name("secret"))));
+        when(genericCustomResources.getCustomResourceDefinitions()).thenReturn(Map.of("Mesh", MESH));
+        when(genericCustomResources.definitionFor("Mesh")).thenReturn(MESH);
+        KubeCustomObject mesh = KubeCustomObject.builder().kind("Mesh").metadata(new V1ObjectMeta().name("mesh")).build();
+        when(kubeOperator.getCustomObjectsByLabelAndDefinition(anyString(), anyString(), eq(MESH))).thenReturn(List.of(mesh));
+        KubeApiException failure = new KubeApiException("internal");
+        call.accept(doThrow(failure).when(kubeOperator));
+        MicroDomainService service = newService(true);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to " + operation + " for domain 'payments'.", error.getMessage());
+        assertSame(failure, error.getOriginalException());
+    }
+
+    @Test
+    void snapshotRemovalIdentifiesTheFailedIntegrationUpdate() {
+        stubNamingStrategies();
+        CamelKIntegration integration = integrationMountingSnapshotSource();
+        stubSnapshotRemoval(integration);
+        doThrow(new KubeApiException("internal")).when(kubeOperator).createOrUpdateResource(integration);
+        MicroDomainService service = newService(false);
+
+        KubeApiException failure = assertThrows(KubeApiException.class, () -> service.deleteChainSnapshot(DOMAIN, "s1"));
+
+        assertEquals("Failed to update the integration for domain 'payments'.", failure.getMessage());
+        verify(kubeOperator).createOrUpdateResource(integration);
+    }
+
+    @Test
+    void snapshotRemovalIdentifiesTheFailedSourceDeletion() {
+        stubNamingStrategies();
+        stubSnapshotRemoval(integrationMountingSnapshotSource());
+        doThrow(new KubeApiException("internal")).when(kubeOperator).deleteConfigMap("src-s1");
+        MicroDomainService service = newService(false);
+
+        KubeApiException failure = assertThrows(KubeApiException.class, () -> service.deleteChainSnapshot(DOMAIN, "s1"));
+
+        assertEquals("Failed to delete a ConfigMap for domain 'payments'.", failure.getMessage());
+        verify(kubeOperator).deleteConfigMap("src-s1");
+    }
+
+    @Test
+    void deleteIdentifiesTheFailedConfigMapDeletion() {
+        stubNamingStrategies();
+        when(kubeOperator.getIntegrationsByLabels(any())).thenReturn(List.of(new CamelKIntegration()));
+        when(kubeOperator.getConfigMapsByLabel(anyString(), anyString())).thenReturn(List.of(configMap("source", null)));
+        doThrow(new KubeApiException("internal")).when(kubeOperator).deleteConfigMap("source");
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.delete(DOMAIN));
+
+        assertEquals("Failed to delete a ConfigMap for domain 'payments'.", error.getMessage());
+    }
+
+    @Test
+    void deleteChainSnapshotReportsTheFailedUpdateAfterRetryingAConflict() {
+        stubNamingStrategies();
+        V1ConfigMap cfg = stubSnapshotRemoval(integrationMountingSnapshotSource());
+        doThrow(new KubeApiConflictException("conflict", null), new KubeApiException("internal"))
+                .when(kubeOperator).createOrUpdateResource(cfg);
+        MicroDomainService service = newService(false);
+
+        KubeApiException error = assertThrows(KubeApiException.class, () -> service.deleteChainSnapshot(DOMAIN, "s1"));
+
+        assertEquals("Failed to update the integration configuration for domain 'payments'.", error.getMessage());
+        verify(kubeOperator, times(2)).createOrUpdateResource(cfg);
+    }
 
     @DisplayName("Deletes nothing when the domain has no integration")
     @Test
@@ -784,9 +968,9 @@ class MicroDomainServiceTest {
         verify(kubeOperator, times(2)).createOrUpdateResource(cfg);
     }
 
-    @DisplayName("Rethrows the same conflict after the retry budget is exhausted")
+    @DisplayName("Reports snapshot removal after the retry budget is exhausted")
     @Test
-    void deleteChainSnapshotRethrowsTheSameConflictAfterTheBudget() {
+    void deleteChainSnapshotReportsTheConflictAfterTheBudget() {
         stubNamingStrategies();
         CamelKIntegration integration = integrationMountingSnapshotSource();
         V1ConfigMap cfg = stubSnapshotRemoval(integration);
@@ -797,7 +981,9 @@ class MicroDomainServiceTest {
         KubeApiConflictException thrown = assertThrows(KubeApiConflictException.class,
                 () -> service.deleteChainSnapshot(DOMAIN, "s1"));
 
-        assertSame(conflict, thrown);
+        assertSame(conflict, thrown.getCause());
+        assertEquals("Removal of snapshot 's1' from micro-domain 'payments' failed after 3 attempts due to conflicting changes.",
+                thrown.getMessage());
         verify(kubeOperator, times(ConflictRetry.MAX_ATTEMPTS)).createOrUpdateResource(cfg);
     }
 

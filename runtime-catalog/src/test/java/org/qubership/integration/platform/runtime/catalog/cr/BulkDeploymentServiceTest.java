@@ -448,7 +448,8 @@ class BulkDeploymentServiceTest {
         doThrow(new KubeApiConflictException("conflict", null)).when(microDomainService).deploy(any());
         ResourceDeployRequest request = deployRequest("payments");
 
-        assertThrows(KubeApiConflictException.class, () -> service.deployResource(request));
+        KubeApiConflictException failure = assertThrows(KubeApiConflictException.class, () -> service.deployResource(request));
+        assertEquals("Deployment of micro-domain 'payments' failed after 3 attempts due to conflicting changes.", failure.getMessage());
 
         verify(microDomainService, times(3)).deploy(any());
     }

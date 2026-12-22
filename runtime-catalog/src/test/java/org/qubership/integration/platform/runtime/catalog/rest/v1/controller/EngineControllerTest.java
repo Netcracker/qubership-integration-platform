@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.qubership.integration.platform.camelk.naming.validation.K8sNameValidator;
 import org.qubership.integration.platform.runtime.catalog.configuration.DomainProperties;
 import org.qubership.integration.platform.runtime.catalog.cr.MicroDomainService;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.GenericCustomResources;
@@ -28,6 +29,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -41,6 +43,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -110,7 +113,37 @@ class EngineControllerTest {
         assertThat(response).doesNotContain("Proxy", "team-blue", "cip-domain", "orders", "audit-123", "ApiException");
     }
 
-    private MockMvc withKubernetesFailure(String body) {
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void deleteDomainReturnsOnlyTheFailedOperationAndDomain(CapturedOutput output) throws Exception {
+        String body = """
+                {"kind":"Status","message":"Denied cip-domain=orders,bg-version=blue in namespace team-blue."}
+                """.strip();
+        DomainProperties.DeployMethodConfiguration micro = mock(DomainProperties.DeployMethodConfiguration.class);
+        when(domainProperties.getMicro()).thenReturn(micro);
+        when(micro.isEnabled()).thenReturn(true);
+        MicroDomainService domains = new MicroDomainService(failingOperator(body), mock(), mock(), mock(), mock(),
+                mock(), false, mock(), new K8sNameValidator(), domainProperties);
+        ReflectionTestUtils.setField(domains, "domainLabel", "cip-domain");
+        ReflectionTestUtils.setField(domains, "bgVersionLabel", "bg-version");
+        ReflectionTestUtils.setField(domains, "bgVersion", "blue");
+        EngineController endpoint = new EngineController(engineService, engineMapper, deploymentMapper,
+                deploymentService, runtimeDeploymentService, domainProperties, domains);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(endpoint).setControllerAdvice(new GlobalExceptionHandler()).build();
+
+        String response = mvc.perform(delete("/api/v1/cip/catalog/domains/orders").accept("application/json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorMessage").value("Failed to list HTTP routes for domain 'orders'."))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(response).doesNotContain("Denied", "blue", "cip-domain", "bg-version", "audit-123", "Forbidden", "ApiException");
+        assertThat(output.getAll()).contains("gateway.networking.k8s.io/v1/httproutes", "namespace=team-blue",
+                "labelSelector=", "cip-domain=orders", "bg-version=blue", "HTTP response code: 403",
+                "HTTP response body: " + body, "HTTP response headers:", "audit-123",
+                "at org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator.getCustomObjectsByLabels(");
+    }
+
+    private KubeOperator failingOperator(String body) {
         ApiClient client = new ApiClient().setBasePath("https://kubernetes.test");
         client.setHttpClient(client.getHttpClient().newBuilder()
                 .addInterceptor(chain -> new Response.Builder()
@@ -122,7 +155,11 @@ class EngineControllerTest {
                         .body(ResponseBody.create(body, MediaType.get("application/json")))
                         .build())
                 .build());
-        KubeOperator operator = new KubeOperator(client, "team-blue", mock(GenericCustomResources.class));
+        return new KubeOperator(client, "team-blue", mock(GenericCustomResources.class));
+    }
+
+    private MockMvc withKubernetesFailure(String body) {
+        KubeOperator operator = failingOperator(body);
         EngineDomainUtils domainUtils = mock(EngineDomainUtils.class);
         when(domainUtils.getDomainLabel()).thenReturn("cip-domain");
         EngineService service = new EngineService(deploymentService, domainProperties,

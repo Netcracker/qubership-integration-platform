@@ -68,19 +68,22 @@ class ConflictRetryTest {
         verify(replace, times(2)).execute();
     }
 
-    @DisplayName("Rethrows the same conflict once the budget is exhausted")
+    @DisplayName("Reports the operation and retains the last conflict after all attempts")
     @Test
-    void rethrowsTheSameConflictAfterTheBudgetIsExhausted() {
+    void reportsTheOperationAfterTheBudgetIsExhausted() {
         KubeApiConflictException conflict = new KubeApiConflictException("conflict", null);
         AtomicInteger attempts = new AtomicInteger();
 
         KubeApiConflictException thrown = assertThrows(KubeApiConflictException.class,
                 () -> ConflictRetry.run("Deploy", () -> {
-                    attempts.incrementAndGet();
+                    if (attempts.incrementAndGet() < ConflictRetry.MAX_ATTEMPTS) {
+                        throw new KubeApiConflictException("earlier conflict", null);
+                    }
                     throw conflict;
                 }));
 
-        assertSame(conflict, thrown);
+        assertSame(conflict, thrown.getCause());
+        assertEquals("Deploy failed after 3 attempts due to conflicting changes.", thrown.getMessage());
         assertEquals(ConflictRetry.MAX_ATTEMPTS, attempts.get());
     }
 
