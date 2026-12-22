@@ -446,6 +446,57 @@ describe("ChainElementModification", () => {
     expect(screen.getByText("Script")).toBeInTheDocument();
   });
 
+  it("should keep Parameters last after schema-specific tabs", async () => {
+    schemaModulesOverride = {
+      "mcp-trigger": `type: object
+title: MCP Trigger
+properties:
+  type:
+    type: string
+    const: mcp-trigger
+  name:
+    type: string
+  properties:
+    type: object
+    properties:
+      contextPath:
+        type: string
+      script:
+        type: string
+      inputSchema:
+        type: string
+      outputSchema:
+        type: string
+      idempotency:
+        type: object
+        properties:
+          enabled:
+            type: boolean
+required: [type]`,
+    };
+
+    const node: ChainGraphNode = {
+      ...mockNode,
+      data: {
+        ...mockNode.data,
+        elementType: "mcp-trigger",
+        typeTitle: "MCP Trigger",
+      },
+    };
+    renderWithPermissions({ chain: ["update"] }, { ...defaultProps, node });
+
+    await waitFor(() =>
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Endpoint",
+        "Script",
+        "Input schema",
+        "Output schema",
+        "Idempotency",
+        "Parameters",
+      ]),
+    );
+  });
+
   it("shows Save button in footer", async () => {
     renderWithPermissions({ chain: ["update"] });
 
