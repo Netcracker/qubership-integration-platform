@@ -4,6 +4,8 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -34,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -244,6 +247,53 @@ class ChainFinishProcessorTest {
 
         verify(sessionsService).finishSession(any(), eq(dbgProperties), eq(ExecutionStatus.COMPLETED_NORMALLY), anyString(), anyLong(), anyLong());
         verify(camelDebugger).finishCheckpointSession(any(), eq(dbgProperties), eq(SESSION_ID), eq(ExecutionStatus.COMPLETED_NORMALLY), anyLong());
+    }
+
+    @Test
+    void shouldKeepEarlierErrorWhenWorkerCompletesAnotherBranch() throws Exception {
+        ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
+        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
+
+        var statuses = new ConcurrentHashMap<Long, ExecutionStatus>();
+        long worker = Thread.currentThread().threadId();
+        statuses.put(worker, ExecutionStatus.COMPLETED_WITH_ERRORS);
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, statuses);
+
+        processor.process(exchange);
+
+        assertEquals(ExecutionStatus.COMPLETED_WITH_ERRORS, statuses.get(worker));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ExecutionStatus.class, names = {"COMPLETED_WITH_WARNINGS", "COMPLETED_WITH_ERRORS"})
+    void shouldLogTheBranchOutcomeAtCompletion(ExecutionStatus outcome) throws Exception {
+        ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
+        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
+
+        if (outcome == ExecutionStatus.COMPLETED_WITH_WARNINGS) {
+            exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean(true));
+        } else {
+            exchange.setProperty(Properties.LAST_EXCEPTION, new IllegalStateException("Branch failed"));
+        }
+
+        processor.process(exchange);
+
+        verify(chainLogger).logSplitAsyncBranchFinished(exchange, runtimeProperties, outcome, 1);
     }
 
     @Test

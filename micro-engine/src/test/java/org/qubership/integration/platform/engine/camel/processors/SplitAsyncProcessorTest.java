@@ -5,6 +5,7 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Consumer;
 import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
+import org.apache.camel.ExchangePropertyKey;
 import org.apache.camel.Processor;
 import org.apache.camel.Producer;
 import org.apache.camel.builder.RouteBuilder;
@@ -84,6 +85,22 @@ class SplitAsyncProcessorTest {
         assertEquals(2, exchange.getProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, AtomicInteger.class).get());
         assertEquals(false, exchange.getProperty(Properties.IS_MAIN_EXCHANGE, Boolean.class));
         assertNull(exchange.getProperty(Properties.CHAIN_TIME_OUT_AFTER));
+    }
+
+    @Test
+    void shouldIgnoreParentExceptionButReportBranchFailure() throws Exception {
+        Exchange parent = MockExchanges.defaultExchange();
+        IllegalArgumentException caught = new IllegalArgumentException("Parent failed");
+        parent.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, caught);
+        parent.setProperty(Properties.LAST_EXCEPTION, caught);
+        Exchange branch = parent.copy();
+
+        processor.process(branch);
+
+        assertEquals(ExecutionStatus.COMPLETED_NORMALLY, DebuggerUtils.extractBranchStatus(branch.copy()));
+        assertEquals(caught, branch.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT));
+        branch.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, new IllegalStateException("Branch failed"));
+        assertEquals(ExecutionStatus.COMPLETED_WITH_ERRORS, DebuggerUtils.extractBranchStatus(branch.copy()));
     }
 
     @Test

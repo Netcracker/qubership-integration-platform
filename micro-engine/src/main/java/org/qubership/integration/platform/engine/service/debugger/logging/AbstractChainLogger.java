@@ -231,39 +231,39 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                 duration), loggedPayloadValues);
     }
 
-    public void logSplitAsyncBranchScheduled(Exchange exchange, int activeThreads) {
+    public void logSplitAsyncBranchScheduled(Exchange exchange, int unfinishedFlows) {
         if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()
                 && chainLogger.isInfoEnabled()) {
             chainLogger.info(
-                    "Scheduling Split Async branch (thread '{}', active threads: {}).",
+                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).",
                     Thread.currentThread().getName(),
-                    activeThreads);
+                    unfinishedFlows);
         }
     }
 
-    public void logSplitAsyncBranchStarted(Exchange exchange, int activeThreads) {
+    public void logSplitAsyncBranchStarted(Exchange exchange, int unfinishedFlows) {
         if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()
                 && chainLogger.isInfoEnabled()) {
             chainLogger.info(
-                    "Split Async branch '{}' started (thread '{}', active threads: {}).",
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).",
                     resolveSplitAsyncBranchId(exchange),
                     Thread.currentThread().getName(),
-                    activeThreads);
+                    unfinishedFlows);
         }
     }
 
     public void logSplitAsyncBranchFinished(
             Exchange exchange,
             ExecutionStatus executionStatus,
-            int remainingThreads) {
+            int unfinishedFlows) {
         if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()
                 && chainLogger.isInfoEnabled()) {
             chainLogger.info(
-                    "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
+                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
                     resolveSplitAsyncBranchId(exchange),
                     ExecutionStatus.formatToLogStatus(executionStatus),
                     Thread.currentThread().getName(),
-                    remainingThreads);
+                    unfinishedFlows);
         }
     }
 

@@ -23,8 +23,8 @@ import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
+import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @ApplicationScoped
@@ -46,7 +46,7 @@ public class SplitAsyncProcessor implements Processor {
     public void process(Exchange exchange) throws Exception {
         exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
         exchange.removeProperty(Properties.CHAIN_TIME_OUT_AFTER);
-        exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean());
+        DebuggerUtils.startAsyncBranch(exchange);
         if (chainLogger == null) {
             return;
         }

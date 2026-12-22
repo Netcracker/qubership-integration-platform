@@ -569,7 +569,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         String configurationXml
     ) throws Exception {
         SpringCamelContext context = new SpringCamelContext(applicationContext);
-        context.getExecutorServiceManager().setThreadPoolFactory(new ErrorLoggingThreadPoolFactory());
+        ErrorLoggingThreadPoolFactory.install(context.getExecutorServiceManager());
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
         context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 

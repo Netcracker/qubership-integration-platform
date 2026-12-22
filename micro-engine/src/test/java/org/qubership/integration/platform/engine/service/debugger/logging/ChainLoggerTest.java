@@ -771,136 +771,110 @@ class ChainLoggerTest {
         }
     }
 
-    @Test
-    void shouldLogSplitAsyncBranchLifecycleWhenInfoLevelEnabled() {
-        TracingService tracing = mock(TracingService.class);
-        @SuppressWarnings("unchecked")
-        Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
-        PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
-        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        VariablesService variablesService = mock(VariablesService.class);
-        ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
-        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
+    @Nested
+    class SplitAsyncLogging {
+        private final Exchange exchange = mock(Exchange.class);
+        private final String threadName = Thread.currentThread().getName();
+        private final ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        private final ChainRuntimePropertiesService properties = mock(ChainRuntimePropertiesService.class);
+        private ChainLogger chainLogger;
 
-        ChainRuntimeProperties infoProperties = ChainRuntimeProperties.builder()
-                .logLoggingLevel(LogLoggingLevel.INFO)
-                .build();
-        Exchange routeExchange = mock(Exchange.class);
-        UnitOfWork unitOfWork = mock(UnitOfWork.class);
-        Route route = mock(Route.class);
-        Endpoint directEndpoint = mock(Endpoint.class);
-        when(routeExchange.getUnitOfWork()).thenReturn(unitOfWork);
-        when(unitOfWork.getRoute()).thenReturn(route);
-        when(route.getEndpoint()).thenReturn(directEndpoint);
-        when(directEndpoint.getEndpointBaseUri()).thenReturn("direct://branch-1-on-completion");
-        when(chainRuntimePropertiesService.getRuntimeProperties(routeExchange)).thenReturn(infoProperties);
-
-        Exchange storedBranchExchange = mock(Exchange.class);
-        when(storedBranchExchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class))
-                .thenReturn("branch-2");
-        when(chainRuntimePropertiesService.getRuntimeProperties(storedBranchExchange)).thenReturn(infoProperties);
-
-        try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
-             MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
-            inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
-            factory.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
-                    .thenReturn(extendedErrorLogger);
-
-            ChainLogger logger = new ChainLogger(tracing, inst, payloadExtractor,
-                    chainRuntimePropertiesService, variablesService);
-
-            logger.logSplitAsyncBranchScheduled(routeExchange, 2);
-            logger.logSplitAsyncBranchStarted(routeExchange, 2);
-            logger.logSplitAsyncBranchFinished(storedBranchExchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
-
-            String threadName = Thread.currentThread().getName();
-            verify(extendedErrorLogger).info(
-                    "Scheduling Split Async branch (thread '{}', active threads: {}).",
-                    threadName, 2);
-            verify(extendedErrorLogger).info(
-                    "Split Async branch '{}' started (thread '{}', active threads: {}).",
-                    "branch-1", threadName, 2);
-            verify(extendedErrorLogger).info(
-                    "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
-                    "branch-2",
-                    ExecutionStatus.formatToLogStatus(ExecutionStatus.COMPLETED_NORMALLY),
-                    threadName,
-                    1);
+        @BeforeEach
+        void setUp() {
+            TracingService tracing = mock(TracingService.class);
+            @SuppressWarnings("unchecked")
+            Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
+            PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
+            VariablesService variablesService = mock(VariablesService.class);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
+            setLevel(LogLoggingLevel.INFO);
+            try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
+                 MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
+                inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
+                factory.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
+                        .thenReturn(extendedErrorLogger);
+                chainLogger = new ChainLogger(tracing, inst, payloadExtractor, properties, variablesService);
+            }
         }
-    }
 
-    @Test
-    void shouldUseRouteIdInsteadOfRawTriggerEndpointUriForNonDirectRoute() {
-        TracingService tracing = mock(TracingService.class);
-        @SuppressWarnings("unchecked")
-        Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
-        PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
-        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        VariablesService variablesService = mock(VariablesService.class);
-        ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
-        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
+        private void setLevel(LogLoggingLevel level) {
+            when(properties.getRuntimeProperties(exchange))
+                    .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(level).build());
+        }
 
-        ChainRuntimeProperties infoProperties = ChainRuntimeProperties.builder()
-                .logLoggingLevel(LogLoggingLevel.INFO)
-                .build();
-        Exchange exchange = mock(Exchange.class);
-        UnitOfWork unitOfWork = mock(UnitOfWork.class);
-        Route route = mock(Route.class);
-        Endpoint triggerEndpoint = mock(Endpoint.class);
-        when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
-        when(unitOfWork.getRoute()).thenReturn(route);
-        when(route.getEndpoint()).thenReturn(triggerEndpoint);
-        when(triggerEndpoint.getEndpointBaseUri()).thenReturn("google-pubsub:proj:topic");
-        when(route.getRouteId()).thenReturn("chain-1:OrdersChain:route-1");
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange)).thenReturn(infoProperties);
-
-        try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
-             MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
-            inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
-            factory.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
-                    .thenReturn(extendedErrorLogger);
-
-            ChainLogger logger = new ChainLogger(tracing, inst, payloadExtractor,
-                    chainRuntimePropertiesService, variablesService);
-
-            logger.logSplitAsyncBranchStarted(exchange, 2);
+        @Test
+        void shouldLogSchedulingAttempt() {
+            chainLogger.logSplitAsyncBranchScheduled(exchange, 2);
 
             verify(extendedErrorLogger).info(
-                    "Split Async branch '{}' started (thread '{}', active threads: {}).",
-                    "chain-1:OrdersChain:route-1",
-                    Thread.currentThread().getName(),
-                    2);
+                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).", threadName, 2);
         }
-    }
 
-    @ParameterizedTest
-    @CsvSource({"WARN, true", "INFO, false"})
-    void shouldSkipBranchDetailsWhenChainOrLoggerDisablesInfo(LogLoggingLevel level, boolean loggerEnabled) {
-        TracingService tracing = mock(TracingService.class);
-        @SuppressWarnings("unchecked")
-        Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
-        PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
-        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
-        VariablesService variablesService = mock(VariablesService.class);
-        ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        @ParameterizedTest
+        @CsvSource({"direct://branch-1-on-completion, branch-1", "google-pubsub:proj:topic, route-1"})
+        void shouldLogBranchIdWithoutTriggerUri(String uri, String expectedId) {
+            UnitOfWork unitOfWork = mock(UnitOfWork.class);
+            Route route = mock(Route.class);
+            Endpoint endpoint = mock(Endpoint.class);
+            when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
+            when(unitOfWork.getRoute()).thenReturn(route);
+            when(route.getEndpoint()).thenReturn(endpoint);
+            when(endpoint.getEndpointBaseUri()).thenReturn(uri);
+            when(route.getRouteId()).thenReturn("route-1");
 
-        when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
-        Exchange exchange = mock(Exchange.class);
-        when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(level).build());
+            chainLogger.logSplitAsyncBranchStarted(exchange, 2);
 
-        try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
-             MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
-            inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
-            factory.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
-                    .thenReturn(extendedErrorLogger);
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", expectedId, threadName, 2);
+        }
 
-            ChainLogger logger = new ChainLogger(tracing, inst, payloadExtractor,
-                    chainRuntimePropertiesService, variablesService);
+        @ParameterizedTest
+        @CsvSource({
+            "COMPLETED_NORMALLY, COMPLETED NORMALLY",
+            "COMPLETED_WITH_WARNINGS, COMPLETED WITH WARNINGS",
+            "COMPLETED_WITH_ERRORS, COMPLETED WITH ERRORS"
+        })
+        void shouldLogBranchOutcome(ExecutionStatus status, String expected) {
+            when(exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class)).thenReturn("branch-2");
 
-            logger.logSplitAsyncBranchScheduled(exchange, 2);
-            logger.logSplitAsyncBranchStarted(exchange, 2);
-            logger.logSplitAsyncBranchFinished(exchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
+            chainLogger.logSplitAsyncBranchFinished(exchange, status, 1);
+
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                    "branch-2", expected, threadName, 1);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipSchedulingWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchScheduled(exchange, 2);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipStartWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchStarted(exchange, 2);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipFinishWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchFinished(exchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
 
             verifyNoInteractions(exchange);
             verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));

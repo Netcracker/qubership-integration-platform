@@ -1,91 +1,50 @@
 package org.qubership.integration.platform.engine.camel;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.camel.support.DefaultThreadPoolFactory;
+import org.apache.camel.spi.ExecutorServiceManager;
+import org.apache.camel.spi.ThreadPoolFactory;
+import org.apache.camel.spi.ThreadPoolProfile;
 import org.apache.camel.util.concurrent.Rejectable;
 import org.apache.camel.util.concurrent.RejectableFutureTask;
-import org.apache.camel.util.concurrent.RejectableThreadPoolExecutor;
-import org.apache.camel.util.concurrent.ThreadPoolRejectedPolicy;
 
-import java.util.concurrent.BlockingQueue;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.RunnableFuture;
-import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Logs task failures even when the caller handles the exception through
- * {@link java.util.concurrent.Future#get()}. This includes tasks that run inline under
- * {@code CallerRunsPolicy}.
+ * {@link java.util.concurrent.Future#get()}. The installed Camel provider still creates each pool.
  */
 @Slf4j
-public class ErrorLoggingThreadPoolFactory extends DefaultThreadPoolFactory {
+@RequiredArgsConstructor
+public class ErrorLoggingThreadPoolFactory implements ThreadPoolFactory {
+    private final ThreadPoolFactory delegate;
+
+    public static void install(ExecutorServiceManager manager) {
+        manager.setThreadPoolFactory(new ErrorLoggingThreadPoolFactory(manager.getThreadPoolFactory()));
+    }
 
     @Override
     public ExecutorService newCachedThreadPool(ThreadFactory threadFactory) {
-        return new LoggingRejectableThreadPoolExecutor(
-                0,
-                Integer.MAX_VALUE,
-                60L,
-                TimeUnit.SECONDS,
-                new SynchronousQueue<>(),
-                threadFactory);
+        return new LoggingExecutor(delegate.newCachedThreadPool(threadFactory));
     }
 
     @Override
-    public ExecutorService newThreadPool(
-            int corePoolSize,
-            int maxPoolSize,
-            long keepAliveTime,
-            TimeUnit timeUnit,
-            int maxQueueSize,
-            boolean allowCoreThreadTimeOut,
-            RejectedExecutionHandler rejectedExecutionHandler,
-            ThreadFactory threadFactory
-    ) throws IllegalArgumentException {
-        if (corePoolSize < 0) {
-            throw new IllegalArgumentException("Core pool size must be >= 0, was: " + corePoolSize);
-        }
-        if (maxPoolSize < corePoolSize) {
-            throw new IllegalArgumentException(
-                    "Max pool size must be >= core pool size, was: " + maxPoolSize + " < " + corePoolSize);
-        }
-
-        boolean zeroCoreSync = corePoolSize == 0 && maxQueueSize <= 0;
-        BlockingQueue<Runnable> workQueue = maxQueueSize <= 0
-                ? new SynchronousQueue<>()
-                : new LinkedBlockingQueue<>(maxQueueSize);
-
-        ThreadPoolExecutor executor = new LoggingRejectableThreadPoolExecutor(
-                zeroCoreSync ? 1 : corePoolSize,
-                zeroCoreSync ? 1 : maxPoolSize,
-                keepAliveTime,
-                timeUnit,
-                workQueue,
-                threadFactory);
-        executor.allowCoreThreadTimeOut(allowCoreThreadTimeOut);
-        executor.setRejectedExecutionHandler(resolveRejectedExecutionHandler(rejectedExecutionHandler));
-        return executor;
+    public ExecutorService newThreadPool(ThreadPoolProfile profile, ThreadFactory threadFactory) {
+        return new LoggingExecutor(delegate.newThreadPool(profile, threadFactory));
     }
 
-    private static RejectedExecutionHandler resolveRejectedExecutionHandler(
-            RejectedExecutionHandler rejectedExecutionHandler
-    ) {
-        if (rejectedExecutionHandler == null) {
-            return new LoggingCallerRunsPolicy(null);
-        }
-        if (rejectedExecutionHandler.getClass() == ThreadPoolExecutor.CallerRunsPolicy.class
-                || (rejectedExecutionHandler instanceof ThreadPoolExecutor.CallerRunsPolicy
-                        && rejectedExecutionHandler.getClass().getEnclosingClass() == ThreadPoolRejectedPolicy.class)) {
-            return new LoggingCallerRunsPolicy(rejectedExecutionHandler);
-        }
-        return rejectedExecutionHandler;
+    @Override
+    public ScheduledExecutorService newScheduledThreadPool(ThreadPoolProfile profile, ThreadFactory threadFactory) {
+        return delegate.newScheduledThreadPool(profile, threadFactory);
     }
 
     private static void logFailure(Throwable failure) {
@@ -93,43 +52,76 @@ public class ErrorLoggingThreadPoolFactory extends DefaultThreadPoolFactory {
                 Thread.currentThread().getName(), failure);
     }
 
-    private static final class LoggingCallerRunsPolicy extends ThreadPoolExecutor.CallerRunsPolicy {
+    @RequiredArgsConstructor
+    private static class LoggingRunnable implements Runnable {
+        private final Runnable task;
 
-        private final RejectedExecutionHandler delegate;
+        @Override
+        public void run() {
+            try {
+                task.run();
+            } catch (Throwable failure) {
+                logFailure(failure);
+                throw failure;
+            }
+        }
+    }
 
-        private LoggingCallerRunsPolicy(RejectedExecutionHandler delegate) {
-            this.delegate = delegate;
+    private static final class LoggingRejectable extends LoggingRunnable implements Rejectable {
+        private final Rejectable rejectable;
+
+        private LoggingRejectable(Runnable task, Rejectable rejectable) {
+            super(task);
+            this.rejectable = rejectable;
         }
 
         @Override
-        public void rejectedExecution(Runnable r, ThreadPoolExecutor e) {
-            if (!e.isShutdown()) {
-                try {
-                    r.run();
-                } catch (Throwable t) {
-                    logFailure(t);
-                    throw t;
-                }
+        public void reject() {
+            rejectable.reject();
+        }
+    }
+
+    @RequiredArgsConstructor
+    private static final class LoggingExecutor extends AbstractExecutorService {
+        private final ExecutorService executor;
+
+        @Override
+        public void execute(Runnable task) {
+            Objects.requireNonNull(task);
+            if (task instanceof LoggingFutureTask<?> || task instanceof LoggingRejectableFutureTask<?>) {
+                executor.execute(task);
+            } else if (task instanceof Rejectable rejectable) {
+                executor.execute(new LoggingRejectable(task, rejectable));
+            } else {
+                executor.execute(new LoggingRunnable(task));
             }
         }
 
         @Override
-        public String toString() {
-            return delegate != null ? delegate.toString() : super.toString();
+        public void shutdown() {
+            executor.shutdown();
         }
-    }
 
-    private static final class LoggingRejectableThreadPoolExecutor extends RejectableThreadPoolExecutor {
+        @Override
+        public List<Runnable> shutdownNow() {
+            return executor.shutdownNow().stream()
+                    .map(task -> task instanceof LoggingRunnable wrapped ? wrapped.task : task)
+                    .toList();
+        }
 
-        private LoggingRejectableThreadPoolExecutor(
-                int corePoolSize,
-                int maximumPoolSize,
-                long keepAliveTime,
-                TimeUnit unit,
-                BlockingQueue<Runnable> workQueue,
-                ThreadFactory threadFactory
-        ) {
-            super(corePoolSize, maximumPoolSize, keepAliveTime, unit, workQueue, threadFactory);
+        @Override
+        public boolean isShutdown() {
+            return executor.isShutdown();
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return executor.isTerminated();
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
+            return executor.awaitTermination(timeout, unit);
         }
 
         @Override
@@ -146,14 +138,6 @@ public class ErrorLoggingThreadPoolFactory extends DefaultThreadPoolFactory {
                 return new LoggingRejectableFutureTask<>(callable);
             }
             return new LoggingFutureTask<>(callable);
-        }
-
-        @Override
-        protected void afterExecute(Runnable r, Throwable t) {
-            super.afterExecute(r, t);
-            if (t != null) {
-                logFailure(t);
-            }
         }
     }
 

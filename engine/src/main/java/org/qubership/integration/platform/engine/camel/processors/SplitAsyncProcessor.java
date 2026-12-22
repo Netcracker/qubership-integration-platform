@@ -23,10 +23,10 @@ import org.qubership.integration.platform.engine.model.deployment.properties.Cam
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
+import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 @Component
@@ -52,7 +52,7 @@ public class SplitAsyncProcessor implements Processor {
     public void process(Exchange exchange) throws Exception {
         exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
         exchange.removeProperty(Properties.CHAIN_TIME_OUT_AFTER);
-        exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean());
+        DebuggerUtils.startAsyncBranch(exchange);
         if (chainLogger == null) {
             return;
         }

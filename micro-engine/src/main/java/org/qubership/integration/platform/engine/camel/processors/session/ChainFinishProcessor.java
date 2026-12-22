@@ -105,7 +105,7 @@ public class ChainFinishProcessor implements Processor {
             log.warn("Can't find thread session statuses for current thread {}", currentThreadId);
             threadsStatuses = new HashMap<>();
         }
-        threadsStatuses.put(currentThreadId, currentExchangeStatus);
+        threadsStatuses.merge(currentThreadId, currentExchangeStatus, ExecutionStatus::computeHigherPriorityStatus);
 
         String sessionId = ExchangeUtil.getSessionId(exchange);
         Boolean isMainExchange = exchange.getProperty(Properties.IS_MAIN_EXCHANGE, false, Boolean.class);

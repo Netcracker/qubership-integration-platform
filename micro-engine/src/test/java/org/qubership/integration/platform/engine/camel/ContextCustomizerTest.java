@@ -1,5 +1,8 @@
 package org.qubership.integration.platform.engine.camel;
 
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
+import io.opentelemetry.context.Scope;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.builder.RouteBuilder;
@@ -193,6 +196,24 @@ class ContextCustomizerTest {
         assertSame(exception, result);
         verify(tracer).init(camelContext);
         verify(camelContext, org.mockito.Mockito.never()).setDebugging(true);
+    }
+
+    @Test
+    void shouldPropagateCurrentContextWhenReusingAWorker() throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
+            context.setDebugging(false);
+            context.start();
+            var pool = context.getExecutorServiceManager().newFixedThreadPool(this, "worker", 1);
+            ContextKey<String> key = ContextKey.named("request");
+            try (Scope ignored = Context.current().with(key, "first").makeCurrent()) {
+                pool.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            }
+
+            try (Scope ignored = Context.current().with(key, "second").makeCurrent()) {
+                assertEquals("second", pool.submit(() -> Context.current().get(key)).get(5, TimeUnit.SECONDS));
+            }
+        }
     }
 
     @Test

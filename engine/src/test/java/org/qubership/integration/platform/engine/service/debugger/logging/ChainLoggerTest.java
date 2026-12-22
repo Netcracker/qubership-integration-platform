@@ -9,6 +9,7 @@ import org.apache.camel.http.base.HttpOperationFailedException;
 import org.apache.camel.spi.UnitOfWork;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -493,83 +494,94 @@ class ChainLoggerTest {
                 1000, 2, "Retry error");
     }
 
-    @Test
-    void shouldLogSplitAsyncBranchLifecycleWhenInfoLevelEnabled() {
-        DeploymentRuntimeProperties infoProperties = DeploymentRuntimeProperties.builder()
+    @Nested
+    class SplitAsyncLogging {
+        private final Exchange exchange = mock(Exchange.class);
+        private final String threadName = Thread.currentThread().getName();
+        private DeploymentRuntimeProperties properties = DeploymentRuntimeProperties.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
                 .build();
-        Exchange routeExchange = mock(Exchange.class);
-        UnitOfWork unitOfWork = mock(UnitOfWork.class);
-        Route route = mock(Route.class);
-        Endpoint directEndpoint = mock(Endpoint.class);
-        when(routeExchange.getUnitOfWork()).thenReturn(unitOfWork);
-        when(unitOfWork.getRoute()).thenReturn(route);
-        when(route.getEndpoint()).thenReturn(directEndpoint);
-        when(directEndpoint.getEndpointBaseUri()).thenReturn("direct://branch-1-on-completion");
 
-        Exchange storedBranchExchange = mock(Exchange.class);
-        when(storedBranchExchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class))
-                .thenReturn("branch-2");
+        private void setLevel(LogLoggingLevel level) {
+            properties = DeploymentRuntimeProperties.builder().logLoggingLevel(level).build();
+        }
 
-        chainLogger.logSplitAsyncBranchScheduled(infoProperties, 2);
-        chainLogger.logSplitAsyncBranchStarted(routeExchange, infoProperties, 2);
-        chainLogger.logSplitAsyncBranchFinished(
-                storedBranchExchange, infoProperties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+        @Test
+        void shouldLogSchedulingAttempt() {
+            chainLogger.logSplitAsyncBranchScheduled(properties, 2);
 
-        String threadName = Thread.currentThread().getName();
-        verify(extendedErrorLogger).info(
-                "Scheduling Split Async branch (thread '{}', active threads: {}).",
-                threadName, 2);
-        verify(extendedErrorLogger).info(
-                "Split Async branch '{}' started (thread '{}', active threads: {}).",
-                "branch-1", threadName, 2);
-        verify(extendedErrorLogger).info(
-                "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
-                "branch-2",
-                ExecutionStatus.formatToLogStatus(ExecutionStatus.COMPLETED_NORMALLY),
-                threadName,
-                1);
-    }
+            verify(extendedErrorLogger).info(
+                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).", threadName, 2);
+        }
 
-    @Test
-    void shouldUseRouteIdInsteadOfRawTriggerEndpointUriForNonDirectRoute() {
-        DeploymentRuntimeProperties infoProperties = DeploymentRuntimeProperties.builder()
-                .logLoggingLevel(LogLoggingLevel.INFO)
-                .build();
-        Exchange exchange = mock(Exchange.class);
-        UnitOfWork unitOfWork = mock(UnitOfWork.class);
-        Route route = mock(Route.class);
-        Endpoint triggerEndpoint = mock(Endpoint.class);
-        when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
-        when(unitOfWork.getRoute()).thenReturn(route);
-        when(route.getEndpoint()).thenReturn(triggerEndpoint);
-        when(triggerEndpoint.getEndpointBaseUri())
-                .thenReturn("google-pubsub:proj:topic");
-        when(route.getRouteId()).thenReturn("chain-1:OrdersChain:route-1");
+        @ParameterizedTest
+        @CsvSource({"direct://branch-1-on-completion, branch-1", "google-pubsub:proj:topic, route-1"})
+        void shouldLogBranchIdWithoutTriggerUri(String uri, String expectedId) {
+            UnitOfWork unitOfWork = mock(UnitOfWork.class);
+            Route route = mock(Route.class);
+            Endpoint endpoint = mock(Endpoint.class);
+            when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
+            when(unitOfWork.getRoute()).thenReturn(route);
+            when(route.getEndpoint()).thenReturn(endpoint);
+            when(endpoint.getEndpointBaseUri()).thenReturn(uri);
+            when(route.getRouteId()).thenReturn("route-1");
 
-        chainLogger.logSplitAsyncBranchStarted(exchange, infoProperties, 2);
+            chainLogger.logSplitAsyncBranchStarted(exchange, properties, 2);
 
-        verify(extendedErrorLogger).info(
-                "Split Async branch '{}' started (thread '{}', active threads: {}).",
-                "chain-1:OrdersChain:route-1",
-                Thread.currentThread().getName(),
-                2);
-    }
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", expectedId, threadName, 2);
+        }
 
-    @ParameterizedTest
-    @CsvSource({"WARN, true", "INFO, false"})
-    void shouldSkipBranchDetailsWhenChainOrLoggerDisablesInfo(LogLoggingLevel level, boolean loggerEnabled) {
-        DeploymentRuntimeProperties properties = DeploymentRuntimeProperties.builder()
-                .logLoggingLevel(level)
-                .build();
-        when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
-        Exchange exchange = mock(Exchange.class);
+        @ParameterizedTest
+        @CsvSource({
+            "COMPLETED_NORMALLY, COMPLETED NORMALLY",
+            "COMPLETED_WITH_WARNINGS, COMPLETED WITH WARNINGS",
+            "COMPLETED_WITH_ERRORS, COMPLETED WITH ERRORS"
+        })
+        void shouldLogBranchOutcome(ExecutionStatus status, String expected) {
+            when(exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class)).thenReturn("branch-2");
 
-        chainLogger.logSplitAsyncBranchScheduled(properties, 2);
-        chainLogger.logSplitAsyncBranchStarted(exchange, properties, 2);
-        chainLogger.logSplitAsyncBranchFinished(exchange, properties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+            chainLogger.logSplitAsyncBranchFinished(exchange, properties, status, 1);
 
-        verifyNoInteractions(exchange);
-        verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                    "branch-2", expected, threadName, 1);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipSchedulingWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchScheduled(properties, 2);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipStartWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchStarted(exchange, properties, 2);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipFinishWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchFinished(exchange, properties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+        }
     }
 }

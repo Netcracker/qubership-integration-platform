@@ -8,6 +8,8 @@ import org.apache.camel.spi.Registry;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -697,6 +699,55 @@ class ChainFinishProcessorTest {
                 eq(ExecutionStatus.COMPLETED_NORMALLY.toString()),
                 anyLong()
         );
+    }
+
+    @Test
+    void shouldKeepEarlierErrorWhenWorkerCompletesAnotherBranch() throws Exception {
+        ChainFinishProcessor processor = createProcessor(
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty()
+        );
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID_15);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        var statuses = new ConcurrentHashMap<Long, ExecutionStatus>();
+        long worker = Thread.currentThread().threadId();
+        statuses.put(worker, ExecutionStatus.COMPLETED_WITH_ERRORS);
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, statuses);
+
+        processor.process(exchange);
+
+        assertEquals(ExecutionStatus.COMPLETED_WITH_ERRORS, statuses.get(worker));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ExecutionStatus.class, names = {"COMPLETED_WITH_WARNINGS", "COMPLETED_WITH_ERRORS"})
+    void shouldLogTheBranchOutcomeAtCompletion(ExecutionStatus outcome) throws Exception {
+        ChainFinishProcessor processor = createProcessor(
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty()
+        );
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<Long, ExecutionStatus>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID_15);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        if (outcome == ExecutionStatus.COMPLETED_WITH_WARNINGS) {
+            exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean(true));
+        } else {
+            exchange.setProperty(Properties.LAST_EXCEPTION, new IllegalStateException("Branch failed"));
+        }
+
+        processor.process(exchange);
+
+        verify(chainLogger).logSplitAsyncBranchFinished(exchange, outcome, 1);
     }
 
     @Test

@@ -30,10 +30,12 @@
 Set the chain log level to `INFO` and run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages.
 
 ```text
-Scheduling Split Async branch (thread 'main', active threads: 2).
-Split Async branch 'notify' started (thread 'worker-1', active threads: 2).
-Split Async branch 'notify' finished with status COMPLETED NORMALLY (thread 'worker-1', remaining active threads: 1).
+Scheduling Split Async branch (thread 'main', unfinished flows: 2).
+Split Async branch 'notify' started (thread 'worker-1', unfinished flows: 2).
+Split Async branch 'notify' finished with status COMPLETED NORMALLY (thread 'worker-1', unfinished flows: 1).
 ```
+
+The unfinished flow count includes the main flow until it finishes and each branch from its scheduling attempt until completion. Queued branches count even while they wait for a worker.
 
 The engine logs each scheduling attempt before it submits the branch to Camel. This message has no branch ID and does not confirm that Camel accepted the task. If a branch has no start message, check the engine logs around the scheduling attempt. If it started but has no finish message, check the logs after the start time.
 
