@@ -13,7 +13,7 @@ import org.apache.camel.spring.SpringCamelContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
-import org.qubership.integration.platform.engine.camel.ErrorLoggingThreadPoolFactory;
+import org.qubership.integration.platform.engine.camel.ErrorLoggingExecutorServiceManager;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory.FilteringEntity;
@@ -301,7 +301,7 @@ class IntegrationRuntimeServiceTest {
     }
 
     @Test
-    void buildContextConfiguresErrorLoggingThreadPoolFactory() throws Exception {
+    void buildContextConfiguresErrorLoggingExecutorServiceManager() throws Exception {
         GenericApplicationContext applicationContext = new GenericApplicationContext();
         applicationContext.refresh();
         service.setApplicationContext(applicationContext);
@@ -329,8 +329,8 @@ class IntegrationRuntimeServiceTest {
             service.processAndUpdateState(DeploymentsUpdate.builder().update(List.of(update)).build(), false);
 
             SpringCamelContext created = service.getCache().getContexts().get("dep-pool");
-            assertInstanceOf(ErrorLoggingThreadPoolFactory.class,
-                    created.getExecutorServiceManager().getThreadPoolFactory());
+            assertInstanceOf(ErrorLoggingExecutorServiceManager.class,
+                    created.getExecutorServiceManager());
         } finally {
             SpringCamelContext created = service.getCache().getContexts().get("dep-pool");
             if (created != null) {

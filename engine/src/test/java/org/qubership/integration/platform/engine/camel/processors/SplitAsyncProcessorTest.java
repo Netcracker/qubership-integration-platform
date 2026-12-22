@@ -137,18 +137,25 @@ class SplitAsyncProcessorTest {
     }
 
     @Test
-    void shouldIgnoreParentExceptionButReportBranchFailure() {
+    void shouldIgnoreParentExceptionButReportBranchFailure() throws Exception {
         Exchange parent = new DefaultExchange(camelContext);
         IllegalArgumentException caught = new IllegalArgumentException("Parent failed");
         parent.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, caught);
         parent.setProperty(Properties.LAST_EXCEPTION, caught);
         Exchange branch = parent.copy();
 
-        SplitAsyncBranch.start(branch);
+        camelContext.setDebugger(camelDebugger);
+        when(camelDebugger.getDeploymentId()).thenReturn("dep-1");
+        when(propertiesService.getProperties(branch, "dep-1")).thenReturn(dbgProperties);
+        var runtime = DeploymentRuntimeProperties.builder().logLoggingLevel(LogLoggingLevel.INFO).build();
+        when(dbgProperties.getRuntimeProperties(branch)).thenReturn(runtime);
+        when(chainLogger.isSplitAsyncLoggingEnabled(runtime)).thenReturn(true);
+        processor.process(branch);
 
         Exchange completion = branch.copy();
         assertEquals(ExecutionStatus.COMPLETED_NORMALLY, SplitAsyncBranch.from(completion).status(completion));
         assertEquals(caught, branch.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT));
+        assertEquals(caught, branch.getProperty(Properties.LAST_EXCEPTION));
         branch.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, new IllegalStateException("Branch failed"));
         assertEquals(ExecutionStatus.COMPLETED_WITH_ERRORS, SplitAsyncBranch.from(branch).status(branch));
     }
@@ -293,12 +300,17 @@ class SplitAsyncProcessorTest {
 
             assertTrue(branchesFinished.await(5, TimeUnit.SECONDS), "Timed out waiting for async branches");
             assertEquals(2, observedFromEndpoints.size());
-            assertTrue(observedFromEndpoints.stream().allMatch(uri -> uri.contains(sensitiveSecret)));
+            for (int i = 0; i < observedFromEndpoints.size(); i++) {
+                assertTrue(observedFromEndpoints.get(i).contains(sensitiveSecret), "Missing test secret in endpoint " + i);
+            }
             assertEquals(Set.of("branch-1", "branch-2"), Set.copyOf(startedBranchIds));
             assertEquals(Set.of("branch-1", "branch-2"), Set.copyOf(finishedBranchIds));
             assertFalse(loggedEntries.isEmpty());
-            assertTrue(loggedEntries.stream()
-                    .noneMatch(entry -> entry.contains(sensitiveSecret) || entry.contains("serviceAccountKey")));
+            for (int i = 0; i < loggedEntries.size(); i++) {
+                String entry = loggedEntries.get(i);
+                assertFalse(entry.contains(sensitiveSecret), "Secret in log entry " + i);
+                assertFalse(entry.contains("serviceAccountKey"), "Credential key in log entry " + i);
+            }
         }
     }
 }

@@ -702,8 +702,9 @@ class ChainFinishProcessorTest {
         );
     }
 
-    @Test
-    void shouldKeepEarlierErrorWhenWorkerCompletesAnotherBranch() throws Exception {
+    @ParameterizedTest
+    @EnumSource(value = ExecutionStatus.class, names = {"COMPLETED_NORMALLY", "COMPLETED_WITH_ERRORS"})
+    void shouldKeepErrorRegardlessOfWorkerCompletionOrder(ExecutionStatus first) throws Exception {
         ChainFinishProcessor processor = createProcessor(
                 Optional.empty(),
                 Optional.empty(),
@@ -717,7 +718,8 @@ class ChainFinishProcessorTest {
 
         var statuses = new ConcurrentHashMap<Long, ExecutionStatus>();
         long worker = Thread.currentThread().threadId();
-        statuses.put(worker, ExecutionStatus.COMPLETED_WITH_ERRORS);
+        statuses.put(worker, first);
+        exchange.setProperty(Properties.SESSION_FAILED, first == ExecutionStatus.COMPLETED_NORMALLY);
         exchange.setProperty(Properties.THREAD_SESSION_STATUSES, statuses);
 
         processor.process(exchange);

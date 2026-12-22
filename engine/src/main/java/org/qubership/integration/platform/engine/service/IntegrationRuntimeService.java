@@ -34,7 +34,7 @@ import org.codehaus.groovy.control.CompilationFailedException;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
-import org.qubership.integration.platform.engine.camel.ErrorLoggingThreadPoolFactory;
+import org.qubership.integration.platform.engine.camel.ErrorLoggingExecutorServiceManager;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
 import org.qubership.integration.platform.engine.camel.context.propagation.constant.BusinessIds;
@@ -569,7 +569,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         String configurationXml
     ) throws Exception {
         SpringCamelContext context = new SpringCamelContext(applicationContext);
-        ErrorLoggingThreadPoolFactory.install(context.getExecutorServiceManager());
+        ErrorLoggingExecutorServiceManager.install(context);
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
         context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 

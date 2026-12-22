@@ -1,14 +1,20 @@
 package org.qubership.integration.platform.engine.camel;
 
-import org.apache.camel.spi.ThreadPoolFactory;
+import org.apache.camel.CamelContext;
+import org.apache.camel.impl.DefaultCamelContext;
+import org.apache.camel.impl.engine.DefaultExecutorServiceManager;
+import org.apache.camel.spi.ExecutorServiceManager;
 import org.apache.camel.spi.ThreadPoolProfile;
 import org.apache.camel.support.DefaultThreadPoolFactory;
+import org.apache.camel.support.LifecycleStrategySupport;
 import org.apache.camel.util.concurrent.Rejectable;
 import org.apache.camel.util.concurrent.ThreadPoolRejectedPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.ArrayList;
@@ -35,18 +41,19 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @DisplayNameGeneration(DisplayNameUtils.ReplaceCamelCase.class)
-class ErrorLoggingThreadPoolFactoryTest {
+class ErrorLoggingExecutorTest {
 
-    private final ErrorLoggingThreadPoolFactory factory =
-            new ErrorLoggingThreadPoolFactory(new DefaultThreadPoolFactory());
+    private final DefaultThreadPoolFactory factory = new DefaultThreadPoolFactory();
     private final CountDownLatch releaseWorker = new CountDownLatch(1);
     private final List<ExecutorService> executors = new ArrayList<>();
     private final BlockingQueue<LogRecord> errorRecords = new LinkedBlockingQueue<>();
@@ -55,7 +62,7 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     @BeforeEach
     void setUp() {
-        factoryLogger = Logger.getLogger(ErrorLoggingThreadPoolFactory.class.getName());
+        factoryLogger = Logger.getLogger(ErrorLoggingExecutor.class.getName());
         logHandler = new Handler() {
             @Override
             public void publish(LogRecord logRecord) {
@@ -81,6 +88,96 @@ class ErrorLoggingThreadPoolFactoryTest {
         executors.forEach(ExecutorService::shutdownNow);
         factoryLogger.removeHandler(logHandler);
         errorRecords.clear();
+    }
+
+    @Test
+    void shouldKeepProviderLifecycleAndReportOriginalPoolsToCamel() throws Exception {
+        DefaultThreadPoolFactory provider = new DefaultThreadPoolFactory();
+        List<ThreadPoolExecutor> added = new ArrayList<>();
+        List<ThreadPoolExecutor> removed = new ArrayList<>();
+        try (CamelContext context = new DefaultCamelContext()) {
+            context.getExecutorServiceManager().setThreadPoolFactory(provider);
+            ErrorLoggingExecutorServiceManager.install(context);
+            context.start();
+            assertTrue(provider.isStarted());
+            context.addLifecycleStrategy(new LifecycleStrategySupport() {
+                @Override
+                public void onThreadPoolAdd(CamelContext camel, ThreadPoolExecutor pool, String id,
+                                            String source, String routeId, String profileId) {
+                    added.add(pool);
+                }
+
+                @Override
+                public void onThreadPoolRemove(CamelContext camel, ThreadPoolExecutor pool) {
+                    removed.add(pool);
+                }
+            });
+            var manager = context.getExecutorServiceManager();
+            assertNull(manager.newThreadPool(this, "worker", "unknown-profile"));
+            ExecutorService fixed = manager.newFixedThreadPool(this, "worker", 1);
+            ExecutorService cached = manager.newCachedThreadPool(this, "cache");
+            assertEquals(2, added.size());
+            assertEquals(added.getFirst().toString(), fixed.toString());
+
+            manager.shutdownGraceful(fixed);
+            manager.shutdownNow(cached);
+
+            assertEquals(added, removed);
+        }
+        assertTrue(provider.isShutdown());
+    }
+
+    @Test
+    void shouldStartAndShutDownInstalledManagerOnce() throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            ExecutorServiceManager manager = mock(ExecutorServiceManager.class,
+                    delegatesTo(new DefaultExecutorServiceManager(context)));
+            context.setExecutorServiceManager(manager);
+            ErrorLoggingExecutorServiceManager.install(context);
+
+            context.start();
+            context.stop();
+
+            verify(manager).init();
+            verify(manager).start();
+            verify(manager).stop();
+            verify(manager).shutdown();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldReturnOriginalTasksOnImmediateShutdown(boolean throughManager) throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            context.getExecutorServiceManager().setThreadPoolFactory(factory);
+            ErrorLoggingExecutorServiceManager.install(context);
+            context.start();
+            ExecutorServiceManager manager = context.getExecutorServiceManager();
+            ExecutorService pool = manager.newFixedThreadPool(this, "worker", 1);
+            occupyWorker(pool);
+            Runnable task = () -> { };
+            pool.execute(task);
+            Future<?> future = pool.submit(task);
+
+            List<Runnable> pending = throughManager ? manager.shutdownNow(pool) : pool.shutdownNow();
+
+            assertEquals(2, pending.size());
+            assertSame(task, pending.getFirst());
+            assertSame(future, pending.getLast());
+        }
+    }
+
+    private void occupyWorker(ExecutorService pool) throws InterruptedException {
+        CountDownLatch started = new CountDownLatch(1);
+        pool.execute(() -> {
+            started.countDown();
+            try {
+                releaseWorker.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(started.await(2, TimeUnit.SECONDS));
     }
 
     private interface RejectableTask extends Runnable, Rejectable {
@@ -124,13 +221,13 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     @Test
     void shouldKeepPerTaskExecutionFromTheInstalledProvider() throws Exception {
-        ThreadPoolFactory provider = mock(ThreadPoolFactory.class);
+        ExecutorServiceManager manager = mock(ExecutorServiceManager.class);
         ThreadPoolProfile profile = new ThreadPoolProfile("virtual");
         ThreadFactory threads = Thread.ofVirtual().factory();
         ExecutorService perTask = track(Executors.newThreadPerTaskExecutor(threads));
-        when(provider.newThreadPool(profile, threads)).thenReturn(perTask);
+        when(manager.newThreadPool(this, "worker", profile)).thenReturn(perTask);
 
-        var decorated = new ErrorLoggingThreadPoolFactory(provider).newThreadPool(profile, threads);
+        var decorated = new ErrorLoggingExecutorServiceManager(manager).newThreadPool(this, "worker", profile);
         Thread first = decorated.submit(Thread::currentThread).get(2, TimeUnit.SECONDS);
         Thread second = decorated.submit(Thread::currentThread).get(2, TimeUnit.SECONDS);
 
@@ -140,13 +237,12 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     @Test
     void shouldLeaveScheduledExecutorWithTheInstalledProvider() {
-        ThreadPoolFactory provider = mock(ThreadPoolFactory.class);
+        ExecutorServiceManager manager = mock(ExecutorServiceManager.class);
         ThreadPoolProfile profile = new ThreadPoolProfile("scheduled");
-        ThreadFactory threads = Executors.defaultThreadFactory();
         ScheduledExecutorService scheduled = mock(ScheduledExecutorService.class);
-        when(provider.newScheduledThreadPool(profile, threads)).thenReturn(scheduled);
+        when(manager.newScheduledThreadPool(this, "timer", profile)).thenReturn(scheduled);
 
-        assertSame(scheduled, new ErrorLoggingThreadPoolFactory(provider).newScheduledThreadPool(profile, threads));
+        assertSame(scheduled, new ErrorLoggingExecutorServiceManager(manager).newScheduledThreadPool(this, "timer", profile));
     }
 
     @Test
@@ -274,7 +370,7 @@ class ErrorLoggingThreadPoolFactoryTest {
     @Test
     void shouldLogErrorWhenCachedThreadPoolTaskThrowsError() throws Exception {
         ExecutorService executor = track(
-                factory.newCachedThreadPool(runnable -> new Thread(runnable, "cached-worker")));
+                new ErrorLoggingExecutor(factory.newCachedThreadPool(runnable -> new Thread(runnable, "cached-worker"))));
         AssertionError failure = new AssertionError("cached task failed");
 
         executor.submit(() -> {
@@ -347,16 +443,7 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     private ExecutorService saturatedPool(RejectedExecutionHandler handler) throws InterruptedException {
         ExecutorService executor = newPool(0, handler, Thread::new);
-        CountDownLatch workerBusy = new CountDownLatch(1);
-        executor.execute(() -> {
-            workerBusy.countDown();
-            try {
-                releaseWorker.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        assertTrue(workerBusy.await(2, TimeUnit.SECONDS));
+        occupyWorker(executor);
         return executor;
     }
 
@@ -373,7 +460,7 @@ class ErrorLoggingThreadPoolFactoryTest {
         profile.setTimeUnit(TimeUnit.SECONDS);
         profile.setMaxQueueSize(queueSize);
         profile.setAllowCoreThreadTimeOut(false);
-        return track(factory.newThreadPool(profile, threads));
+        return track(new ErrorLoggingExecutor(factory.newThreadPool(profile, threads)));
     }
 
     private ExecutorService track(ExecutorService executor) {
