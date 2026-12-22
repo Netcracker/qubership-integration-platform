@@ -107,11 +107,15 @@ class ErrorLoggingExecutorTest {
             assertNull(manager.newThreadPool(this, "worker", "unknown-profile"));
             ExecutorService fixed = manager.newFixedThreadPool(this, "worker", 1);
             ExecutorService cached = manager.newCachedThreadPool(this, "cache");
-            assertEquals(2, added.size());
+            String profileId = manager.getDefaultThreadPoolProfile().getId();
+            ExecutorService named = manager.newThreadPool(this, "named", profileId);
+            assertEquals(3, added.size());
             assertEquals(added.getFirst().toString(), fixed.toString());
+            assertEquals(42, named.submit(() -> 42).get(2, TimeUnit.SECONDS));
 
             manager.shutdownGraceful(fixed);
             manager.shutdownNow(cached);
+            manager.shutdown(named);
 
             assertEquals(added, removed);
         }

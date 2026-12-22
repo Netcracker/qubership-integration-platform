@@ -10,6 +10,7 @@ import org.apache.camel.spi.ThreadPoolProfile;
 import org.apache.camel.support.service.ServiceSupport;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -48,8 +49,10 @@ public final class ErrorLoggingExecutorServiceManager extends ServiceSupport imp
 
     @Override
     public ExecutorService newThreadPool(Object source, String name, String profileId) {
-        ExecutorService pool = delegate.newThreadPool(source, name, profileId);
-        return pool == null ? null : new ErrorLoggingExecutor(pool);
+        // Camel returns null when it cannot resolve the named profile.
+        return Optional.ofNullable(delegate.newThreadPool(source, name, profileId))
+                .map(ErrorLoggingExecutor::new)
+                .orElse(null);
     }
 
     @Override
