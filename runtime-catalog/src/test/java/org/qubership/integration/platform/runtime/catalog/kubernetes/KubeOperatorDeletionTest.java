@@ -5,12 +5,20 @@ import io.kubernetes.client.openapi.apis.CoreV1Api;
 import io.kubernetes.client.openapi.apis.CustomObjectsApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -70,12 +78,13 @@ class KubeOperatorDeletionTest {
     @Test
     void deleteConfigMapWrapsApiFailures() throws ApiException {
         CoreV1Api.APIdeleteNamespacedConfigMapRequest request = stubConfigMapDelete();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenDelete();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteConfigMap(NAME));
 
+        assertEquals("User cannot delete resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -98,14 +107,19 @@ class KubeOperatorDeletionTest {
     }
 
     @Test
-    void deleteServiceWrapsApiFailures() throws ApiException {
+    @ExtendWith(OutputCaptureExtension.class)
+    void deleteServiceKeepsTheNamespaceInTheLog(CapturedOutput output) throws ApiException {
         CoreV1Api.APIdeleteNamespacedServiceRequest request = stubServiceDelete();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = new ApiException(403, "Forbidden", Map.of(), """
+                {"kind":"Status","message":"Cannot delete services order-chain in namespace cip."}
+                """);
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteService(NAME));
 
+        assertEquals("Cannot delete services [redacted] in namespace [redacted].", exception.getMessage());
+        assertTrue(output.getAll().contains("Failed to delete v1/services/order-chain. namespace=cip"));
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -130,12 +144,13 @@ class KubeOperatorDeletionTest {
     @Test
     void deleteSecretWrapsApiFailures() throws ApiException {
         CoreV1Api.APIdeleteNamespacedSecretRequest request = stubSecretDelete();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenDelete();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.deleteSecret(NAME));
 
+        assertEquals("User cannot delete resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -152,25 +167,28 @@ class KubeOperatorDeletionTest {
     }
 
     @Test
-    void deleteCustomObjectIgnoresAnObjectThatIsAlreadyGone() throws ApiException {
+    @ExtendWith(OutputCaptureExtension.class)
+    void deleteCustomObjectIgnoresAnObjectThatIsAlreadyGone(CapturedOutput output) throws ApiException {
         CustomObjectsApi.APIdeleteNamespacedCustomObjectRequest request =
                 stubCustomObjectDelete(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL);
         when(request.execute()).thenThrow(new ApiException(404, "Not Found"));
 
         assertDoesNotThrow(() ->
                 kubeOperator.deleteCustomObject(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL, NAME));
+        assertTrue(output.getAll().contains("networking.istio.io/v1/serviceentries/order-chain not found. namespace=cip"));
     }
 
     @Test
     void deleteCustomObjectWrapsApiFailures() throws ApiException {
         CustomObjectsApi.APIdeleteNamespacedCustomObjectRequest request =
                 stubCustomObjectDelete(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL);
-        ApiException apiException = new ApiException(409, "Conflict");
+        ApiException apiException = forbiddenDelete();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class, () ->
                 kubeOperator.deleteCustomObject(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL, NAME));
 
+        assertEquals("User cannot delete resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -196,6 +214,37 @@ class KubeOperatorDeletionTest {
         verify(customObjectsApi).deleteNamespacedCustomObject(
                 CAMEL_K_GROUP, CAMEL_K_VERSION, NAMESPACE, INTEGRATIONS_PLURAL, NAME);
         verify(request).execute();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void deleteServiceMonitorKeepsTheResourcePathInTheLogWhenTheServerIsUnreachable(CapturedOutput output) throws ApiException {
+        CustomObjectsApi.APIdeleteNamespacedCustomObjectRequest request =
+                stubCustomObjectDelete(MONITORING_GROUP, MONITORING_VERSION, SERVICE_MONITORS_PLURAL);
+        when(request.execute()).thenThrow(new ApiException("Connection refused by internal host"));
+
+        KubeApiException exception = assertThrows(KubeApiException.class, () -> kubeOperator.deleteServiceMonitor(NAME));
+
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
+        assertTrue(output.getAll().contains("Failed to delete monitoring.coreos.com/v1/servicemonitors/order-chain. namespace=cip"));
+    }
+
+    @Test
+    void deleteCamelKIntegrationOmitsTheIntegrationLabelValueFromTheFallback() throws ApiException {
+        CustomObjectsApi.APIdeleteNamespacedCustomObjectRequest request =
+                stubCustomObjectDelete(CAMEL_K_GROUP, CAMEL_K_VERSION, INTEGRATIONS_PLURAL);
+        when(request.execute()).thenThrow(new ApiException("Connection refused by internal host"));
+
+        KubeApiException exception = assertThrows(KubeApiException.class, () -> kubeOperator.deleteCamelKIntegration(NAME));
+
+        assertEquals("Failed to delete the Kubernetes resource.", exception.getMessage());
+    }
+
+    private static ApiException forbiddenDelete() {
+        return new ApiException(403, "Forbidden", Map.of("Audit-Id", List.of("internal-id")), """
+                {"kind":"Status","status":"Failure","message":"User cannot delete resources.",
+                 "reason":"Forbidden","code":403}
+                """);
     }
 
     private CoreV1Api.APIdeleteNamespacedConfigMapRequest stubConfigMapDelete() {

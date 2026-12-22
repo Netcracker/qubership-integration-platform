@@ -18,6 +18,10 @@ package org.qubership.integration.platform.runtime.catalog.kubernetes;
 
 import com.coreos.monitoring.models.V1ServiceMonitor;
 import com.coreos.monitoring.models.V1ServiceMonitorList;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.reflect.TypeToken;
 import io.kubernetes.client.common.KubernetesObject;
 import io.kubernetes.client.openapi.ApiClient;
@@ -43,6 +47,8 @@ import org.springframework.http.HttpStatus;
 
 import java.lang.reflect.Type;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static java.util.Objects.isNull;
@@ -50,8 +56,9 @@ import static org.qubership.integration.platform.runtime.catalog.kubernetes.Kube
 
 @Slf4j
 public class KubeOperator {
+    private static final Pattern ENCODED_BYTE = Pattern.compile("%([0-9a-fA-F]{2})");
+    private static final Pattern REDACTED_SELECTOR = Pattern.compile("\\[redacted](?:\\s*[,=]\\s*\\[redacted])+");
     private static final String BUILD_VERSION_LABEL = "app.kubernetes.io/version";
-    private static final String DEFAULT_ERR_MESSAGE = "Invalid k8s cluster parameters or API error. ";
     private static final String REGEX_FOR_SEARCH_BLUEGREEN_SERVICE_NAME = ".*-v\\d+$";
     private static final String HTTP_ROUTE_KIND = "HTTPRoute";
     private static final String GATEWAY_API_GROUP = "gateway.networking.k8s.io";
@@ -103,9 +110,10 @@ public class KubeOperator {
     }
 
     public List<KubeDeployment> getDeploymentsByLabel(String labelKey, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelKey, labelValue);
         try {
             V1DeploymentList list = appsApi.listNamespacedDeployment(namespace)
-                    .labelSelector(toSelector(labelKey, labelValue))
+                    .labelSelector(selector)
                     .execute();
 
             return list.getItems().stream()
@@ -119,19 +127,16 @@ public class KubeOperator {
                             .build())
                     .collect(Collectors.toList());
 
-        } catch (ApiException e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getResponseBody());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getResponseBody(), e);
         } catch (Exception e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getMessage());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getMessage(), e);
+            throw listFailure("apps/v1/deployments", selector, e);
         }
     }
 
     public List<KubePod> getPodsByLabel(String labelKey, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelKey, labelValue);
         try {
             V1PodList list = coreApi.listNamespacedPod(namespace)
-                    .labelSelector(toSelector(labelKey, labelValue))
+                    .labelSelector(selector)
                     .execute();
 
             return list.getItems().stream()
@@ -153,12 +158,8 @@ public class KubeOperator {
                     })
                     .collect(Collectors.toList());
 
-        } catch (ApiException e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getResponseBody());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getResponseBody(), e);
         } catch (Exception e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getMessage());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getMessage(), e);
+            throw listFailure("v1/pods", selector, e);
         }
     }
 
@@ -177,12 +178,8 @@ public class KubeOperator {
                                             .map(V1ServicePort::getPort).collect(Collectors.toList()
                                             )).build())
                     .collect(Collectors.toList());
-        } catch (ApiException e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getResponseBody());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getResponseBody(), e);
         } catch (Exception e) {
-            log.error(DEFAULT_ERR_MESSAGE + e.getMessage());
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getMessage(), e);
+            throw listFailure("v1/services", null, e);
         }
     }
 
@@ -233,7 +230,8 @@ public class KubeOperator {
 
     private void createOrUpdateConfigMap(V1ConfigMap cm) throws KubeApiException {
         String name = getName(cm).orElseThrow(() -> new KubeApiException("Failed to get config map name"));
-        V1ConfigMap live = readOrNull(() -> coreApi.readNamespacedConfigMap(name, namespace).execute());
+        String path = "v1/configmaps/" + name;
+        V1ConfigMap live = readOrNull(path, () -> coreApi.readNamespacedConfigMap(name, namespace).execute());
         try {
             if (live == null) {
                 clearResourceVersionForCreate(cm.getMetadata());
@@ -243,13 +241,14 @@ public class KubeOperator {
                 coreApi.replaceNamespacedConfigMap(name, namespace, cm).execute();
             }
         } catch (ApiException e) {
-            throw toKubeException("Failed to create or update ConfigMap", e);
+            throw writeFailure(path, live == null, e);
         }
     }
 
     private void createOrUpdateService(V1Service service) throws KubeApiException {
         String name = getName(service).orElseThrow(() -> new KubeApiException("Failed to get service name"));
-        V1Service live = readOrNull(() -> coreApi.readNamespacedService(name, namespace).execute());
+        String path = "v1/services/" + name;
+        V1Service live = readOrNull(path, () -> coreApi.readNamespacedService(name, namespace).execute());
         try {
             if (live == null) {
                 clearResourceVersionForCreate(service.getMetadata());
@@ -259,7 +258,7 @@ public class KubeOperator {
                 coreApi.replaceNamespacedService(name, namespace, service).execute();
             }
         } catch (ApiException e) {
-            throw toKubeException("Failed to create or update Service", e);
+            throw writeFailure(path, live == null, e);
         }
     }
 
@@ -271,7 +270,8 @@ public class KubeOperator {
             boolean updateIfExists
     ) throws KubeApiException {
         String name = getName(obj).orElseThrow(() -> new KubeApiException("Failed to get custom object name"));
-        Object rawLive = readOrNull(() ->
+        String path = group + "/" + version + "/" + plural + "/" + name;
+        Object rawLive = readOrNull(path, () ->
                 customObjectsApi.getNamespacedCustomObject(group, version, namespace, plural, name).execute());
         try {
             if (rawLive == null) {
@@ -288,7 +288,7 @@ public class KubeOperator {
             applyPrecondition(obj.getMetadata(), liveCustomObject.getMetadata());
             customObjectsApi.replaceNamespacedCustomObject(group, version, namespace, plural, name, obj).execute();
         } catch (ApiException e) {
-            throw toKubeException("Failed to create or update custom object", e);
+            throw writeFailure(path, rawLive == null, e);
         }
     }
 
@@ -326,14 +326,14 @@ public class KubeOperator {
     }
 
     /** Runs a single-object read, returning null for 404 and propagating every other failure. */
-    private <T> T readOrNull(ApiReader<T> reader) throws KubeApiException {
+    private <T> T readOrNull(String path, ApiReader<T> reader) throws KubeApiException {
         try {
             return reader.read();
         } catch (ApiException e) {
             if (e.getCode() == HttpStatus.NOT_FOUND.value()) {
                 return null;
             }
-            throw new KubeApiException(DEFAULT_ERR_MESSAGE + e.getResponseBody(), e);
+            throw resourceFailure("read", path, e);
         }
     }
 
@@ -343,30 +343,27 @@ public class KubeOperator {
     }
 
     /** Maps HTTP 409 -- a lost race on replace, or AlreadyExists on create -- onto the typed conflict. */
-    private static KubeApiException toKubeException(String message, ApiException e) {
-        if (e.getCode() == HttpStatus.CONFLICT.value()) {
-            return new KubeApiConflictException(message + ": " + e.getResponseBody(), e);
+    private KubeApiException writeFailure(String path, boolean creating, ApiException exception) {
+        String operation = creating ? "create" : "replace";
+        if (exception.getCode() == HttpStatus.CONFLICT.value()) {
+            log.warn("Failed to {} {}. namespace={}", operation, path, namespace, exception);
+            return new KubeApiConflictException(resourceStatusMessage(operation, path, exception), exception);
         }
-        // The body is the API server's Status, which names the field a write fails validation on.
-        String body = e.getResponseBody();
-        return new KubeApiException(body == null || body.isBlank() ? message : message + ": " + body, e);
+        return resourceFailure(operation, path, exception);
     }
 
     private void createSecretIfAbsent(V1Secret secret) throws KubeApiException {
         String name = getName(secret).orElseThrow(() -> new KubeApiException("Failed to get secret name"));
-        try {
-            coreApi.readNamespacedSecret(name, namespace).execute();
+        String path = "v1/secrets/" + name;
+        if (readOrNull(path, () -> coreApi.readNamespacedSecret(name, namespace).execute()) != null) {
             log.info("Secret {} already exists, no need to patch it", name);
-        } catch (ApiException e) {
-            if (e.getCode() != HttpStatus.NOT_FOUND.value()) {
-                throw new KubeApiException("Failed to read Secret: " + name, e);
-            }
-            try {
-                clearResourceVersionForCreate(secret.getMetadata());
-                coreApi.createNamespacedSecret(namespace, secret).execute();
-            } catch (ApiException createException) {
-                throw new KubeApiException("Failed to create Secret: " + name, createException);
-            }
+            return;
+        }
+        try {
+            clearResourceVersionForCreate(secret.getMetadata());
+            coreApi.createNamespacedSecret(namespace, secret).execute();
+        } catch (ApiException exception) {
+            throw resourceFailure("create", path, exception);
         }
     }
 
@@ -385,27 +382,29 @@ public class KubeOperator {
     }
 
     public List<CamelKIntegration> getIntegrationsByLabels(Map<String, String> labelValues) throws KubeApiException {
+        String selector = toSelector(labelValues);
         try {
             Object rawListObj = customObjectsApi.listNamespacedCustomObject(CAMEL_API_GROUP, "v1", namespace, INTEGRATIONS_PLURAL)
-                .labelSelector(toSelector(labelValues))
+                .labelSelector(selector)
                 .execute();
             CamelKIntegrationList listObject = fromRawObject(rawListObj, new TypeToken<CamelKIntegrationList>() {}.getType());
             return listObject.getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get Camel K integrations", exception);
+            throw listFailure(CAMEL_API_GROUP + "/v1/" + INTEGRATIONS_PLURAL, selector, exception);
         }
     }
 
     public List<V1ServiceMonitor> getServiceMonitorsByLabel(String labelName, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelName, labelValue);
         try {
             Object rawListObj = customObjectsApi
                     .listNamespacedCustomObject(MONITORING_API_GROUP, "v1", namespace, SERVICE_MONITORS_PLURAL)
-                    .labelSelector(toSelector(labelName, labelValue))
+                    .labelSelector(selector)
                     .execute();
             V1ServiceMonitorList listObject = fromRawObject(rawListObj, new TypeToken<V1ServiceMonitorList>() {}.getType());
             return listObject.getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get service monitors.", exception);
+            throw listFailure(MONITORING_API_GROUP + "/v1/" + SERVICE_MONITORS_PLURAL, selector, exception);
         }
     }
 
@@ -413,31 +412,106 @@ public class KubeOperator {
     public List<KubeCustomObject> getCustomObjectsByLabels(
             String group, String version, String plural, Map<String, String> labelValues
     ) throws KubeApiException {
+        String selector = toSelector(labelValues);
         try {
             Object rawListObj = customObjectsApi.listNamespacedCustomObject(group, version, namespace, plural)
-                .labelSelector(toSelector(labelValues))
+                .labelSelector(selector)
                 .execute();
             KubeCustomObjectList listObject = fromRawObject(rawListObj, new TypeToken<KubeCustomObjectList>() {}.getType());
             return listObject.getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get custom objects.", exception);
+            throw listFailure(group + "/" + version + "/" + plural, selector, exception);
         }
     }
 
-    public List<KubeCustomObject> getCustomObjectsByLabelAndDefinition(String labelName, String labelValue,
-                                                                       GenericCustomResources.CustomResourceDefinition crDefinition) throws KubeApiException {
+    public List<KubeCustomObject> getCustomObjectsByLabelAndDefinition(
+        String labelName,
+        String labelValue,
+        GenericCustomResources.CustomResourceDefinition crDefinition
+    ) throws KubeApiException {
+        String selector = toSelector(labelName, labelValue);
         try {
             Object rawListObj = customObjectsApi
                 .listNamespacedCustomObject(crDefinition.group(), crDefinition.version(), namespace, crDefinition.plural())
-                .labelSelector(toSelector(labelName, labelValue))
+                .labelSelector(selector)
                 .execute();
             KubeCustomObjectList listObject = fromRawObject(rawListObj, new TypeToken<KubeCustomObjectList>() {}.getType());
             List<KubeCustomObject> items = listObject.getItems();
-            log.debug("Found {} {} object(s) with label {}={}", items.size(), crDefinition.kind(), labelName, labelValue);
+            log.debug("Found {} {}/{} object(s). namespace={} labelSelector={}",
+                    items.size(), crDefinition.apiVersion(), crDefinition.plural(), namespace, selector);
             return items;
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get custom objects.", exception);
+            throw listFailure(crDefinition.apiVersion() + "/" + crDefinition.plural(), selector, exception);
         }
+    }
+
+    private KubeApiException listFailure(String resource, String selector, Exception exception) {
+        if (selector == null) {
+            log.error("Failed to list {}. namespace={}", resource, namespace, exception);
+            return new KubeApiException(statusMessage("list", exception), exception);
+        }
+        log.error("Failed to list {}. namespace={} labelSelector={}", resource, namespace, selector, exception);
+        return new KubeApiException(statusMessage("list", exception, selector.split("[,=]")), exception);
+    }
+
+    private void handleDeleteFailure(String resource, String name, ApiException exception) {
+        String path = resource + "/" + name;
+        if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
+            log.warn("{} not found. namespace={}", path, namespace);
+            return;
+        }
+        throw resourceFailure("delete", path, exception);
+    }
+
+    private KubeApiException resourceFailure(String operation, String path, Exception exception) {
+        log.error("Failed to {} {}. namespace={}", operation, path, namespace, exception);
+        return new KubeApiException(resourceStatusMessage(operation, path, exception), exception);
+    }
+
+    private String resourceStatusMessage(String operation, String path, Exception exception) {
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        return statusMessage(operation, exception, name);
+    }
+
+    private String statusMessage(String operation, Exception exception, String... sensitiveValues) {
+        String fallback = "list".equals(operation)
+                ? "Failed to list Kubernetes resources."
+                : "Failed to " + operation + " the Kubernetes resource.";
+        if (!(exception instanceof ApiException apiException)) {
+            return fallback;
+        }
+        try {
+            JsonElement body = JSON.deserialize(apiException.getResponseBody(), JsonElement.class);
+            if (body instanceof JsonObject status && new JsonPrimitive("Status").equals(status.get("kind"))
+                    && status.get("message") instanceof JsonPrimitive message
+                    && message.isString() && !message.getAsString().isBlank()) {
+                return redactRequestContext(message.getAsString(), sensitiveValues);
+            }
+        } catch (JsonParseException ignored) {
+            // A proxy can return an HTML error page instead of a Kubernetes Status.
+        }
+        return fallback;
+    }
+
+    private String redactRequestContext(String message, String[] sensitiveValues) {
+        String decoded = ENCODED_BYTE.matcher(message).replaceAll(match -> {
+            char ch = (char) Integer.parseInt(match.group(1), 16);
+            return ch >= ' ' && ch <= '~' ? Matcher.quoteReplacement(String.valueOf(ch)) : match.group();
+        });
+        String result = decoded;
+        String tokens = Arrays.stream(sensitiveValues)
+                .filter(token -> !token.isBlank())
+                .sorted(Comparator.comparingInt(String::length).reversed())
+                .map(Pattern::quote)
+                .collect(Collectors.joining("|"));
+        if (!tokens.isEmpty()) {
+            result = result.replaceAll("(?<![\\w-])['\"]?(?:" + tokens + ")['\"]?(?![\\w-])", "[redacted]");
+            result = REDACTED_SELECTOR.matcher(result).replaceAll("[redacted]");
+        }
+        if (namespace != null && !namespace.isBlank()) {
+            result = result.replaceAll("(?<![a-zA-Z0-9-])" + Pattern.quote(namespace) + "(?![a-zA-Z0-9-])", "[redacted]");
+        }
+        return result.equals(decoded) ? message : result;
     }
 
     public List<KubeCustomObject> getServiceEntries() throws KubeApiException {
@@ -465,55 +539,50 @@ public class KubeOperator {
             if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
                 return List.of();
             }
-            throw new KubeApiException("Failed to list custom objects.", exception);
+            throw listFailure(group + "/" + version + "/" + plural, null, exception);
         }
     }
 
     public Optional<KubeCustomObject> getCustomObject(String group, String version, String plural, String name)
             throws KubeApiException {
-        try {
-            Object rawObj = customObjectsApi.getNamespacedCustomObject(group, version, namespace, plural, name)
-                    .execute();
-            KubeCustomObject customObject = fromRawObject(rawObj, KubeCustomObject.class);
-            return Optional.of(customObject);
-        } catch (ApiException exception) {
-            if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
-                return Optional.empty();
-            }
-            throw new KubeApiException("Failed to get object: " + name, exception);
-        }
+        Object raw = readOrNull(group + "/" + version + "/" + plural + "/" + name,
+                () -> customObjectsApi.getNamespacedCustomObject(group, version, namespace, plural, name).execute());
+        return Optional.ofNullable(raw).map(obj -> fromRawObject(obj, KubeCustomObject.class));
     }
 
     public List<V1Service> getServicesByLabel(String labelName, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelName, labelValue);
         try {
             return coreApi.listNamespacedService(namespace)
-                    .labelSelector(toSelector(labelName, labelValue))
+                    .labelSelector(selector)
                     .execute()
                     .getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get services.", exception);
+            throw listFailure("v1/services", selector, exception);
         }
     }
 
     public List<V1ConfigMap> getConfigMapsByLabel(String labelName, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelName, labelValue);
         try {
             return coreApi.listNamespacedConfigMap(namespace)
-                    .labelSelector(toSelector(labelName, labelValue))
+                    .labelSelector(selector)
                     .execute()
                     .getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get config maps.", exception);
+            throw listFailure("v1/configmaps", selector, exception);
         }
     }
 
     public List<V1Secret> getSecretsByLabel(String labelName, String labelValue) throws KubeApiException {
+        String selector = toSelector(labelName, labelValue);
         try {
             return coreApi.listNamespacedSecret(namespace)
-                .labelSelector(toSelector(labelName, labelValue))
+                .labelSelector(selector)
                 .execute()
                 .getItems();
         } catch (ApiException exception) {
-            throw new KubeApiException("Failed to get secrets.", exception);
+            throw listFailure("v1/secrets", selector, exception);
         }
     }
 
@@ -521,11 +590,7 @@ public class KubeOperator {
         try {
             coreApi.deleteNamespacedConfigMap(name, namespace).execute();
         } catch (ApiException exception) {
-            if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
-                log.warn("Config map with name {} not found.", name);
-            } else {
-                throw new KubeApiException("Failed to delete config map: " + name, exception);
-            }
+            handleDeleteFailure("v1/configmaps", name, exception);
         }
     }
 
@@ -533,11 +598,7 @@ public class KubeOperator {
         try {
             coreApi.deleteNamespacedService(name, namespace).execute();
         } catch (ApiException exception) {
-            if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
-                log.warn("Service with name {} not found.", name);
-            } else {
-                throw new KubeApiException("Failed to delete service: " + name, exception);
-            }
+            handleDeleteFailure("v1/services", name, exception);
         }
     }
 
@@ -545,11 +606,7 @@ public class KubeOperator {
         try {
             coreApi.deleteNamespacedSecret(name, namespace).execute();
         } catch (ApiException exception) {
-            if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
-                log.warn("Secret with name {} not found.", name);
-            } else {
-                throw new KubeApiException("Failed to delete secret: " + name, exception);
-            }
+            handleDeleteFailure("v1/secrets", name, exception);
         }
     }
 
@@ -569,11 +626,7 @@ public class KubeOperator {
         try {
             customObjectsApi.deleteNamespacedCustomObject(group, version, namespace, plural, name).execute();
         } catch (ApiException exception) {
-            if (exception.getCode() == HttpStatus.NOT_FOUND.value()) {
-                log.warn("Object with name {} not found.", name);
-            } else {
-                throw new KubeApiException("Failed to delete object: " + name, exception);
-            }
+            handleDeleteFailure(group + "/" + version + "/" + plural, name, exception);
         }
     }
 }

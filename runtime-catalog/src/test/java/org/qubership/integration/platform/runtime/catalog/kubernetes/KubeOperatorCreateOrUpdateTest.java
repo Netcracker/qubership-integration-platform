@@ -12,6 +12,9 @@ import io.kubernetes.client.openapi.models.V1Service;
 import io.kubernetes.client.util.PatchUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.runtime.catalog.cr.MicroDomainDeployError;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.CamelKIntegration;
@@ -153,6 +156,21 @@ class KubeOperatorCreateOrUpdateTest {
     }
 
     @Test
+    void redactsTheNamespaceWhenReadingAConfigMapBeforeDeploymentFails() throws ApiException {
+        V1ConfigMap configMap = configMap("order-chain-sources");
+        CoreV1Api.APIreadNamespacedConfigMapRequest request = mock(CoreV1Api.APIreadNamespacedConfigMapRequest.class);
+        when(coreApi.readNamespacedConfigMap("order-chain-sources", NAMESPACE)).thenReturn(request);
+        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), """
+                {"kind":"Status","message":"Cannot read config maps in namespace cip."}
+                """));
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.createOrUpdateResource(configMap));
+
+        assertEquals("Cannot read config maps in namespace [redacted].", exception.getMessage());
+    }
+
+    @Test
     void raisesAConflictExceptionWhenAReplaceLosesTheRace() throws ApiException {
         V1ConfigMap configMap = configMap("order-chain-sources");
         V1ConfigMap live = configMap("order-chain-sources");
@@ -165,13 +183,30 @@ class KubeOperatorCreateOrUpdateTest {
                 mock(CoreV1Api.APIreplaceNamespacedConfigMapRequest.class);
         when(coreApi.replaceNamespacedConfigMap("order-chain-sources", NAMESPACE, configMap))
                 .thenReturn(replaceRequest);
-        when(replaceRequest.execute()).thenThrow(new ApiException(409, "Conflict"));
+        ApiException conflict = new ApiException(409, "Conflict", Map.of(), """
+                {"kind":"Status","message":"ConfigMap order-chain-sources changed in namespace cip."}
+                """);
+        when(replaceRequest.execute()).thenThrow(conflict);
 
-        assertThrows(KubeApiConflictException.class, () -> kubeOperator.createOrUpdateResource(configMap));
+        KubeApiConflictException exception = assertThrows(KubeApiConflictException.class,
+                () -> kubeOperator.createOrUpdateResource(configMap));
+
+        assertEquals("ConfigMap [redacted] changed in namespace [redacted].", exception.getMessage());
+        assertSame(conflict, exception.getCause());
     }
 
-    @Test
-    void raisesAConflictExceptionWhenACreateFindsTheObjectAlreadyThere() throws ApiException {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {
+            "{\"kind\":{},\"message\":\"Conflict\"}",
+            "{\"kind\":\"Status\",\"message\":true}",
+            "{\"kind\":\"Status\",\"message\":123}",
+            "{\"kind\":\"Status\",\"message\":{}}",
+            "{\"kind\":\"Status\",\"message\":null}",
+            "[]",
+            "<html>Conflict</html>"
+    })
+    void raisesAConflictExceptionWhenTheCreateResponseHasNoUsableMessage(String body) throws ApiException {
         V1ConfigMap configMap = configMap("order-chain-sources");
         CoreV1Api.APIreadNamespacedConfigMapRequest readRequest =
                 mock(CoreV1Api.APIreadNamespacedConfigMapRequest.class);
@@ -180,9 +215,14 @@ class KubeOperatorCreateOrUpdateTest {
         CoreV1Api.APIcreateNamespacedConfigMapRequest createRequest =
                 mock(CoreV1Api.APIcreateNamespacedConfigMapRequest.class);
         when(coreApi.createNamespacedConfigMap(NAMESPACE, configMap)).thenReturn(createRequest);
-        when(createRequest.execute()).thenThrow(new ApiException(409, "AlreadyExists"));
+        ApiException conflict = new ApiException(409, "AlreadyExists", Map.of(), body);
+        when(createRequest.execute()).thenThrow(conflict);
 
-        assertThrows(KubeApiConflictException.class, () -> kubeOperator.createOrUpdateResource(configMap));
+        KubeApiConflictException exception = assertThrows(KubeApiConflictException.class,
+                () -> kubeOperator.createOrUpdateResource(configMap));
+
+        assertEquals("Failed to create the Kubernetes resource.", exception.getMessage());
+        assertSame(conflict, exception.getCause());
     }
 
     // The API server rejects a create that declares a resourceVersion, and not with a 409, so the
@@ -230,7 +270,7 @@ class KubeOperatorCreateOrUpdateTest {
         KubeApiException exception =
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(httpRoute));
 
-        assertEquals("Failed to create or update custom object: " + refusal, exception.getMessage());
+        assertEquals("spec.rules: Too many: 17: must have at most 16 items", exception.getMessage());
     }
 
     @Test
@@ -305,6 +345,7 @@ class KubeOperatorCreateOrUpdateTest {
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(configMap));
 
         assertSame(apiException, exception.getOriginalException());
+        assertEquals("Failed to replace the Kubernetes resource.", exception.getMessage());
         assertFalse(exception instanceof KubeApiConflictException,
                 "a 500 is not a lost optimistic-concurrency race");
     }
@@ -506,8 +547,8 @@ class KubeOperatorCreateOrUpdateTest {
 
     @Test
     void wrapsApiFailuresRaisedWhileReadingASecret() throws ApiException {
-        V1Secret secret = secret("order-chain-credentials");
-        CoreV1Api.APIreadNamespacedSecretRequest readRequest = stubSecretRead("order-chain-credentials");
+        V1Secret secret = secret("cip-order-chain-credentials");
+        CoreV1Api.APIreadNamespacedSecretRequest readRequest = stubSecretRead("cip-order-chain-credentials");
         ApiException apiException = new ApiException(403, "Forbidden");
         when(readRequest.execute()).thenThrow(apiException);
 
@@ -515,7 +556,7 @@ class KubeOperatorCreateOrUpdateTest {
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(secret));
 
         assertSame(apiException, exception.getOriginalException());
-        assertTrue(exception.getMessage().contains("order-chain-credentials"));
+        assertEquals("Failed to read the Kubernetes resource.", exception.getMessage());
     }
 
     @Test
@@ -533,6 +574,8 @@ class KubeOperatorCreateOrUpdateTest {
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(secret));
 
         assertSame(apiException, exception.getOriginalException());
+        assertEquals("Failed to create the Kubernetes resource.", exception.getMessage());
+        assertFalse(exception instanceof KubeApiConflictException);
     }
 
     @Test
