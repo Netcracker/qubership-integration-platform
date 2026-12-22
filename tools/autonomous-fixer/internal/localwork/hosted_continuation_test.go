@@ -150,15 +150,6 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stage == 1 {
-			want := "Do not edit files, rerun checks, or request another review"
-			if turns[0].Exit != 0 {
-				want = "Check the status of any pending verification"
-			}
-			if !strings.Contains(string(prompt), want) {
-				t.Fatalf("missing continuation instruction %q", want)
-			}
-		}
 		match := regexp.MustCompile(`--unix-socket '([^']+)' --data-binary @- http://localhost/ <<'RESULT'`).FindSubmatch(prompt)
 		if len(match) != 2 {
 			t.Fatal("missing submission command in author prompt")
@@ -211,6 +202,7 @@ func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
 	var firstCommand, command experimentruntime.Command
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0001-author", "command.json"), &firstCommand)
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0002-author", "command.json"), &command)
+	checkContinuationInstruction(t, cfg, "Do not edit files, rerun checks, or request another review")
 	if !strings.Contains(strings.Join(command.Args, " "), "--session "+hostedFixtureSession) || command.Workspace != firstCommand.Workspace {
 		t.Errorf("resumed command = %+v, want the original OpenCode session in %s", command, firstCommand.Workspace)
 	}
@@ -412,70 +404,102 @@ func stubHostedFixtureProvider(t *testing.T) {
 	})
 }
 
-func TestHostedFormInterruption(t *testing.T) {
-	const form = `{"type":"error","error":{"type":"unknown","message":"Cancelled a request for input this run cannot answer: private form title"}}`
+func checkContinuationInstruction(t *testing.T, cfg Config, want string) {
+	t.Helper()
+	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, "step-0002-author", "prompt.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(prompt), want) {
+		t.Errorf("continuation prompt = %q, want instruction %q", prompt, want)
+	}
+}
+
+func hostedFormEvent(t *testing.T) string {
+	t.Helper()
+	var event json.RawMessage
+	readAgentJSON(t, "testdata/opencode-form.json", &event)
+	line, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
+func TestHostedFormRecoveryFinishesVerification(t *testing.T) {
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Checking the deployment.", ExtraEvent: hostedFormEvent(t), Exit: 1},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "All checks passed.", Submission: `{"outcome":"fixed"}`},
+	)
+	r, err := Execute(t.Context(), cfg)
+	checkContinuationInstruction(t, cfg, "Check the status of any pending verification")
+	if err != nil || r.Status != "author-reported-fixed" || r.Summary != "All checks passed." || len(r.Observations) != 2 {
+		t.Fatalf("status=%s summary=%q turns=%d err=%v, want a verified result after two turns", r.Status, r.Summary, len(r.Observations), err)
+	}
+}
+
+func TestHostedFormRecoveryUsesTheResubmittedQuestion(t *testing.T) {
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"needs-human","question":"Which target?"}`, ExtraEvent: hostedFormEvent(t), Exit: 1},
+		hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"needs-human","question":"Which target should I deploy to?"}`},
+	)
+	r, err := Execute(t.Context(), cfg)
+	checkContinuationInstruction(t, cfg, "resubmit the question with needs-human")
+	if err != nil || r.Status != "needs-human" || r.Summary != "Question: Which target should I deploy to?" || len(r.Observations) != 2 {
+		t.Fatalf("status=%s summary=%q turns=%d err=%v, want the question from the second turn", r.Status, r.Summary, len(r.Observations), err)
+	}
+}
+
+func TestHostedFormRecoveryBlocksPublication(t *testing.T) {
+	form := hostedFormEvent(t)
+	first := hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: form, Exit: 1}
 	for _, tc := range []struct {
-		name            string
-		second          hostedAuthorTurn
-		lost            bool
-		status, summary string
+		name          string
+		first, second hostedAuthorTurn
+		turns         int
+		reason        string
 	}{
-		{"finish checks", hostedAuthorTurn{Text: "All checks passed.", Submission: `{"outcome":"fixed"}`}, false, "author-reported-fixed", "All checks passed."},
-		{"ask maintainer", hostedAuthorTurn{Submission: `{"outcome":"needs-human","question":"Which target?"}`}, false, "needs-human", "Which target?"},
-		{"repeat", hostedAuthorTurn{ExtraEvent: form, Exit: 1}, false, "blocked", "interactive input"},
-		{"session lost", hostedAuthorTurn{}, true, "blocked", "interactive input"},
-		{"no submission", hostedAuthorTurn{Text: "Still checking."}, false, "blocked", "interactive input"},
+		{"second form", first, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: form, Exit: 1}, 2, "interactive input during the final turn"},
+		{"session lost", hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: form, Exit: 1, SessionLost: true}, hostedAuthorTurn{}, 1, "could not confirm the original OpenCode session"},
+		{"no submission", first, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Still checking."}, 2, "lacked a valid final outcome"},
+		{"interrupted fix needs fresh submission", hostedAuthorTurn{Session: hostedFixtureSession, Submission: `{"outcome":"fixed"}`, ExtraEvent: form, Exit: 1}, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Done."}, 2, "lacked a valid final outcome"},
+		{"provider limit", first, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: `{"type":"error","error":{"type":"provider.rate-limit","status":429,"message":"private response"}}`, Exit: 1}, 2, "provider.rate-limit"},
+		{"unknown failure", first, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: `{"type":"error","error":{"type":"private type","message":"private response"}}`, Exit: 1}, 2, "runtime-failure.json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tc.second.Session = hostedFixtureSession
-			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Checking the deployment.", ExtraEvent: form, Exit: 1, SessionLost: tc.lost}, tc.second)
+			cfg := hostedContinuationFixture(t, tc.first, tc.second)
 			r, err := Execute(t.Context(), cfg)
-			wantTurns := 2
-			if tc.lost {
-				wantTurns = 1
+			if err != nil || r.Status != "blocked" || !strings.Contains(r.Summary, tc.reason) || !strings.Contains(r.Summary, "interactive input") || strings.Contains(r.Summary, "private") || len(r.Observations) != tc.turns {
+				t.Fatalf("status=%s summary=%q turns=%d err=%v, want blocked with %q after %d turns", r.Status, r.Summary, len(r.Observations), err, tc.reason, tc.turns)
 			}
-			if err != nil || r.Status != tc.status || !strings.Contains(r.Summary, tc.summary) || strings.Contains(r.Summary, "private form title") || len(r.Observations) != wantTurns {
-				t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+			base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
+			if err != nil {
+				t.Fatal(err)
 			}
-			if r.Status == "blocked" {
-				base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
-				if err != nil {
-					t.Fatal(err)
-				}
-				checkpoint := fixer.Checkpoint{SchemaVersion: fixer.SchemaVersion, Mode: "hosted", Contract: fixer.Contract{BaseSHA: strings.TrimSpace(string(base))}}
-				sealed, err := fixer.SealHostedResult(checkpoint, cfg.OutputDirectory)
-				if err != nil || sealed.Outcome != "blocked" || sealed.Summary != r.Summary || sealed.CandidateSHA256 != "" {
-					t.Fatalf("sealed=%+v err=%v", sealed, err)
-				}
+			checkpoint := fixer.Checkpoint{SchemaVersion: fixer.SchemaVersion, Mode: "hosted", Contract: fixer.Contract{BaseSHA: strings.TrimSpace(string(base))}}
+			sealed, err := fixer.SealHostedResult(checkpoint, cfg.OutputDirectory)
+			if err != nil || sealed.Outcome != "blocked" || sealed.Summary != r.Summary || sealed.CandidateSHA256 != "" {
+				t.Fatalf("sealed=%+v err=%v, want the blocker without a candidate", sealed, err)
 			}
 		})
 	}
 }
 
 func TestHostedFormRecoveryRequiresAnIsolatedRuntimeError(t *testing.T) {
-	const form = `{"type":"error","error":{"message":"Cancelled a request for input this run cannot answer: Web Search"}}`
-	for _, event := range []string{
-		`{"type":"error","error":{"message":"provider failure"}}`,
-		"invalid-json\n" + form,
-		`{"type":"error"}` + "\n" + form,
-		form + "\n" + `{"type":"error"}`,
-		form + "\n" + `{"type":"step_start"}`,
+	form := hostedFormEvent(t)
+	for _, tc := range []struct{ name, event string }{
+		{"provider error", `{"type":"error","error":{"message":"provider failure"}}`},
+		{"malformed event", "invalid-json\n" + form},
+		{"earlier error", `{"type":"error"}` + "\n" + form},
+		{"later error", form + "\n" + `{"type":"error"}`},
+		{"later activity", form + "\n" + `{"type":"step_start"}`},
 	} {
-		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: event, Exit: 1}, hostedAuthorTurn{})
-		r, err := Execute(t.Context(), cfg)
-		if err == nil || r.Status != "execution-failed" || len(r.Observations) != 1 {
-			t.Fatalf("%s: status=%s turns=%d err=%v", event, r.Status, len(r.Observations), err)
-		}
-	}
-}
-
-func TestHostedFormAfterSubmissionDoesNotPublish(t *testing.T) {
-	cfg := hostedContinuationFixture(t, hostedAuthorTurn{
-		Session: hostedFixtureSession, Text: "Done.", Submission: `{"outcome":"fixed"}`, Exit: 1,
-		ExtraEvent: `{"type":"error","error":{"message":"Cancelled a request for input this run cannot answer: Web Search"}}`,
-	}, hostedAuthorTurn{})
-	r, err := Execute(t.Context(), cfg)
-	if err != nil || r.Status != "blocked" || len(r.Observations) != 1 || !strings.Contains(r.Summary, "interactive input") {
-		t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: tc.event, Exit: 1}, hostedAuthorTurn{})
+			r, err := Execute(t.Context(), cfg)
+			if err == nil || r.Status != "execution-failed" || len(r.Observations) != 1 {
+				t.Fatalf("status=%s turns=%d err=%v, want execution failure after one turn", r.Status, len(r.Observations), err)
+			}
+		})
 	}
 }

@@ -91,7 +91,7 @@ Report what you changed, what you observed, and any unresolved blockers in ordin
 
 var errUnansweredForm = errors.New("OpenCode requested interactive input on an unattended runner")
 
-const nativeFormRecoveryPrompt = "An interactive form interrupted the previous turn. Continue the assignment in this checkout without opening another form. Check the status of any pending verification and finish any missing checks and review. Use the original evidence directory. If you need a maintainer decision, submit needs-human with a specific question through the new socket below. If you cannot complete verification, submit blocked with the reason."
+const nativeFormRecoveryPrompt = "An interactive form interrupted the previous turn. The controller discarded any earlier submission. Check the status of any pending verification and finish any missing checks and review in this checkout. Use the original evidence directory. Submit a fresh result through the new socket below. If a maintainer decision is still pending, resubmit the question with needs-human. If you cannot complete verification, submit blocked with the reason. Do not open another form."
 
 const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."
 
@@ -201,10 +201,7 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		report.Summary = reason
 		return report, nil
 	}
-	if recoverForm && report.Status != "author-reported" {
-		return block("The interrupted turn submitted a result that the worker could not verify.")
-	}
-	if (err != nil && !recoverForm) || !d.Config.Hosted || report.Status != "author-reported" {
+	if !recoverForm && (err != nil || !d.Config.Hosted || report.Status != "author-reported") {
 		return report, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -231,6 +228,10 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		return report, nil
 	}
 	if err != nil {
+		var failure resumedOpenCodeFailure
+		if recoverForm && ctx.Err() == nil && errors.As(err, &failure) {
+			return block(failure.Error() + " See runtime-failure.json in the author evidence.")
+		}
 		return report, err
 	}
 	if !recoverForm && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {

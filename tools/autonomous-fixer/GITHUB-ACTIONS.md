@@ -70,7 +70,8 @@ Before each review the author refreshes the diff against the admitted commit, in
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
 The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
-If an interactive form interrupts the engineering author before submission (`unanswered-form`), the worker resumes the original session once to finish the work. The author checks any pending verification and sends maintainer questions through the controller. The worker reports a blocker in the issue if the form recurs, the original session is unavailable, or the second turn ends without a decision. Inspect the recovery patch before starting a fresh run.
+If an interactive form interrupts the engineering author (`unanswered-form`), the worker discards any submission from that turn and resumes the original session once. The author finishes pending checks and submits a fresh result, including any unresolved maintainer question.
+The worker reports a blocker in the issue if the form recurs, the session is unavailable, or the second turn ends without a decision. If OpenCode fails during recovery, check the provider error category or exit status in the issue and inspect `runtime-failure.json` in the author evidence.
 The report preserves the author responses and describes why the worker stopped.
 
 For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.
@@ -86,7 +87,7 @@ If a failed worker left changes within the admitted scope, download `agent-hoste
 The recovery step logs the count of changed paths excluded by the scope policy.
 The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
-The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the author submitted `fixed`.
+The diagnostic patch is separate from the artifact authorized for publication. Publication requires a `fixed` submission and a successful exit from the final author turn.
 
 The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 

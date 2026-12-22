@@ -90,7 +90,7 @@ func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest,
 		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
 			err = nil
 		}
-		if submission.Outcome != "" && err != errUnansweredForm {
+		if submission.Outcome != "" && err == nil {
 			receipt := map[string]string{"outcome": submission.Outcome}
 			if priorSession != "" && priorArchive != "" {
 				receipt["evidence_step"] = filepath.Base(priorArchive)
@@ -308,6 +308,10 @@ func (d *Driver) agentStep(stage string) (string, string, error) {
 	return dir, evidence, nil
 }
 
+type resumedOpenCodeFailure string
+
+func (e resumedOpenCodeFailure) Error() string { return string(e) }
+
 func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, profile experimentruntime.Profile, session string, assessment bool, view *readOnlyReviewWorkspace) (string, error) {
 	if view == nil {
 		if err := workcontext.VerifyTaskFiles(d.Config.TaskDirectory, d.Packet); err != nil {
@@ -449,10 +453,18 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		text = sanitizeDiagnostic(text)
 	}
 	archiveErr = errors.Join(archiveErr, os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(text), 0600))
-	if _, exited := runErr.(*exec.ExitError); exited && process.ExitCode == 1 && d.Config.Hosted && stage == "author" &&
-		events.UnansweredForm && events.MalformedLines == 0 && len(events.UnknownTypes) == 0 &&
-		archiveErr == nil && parseErr == nil && sessionErr == nil && (finalErr == nil || finalErr == experimentruntime.ErrNoAssistantText) {
-		return text, errUnansweredForm
+	if _, exited := runErr.(*exec.ExitError); exited && d.Config.Hosted && stage == "author" &&
+		archiveErr == nil && parseErr == nil && events.MalformedLines == 0 && len(events.UnknownTypes) == 0 &&
+		(finalErr == nil || finalErr == experimentruntime.ErrNoAssistantText) {
+		if process.ExitCode == 1 && events.IsolatedTerminalForm && sessionErr == nil {
+			return text, errUnansweredForm
+		}
+		if session != "" {
+			if events.ProviderErrorType != "" {
+				return text, resumedOpenCodeFailure("The model provider reported " + events.ProviderErrorType + " on the resumed turn.")
+			}
+			return text, resumedOpenCodeFailure(fmt.Sprintf("OpenCode exited with status %d on the resumed turn.", process.ExitCode))
+		}
 	}
 	if err := errors.Join(runErr, archiveErr, parseErr, sessionErr); err != nil {
 		return text, errors.Join(err, finalErr)
