@@ -28,7 +28,6 @@ import { AddSpecificationModal } from "./modals/AddSpecificationModal";
 import { useModalsContext } from "../../Modals";
 import { getErrorMessage } from "../../misc/error-utils";
 import { useAsyncRequest } from "./useAsyncRequest";
-import { OverridableIcon } from "../../icons/IconProvider.tsx";
 import { treeExpandIcon } from "../table/TreeExpandIcon.tsx";
 import { useTableRowExpandCollapse } from "../table/useTableRowExpandCollapse.ts";
 import { buildServiceSubtreeIds } from "./serviceSubtreeIds.ts";
@@ -469,22 +468,6 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
         loading,
       }}
       title={`${capitalize(tab)} Services`}
-      icon={
-        <OverridableIcon
-          name={(() => {
-            switch (tab) {
-              case "external":
-                return "global";
-              case "internal":
-                return "cloud";
-              case "implemented":
-                return "cluster";
-              default:
-                return "table";
-            }
-          })()}
-        />
-      }
       extraActions={[
         ...(tab === "internal"
           ? [

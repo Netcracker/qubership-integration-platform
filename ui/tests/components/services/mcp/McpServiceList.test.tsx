@@ -315,6 +315,16 @@ describe("McpServiceList", () => {
     expect(mockFilterMcpSystems).not.toHaveBeenCalled();
   });
 
+  it("renders the MCP Services heading without a title icon", async () => {
+    renderPage();
+    await waitFor(() => expect(mockGetMcpSystems).toHaveBeenCalledWith(true));
+
+    const heading = screen.getByText("MCP Services", { selector: "h4" });
+    expect(
+      heading.querySelector('[data-testid^="icon-"]'),
+    ).not.toBeInTheDocument();
+  });
+
   it("should render a row for each system when getMcpSystems resolves successfully", async () => {
     mockGetMcpSystems.mockResolvedValue([
       makeMcpSystem({ id: "mcp-1", name: "Alpha Service" }),
