@@ -20,7 +20,6 @@ import { tokenizedChain } from "../../support/deployable.js";
 import { callToken } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
 
-/** Expands the `default` domain and returns its engine row and pod list. */
 async function expandDefaultDomain(page: Page, host: string): Promise<{ engineRow: Locator; pods: EnginePodView[] }> {
   const engines = page.waitForResponse((response) => response.url().endsWith(`/domains/${DEFAULT_DOMAIN}/engines`));
   await page.goto("/admintools/domains");
@@ -31,9 +30,9 @@ async function expandDefaultDomain(page: Page, host: string): Promise<{ engineRo
   return { engineRow: engineRowOf(page, host), pods: (await response.json()) as EnginePodView[] };
 }
 
-function engineRowOf(page: Page, text: string): Locator {
+function engineRowOf(page: Page, host: string): Locator {
   const engineTable = page.getByRole("table").getByRole("table");
-  return engineTable.getByRole("row").filter({ has: page.getByRole("cell", { name: text, exact: true }) });
+  return engineTable.getByRole("row").filter({ has: page.getByRole("cell", { name: host, exact: true }) });
 }
 
 async function defaultEngineHost(catalog: Catalog): Promise<string> {
@@ -51,7 +50,6 @@ test.describe("domains", () => {
     await expect(engineRow.getByRole("cell", { name: host, exact: true })).toHaveCount(listsEnginePods ? 1 : 0);
     if (listsEnginePods) {
       for (const pod of pods) {
-        expect(pod.restartCount).toEqual(expect.any(Number));
         await expect(engineRowOf(page, pod.host).getByRole("cell", { name: String(pod.restartCount), exact: true })).toBeVisible();
       }
     }

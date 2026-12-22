@@ -3,7 +3,7 @@
  */
 
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { EngineTable } from "../../../../src/components/admin_tools/domains/EngineTable.tsx";
 import { RunningStatus, type Engine } from "../../../../src/api/apiTypes.ts";
@@ -15,6 +15,7 @@ jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
   ResizableTitle: React.forwardRef<
     HTMLTableCellElement,
     React.ThHTMLAttributes<HTMLTableCellElement> & {
+      onResizeStart?: unknown;
       onResize?: unknown;
       onResizeStop?: unknown;
       width?: unknown;
@@ -24,6 +25,7 @@ jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
     }
   >(function ResizableTitleMock(props, ref) {
     const {
+      onResizeStart,
       onResize,
       onResizeStop,
       width,
@@ -32,6 +34,7 @@ jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
       resizeHandleZIndex,
       ...rest
     } = props;
+    void onResizeStart;
     void onResize;
     void onResizeStop;
     void width;
@@ -43,7 +46,6 @@ jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
 }));
 
 jest.mock("antd", () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- jest.mock factory
   require("tests/helpers/antdMockWithLightweightTable").antdMockWithLightweightTable(),
 );
 
@@ -82,16 +84,25 @@ const sampleEngine: Engine = {
 
 describe("EngineTable", () => {
   test("shows the restart count for each engine pod", () => {
-    const engine = { ...sampleEngine, restartCount: 2 };
+    const secondEngine = {
+      ...sampleEngine,
+      id: "eng-2",
+      name: "engine-b",
+      host: "10.0.0.2:8080",
+      restartCount: 2,
+    };
 
     render(
-      <EngineTable engines={[engine]} isLoading={false} domainName="dom-x" />,
+      <EngineTable engines={[sampleEngine, secondEngine]} domainName="dom-x" />,
     );
 
     expect(
       screen.getByRole("columnheader", { name: "Restarts" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "2" })).toBeInTheDocument();
+    const first = within(screen.getByRole("row", { name: /engine-a/ }));
+    const second = within(screen.getByRole("row", { name: /engine-b/ }));
+    expect(first.getByRole("cell", { name: "0" })).toBeInTheDocument();
+    expect(second.getByRole("cell", { name: "2" })).toBeInTheDocument();
   });
 
   test("uses the nested table layout class and renders deployments when expanded", () => {
