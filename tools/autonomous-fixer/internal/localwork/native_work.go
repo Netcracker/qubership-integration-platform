@@ -24,7 +24,7 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
-Use web search only for public technical references. Never send issue text, source code, logs, or credentials in a search query. If search fails, use the checkout and direct documentation links.
+Search the web only when the checkout lacks a public technical fact you need. Include the relevant version and official documentation domain when known. Check that the source covers the version in use. Never send issue text, source code, logs, or credentials in a search query. If search fails, use the checkout and direct documentation links.
 
 This runner has no interactive operator. Monitor running checks until they finish. If you need a decision, submit the question and explain what you checked in your report. The controller supplies the reply command. Do not open an interactive input form.
 

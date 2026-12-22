@@ -50,7 +50,7 @@ See [documentation credentials](DOCS-GITHUB.md#repository-setup) before changing
 
 If the fork token cannot read the required Maven packages for the first issue, configure `QIP_AGENT_MAVEN_USERNAME` and the `QIP_AGENT_MAVEN_TOKEN` secret with Packages read access. The first issue's environment preparation and the trusted revision cache workflow use these credentials.
 
-Hosted engineering runs use Exa for public web searches. OpenCode sends the search query to Exa without a separate API key. The author instructions exclude issue text, source code, logs, and credentials from searches. A search can hit a rate limit. The author can still read local files and fetch documentation by URL.
+Hosted engineering runs use TinyFish for public web searches. OpenCode sends the search query to TinyFish without a separate API key. The author instructions exclude issue text, source code, logs, and credentials from searches. A search can hit a rate limit. The author can still read local files and fetch documentation by URL.
 
 The inference process uses a loopback relay for its configured models. The real key is kept out of OpenCode's config and ordinary tool environment. Tools still have shell, Docker and Kubernetes access on that runner. The relay does not isolate secrets from a process controlling the host. The credential for publishing the PR belongs to a different job.
 

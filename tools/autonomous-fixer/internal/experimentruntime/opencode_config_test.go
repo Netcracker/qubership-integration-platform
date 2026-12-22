@@ -46,8 +46,8 @@ func TestHostedOpenCodeSearchSkipsProviderSelection(t *testing.T) {
 	if err := json.Unmarshal([]byte(engineering), &config); err != nil {
 		t.Fatal(err)
 	}
-	if config.WebSearch.Provider != "exa" {
-		t.Errorf("search provider = %q, want exa", config.WebSearch.Provider)
+	if config.WebSearch.Provider != "tinyfish" {
+		t.Errorf("search provider = %q, want tinyfish", config.WebSearch.Provider)
 	}
 	var denied bool
 	for _, rule := range config.Permissions {
