@@ -43,4 +43,6 @@ public class EngineResponse {
     private boolean ready;
     @Schema(description = "Namespace")
     private String namespace;
+    @Schema(description = "Total number of container restarts in the pod")
+    private int restartCount;
 }

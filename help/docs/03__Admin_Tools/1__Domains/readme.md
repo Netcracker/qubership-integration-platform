@@ -66,6 +66,7 @@ To expand the domain tree and **see child engines**, click ![20](img/down.svg) i
   - 🟡 _Pending_
   - 🟢 _Running_
   - 🔴 _Failed_
+- **Restarts** - total number of container restarts in the Pod.
 - ![20](img/down.svg) - expands/collapses the engine card.
 
 ### Chain Deployment Card View

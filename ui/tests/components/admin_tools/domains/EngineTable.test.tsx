@@ -77,9 +77,23 @@ const sampleEngine: Engine = {
   ready: true,
   connected: true,
   namespace: "ns",
+  restartCount: 0,
 };
 
 describe("EngineTable", () => {
+  test("shows the restart count for each engine pod", () => {
+    const engine = { ...sampleEngine, restartCount: 2 };
+
+    render(
+      <EngineTable engines={[engine]} isLoading={false} domainName="dom-x" />,
+    );
+
+    expect(
+      screen.getByRole("columnheader", { name: "Restarts" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "2" })).toBeInTheDocument();
+  });
+
   test("uses the nested table layout class and renders deployments when expanded", () => {
     const { container } = render(
       <EngineTable

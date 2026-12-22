@@ -1008,6 +1008,7 @@ export type Engine = {
   ready: boolean;
   connected: boolean;
   namespace: string;
+  restartCount: number;
   domainId?: string;
   domainName?: string;
 };

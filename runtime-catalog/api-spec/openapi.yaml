@@ -8479,6 +8479,10 @@ components:
         ready:
           type: boolean
           description: Whether kubernetes pod is ready
+        restartCount:
+          type: integer
+          format: int32
+          description: Total number of container restarts in the pod
         runningStatus:
           type: string
           description: Kubernetes pod status

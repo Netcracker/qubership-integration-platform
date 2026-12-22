@@ -136,14 +136,18 @@ class KubeOperatorQueryTest {
     }
 
     @Test
-    void getPodsByLabelMapsPhaseAddressAndFirstContainerReadiness() throws ApiException {
+    void getPodsByLabelSumsInitAndRegularContainerRestarts() throws ApiException {
         CoreV1Api.APIlistNamespacedPodRequest request = stubPodList();
         V1Pod pod = new V1Pod()
                 .metadata(new V1ObjectMeta().name("engine-service-6d4f8b7c9d-abcde"))
                 .status(new V1PodStatus()
                         .phase("Running")
                         .podIP("10.128.4.17")
-                        .containerStatuses(List.of(new V1ContainerStatus().ready(true))));
+                        .initContainerStatuses(List.of(
+                                new V1ContainerStatus().restartCount(4)))
+                        .containerStatuses(List.of(
+                                new V1ContainerStatus().ready(true).restartCount(2),
+                                new V1ContainerStatus().ready(true).restartCount(3))));
         when(request.execute()).thenReturn(new V1PodList().items(List.of(pod)));
 
         List<KubePod> pods = kubeOperator.getPodsByLabel("app", "engine-service");
@@ -156,6 +160,7 @@ class KubeOperatorQueryTest {
         assertEquals("10.128.4.17", mapped.getIp());
         assertEquals(NAMESPACE, mapped.getNamespace());
         assertTrue(mapped.isReady());
+        assertEquals(9, mapped.getRestartCount());
     }
 
     @Test
@@ -172,6 +177,7 @@ class KubeOperatorQueryTest {
         assertEquals(PodRunningStatus.PENDING, pods.get(0).getRunningStatus());
         assertFalse(pods.get(0).isReady());
         assertNull(pods.get(0).getIp());
+        assertEquals(0, pods.get(0).getRestartCount());
     }
 
     @Test
