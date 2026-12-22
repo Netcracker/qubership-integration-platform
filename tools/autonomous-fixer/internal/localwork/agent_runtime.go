@@ -23,10 +23,10 @@ import (
 )
 
 func (d *Driver) Author(ctx context.Context, input workcycle.AgentAuthorRequest) (workcycle.AgentAuthorResult, error) {
-	return d.author(ctx, input, nil)
+	return d.author(ctx, input, nil, "")
 }
 
-func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest, submission *hostedSubmission) (workcycle.AgentAuthorResult, error) {
+func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest, submission *hostedSubmission, continuation string) (workcycle.AgentAuthorResult, error) {
 	var result workcycle.AgentAuthorResult
 	if err := d.validateAgentContext(input.Request); err != nil {
 		return result, err
@@ -59,7 +59,7 @@ func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest,
 	var prompt string
 	switch {
 	case d.Config.Hosted && d.Config.Workflow == "fix-issue" && d.authorSessionID != "":
-		prompt = nativeAuthorContinuationPrompt
+		prompt = continuation
 	case d.Config.Workflow == "fix-issue":
 		prompt = d.nativeAuthorPrompt(evidence)
 	case d.authorSessionID != "":
@@ -90,7 +90,7 @@ func (d *Driver) author(ctx context.Context, input workcycle.AgentAuthorRequest,
 		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
 			err = nil
 		}
-		if submission.Outcome != "" {
+		if submission.Outcome != "" && err != errUnansweredForm {
 			receipt := map[string]string{"outcome": submission.Outcome}
 			if priorSession != "" && priorArchive != "" {
 				receipt["evidence_step"] = filepath.Base(priorArchive)
@@ -449,6 +449,11 @@ func (d *Driver) runAgent(ctx context.Context, stage, dir, home, prompt string, 
 		text = sanitizeDiagnostic(text)
 	}
 	archiveErr = errors.Join(archiveErr, os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(text), 0600))
+	if _, exited := runErr.(*exec.ExitError); exited && process.ExitCode == 1 && d.Config.Hosted && stage == "author" &&
+		events.UnansweredForm && events.MalformedLines == 0 && len(events.UnknownTypes) == 0 &&
+		archiveErr == nil && parseErr == nil && sessionErr == nil && (finalErr == nil || finalErr == experimentruntime.ErrNoAssistantText) {
+		return text, errUnansweredForm
+	}
 	if err := errors.Join(runErr, archiveErr, parseErr, sessionErr); err != nil {
 		return text, errors.Join(err, finalErr)
 	}

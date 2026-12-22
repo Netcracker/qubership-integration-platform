@@ -31,3 +31,34 @@ func TestOpenCodeConfigPinsCompactionAndTitle(t *testing.T) {
 		t.Fatal("accepted a Codex profile")
 	}
 }
+
+func TestHostedOpenCodeSearchSkipsProviderSelection(t *testing.T) {
+	author := Profile{"opencode", "openrouter/openai/gpt-6-luna", "high"}
+	reviewer := Profile{"opencode", author.Model, "xhigh"}
+	engineering, err := HostedOpenCodeConfig(author, reviewer, "/checkout", "http://localhost", "/review")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		WebSearch   struct{ Provider string }
+		Permissions []struct{ Action, Resource, Effect string }
+	}
+	if err := json.Unmarshal([]byte(engineering), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.WebSearch.Provider != "exa" {
+		t.Errorf("search provider = %q, want exa", config.WebSearch.Provider)
+	}
+	var denied bool
+	for _, rule := range config.Permissions {
+		if rule.Effect == "deny" && rule.Resource == "*" {
+			if rule.Action == "websearch" {
+				t.Error("engineering disabled web search")
+			}
+			denied = denied || rule.Action == "question"
+		}
+	}
+	if !denied {
+		t.Error("engineering allows an interactive question")
+	}
+}

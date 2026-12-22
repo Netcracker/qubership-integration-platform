@@ -50,6 +50,8 @@ See [documentation credentials](DOCS-GITHUB.md#repository-setup) before changing
 
 If the fork token cannot read the required Maven packages for the first issue, configure `QIP_AGENT_MAVEN_USERNAME` and the `QIP_AGENT_MAVEN_TOKEN` secret with Packages read access. The first issue's environment preparation and the trusted revision cache workflow use these credentials.
 
+Hosted engineering runs use Exa for public web searches. OpenCode sends the search query to Exa without a separate API key. The author instructions exclude issue text, source code, logs, and credentials from searches. A search can hit a rate limit. The author can still read local files and fetch documentation by URL.
+
 The inference process uses a loopback relay for its configured models. The real key is kept out of OpenCode's config and ordinary tool environment. Tools still have shell, Docker and Kubernetes access on that runner. The relay does not isolate secrets from a process controlling the host. The credential for publishing the PR belongs to a different job.
 
 When `AGENT_DOCS_GITHUB_TOKEN` is configured, hosted worker admission moves an existing issue card from **Backlog** to **In progress**. Confirmed PR publication moves it from **In progress** to **In review**. Both use the project selected by `AGENT_DOCS_PROJECT_NUMBER` (default `12`). Other card statuses are preserved. A worker waiting for operator input records the question in the issue. If a board update fails, the Actions log reports a warning and the engineering task continues.
@@ -68,7 +70,7 @@ Before each review the author refreshes the diff against the admitted commit, in
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
 The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
-The worker reports a blocked run if OpenCode cannot confirm the original session or the resumed response still has no valid outcome.
+If an interactive form interrupts the engineering author before submission (`unanswered-form`), the worker resumes the original session once to finish the work. The author checks any pending verification and sends maintainer questions through the controller. The worker reports a blocker in the issue if the form recurs, the original session is unavailable, or the second turn ends without a decision. Inspect the recovery patch before starting a fresh run.
 The report preserves the author responses and describes why the worker stopped.
 
 For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.

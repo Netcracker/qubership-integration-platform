@@ -150,8 +150,14 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if stage == 1 && !strings.Contains(string(prompt), "Do not edit files, rerun checks, or request another review") {
-			t.Fatal("missing reporting-only continuation instructions")
+		if stage == 1 {
+			want := "Do not edit files, rerun checks, or request another review"
+			if turns[0].Exit != 0 {
+				want = "Check the status of any pending verification"
+			}
+			if !strings.Contains(string(prompt), want) {
+				t.Fatalf("missing continuation instruction %q", want)
+			}
 		}
 		match := regexp.MustCompile(`--unix-socket '([^']+)' --data-binary @- http://localhost/ <<'RESULT'`).FindSubmatch(prompt)
 		if len(match) != 2 {
@@ -404,4 +410,72 @@ func stubHostedFixtureProvider(t *testing.T) {
 		payload := fmt.Sprintf(`{"id":%q,"model":"openai/gpt-6-luna","usage":{"prompt_tokens":12,"completion_tokens":3,"cost":0.01}}`, id)
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(payload))}, nil
 	})
+}
+
+func TestHostedFormInterruption(t *testing.T) {
+	const form = `{"type":"error","error":{"type":"unknown","message":"Cancelled a request for input this run cannot answer: private form title"}}`
+	for _, tc := range []struct {
+		name            string
+		second          hostedAuthorTurn
+		lost            bool
+		status, summary string
+	}{
+		{"finish checks", hostedAuthorTurn{Text: "All checks passed.", Submission: `{"outcome":"fixed"}`}, false, "author-reported-fixed", "All checks passed."},
+		{"ask maintainer", hostedAuthorTurn{Submission: `{"outcome":"needs-human","question":"Which target?"}`}, false, "needs-human", "Which target?"},
+		{"repeat", hostedAuthorTurn{ExtraEvent: form, Exit: 1}, false, "blocked", "interactive input"},
+		{"session lost", hostedAuthorTurn{}, true, "blocked", "interactive input"},
+		{"no submission", hostedAuthorTurn{Text: "Still checking."}, false, "blocked", "interactive input"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.second.Session = hostedFixtureSession
+			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Checking the deployment.", ExtraEvent: form, Exit: 1, SessionLost: tc.lost}, tc.second)
+			r, err := Execute(t.Context(), cfg)
+			wantTurns := 2
+			if tc.lost {
+				wantTurns = 1
+			}
+			if err != nil || r.Status != tc.status || !strings.Contains(r.Summary, tc.summary) || strings.Contains(r.Summary, "private form title") || len(r.Observations) != wantTurns {
+				t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+			}
+			if r.Status == "blocked" {
+				base, err := git(t.Context(), cfg.Workspace, "rev-parse", "HEAD")
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkpoint := fixer.Checkpoint{SchemaVersion: fixer.SchemaVersion, Mode: "hosted", Contract: fixer.Contract{BaseSHA: strings.TrimSpace(string(base))}}
+				sealed, err := fixer.SealHostedResult(checkpoint, cfg.OutputDirectory)
+				if err != nil || sealed.Outcome != "blocked" || sealed.Summary != r.Summary || sealed.CandidateSHA256 != "" {
+					t.Fatalf("sealed=%+v err=%v", sealed, err)
+				}
+			}
+		})
+	}
+}
+
+func TestHostedFormRecoveryRequiresAnIsolatedRuntimeError(t *testing.T) {
+	const form = `{"type":"error","error":{"message":"Cancelled a request for input this run cannot answer: Web Search"}}`
+	for _, event := range []string{
+		`{"type":"error","error":{"message":"provider failure"}}`,
+		"invalid-json\n" + form,
+		`{"type":"error"}` + "\n" + form,
+		form + "\n" + `{"type":"error"}`,
+		form + "\n" + `{"type":"step_start"}`,
+	} {
+		cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, ExtraEvent: event, Exit: 1}, hostedAuthorTurn{})
+		r, err := Execute(t.Context(), cfg)
+		if err == nil || r.Status != "execution-failed" || len(r.Observations) != 1 {
+			t.Fatalf("%s: status=%s turns=%d err=%v", event, r.Status, len(r.Observations), err)
+		}
+	}
+}
+
+func TestHostedFormAfterSubmissionDoesNotPublish(t *testing.T) {
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{
+		Session: hostedFixtureSession, Text: "Done.", Submission: `{"outcome":"fixed"}`, Exit: 1,
+		ExtraEvent: `{"type":"error","error":{"message":"Cancelled a request for input this run cannot answer: Web Search"}}`,
+	}, hostedAuthorTurn{})
+	r, err := Execute(t.Context(), cfg)
+	if err != nil || r.Status != "blocked" || len(r.Observations) != 1 || !strings.Contains(r.Summary, "interactive input") {
+		t.Fatalf("status=%s summary=%q turns=%d err=%v", r.Status, r.Summary, len(r.Observations), err)
+	}
 }

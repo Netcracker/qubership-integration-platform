@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 type TokenUsage struct {
@@ -32,6 +33,7 @@ type EventReport struct {
 	PeakContextTokens             *int64
 	Outcome                       string
 	TerminalObserved              bool
+	UnansweredForm                bool
 	FinalObserved                 bool
 	TextObserved                  bool
 	HasError                      bool // Reconnects followed by valid completion are recorded as recovered.
@@ -111,6 +113,8 @@ func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 						known = false
 					}
 				} else {
+					r.UnansweredForm = event.Type == "error" && !r.HasError &&
+						strings.HasPrefix(event.Error.Message, "Cancelled a request for input this run cannot answer: ")
 					switch event.Type {
 					case "error":
 						r.HasError = true
