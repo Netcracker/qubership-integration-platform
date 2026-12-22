@@ -899,6 +899,23 @@
 
     <profiles>
         <profile>
+            <id>compile-openapi</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>${quarkus.platform.group-id}</groupId>
+                        <artifactId>quarkus-maven-plugin</artifactId>
+                        <version>${quarkus.platform.version}</version>
+                        <configuration>
+                            <systemProperties>
+                                <quarkus.smallrye-openapi.store-schema-directory>target/openapi</quarkus.smallrye-openapi.store-schema-directory>
+                            </systemProperties>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <profile>
             <id>snapshotTests</id>
             <properties>
                 <snapshot.workers>4</snapshot.workers>

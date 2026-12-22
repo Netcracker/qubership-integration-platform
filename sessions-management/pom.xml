@@ -180,4 +180,23 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <profile>
+      <id>compile-openapi</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>io.swagger.core.v3</groupId>
+            <artifactId>swagger-maven-plugin-jakarta</artifactId>
+            <configuration>
+              <resourcePackages>
+                <package>org.qubership.integration.platform.sessions</package>
+              </resourcePackages>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

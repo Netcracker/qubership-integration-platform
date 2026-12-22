@@ -31,6 +31,11 @@ on:
         type: boolean
         default: false
         description: Ensure that OpenAPI specification files are up-to-date.
+      compile-openapi-spec:
+        required: false
+        type: boolean
+        default: false
+        description: Generate OpenAPI specifications at compile/build time and upload them as a zip artifact.
       preinstall-integration-build-pipeline-library:
         required: false
         type: boolean
@@ -94,6 +99,7 @@ jobs:
           MAVEN_GITHUB_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
           FORCE_UPDATE: ${{ inputs.force-update }}
           OPENAPI_CHECK: ${{ inputs.ensure-openapi-spec }}
+          COMPILE_OPENAPI: ${{ inputs.compile-openapi-spec }}
         run: |
           set -eu
           if [ "$OPENAPI_CHECK" = true ]; then
@@ -101,6 +107,7 @@ jobs:
           fi
           set -- verify
           if [ "$FORCE_UPDATE" = true ]; then set -- "$@" -U; fi
+          if [ "$COMPILE_OPENAPI" = true ]; then set -- "$@" -Pcompile-openapi; fi
           mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" \
             "$@" \
             -pl "$MODULE_NAME" -am -Dgpg.skip=true
@@ -138,6 +145,30 @@ jobs:
           path: ${{ inputs.module }}/api-spec/openapi.yaml
           if-no-files-found: error
           retention-days: 1
+
+      - name: Package compile-time OpenAPI
+        if: ${{ inputs.compile-openapi-spec }}
+        env:
+          MODULE_NAME: ${{ inputs.module }}
+        run: |
+          set -eu
+          OPENAPI_DIR="$MODULE_NAME/target/openapi"
+          ZIP_PATH="$MODULE_NAME/target/${MODULE_NAME}-openapi.zip"
+          if [ ! -f "$OPENAPI_DIR/openapi.yaml" ] && [ ! -f "$OPENAPI_DIR/openapi.json" ]; then
+            echo "Error: No compile-time OpenAPI documents found in $OPENAPI_DIR"
+            exit 1
+          fi
+          rm -f -- "$ZIP_PATH"
+          (cd "$OPENAPI_DIR" && zip -q -r "$GITHUB_WORKSPACE/$ZIP_PATH" .)
+
+      - name: Upload compile-time OpenAPI
+        if: ${{ inputs.compile-openapi-spec }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ inputs.module }}-openapi-zip
+          path: ${{ inputs.module }}/target/${{ inputs.module }}-openapi.zip
+          if-no-files-found: error
+          retention-days: 14
 
   sonar:
     needs: build
