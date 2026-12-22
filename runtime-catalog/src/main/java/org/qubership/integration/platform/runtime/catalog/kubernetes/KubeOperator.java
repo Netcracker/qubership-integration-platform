@@ -204,7 +204,7 @@ public class KubeOperator {
         } else if (resource instanceof KubeCustomObject customObject) {
             GenericCustomResources.CustomResourceDefinition resourceDefinition =
                 Optional.ofNullable(genericCustomResources)
-                    .orElseThrow(() -> new KubeApiException("No generic custom resource definition for kind: " + customObject.getKind()))
+                    .orElseThrow(() -> validationFailure("No generic custom resource definition for kind: " + customObject.getKind()))
                     .definitionFor(customObject.getKind());
             boolean updateIfExists = resourceDefinition.updateIfExists();
 
@@ -220,8 +220,14 @@ public class KubeOperator {
         }
     }
 
+    private KubeApiException validationFailure(String message) {
+        KubeApiException failure = new KubeApiException(message);
+        log.error("Failed to prepare a Kubernetes resource for deployment. namespace={}", namespace, failure);
+        return failure;
+    }
+
     private void createOrUpdateConfigMap(V1ConfigMap cm) throws KubeApiException {
-        String name = getName(cm).orElseThrow(() -> new KubeApiException("Failed to get config map name"));
+        String name = getName(cm).orElseThrow(() -> validationFailure("Failed to get config map name"));
         String path = "v1/configmaps/" + name;
         V1ConfigMap live = readOrNull(path, () -> coreApi.readNamespacedConfigMap(name, namespace).execute());
         try {
@@ -238,7 +244,7 @@ public class KubeOperator {
     }
 
     private void createOrUpdateService(V1Service service) throws KubeApiException {
-        String name = getName(service).orElseThrow(() -> new KubeApiException("Failed to get service name"));
+        String name = getName(service).orElseThrow(() -> validationFailure("Failed to get service name"));
         String path = "v1/services/" + name;
         V1Service live = readOrNull(path, () -> coreApi.readNamespacedService(name, namespace).execute());
         try {
@@ -261,7 +267,7 @@ public class KubeOperator {
             T obj,
             boolean updateIfExists
     ) throws KubeApiException {
-        String name = getName(obj).orElseThrow(() -> new KubeApiException("Failed to get custom object name"));
+        String name = getName(obj).orElseThrow(() -> validationFailure("Failed to get custom object name"));
         String path = group + "/" + version + "/" + plural + "/" + name;
         Object rawLive = readOrNull(path, () ->
                 customObjectsApi.getNamespacedCustomObject(group, version, namespace, plural, name).execute());
@@ -345,7 +351,7 @@ public class KubeOperator {
     }
 
     private void createSecretIfAbsent(V1Secret secret) throws KubeApiException {
-        String name = getName(secret).orElseThrow(() -> new KubeApiException("Failed to get secret name"));
+        String name = getName(secret).orElseThrow(() -> validationFailure("Failed to get secret name"));
         String path = "v1/secrets/" + name;
         if (readOrNull(path, () -> coreApi.readNamespacedSecret(name, namespace).execute()) != null) {
             log.info("Secret {} already exists, no need to patch it", name);

@@ -578,6 +578,7 @@ class MicroDomainServiceTest {
 
         assertEquals("Failed to list HTTP routes for domain 'payments'.", error.getMessage());
         assertSame(failure, error.getOriginalException());
+        assertSame(failure, error.getCause());
     }
 
     @Test

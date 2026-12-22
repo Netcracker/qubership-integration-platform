@@ -12,7 +12,10 @@ import io.kubernetes.client.openapi.models.V1Service;
 import io.kubernetes.client.util.PatchUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
@@ -22,11 +25,15 @@ import org.qubership.integration.platform.runtime.catalog.cr.k8s.GenericCustomRe
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObject;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiConflictException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -341,6 +348,7 @@ class KubeOperatorCreateOrUpdateTest {
                 assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(configMap));
 
         assertSame(apiException, exception.getOriginalException());
+        assertSame(apiException, exception.getCause());
         assertEquals("Failed to replace the Kubernetes resource.", exception.getMessage());
         assertFalse(exception instanceof KubeApiConflictException,
                 "a 500 is not a lost optimistic-concurrency race");
@@ -572,6 +580,36 @@ class KubeOperatorCreateOrUpdateTest {
         assertSame(apiException, exception.getOriginalException());
         assertEquals("Failed to create the Kubernetes resource.", exception.getMessage());
         assertFalse(exception instanceof KubeApiConflictException);
+    }
+
+    @ParameterizedTest
+    @MethodSource("unnamedResources")
+    @ExtendWith(OutputCaptureExtension.class)
+    void logsMissingResourceNames(Object resource, String message, CapturedOutput output) {
+        KubeApiException failure = assertThrows(KubeApiException.class, () -> kubeOperator.createOrUpdateResource(resource));
+
+        assertEquals(message, failure.getMessage());
+        assertThat(output.getAll()).contains("namespace=cip", "KubeApiException: " + message);
+    }
+
+    private static Stream<Arguments> unnamedResources() {
+        return Stream.of(
+                Arguments.of(configMap(null), "Failed to get config map name"),
+                Arguments.of(service(null), "Failed to get service name"),
+                Arguments.of(secret(null), "Failed to get secret name"),
+                Arguments.of(customObject("gateway.networking.k8s.io/v1", "HTTPRoute", null), "Failed to get custom object name"));
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void logsTheKindWhenTheCustomResourceRegistryIsUnavailable(CapturedOutput output) {
+        KubeOperator fallback = new KubeOperator();
+        KubeCustomObject mesh = customObject(MESH_GROUP + "/" + MESH_VERSION, "Mesh", "orders");
+
+        KubeApiException failure = assertThrows(KubeApiException.class, () -> fallback.createOrUpdateResource(mesh));
+
+        assertEquals("No generic custom resource definition for kind: Mesh", failure.getMessage());
+        assertThat(output.getAll()).contains("KubeApiException: " + failure.getMessage());
     }
 
     @Test

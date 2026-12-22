@@ -94,7 +94,7 @@ class EngineControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(response).doesNotContain("Cannot list pods", "team-blue", "cip-domain", "audit-123", "Forbidden", "ApiException");
-        assertThat(output.getAll()).contains(
+        assertThat(unescapedLog(output)).contains(
                 "Failed to list v1/pods. namespace=team-blue labelSelector=cip-domain=orders",
                 "io.kubernetes.client.openapi.ApiException", "HTTP response code: 403",
                 "HTTP response body: " + body, "HTTP response headers:", "audit-123",
@@ -137,7 +137,7 @@ class EngineControllerTest {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(response).doesNotContain("Denied", "blue", "cip-domain", "bg-version", "audit-123", "Forbidden", "ApiException");
-        assertThat(output.getAll()).contains("gateway.networking.k8s.io/v1/httproutes", "namespace=team-blue",
+        assertThat(unescapedLog(output)).contains("gateway.networking.k8s.io/v1/httproutes", "namespace=team-blue",
                 "labelSelector=", "cip-domain=orders", "bg-version=blue", "HTTP response code: 403",
                 "HTTP response body: " + body, "HTTP response headers:", "audit-123",
                 "at org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator.getCustomObjectsByLabels(");
@@ -156,6 +156,12 @@ class EngineControllerTest {
                         .build())
                 .build());
         return new KubeOperator(client, "team-blue", mock(GenericCustomResources.class));
+    }
+
+    // A Spring context started by an earlier test reconfigures logback to the service's default
+    // JSON format, which escapes the quotes in the captured stack trace.
+    private static String unescapedLog(CapturedOutput output) {
+        return output.getAll().replace("\\\"", "\"");
     }
 
     @Test
