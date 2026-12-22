@@ -38,6 +38,7 @@ import org.qubership.integration.platform.engine.service.debugger.sessions.Sessi
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.MaskedFieldUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -109,15 +110,12 @@ public class ChainFinishProcessor implements Processor {
         int remainingThreads = sessionActiveThreadCounter == null
                 ? 0
                 : sessionActiveThreadCounter.decrementAndGet();
-        if (!Boolean.TRUE.equals(isMainExchange)
-                && exchange.getContext().getDebugger() instanceof CamelDebugger camelDebugger) {
-            CamelDebuggerProperties dbgProperties = propertiesService.getProperties(
-                    exchange, camelDebugger.getDeploymentId());
-            chainLogger.logSplitAsyncBranchFinished(
-                    exchange,
-                    dbgProperties.getRuntimeProperties(exchange),
-                    DebuggerUtils.extractBranchStatus(exchange),
-                    remainingThreads);
+        SplitAsyncBranch branch = Boolean.TRUE.equals(isMainExchange) ? null : SplitAsyncBranch.from(exchange);
+        if (branch != null && exchange.getContext().getDebugger() instanceof CamelDebugger debugger) {
+            CamelDebuggerProperties properties = propertiesService.getProperties(exchange, debugger.getDeploymentId());
+            if (chainLogger.isSplitAsyncLoggingEnabled(properties.getRuntimeProperties(exchange))) {
+                chainLogger.logSplitAsyncBranchFinished(branch.getId(), branch.status(exchange), remainingThreads);
+            }
         }
 
         if (remainingThreads <= 0) {

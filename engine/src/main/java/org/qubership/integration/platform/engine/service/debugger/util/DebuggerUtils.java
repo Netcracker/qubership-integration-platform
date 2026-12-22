@@ -60,50 +60,24 @@ public class DebuggerUtils {
                 : nodeId;
     }
 
-    private record ParentFailure(Throwable caught, Throwable last, boolean failed) {
-    }
-
-    public static void startAsyncBranch(Exchange exchange) {
-        exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean());
-        // A wire tap copies the parent's exception properties, which the branch may still need.
-        exchange.setProperty(Properties.SPLIT_ASYNC_PARENT_FAILURE, new ParentFailure(
-                exchange.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, Throwable.class),
-                exchange.getProperty(Properties.LAST_EXCEPTION, Throwable.class),
-                Boolean.TRUE.equals(exchange.getProperty(Properties.SESSION_FAILED, Boolean.class))));
-    }
-
     public static ExecutionStatus extractExecutionStatus(Exchange exchange) {
-        AtomicBoolean warning = exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
-        boolean elementWarning = Boolean.TRUE.equals(exchange.getProperty(Properties.ELEMENT_WARNING, Boolean.class));
-        return resolveStatus(exchange, elementWarning || (warning != null && warning.get()), null);
-    }
+        AtomicBoolean overallStatusWarn = exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
+        boolean isWarn = Boolean.TRUE.equals(exchange.getProperty(Properties.ELEMENT_WARNING, Boolean.class));
+        if (overallStatusWarn != null) {
+            isWarn = isWarn || overallStatusWarn.get();
+        }
 
-    public static ExecutionStatus extractBranchStatus(Exchange exchange) {
-        AtomicBoolean warning = exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, AtomicBoolean.class);
-        ParentFailure parent = exchange.getProperty(Properties.SPLIT_ASYNC_PARENT_FAILURE, ParentFailure.class);
-        return resolveStatus(exchange, warning != null && warning.get(), parent);
-    }
-
-    private static ExecutionStatus resolveStatus(Exchange exchange, boolean warning, ParentFailure parent) {
-        if (warning) {
+        if (isWarn) {
             return ExecutionStatus.COMPLETED_WITH_WARNINGS;
         }
 
-        Throwable caught = exchange.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, Throwable.class);
-        Throwable last = exchange.getProperty(Properties.LAST_EXCEPTION, Throwable.class);
-        boolean failed = exchange.getProperty(Properties.SESSION_FAILED, Boolean.FALSE, Boolean.class);
-        if (parent != null) {
-            if (caught == parent.caught()) {
-                caught = null;
-            }
-            if (last == parent.last()) {
-                last = null;
-            }
-            failed = failed && !parent.failed();
-        }
-        if (caught != null || failed || last != null) {
+        Throwable caughtException = exchange.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, Throwable.class);
+        Throwable lastException = exchange.getProperty(CamelConstants.Properties.LAST_EXCEPTION, Throwable.class);
+        Boolean sessionFailed = exchange.getProperty(CamelConstants.Properties.SESSION_FAILED, Boolean.FALSE, Boolean.class);
+        if (caughtException != null || sessionFailed || lastException != null) {
             return ExecutionStatus.COMPLETED_WITH_ERRORS;
         }
+
         return ExecutionStatus.COMPLETED_NORMALLY;
     }
 
@@ -172,14 +146,14 @@ public class DebuggerUtils {
     }
 
     public static void setOverallWarning(Exchange exchange, boolean value) {
-        setWarning(exchange, Properties.OVERALL_STATUS_WARNING, value);
-        setWarning(exchange, Properties.SPLIT_ASYNC_BRANCH_WARNING, value);
-    }
-
-    private static void setWarning(Exchange exchange, String property, boolean value) {
-        AtomicBoolean warning = exchange.getProperty(property, AtomicBoolean.class);
-        if (warning != null) {
-            warning.set(value);
+        AtomicBoolean overallStatusWarn =
+            exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
+        if (overallStatusWarn != null) {
+            overallStatusWarn.set(value);
+        }
+        SplitAsyncBranch branch = SplitAsyncBranch.from(exchange);
+        if (branch != null) {
+            branch.setWarning(value);
         }
     }
 }

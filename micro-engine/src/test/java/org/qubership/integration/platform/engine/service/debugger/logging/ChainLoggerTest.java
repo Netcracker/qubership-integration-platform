@@ -19,14 +19,12 @@ package org.qubership.integration.platform.engine.service.debugger.logging;
 import jakarta.enterprise.inject.Instance;
 import org.apache.camel.CamelContext;
 import org.apache.camel.CamelException;
-import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExchangePropertyKey;
 import org.apache.camel.Message;
 import org.apache.camel.Route;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.apache.camel.spi.Registry;
-import org.apache.camel.spi.UnitOfWork;
 import org.apache.camel.tracing.ActiveSpanManager;
 import org.apache.camel.tracing.SpanAdapter;
 import org.junit.jupiter.api.*;
@@ -810,22 +808,12 @@ class ChainLoggerTest {
                     "Scheduling Split Async branch (thread '{}', unfinished flows: {}).", threadName, 2);
         }
 
-        @ParameterizedTest
-        @CsvSource({"direct://branch-1-on-completion, branch-1", "google-pubsub:proj:topic, route-1"})
-        void shouldLogBranchIdWithoutTriggerUri(String uri, String expectedId) {
-            UnitOfWork unitOfWork = mock(UnitOfWork.class);
-            Route route = mock(Route.class);
-            Endpoint endpoint = mock(Endpoint.class);
-            when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
-            when(unitOfWork.getRoute()).thenReturn(route);
-            when(route.getEndpoint()).thenReturn(endpoint);
-            when(endpoint.getEndpointBaseUri()).thenReturn(uri);
-            when(route.getRouteId()).thenReturn("route-1");
-
-            chainLogger.logSplitAsyncBranchStarted(exchange, 2);
+        @Test
+        void shouldLogStartedBranch() {
+            chainLogger.logSplitAsyncBranchStarted("branch-1", 2);
 
             verify(extendedErrorLogger).info(
-                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", expectedId, threadName, 2);
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", "branch-1", threadName, 2);
         }
 
         @ParameterizedTest
@@ -835,9 +823,7 @@ class ChainLoggerTest {
             "COMPLETED_WITH_ERRORS, COMPLETED WITH ERRORS"
         })
         void shouldLogBranchOutcome(ExecutionStatus status, String expected) {
-            when(exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class)).thenReturn("branch-2");
-
-            chainLogger.logSplitAsyncBranchFinished(exchange, status, 1);
+            chainLogger.logSplitAsyncBranchFinished("branch-2", status, 1);
 
             verify(extendedErrorLogger).info(
                     "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
@@ -853,31 +839,7 @@ class ChainLoggerTest {
             chainLogger.logSplitAsyncBranchScheduled(exchange, 2);
 
             verifyNoInteractions(exchange);
-            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
-        }
-
-        @ParameterizedTest
-        @CsvSource({"WARN, true", "INFO, false"})
-        void shouldSkipStartWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
-            setLevel(level);
-            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
-
-            chainLogger.logSplitAsyncBranchStarted(exchange, 2);
-
-            verifyNoInteractions(exchange);
-            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
-        }
-
-        @ParameterizedTest
-        @CsvSource({"WARN, true", "INFO, false"})
-        void shouldSkipFinishWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
-            setLevel(level);
-            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
-
-            chainLogger.logSplitAsyncBranchFinished(exchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
-
-            verifyNoInteractions(exchange);
-            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
+            verify(extendedErrorLogger, never()).info(any(String.class), any(), any());
         }
     }
 }

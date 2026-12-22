@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -47,6 +48,7 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     private final ErrorLoggingThreadPoolFactory factory =
             new ErrorLoggingThreadPoolFactory(new DefaultThreadPoolFactory());
+    private final CountDownLatch releaseWorker = new CountDownLatch(1);
     private final List<ExecutorService> executors = new ArrayList<>();
     private final BlockingQueue<ILoggingEvent> events = new LinkedBlockingQueue<>();
     private Logger factoryLogger;
@@ -67,6 +69,7 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     @AfterEach
     void tearDown() {
+        releaseWorker.countDown();
         executors.forEach(ExecutorService::shutdownNow);
         factoryLogger.detachAppender(appender);
         appender.stop();
@@ -92,6 +95,20 @@ class ErrorLoggingThreadPoolFactoryTest {
         ExecutorService executor = newPool(0, (task, pool) -> ((Rejectable) task).reject(), Thread::new);
         executor.shutdown();
         RejectableTask task = mock(RejectableTask.class);
+
+        executor.submit(task);
+
+        verify(task).reject();
+    }
+
+    private interface RejectableCallable extends Callable<String>, Rejectable {
+    }
+
+    @Test
+    void shouldForwardRejectionOfSubmittedCallable() {
+        ExecutorService executor = newPool(0, (task, pool) -> ((Rejectable) task).reject(), Thread::new);
+        executor.shutdown();
+        RejectableCallable task = mock(RejectableCallable.class);
 
         executor.submit(task);
 
@@ -181,105 +198,54 @@ class ErrorLoggingThreadPoolFactoryTest {
 
     @Test
     void logsErrorWhenCallerRunsPolicyExecutesFailingTaskInline() throws Exception {
-        ExecutorService executor = newPool(0, new ThreadPoolExecutor.CallerRunsPolicy(),
-                runnable -> new Thread(runnable, "saturated-worker"));
-        CountDownLatch workerBusy = new CountDownLatch(1);
-        CountDownLatch releaseWorker = new CountDownLatch(1);
+        ExecutorService executor = saturatedPool(new ThreadPoolExecutor.CallerRunsPolicy());
 
         executor.submit(() -> {
-            workerBusy.countDown();
-            try {
-                releaseWorker.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            throw new VirtualMachineError("Out of space in CodeCache for adapters") { };
         });
-        assertTrue(workerBusy.await(2, TimeUnit.SECONDS));
 
-        try {
-            executor.submit(() -> {
-                throw new VirtualMachineError("Out of space in CodeCache for adapters") { };
-            });
-
-            ILoggingEvent event = awaitNextEvent();
-            assertEquals(Level.ERROR, event.getLevel());
-            assertEquals(
-                    "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
-                    event.getFormattedMessage());
-            assertEquals("Out of space in CodeCache for adapters", event.getThrowableProxy().getMessage());
-            assertEquals(0, events.size());
-        } finally {
-            releaseWorker.countDown();
-        }
+        ILoggingEvent event = awaitNextEvent();
+        assertEquals(Level.ERROR, event.getLevel());
+        assertEquals(
+                "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
+                event.getFormattedMessage());
+        assertEquals("Out of space in CodeCache for adapters", event.getThrowableProxy().getMessage());
+        assertEquals(0, events.size());
     }
 
     @Test
     void logsErrorOnceAndPropagatesThrowableWhenSaturatedExecuteRunsInline() throws Exception {
-        ExecutorService executor = newPool(0, null,
-                runnable -> new Thread(runnable, "saturated-exec-worker"));
-        CountDownLatch workerBusy = new CountDownLatch(1);
-        CountDownLatch releaseWorker = new CountDownLatch(1);
-
-        executor.submit(() -> {
-            workerBusy.countDown();
-            try {
-                releaseWorker.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        assertTrue(workerBusy.await(2, TimeUnit.SECONDS));
+        ExecutorService executor = saturatedPool(null);
 
         VirtualMachineError failure = new VirtualMachineError("Out of space in CodeCache for adapters") { };
-        try {
-            VirtualMachineError thrown = assertThrows(VirtualMachineError.class, () -> executor.execute(() -> {
-                throw failure;
-            }));
+        VirtualMachineError thrown = assertThrows(VirtualMachineError.class, () -> executor.execute(() -> {
+            throw failure;
+        }));
 
-            assertSame(failure, thrown);
-            ILoggingEvent event = awaitNextEvent();
-            assertEquals(Level.ERROR, event.getLevel());
-            assertEquals(
-                    "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
-                    event.getFormattedMessage());
-            assertEquals(failure.getMessage(), event.getThrowableProxy().getMessage());
-            assertEquals(0, events.size());
-        } finally {
-            releaseWorker.countDown();
-        }
+        assertSame(failure, thrown);
+        ILoggingEvent event = awaitNextEvent();
+        assertEquals(Level.ERROR, event.getLevel());
+        assertEquals(
+                "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
+                event.getFormattedMessage());
+        assertEquals(failure.getMessage(), event.getThrowableProxy().getMessage());
+        assertEquals(0, events.size());
     }
 
     @Test
     void logsErrorOnceWhenCamelCallerRunsPolicyExecutesFailingRunnableInline() throws Exception {
-        ExecutorService executor = newPool(0, ThreadPoolRejectedPolicy.CallerRuns.asRejectedExecutionHandler(),
-                runnable -> new Thread(runnable, "camel-caller-runs-worker"));
-        CountDownLatch workerBusy = new CountDownLatch(1);
-        CountDownLatch releaseWorker = new CountDownLatch(1);
-
-        executor.submit(() -> {
-            workerBusy.countDown();
-            try {
-                releaseWorker.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
-        assertTrue(workerBusy.await(2, TimeUnit.SECONDS));
+        ExecutorService executor = saturatedPool(ThreadPoolRejectedPolicy.CallerRuns.asRejectedExecutionHandler());
 
         IllegalStateException failure = new IllegalStateException("inline execute failure");
-        try {
-            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> executor.execute(() -> {
-                throw failure;
-            }));
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> executor.execute(() -> {
+            throw failure;
+        }));
 
-            assertSame(failure, thrown);
-            ILoggingEvent event = awaitNextEvent();
-            assertEquals(Level.ERROR, event.getLevel());
-            assertEquals(failure.getMessage(), event.getThrowableProxy().getMessage());
-            assertEquals(0, events.size());
-        } finally {
-            releaseWorker.countDown();
-        }
+        assertSame(failure, thrown);
+        ILoggingEvent event = awaitNextEvent();
+        assertEquals(Level.ERROR, event.getLevel());
+        assertEquals(failure.getMessage(), event.getThrowableProxy().getMessage());
+        assertEquals(0, events.size());
     }
 
     @Test
@@ -405,6 +371,21 @@ class ErrorLoggingThreadPoolFactoryTest {
             assertEquals(Level.ERROR, event.getLevel());
             assertEquals(codeCacheError.getMessage(), event.getThrowableProxy().getMessage());
         }
+    }
+
+    private ExecutorService saturatedPool(RejectedExecutionHandler handler) throws InterruptedException {
+        ExecutorService executor = newPool(0, handler, Thread::new);
+        CountDownLatch workerBusy = new CountDownLatch(1);
+        executor.execute(() -> {
+            workerBusy.countDown();
+            try {
+                releaseWorker.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(workerBusy.await(2, TimeUnit.SECONDS));
+        return executor;
     }
 
     private ExecutorService newPool(int queueSize, RejectedExecutionHandler handler, ThreadFactory threads) {

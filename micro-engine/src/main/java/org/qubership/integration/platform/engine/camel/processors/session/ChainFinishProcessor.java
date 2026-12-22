@@ -42,6 +42,7 @@ import org.qubership.integration.platform.engine.service.debugger.metrics.Metric
 import org.qubership.integration.platform.engine.service.debugger.sessions.SessionsService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 import org.qubership.integration.platform.engine.util.ExchangeUtil;
 import org.qubership.integration.platform.engine.util.InjectUtil;
 
@@ -115,9 +116,9 @@ public class ChainFinishProcessor implements Processor {
         int remainingThreads = sessionActiveThreadCounter == null
                 ? 0
                 : sessionActiveThreadCounter.decrementAndGet();
-        if (!Boolean.TRUE.equals(isMainExchange)) {
-            chainLogger.logSplitAsyncBranchFinished(
-                    exchange, DebuggerUtils.extractBranchStatus(exchange), remainingThreads);
+        SplitAsyncBranch branch = Boolean.TRUE.equals(isMainExchange) ? null : SplitAsyncBranch.from(exchange);
+        if (branch != null && chainLogger.isSplitAsyncLoggingEnabled(exchange)) {
+            chainLogger.logSplitAsyncBranchFinished(branch.getId(), branch.status(exchange), remainingThreads);
         }
 
         // finish session if this is the last thread

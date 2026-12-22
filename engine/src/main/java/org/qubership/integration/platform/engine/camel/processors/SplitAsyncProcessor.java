@@ -23,7 +23,7 @@ import org.qubership.integration.platform.engine.model.deployment.properties.Cam
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
-import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -52,21 +52,16 @@ public class SplitAsyncProcessor implements Processor {
     public void process(Exchange exchange) throws Exception {
         exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
         exchange.removeProperty(Properties.CHAIN_TIME_OUT_AFTER);
-        DebuggerUtils.startAsyncBranch(exchange);
-        if (chainLogger == null) {
+        exchange.removeProperty(Properties.SPLIT_ASYNC_BRANCH);
+        if (chainLogger == null || !(exchange.getContext().getDebugger() instanceof CamelDebugger debugger)) {
             return;
         }
-        exchange.setProperty(
-                Properties.SPLIT_ASYNC_BRANCH_ID,
-                AbstractChainLogger.resolveCurrentSplitAsyncBranchId(exchange));
-        if (exchange.getContext().getDebugger() instanceof CamelDebugger camelDebugger) {
-            CamelDebuggerProperties dbgProperties = propertiesService.getProperties(
-                    exchange, camelDebugger.getDeploymentId());
-            AtomicInteger activeThreadCounter = exchange.getProperty(
-                    Properties.SESSION_ACTIVE_THREAD_COUNTER, null, AtomicInteger.class);
-            int activeThreads = activeThreadCounter == null ? 0 : activeThreadCounter.get();
-            chainLogger.logSplitAsyncBranchStarted(
-                    exchange, dbgProperties.getRuntimeProperties(exchange), activeThreads);
+        CamelDebuggerProperties properties = propertiesService.getProperties(exchange, debugger.getDeploymentId());
+        if (!chainLogger.isSplitAsyncLoggingEnabled(properties.getRuntimeProperties(exchange))) {
+            return;
         }
+        SplitAsyncBranch branch = SplitAsyncBranch.start(exchange);
+        AtomicInteger counter = exchange.getProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, AtomicInteger.class);
+        chainLogger.logSplitAsyncBranchStarted(branch.getId(), counter == null ? 0 : counter.get());
     }
 }

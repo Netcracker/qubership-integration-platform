@@ -26,6 +26,7 @@ import org.qubership.integration.platform.engine.service.debugger.metrics.Metric
 import org.qubership.integration.platform.engine.service.debugger.sessions.SessionsService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 
 import java.lang.reflect.Field;
 import java.time.LocalDateTime;
@@ -258,9 +259,6 @@ class ChainFinishProcessorTest {
         exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
 
-        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
-        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
-
         var statuses = new ConcurrentHashMap<Long, ExecutionStatus>();
         long worker = Thread.currentThread().threadId();
         statuses.put(worker, ExecutionStatus.COMPLETED_WITH_ERRORS);
@@ -275,40 +273,24 @@ class ChainFinishProcessorTest {
     @EnumSource(value = ExecutionStatus.class, names = {"COMPLETED_WITH_WARNINGS", "COMPLETED_WITH_ERRORS"})
     void shouldLogTheBranchOutcomeAtCompletion(ExecutionStatus outcome) throws Exception {
         ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
-        Exchange exchange = createExchange();
-
-        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
-        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
-        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
-        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
-
-        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
-        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
-
+        Exchange exchange = createBranchExchange();
+        when(chainLogger.isSplitAsyncLoggingEnabled(runtimeProperties)).thenReturn(true);
         if (outcome == ExecutionStatus.COMPLETED_WITH_WARNINGS) {
-            exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, new AtomicBoolean(true));
+            new SessionWarningStatusProcessor().process(exchange);
         } else {
             exchange.setProperty(Properties.LAST_EXCEPTION, new IllegalStateException("Branch failed"));
         }
 
         processor.process(exchange);
 
-        verify(chainLogger).logSplitAsyncBranchFinished(exchange, runtimeProperties, outcome, 1);
+        verify(chainLogger).logSplitAsyncBranchFinished("branch-1", outcome, 1);
     }
 
     @Test
     void shouldLogNormalBranchCompletionWhenAnotherBranchWarns() throws Exception {
         ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
-        Exchange exchange = createExchange();
-
-        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
-        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
-        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
-        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
-
-        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
-        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
-
+        Exchange exchange = createBranchExchange();
+        when(chainLogger.isSplitAsyncLoggingEnabled(runtimeProperties)).thenReturn(true);
         Exchange sibling = createExchange();
         AtomicBoolean sessionWarning = new AtomicBoolean();
         exchange.setProperty(Properties.OVERALL_STATUS_WARNING, sessionWarning);
@@ -317,11 +299,7 @@ class ChainFinishProcessorTest {
 
         processor.process(exchange);
 
-        verify(chainLogger).logSplitAsyncBranchFinished(
-                exchange,
-                runtimeProperties,
-                ExecutionStatus.COMPLETED_NORMALLY,
-                1);
+        verify(chainLogger).logSplitAsyncBranchFinished("branch-1", ExecutionStatus.COMPLETED_NORMALLY, 1);
     }
 
     @Test
@@ -341,6 +319,34 @@ class ChainFinishProcessorTest {
         }
 
         verifyNoInteractions(propertiesService, chainLogger);
+    }
+
+    @Test
+    void shouldSkipBranchOutcomeWhenInfoIsDisabledAtCompletion() throws Exception {
+        ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
+        Exchange exchange = createBranchExchange();
+        SplitAsyncBranch branch = mock(SplitAsyncBranch.class);
+        exchange.setProperty(Properties.SPLIT_ASYNC_BRANCH, branch);
+
+        processor.process(exchange);
+
+        verifyNoInteractions(branch);
+    }
+
+    private Exchange createBranchExchange() {
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
+        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
+
+        when(exchange.getFromRouteId()).thenReturn("branch-1");
+        SplitAsyncBranch.start(exchange);
+        return exchange;
     }
 
     private ChainFinishProcessor createProcessor(Optional<SessionsService> sessionsServiceOptional,

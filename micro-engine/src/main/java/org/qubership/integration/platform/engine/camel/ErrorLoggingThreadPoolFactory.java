@@ -6,13 +6,13 @@ import org.apache.camel.spi.ExecutorServiceManager;
 import org.apache.camel.spi.ThreadPoolFactory;
 import org.apache.camel.spi.ThreadPoolProfile;
 import org.apache.camel.util.concurrent.Rejectable;
-import org.apache.camel.util.concurrent.RejectableFutureTask;
 
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.ScheduledExecutorService;
@@ -88,7 +88,7 @@ public class ErrorLoggingThreadPoolFactory implements ThreadPoolFactory {
         @Override
         public void execute(Runnable task) {
             Objects.requireNonNull(task);
-            if (task instanceof LoggingFutureTask<?> || task instanceof LoggingRejectableFutureTask<?>) {
+            if (task instanceof LoggingFutureTask<?>) {
                 executor.execute(task);
             } else if (task instanceof Rejectable rejectable) {
                 executor.execute(new LoggingRejectable(task, rejectable));
@@ -126,56 +126,46 @@ public class ErrorLoggingThreadPoolFactory implements ThreadPoolFactory {
 
         @Override
         protected <T> RunnableFuture<T> newTaskFor(Runnable runnable, T value) {
-            if (runnable instanceof Rejectable) {
-                return new LoggingRejectableFutureTask<>(runnable, value);
-            }
-            return new LoggingFutureTask<>(runnable, value);
+            return taskFor(Executors.callable(runnable, value), runnable);
         }
 
         @Override
         protected <T> RunnableFuture<T> newTaskFor(Callable<T> callable) {
-            if (callable instanceof Rejectable) {
-                return new LoggingRejectableFutureTask<>(callable);
-            }
-            return new LoggingFutureTask<>(callable);
+            return taskFor(callable, callable);
+        }
+
+        private static <T> RunnableFuture<T> taskFor(Callable<T> callable, Object original) {
+            return original instanceof Rejectable rejectable
+                    ? new LoggingRejectableFutureTask<>(callable, rejectable)
+                    : new LoggingFutureTask<>(callable);
         }
     }
 
-    private static final class LoggingFutureTask<V> extends FutureTask<V> {
-
-        private LoggingFutureTask(Runnable runnable, V result) {
-            super(runnable, result);
-        }
-
+    private static class LoggingFutureTask<V> extends FutureTask<V> {
         private LoggingFutureTask(Callable<V> callable) {
             super(callable);
         }
 
         @Override
-        protected void setException(Throwable t) {
-            super.setException(t);
+        protected void setException(Throwable failure) {
+            super.setException(failure);
             if (!isCancelled()) {
-                logFailure(t);
+                logFailure(failure);
             }
         }
     }
 
-    private static final class LoggingRejectableFutureTask<V> extends RejectableFutureTask<V> {
+    private static final class LoggingRejectableFutureTask<V> extends LoggingFutureTask<V> implements Rejectable {
+        private final Rejectable rejectable;
 
-        private LoggingRejectableFutureTask(Runnable runnable, V result) {
-            super(runnable, result);
-        }
-
-        private LoggingRejectableFutureTask(Callable<V> callable) {
+        private LoggingRejectableFutureTask(Callable<V> callable, Rejectable rejectable) {
             super(callable);
+            this.rejectable = rejectable;
         }
 
         @Override
-        protected void setException(Throwable t) {
-            super.setException(t);
-            if (!isCancelled()) {
-                logFailure(t);
-            }
+        public void reject() {
+            rejectable.reject();
         }
     }
 }

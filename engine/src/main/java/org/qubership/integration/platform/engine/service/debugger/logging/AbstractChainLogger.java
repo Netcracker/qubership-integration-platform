@@ -2,10 +2,8 @@ package org.qubership.integration.platform.engine.service.debugger.logging;
 
 import lombok.RequiredArgsConstructor;
 import org.apache.camel.CamelException;
-import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExchangePropertyKey;
-import org.apache.camel.Route;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.apache.camel.support.http.HttpUtil;
 import org.apache.camel.tracing.ActiveSpanManager;
@@ -89,90 +87,25 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                 duration), bodyForLogging, headersForLogging, exchangePropertiesForLogging);
     }
 
-    public void logSplitAsyncBranchScheduled(
-            DeploymentRuntimeProperties runtimeProperties,
-            int unfinishedFlows) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
-            chainLogger.info(
-                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).",
-                    Thread.currentThread().getName(),
-                    unfinishedFlows);
+    public boolean isSplitAsyncLoggingEnabled(DeploymentRuntimeProperties runtimeProperties) {
+        return chainLogger.isInfoEnabled() && runtimeProperties.getLogLoggingLevel().isInfoLevel();
+    }
+
+    public void logSplitAsyncBranchScheduled(DeploymentRuntimeProperties runtimeProperties, int unfinishedFlows) {
+        if (isSplitAsyncLoggingEnabled(runtimeProperties)) {
+            chainLogger.info("Scheduling Split Async branch (thread '{}', unfinished flows: {}).",
+                    Thread.currentThread().getName(), unfinishedFlows);
         }
     }
 
-    public void logSplitAsyncBranchStarted(
-            Exchange exchange,
-            DeploymentRuntimeProperties runtimeProperties,
-            int unfinishedFlows) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
-            chainLogger.info(
-                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).",
-                    resolveSplitAsyncBranchId(exchange),
-                    Thread.currentThread().getName(),
-                    unfinishedFlows);
-        }
+    public void logSplitAsyncBranchStarted(String id, int unfinishedFlows) {
+        info("Split Async branch '{}' started (thread '{}', unfinished flows: {}).",
+                id, Thread.currentThread().getName(), unfinishedFlows);
     }
 
-    public void logSplitAsyncBranchFinished(
-            Exchange exchange,
-            DeploymentRuntimeProperties runtimeProperties,
-            ExecutionStatus executionStatus,
-            int unfinishedFlows) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
-            chainLogger.info(
-                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
-                    resolveSplitAsyncBranchId(exchange),
-                    ExecutionStatus.formatToLogStatus(executionStatus),
-                    Thread.currentThread().getName(),
-                    unfinishedFlows);
-        }
-    }
-
-    public static String resolveCurrentSplitAsyncBranchId(Exchange exchange) {
-        Route route = exchange.getUnitOfWork() != null ? exchange.getUnitOfWork().getRoute() : null;
-        if (route != null) {
-            String directBranchId = extractDirectBranchId(route.getEndpoint());
-            if (directBranchId != null) {
-                return directBranchId;
-            }
-            if (StringUtils.isNotBlank(route.getRouteId())) {
-                return route.getRouteId();
-            }
-        }
-        return StringUtils.isNotBlank(exchange.getFromRouteId()) ? exchange.getFromRouteId() : "unknown";
-    }
-
-    private static String resolveSplitAsyncBranchId(Exchange exchange) {
-        String storedBranchId = exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class);
-        return StringUtils.isNotBlank(storedBranchId)
-                ? storedBranchId
-                : resolveCurrentSplitAsyncBranchId(exchange);
-    }
-
-    private static String extractDirectBranchId(@Nullable Endpoint endpoint) {
-        if (endpoint == null) {
-            return null;
-        }
-        String baseUri = endpoint.getEndpointBaseUri();
-        if (baseUri == null) {
-            return null;
-        }
-        String name;
-        if (baseUri.startsWith("direct://")) {
-            name = baseUri.substring("direct://".length());
-        } else if (baseUri.startsWith("direct:")) {
-            name = baseUri.substring("direct:".length());
-        } else {
-            return null;
-        }
-        int queryIdx = name.indexOf('?');
-        if (queryIdx >= 0) {
-            name = name.substring(0, queryIdx);
-        }
-        if (name.endsWith("-on-completion")) {
-            name = name.substring(0, name.length() - "-on-completion".length());
-        }
-        return StringUtils.isNotBlank(name) ? name : null;
+    public void logSplitAsyncBranchFinished(String id, ExecutionStatus status, int unfinishedFlows) {
+        info("Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                id, ExecutionStatus.formatToLogStatus(status), Thread.currentThread().getName(), unfinishedFlows);
     }
 
     public void logHTTPExchangeFinished(
