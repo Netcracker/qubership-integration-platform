@@ -173,6 +173,7 @@ class SplitAsyncProcessorTest {
                 .logLoggingLevel(LogLoggingLevel.INFO)
                 .build();
         ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
         List<String> loggedEntries = new CopyOnWriteArrayList<>();
         List<String> startedBranchIds = new CopyOnWriteArrayList<>();
         List<String> finishedBranchIds = new CopyOnWriteArrayList<>();

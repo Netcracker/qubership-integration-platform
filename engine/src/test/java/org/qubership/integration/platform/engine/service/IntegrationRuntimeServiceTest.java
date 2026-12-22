@@ -308,7 +308,8 @@ class IntegrationRuntimeServiceTest {
         when(externalLibraryService.getClassLoaderForSystemModels(any(), any()))
                 .thenReturn(getClass().getClassLoader());
         when(deploymentReadinessService.isInitialized()).thenReturn(true);
-        when(camelDebuggerFactory.getObject()).thenReturn(mock(CamelDebugger.class));
+        CamelDebugger camelDebugger = mock(CamelDebugger.class);
+        when(camelDebuggerFactory.getObject()).thenReturn(camelDebugger);
         doAnswer(invocation -> {
             invocation.getArgument(0, Runnable.class).run();
             return null;

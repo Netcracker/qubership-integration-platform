@@ -43,9 +43,9 @@ class ErrorLoggingThreadPoolFactoryTest {
         factoryLogger = Logger.getLogger(ErrorLoggingThreadPoolFactory.class.getName());
         logHandler = new Handler() {
             @Override
-            public void publish(LogRecord record) {
-                if (record.getLevel().intValue() >= Level.SEVERE.intValue()) {
-                    errorRecords.add(record);
+            public void publish(LogRecord logRecord) {
+                if (logRecord.getLevel().intValue() >= Level.SEVERE.intValue()) {
+                    errorRecords.add(logRecord);
                 }
             }
 
@@ -91,9 +91,9 @@ class ErrorLoggingThreadPoolFactoryTest {
             throw failure;
         });
 
-        LogRecord record = awaitNextErrorRecord();
-        assertSame(failure, record.getThrown());
-        assertEquals("Uncaught failure in Camel async task on thread 'wiretap-worker'", record.getMessage());
+        LogRecord logRecord = awaitNextErrorRecord();
+        assertSame(failure, logRecord.getThrown());
+        assertEquals("Uncaught failure in Camel async task on thread 'wiretap-worker'", logRecord.getMessage());
     }
 
     @Test
@@ -147,11 +147,11 @@ class ErrorLoggingThreadPoolFactoryTest {
                 throw failure;
             });
 
-            LogRecord record = awaitNextErrorRecord();
-            assertSame(failure, record.getThrown());
+            LogRecord logRecord = awaitNextErrorRecord();
+            assertSame(failure, logRecord.getThrown());
             assertEquals(
                     "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
-                    record.getMessage());
+                    logRecord.getMessage());
             assertEquals(0, errorRecords.size());
         } finally {
             releaseWorker.countDown();
@@ -184,11 +184,11 @@ class ErrorLoggingThreadPoolFactoryTest {
             }));
 
             assertSame(failure, thrown);
-            LogRecord record = awaitNextErrorRecord();
-            assertSame(failure, record.getThrown());
+            LogRecord logRecord = awaitNextErrorRecord();
+            assertSame(failure, logRecord.getThrown());
             assertEquals(
                     "Uncaught failure in Camel async task on thread '" + Thread.currentThread().getName() + "'",
-                    record.getMessage());
+                    logRecord.getMessage());
             assertEquals(0, errorRecords.size());
         } finally {
             releaseWorker.countDown();
@@ -224,8 +224,8 @@ class ErrorLoggingThreadPoolFactoryTest {
             }));
 
             assertSame(failure, thrown);
-            LogRecord record = awaitNextErrorRecord();
-            assertSame(failure, record.getThrown());
+            LogRecord logRecord = awaitNextErrorRecord();
+            assertSame(failure, logRecord.getThrown());
             assertEquals(0, errorRecords.size());
         } finally {
             releaseWorker.countDown();
@@ -359,8 +359,8 @@ class ErrorLoggingThreadPoolFactoryTest {
     }
 
     private LogRecord awaitNextErrorRecord() throws InterruptedException {
-        LogRecord record = errorRecords.poll(2, TimeUnit.SECONDS);
-        assertNotNull(record, "Timed out waiting for error log record");
-        return record;
+        LogRecord logRecord = errorRecords.poll(2, TimeUnit.SECONDS);
+        assertNotNull(logRecord, "Timed out waiting for error log record");
+        return logRecord;
     }
 }

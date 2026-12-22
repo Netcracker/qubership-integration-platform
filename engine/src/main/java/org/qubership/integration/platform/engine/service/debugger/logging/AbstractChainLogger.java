@@ -92,7 +92,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logSplitAsyncBranchScheduled(
             DeploymentRuntimeProperties runtimeProperties,
             int activeThreads) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel()) {
+        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
             chainLogger.info(
                     "Scheduling Split Async branch (thread '{}', active threads: {}).",
                     Thread.currentThread().getName(),
@@ -104,7 +104,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             Exchange exchange,
             DeploymentRuntimeProperties runtimeProperties,
             int activeThreads) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel()) {
+        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
             chainLogger.info(
                     "Split Async branch '{}' started (thread '{}', active threads: {}).",
                     resolveSplitAsyncBranchId(exchange),
@@ -118,7 +118,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             DeploymentRuntimeProperties runtimeProperties,
             ExecutionStatus executionStatus,
             int remainingThreads) {
-        if (runtimeProperties.getLogLoggingLevel().isInfoLevel()) {
+        if (runtimeProperties.getLogLoggingLevel().isInfoLevel() && chainLogger.isInfoEnabled()) {
             chainLogger.info(
                     "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
                     resolveSplitAsyncBranchId(exchange),

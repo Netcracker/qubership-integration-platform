@@ -30,6 +30,8 @@ import org.apache.camel.spi.UnitOfWork;
 import org.apache.camel.tracing.ActiveSpanManager;
 import org.apache.camel.tracing.SpanAdapter;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.logging.ExtendedErrorLogger;
@@ -778,6 +780,7 @@ class ChainLoggerTest {
         ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
         VariablesService variablesService = mock(VariablesService.class);
         ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
 
         ChainRuntimeProperties infoProperties = ChainRuntimeProperties.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
@@ -835,6 +838,7 @@ class ChainLoggerTest {
         ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
         VariablesService variablesService = mock(VariablesService.class);
         ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
 
         ChainRuntimeProperties infoProperties = ChainRuntimeProperties.builder()
                 .logLoggingLevel(LogLoggingLevel.INFO)
@@ -869,8 +873,9 @@ class ChainLoggerTest {
         }
     }
 
-    @Test
-    void shouldNotLogSplitAsyncBranchLifecycleWhenLogLevelBelowInfo() {
+    @ParameterizedTest
+    @CsvSource({"WARN, true", "INFO, false"})
+    void shouldSkipBranchDetailsWhenChainOrLoggerDisablesInfo(LogLoggingLevel level, boolean loggerEnabled) {
         TracingService tracing = mock(TracingService.class);
         @SuppressWarnings("unchecked")
         Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
@@ -879,9 +884,10 @@ class ChainLoggerTest {
         VariablesService variablesService = mock(VariablesService.class);
         ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
 
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
         Exchange exchange = mock(Exchange.class);
         when(chainRuntimePropertiesService.getRuntimeProperties(exchange))
-                .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(LogLoggingLevel.WARN).build());
+                .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(level).build());
 
         try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
              MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
@@ -896,7 +902,8 @@ class ChainLoggerTest {
             logger.logSplitAsyncBranchStarted(exchange, 2);
             logger.logSplitAsyncBranchFinished(exchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
 
-            verifyNoInteractions(extendedErrorLogger);
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
         }
     }
 }

@@ -10,6 +10,8 @@ import org.apache.camel.spi.UnitOfWork;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
@@ -41,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -553,17 +556,20 @@ class ChainLoggerTest {
                 2);
     }
 
-    @Test
-    void shouldNotLogSplitAsyncBranchLifecycleWhenLogLevelBelowInfo() {
-        DeploymentRuntimeProperties warnProperties = DeploymentRuntimeProperties.builder()
-                .logLoggingLevel(LogLoggingLevel.WARN)
+    @ParameterizedTest
+    @CsvSource({"WARN, true", "INFO, false"})
+    void shouldSkipBranchDetailsWhenChainOrLoggerDisablesInfo(LogLoggingLevel level, boolean loggerEnabled) {
+        DeploymentRuntimeProperties properties = DeploymentRuntimeProperties.builder()
+                .logLoggingLevel(level)
                 .build();
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
         Exchange exchange = mock(Exchange.class);
 
-        chainLogger.logSplitAsyncBranchScheduled(warnProperties, 2);
-        chainLogger.logSplitAsyncBranchStarted(exchange, warnProperties, 2);
-        chainLogger.logSplitAsyncBranchFinished(exchange, warnProperties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+        chainLogger.logSplitAsyncBranchScheduled(properties, 2);
+        chainLogger.logSplitAsyncBranchStarted(exchange, properties, 2);
+        chainLogger.logSplitAsyncBranchFinished(exchange, properties, ExecutionStatus.COMPLETED_NORMALLY, 1);
 
-        verifyNoInteractions(extendedErrorLogger);
+        verifyNoInteractions(exchange);
+        verify(extendedErrorLogger, never()).info(any(String.class), any(Object[].class));
     }
 }

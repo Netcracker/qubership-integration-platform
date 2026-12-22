@@ -152,6 +152,7 @@ class SplitAsyncProcessorTest {
         @SuppressWarnings("unchecked")
         Instance<OriginatingBusinessIdProvider> businessIdProvider = mock(Instance.class);
         ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
 
         List<String> loggedEntries = new CopyOnWriteArrayList<>();
         List<String> startedBranchIds = new CopyOnWriteArrayList<>();

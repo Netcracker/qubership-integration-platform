@@ -202,10 +202,10 @@ class ContextCustomizerTest {
         Logger rootLogger = Logger.getLogger("");
         Handler handler = new Handler() {
             @Override
-            public void publish(LogRecord record) {
-                if (record.getLevel().intValue() >= Level.SEVERE.intValue()
-                        && record.getThrown() instanceof VirtualMachineError) {
-                    errorRecords.add(record);
+            public void publish(LogRecord logRecord) {
+                if (logRecord.getLevel().intValue() >= Level.SEVERE.intValue()
+                        && logRecord.getThrown() instanceof VirtualMachineError) {
+                    errorRecords.add(logRecord);
                     errorLogged.countDown();
                 }
             }
