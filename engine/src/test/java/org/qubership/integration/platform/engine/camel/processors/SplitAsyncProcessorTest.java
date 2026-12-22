@@ -137,7 +137,7 @@ class SplitAsyncProcessorTest {
     }
 
     @Test
-    void shouldIgnoreParentExceptionButReportBranchFailure() throws Exception {
+    void shouldIgnoreParentExceptionButReportBranchFailure() {
         Exchange parent = new DefaultExchange(camelContext);
         IllegalArgumentException caught = new IllegalArgumentException("Parent failed");
         parent.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, caught);

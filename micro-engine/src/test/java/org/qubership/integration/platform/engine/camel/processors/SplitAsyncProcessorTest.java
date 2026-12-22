@@ -118,7 +118,7 @@ class SplitAsyncProcessorTest {
     }
 
     @Test
-    void shouldIgnoreParentExceptionButReportBranchFailure() throws Exception {
+    void shouldIgnoreParentExceptionButReportBranchFailure() {
         Exchange parent = MockExchanges.defaultExchange();
         IllegalArgumentException caught = new IllegalArgumentException("Parent failed");
         parent.setProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, caught);
