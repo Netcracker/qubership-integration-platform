@@ -24,7 +24,11 @@ import org.qubership.integration.platform.engine.camel.context.propagation.Camel
 import org.qubership.integration.platform.engine.errorhandling.LoggingMaskingException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
+import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
+import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
+import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
 import org.qubership.integration.platform.engine.util.ExchangeUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -58,6 +62,33 @@ public class PayloadExtractor {
         this.maskingService = maskingService;
         this.objectMapper = objectMapper;
         this.exchangeContextPropagation = exchangeContextPropagation;
+    }
+
+    public record LoggingPayload(String body, Object headers, Object properties) {
+    }
+
+    public LoggingPayload extractLoggingPayload(Exchange exchange,
+            DeploymentRuntimeProperties runtimeProperties,
+            CamelDebuggerProperties debuggerProperties) {
+        Set<String> maskedFields = MaskedFieldUtils.getMaskedFields(
+                exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY));
+        Object headers = extractHeadersForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
+        Object properties = extractExchangePropertiesForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
+        String body = "<body not logged>";
+        if (runtimeProperties.isLogPayloadEnabled()) {
+            body = extractBodyForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
+        }
+        if (runtimeProperties.getLogPayload() != null) {
+            Set<LogPayload> selected = runtimeProperties.getLogPayload();
+            headers = selected.contains(LogPayload.HEADERS)
+                    ? headers : "<headers not logged>";
+            properties = selected.contains(LogPayload.PROPERTIES)
+                    ? properties : "<properties not logged>";
+            body = selected.contains(LogPayload.BODY)
+                    ? extractBodyForLogging(exchange, maskedFields, debuggerProperties.getRuntimeProperties(exchange).isMaskingEnabled())
+                    : "<body not logged>";
+        }
+        return new LoggingPayload(body, headers, properties);
     }
 
     public Map<String, String> extractHeadersForLogging(Exchange exchange, Set<String> maskedFields, boolean maskingEnabled) {

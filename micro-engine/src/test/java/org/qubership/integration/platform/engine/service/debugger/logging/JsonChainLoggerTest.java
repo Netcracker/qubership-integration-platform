@@ -21,7 +21,11 @@ import org.mockito.Mockito;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.logging.ExtendedErrorLogger;
 import org.qubership.integration.platform.engine.logging.ExtendedErrorLoggerFactory;
+import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
+import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.LoggedPayloadValues;
+import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
@@ -29,9 +33,11 @@ import org.qubership.integration.platform.engine.service.debugger.util.PayloadEx
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.lang.reflect.Field;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -71,6 +77,7 @@ class JsonChainLoggerTest {
     void setUp() {
         chainLogger = mock(ExtendedErrorLogger.class);
         doReturn(true).when(chainLogger).isErrorEnabled();
+        payloadExtractor = mock(PayloadExtractor.class);
         factoryMock = Mockito.mockStatic(ExtendedErrorLoggerFactory.class);
         factoryMock.when(() -> ExtendedErrorLoggerFactory.getLogger(Mockito.any(Class.class)))
                 .thenReturn(chainLogger);
@@ -102,6 +109,53 @@ class JsonChainLoggerTest {
         Map<String, String> actualArguments = getActualArguments(capturedArgs);
 
         assertEquals(actualArguments, buildExpectedExchangeArgs(loggedPayloadValues));
+    }
+
+    @Test
+    void shouldSerializeExchangeMapsAsJson() {
+        Map<String, String> headers = Map.of("test-header", "quote \" and newline\n");
+        Map<String, SessionElementProperty> properties = Map.of("test-property",
+                new SessionElementProperty("java.lang.String", "property-value"));
+        Payload payload = mock(Payload.class);
+        doReturn(headers).when(payload).getHeaders();
+        doReturn(properties).when(payload).getProperties();
+        doReturn("body").when(payload).getBody();
+        doReturn("{\"test-header\":\"quote \\\" and newline\\n\"}").when(payloadExtractor)
+                .convertToJson(headers);
+        doReturn("{\"test-property\":{\"type\":\"java.lang.String\",\"value\":\"property-value\"}}")
+                .when(payloadExtractor).convertToJson(properties);
+
+        LoggedPayloadValues values = AbstractChainLogger.getLoggedPayloadValues(payload,
+                ChainRuntimeProperties.builder().logPayload(Set.of(LogPayload.HEADERS, LogPayload.PROPERTIES)).build());
+        jsonChainLogger.logExchange("Test exchange message", values);
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(chainLogger).info(eq("Test exchange message"), arguments.capture());
+        assertEquals("{\"test-header\":\"quote \\\" and newline\\n\"}",
+                getActualArguments(Collections.singletonList(arguments.getValue())).get("exchange_headers"));
+        assertTrue(getActualArguments(Collections.singletonList(arguments.getValue())).get("exchange_properties")
+                .contains("\"type\":\"java.lang.String\""));
+    }
+
+    @Test
+    void shouldUseMapStringWhenJsonSerializationFails() {
+        Map<String, String> headers = Map.of("key", "value");
+        Map<String, String> properties = Map.of();
+        doReturn(null).when(payloadExtractor).convertToJson(headers);
+        doReturn(null).when(payloadExtractor).convertToJson(properties);
+        LoggedPayloadValues values = LoggedPayloadValues.builder()
+                .headers(headers)
+                .properties(properties)
+                .body("body")
+                .build();
+
+        jsonChainLogger.logExchange("Test exchange message", values);
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(chainLogger).info(eq("Test exchange message"), arguments.capture());
+        Map<String, String> actualArguments = getActualArguments(Collections.singletonList(arguments.getValue()));
+        assertEquals("{key=value}", actualArguments.get("exchange_headers"));
+        assertEquals("{}", actualArguments.get("exchange_properties"));
     }
 
     @ParameterizedTest
@@ -156,6 +210,30 @@ class JsonChainLoggerTest {
                 "exchange_headers", "{\"head...",
                 "exchange_properties", "{\"prop...",
                 "exchange_body", "test-b..."));
+    }
+
+    @Test
+    void shouldTruncateSerializedMapFieldsWhenMaxSizeIsSet() {
+        jsonChainLogger.fieldValueMaxSize = 6;
+        logExchangeMarkers.fieldValueMaxSize = 6;
+        Map<String, String> headers = Map.of("header1", "value1");
+        Map<String, String> properties = Map.of("prop1", "value1");
+        doReturn("{\"header1\":\"value1\"}").when(payloadExtractor).convertToJson(headers);
+        doReturn("{\"prop1\":\"value1\"}").when(payloadExtractor).convertToJson(properties);
+        LoggedPayloadValues values = LoggedPayloadValues.builder()
+                .headers(headers)
+                .properties(properties)
+                .body("body-value")
+                .build();
+
+        jsonChainLogger.logExchange("Test exchange message", values);
+
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(chainLogger).info(eq("Test exchange message"), arguments.capture());
+        assertEquals(Map.of(
+                "exchange_headers", "{\"head...",
+                "exchange_properties", "{\"prop...",
+                "exchange_body", "body-v..."), getActualArguments(Collections.singletonList(arguments.getValue())));
     }
 
     @Test
@@ -298,9 +376,9 @@ class JsonChainLoggerTest {
 
     private Map<String, String> buildExpectedExchangeArgs(LoggedPayloadValues values) {
         return new HashMap<>(Map.of(
-                "exchange_headers", values.getHeaders(),
+                "exchange_headers", String.valueOf(values.getHeaders()),
                 "exchange_body", values.getBody(),
-                "exchange_properties", values.getProperties()));
+                "exchange_properties", String.valueOf(values.getProperties())));
     }
 
     private Map<String, String> buildExpectedErrorArgs(LoggedPayloadValues values, ErrorCode errorCode) {

@@ -1,9 +1,12 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import net.logstash.logback.marker.LogstashMarker;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -17,13 +20,16 @@ import static net.logstash.logback.marker.Markers.append;
 public class JsonChainLogger extends AbstractChainLogger {
 
     private final LogExchangeMarkers logExchangeMarkers;
+    private final ObjectMapper objectMapper;
 
     public JsonChainLogger(
             @Lazy TracingService tracingService,
             Optional<OriginatingBusinessIdProvider> originatingBusinessIdProvider,
-            LogExchangeMarkers logExchangeMarkers) {
+            LogExchangeMarkers logExchangeMarkers,
+            @Qualifier("jsonMapper") ObjectMapper objectMapper) {
         super(tracingService, originatingBusinessIdProvider);
         this.logExchangeMarkers = logExchangeMarkers;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -123,8 +129,19 @@ public class JsonChainLogger extends AbstractChainLogger {
 
     private LogstashMarker buildExchangeMarkers(String bodyForLogging, Object headersForLogging,
             Object exchangePropertiesForLogging) {
-        return logExchangeMarkers.buildExchangeMarkers(bodyForLogging, headersForLogging.toString(),
-                exchangePropertiesForLogging.toString());
+        return logExchangeMarkers.buildExchangeMarkers(bodyForLogging, formatField(headersForLogging),
+                formatField(exchangePropertiesForLogging));
+    }
+
+    private String formatField(Object value) {
+        if (!(value instanceof java.util.Map<?, ?>)) {
+            return value.toString();
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            return value.toString();
+        }
     }
 
     private Optional<ErrorCode> getErrorCode(Exception exception) {

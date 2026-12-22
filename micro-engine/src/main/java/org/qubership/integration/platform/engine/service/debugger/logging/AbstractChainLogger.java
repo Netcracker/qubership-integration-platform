@@ -57,7 +57,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     protected final ExtendedErrorLogger chainLogger = ExtendedErrorLoggerFactory.getLogger(this.getClass());
     private final TracingService tracingService;
     private final Optional<OriginatingBusinessIdProvider> originatingBusinessIdProvider;
-    private final PayloadExtractor payloadExtractor;
+    protected final PayloadExtractor payloadExtractor;
     private final ChainRuntimePropertiesService chainRuntimePropertiesService;
     private final VariablesService variablesService;
 
@@ -436,11 +436,11 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
         String body = loggedParts.contains(LogPayload.BODY)
                 ? payload.getBody()
                 : "<body not logged>";
-        String headers = loggedParts.contains(LogPayload.HEADERS)
-                ? payload.getHeaders().toString()
+        Object headers = loggedParts.contains(LogPayload.HEADERS)
+                ? payload.getHeaders()
                 : "<headers not logged>";
-        String properties = loggedParts.contains(LogPayload.PROPERTIES)
-                ? payload.getProperties().toString()
+        Object properties = loggedParts.contains(LogPayload.PROPERTIES)
+                ? payload.getProperties()
                 : "<properties not logged>";
         return LoggedPayloadValues.builder()
                 .body(body)

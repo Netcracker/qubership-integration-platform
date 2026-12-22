@@ -1,5 +1,7 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import net.logstash.logback.marker.LogstashMarker;
 import net.logstash.logback.marker.Markers;
 import org.apache.camel.http.base.HttpOperationFailedException;
@@ -46,7 +48,8 @@ class JsonChainLoggerTest {
         factoryMock = mockStatic(ExtendedErrorLoggerFactory.class);
         factoryMock.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
                 .thenReturn(chainLogger);
-        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, new LogExchangeMarkers());
+        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, new LogExchangeMarkers(),
+                new ObjectMapper());
     }
 
     @AfterEach
@@ -70,6 +73,59 @@ class JsonChainLoggerTest {
                     return true;
                 }),
                 eq("Test exchange message"));
+    }
+
+    @Test
+    void shouldSerializeMapFieldsAsJson() {
+        jsonChainLogger.logExchange("Test exchange message", "body",
+                java.util.Map.of("test-header", "quote \" and newline\n"),
+                java.util.Map.of("test-prop", new org.qubership.integration.platform.engine.model.SessionElementProperty(
+                        "java.lang.String", "some value")));
+
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("test-header"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("java.lang.String"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains(":\"quote"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("some value"));
+            return true;
+        }), eq("Test exchange message"));
+    }
+
+    @Test
+    void shouldUseMapStringWhenJsonSerializationFails() {
+        ObjectMapper failingMapper = new ObjectMapper() {
+            @Override
+            public String writeValueAsString(Object value) throws JsonProcessingException {
+                throw new JsonProcessingException("serialization failed") { };
+            }
+        };
+        JsonChainLogger logger = new JsonChainLogger(tracingService, originatingBusinessIdProvider,
+                new LogExchangeMarkers(), failingMapper);
+
+        logger.logExchange("Test exchange message", "body", java.util.Map.of("key", "value"), java.util.Map.of());
+
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("{key=value}"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("{}"));
+            return true;
+        }), eq("Test exchange message"));
+    }
+
+    @Test
+    void shouldTruncateSerializedMapFields() {
+        LogExchangeMarkers markers = new LogExchangeMarkers();
+        markers.fieldValueMaxSize = 6;
+        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, markers,
+                new ObjectMapper());
+
+        jsonChainLogger.logExchange("Test exchange message", "body-value",
+                java.util.Map.of("header1", "value1"), java.util.Map.of("prop1", "value1"));
+
+        LogstashMarker expectedMarker = buildExpectedExchangeArgs("body-v...", "{\"head...", "{\"prop...");
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            assertEquals(expectedMarker.toString(), marker.toString());
+            return true;
+        }), eq("Test exchange message"));
     }
 
     @Test

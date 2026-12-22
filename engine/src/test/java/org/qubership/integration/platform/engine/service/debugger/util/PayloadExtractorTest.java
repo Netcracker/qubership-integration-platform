@@ -21,6 +21,8 @@ import org.apache.camel.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
+import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.util.InvalidMimeTypeException;
 import org.springframework.util.MimeType;
@@ -31,10 +33,55 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class PayloadExtractorTest {
+
+    @Test
+    void shouldApplySelectedPayloadFieldsAndMasking() {
+        PayloadExtractor extractor = mock(PayloadExtractor.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        Exchange exchange = mock(Exchange.class);
+        var runtime = mock(DeploymentRuntimeProperties.class);
+        var debugger = mock(CamelDebuggerProperties.class);
+        when(runtime.getLogPayload()).thenReturn(java.util.Set.of(
+                org.qubership.integration.platform.engine.model.logging.LogPayload.BODY));
+        when(runtime.isMaskingEnabled()).thenReturn(false);
+        when(debugger.getRuntimeProperties(exchange)).thenReturn(runtime);
+        doReturn(Map.of("header", "value")).when(extractor)
+                .extractHeadersForLogging(eq(exchange), any(), eq(false));
+        doReturn(Map.of()).when(extractor)
+                .extractExchangePropertiesForLogging(eq(exchange), any(), eq(false));
+        doReturn("body").when(extractor)
+                .extractBodyForLogging(eq(exchange), any(), eq(false));
+
+        var result = extractor.extractLoggingPayload(exchange, runtime, debugger);
+
+        assertEquals("body", result.body());
+        assertEquals("<headers not logged>", result.headers());
+        assertEquals("<properties not logged>", result.properties());
+    }
+
+    @Test
+    void shouldLogBodyWhenLegacyPayloadFlagIsEnabled() {
+        PayloadExtractor extractor = mock(PayloadExtractor.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        Exchange exchange = mock(Exchange.class);
+        var runtime = mock(DeploymentRuntimeProperties.class);
+        var debugger = mock(CamelDebuggerProperties.class);
+        when(runtime.isLogPayloadEnabled()).thenReturn(true);
+        when(runtime.getLogPayload()).thenReturn(null);
+        doReturn(Map.of()).when(extractor)
+                .extractHeadersForLogging(eq(exchange), any(), eq(false));
+        doReturn(Map.of()).when(extractor)
+                .extractExchangePropertiesForLogging(eq(exchange), any(), eq(false));
+        doReturn("body").when(extractor)
+                .extractBodyForLogging(eq(exchange), any(), eq(false));
+
+        assertEquals("body", extractor.extractLoggingPayload(exchange, runtime, debugger).body());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"application/json", "text/plain", "text/html", "application/xml"})

@@ -53,9 +53,9 @@ public class ChainLogger extends AbstractChainLogger {
             chainLogger.info(
                     "{} " + LOG_EXCHANGE_FORMAT,
                     message,
-                    truncateValue(loggedPayloadValues.getHeaders()),
+                    truncateValue(loggedPayloadValues.getHeaders().toString()),
                     truncateValue(loggedPayloadValues.getBody()),
-                    truncateValue(loggedPayloadValues.getProperties()));
+                    truncateValue(loggedPayloadValues.getProperties().toString()));
         }
     }
 

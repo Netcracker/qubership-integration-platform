@@ -71,8 +71,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logExchangeFinished(
             CamelDebuggerProperties dbgProperties,
             String bodyForLogging,
-            String headersForLogging,
-            String exchangePropertiesForLogging,
+            Object headersForLogging,
+            Object exchangePropertiesForLogging,
             ExecutionStatus executionStatus,
             long duration) {
         if (dbgProperties.containsElementProperty(ChainProperties.EXECUTION_STATUS)) {
@@ -91,8 +91,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
         Exchange exchange,
         CamelDebuggerProperties dbgProperties,
         String bodyForLogging,
-        String headersForLogging,
-        String exchangePropertiesForLogging,
+        Object headersForLogging,
+        Object exchangePropertiesForLogging,
         String nodeId,
         long timeTaken,
         Exception exception) {

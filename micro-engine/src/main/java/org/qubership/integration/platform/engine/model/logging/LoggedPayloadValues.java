@@ -6,7 +6,7 @@ import lombok.Getter;
 @Getter
 @Builder
 public class LoggedPayloadValues {
-    private String headers;
-    private String properties;
+    private Object headers;
+    private Object properties;
     private String body;
 }
