@@ -1,9 +1,12 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
+import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExchangePropertyKey;
 import org.apache.camel.Message;
+import org.apache.camel.Route;
 import org.apache.camel.http.base.HttpOperationFailedException;
+import org.apache.camel.spi.UnitOfWork;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +42,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ChainLoggerTest {
@@ -484,5 +488,82 @@ class ChainLoggerTest {
         verify(extendedErrorLogger).warn(
                 "Request failed and will be retried after {}ms delay (retries left: {}): {}",
                 1000, 2, "Retry error");
+    }
+
+    @Test
+    void shouldLogSplitAsyncBranchLifecycleWhenInfoLevelEnabled() {
+        DeploymentRuntimeProperties infoProperties = DeploymentRuntimeProperties.builder()
+                .logLoggingLevel(LogLoggingLevel.INFO)
+                .build();
+        Exchange routeExchange = mock(Exchange.class);
+        UnitOfWork unitOfWork = mock(UnitOfWork.class);
+        Route route = mock(Route.class);
+        Endpoint directEndpoint = mock(Endpoint.class);
+        when(routeExchange.getUnitOfWork()).thenReturn(unitOfWork);
+        when(unitOfWork.getRoute()).thenReturn(route);
+        when(route.getEndpoint()).thenReturn(directEndpoint);
+        when(directEndpoint.getEndpointBaseUri()).thenReturn("direct://branch-1-on-completion");
+
+        Exchange storedBranchExchange = mock(Exchange.class);
+        when(storedBranchExchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class))
+                .thenReturn("branch-2");
+
+        chainLogger.logSplitAsyncBranchScheduled(infoProperties, 2);
+        chainLogger.logSplitAsyncBranchStarted(routeExchange, infoProperties, 2);
+        chainLogger.logSplitAsyncBranchFinished(
+                storedBranchExchange, infoProperties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+
+        String threadName = Thread.currentThread().getName();
+        verify(extendedErrorLogger).info(
+                "Scheduling Split Async branch (thread '{}', active threads: {}).",
+                threadName, 2);
+        verify(extendedErrorLogger).info(
+                "Split Async branch '{}' started (thread '{}', active threads: {}).",
+                "branch-1", threadName, 2);
+        verify(extendedErrorLogger).info(
+                "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
+                "branch-2",
+                ExecutionStatus.formatToLogStatus(ExecutionStatus.COMPLETED_NORMALLY),
+                threadName,
+                1);
+    }
+
+    @Test
+    void shouldUseRouteIdInsteadOfRawTriggerEndpointUriForNonDirectRoute() {
+        DeploymentRuntimeProperties infoProperties = DeploymentRuntimeProperties.builder()
+                .logLoggingLevel(LogLoggingLevel.INFO)
+                .build();
+        Exchange exchange = mock(Exchange.class);
+        UnitOfWork unitOfWork = mock(UnitOfWork.class);
+        Route route = mock(Route.class);
+        Endpoint triggerEndpoint = mock(Endpoint.class);
+        when(exchange.getUnitOfWork()).thenReturn(unitOfWork);
+        when(unitOfWork.getRoute()).thenReturn(route);
+        when(route.getEndpoint()).thenReturn(triggerEndpoint);
+        when(triggerEndpoint.getEndpointBaseUri())
+                .thenReturn("google-pubsub:proj:topic");
+        when(route.getRouteId()).thenReturn("chain-1:OrdersChain:route-1");
+
+        chainLogger.logSplitAsyncBranchStarted(exchange, infoProperties, 2);
+
+        verify(extendedErrorLogger).info(
+                "Split Async branch '{}' started (thread '{}', active threads: {}).",
+                "chain-1:OrdersChain:route-1",
+                Thread.currentThread().getName(),
+                2);
+    }
+
+    @Test
+    void shouldNotLogSplitAsyncBranchLifecycleWhenLogLevelBelowInfo() {
+        DeploymentRuntimeProperties warnProperties = DeploymentRuntimeProperties.builder()
+                .logLoggingLevel(LogLoggingLevel.WARN)
+                .build();
+        Exchange exchange = mock(Exchange.class);
+
+        chainLogger.logSplitAsyncBranchScheduled(warnProperties, 2);
+        chainLogger.logSplitAsyncBranchStarted(exchange, warnProperties, 2);
+        chainLogger.logSplitAsyncBranchFinished(exchange, warnProperties, ExecutionStatus.COMPLETED_NORMALLY, 1);
+
+        verifyNoInteractions(extendedErrorLogger);
     }
 }

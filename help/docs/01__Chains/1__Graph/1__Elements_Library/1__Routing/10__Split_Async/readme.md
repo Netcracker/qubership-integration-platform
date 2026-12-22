@@ -24,3 +24,17 @@
 
 ---
 **Async Split Element** should be used at least once in **Split Async** module.
+
+## Troubleshoot a missing branch
+
+Set the chain log level to `INFO` and run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages.
+
+```text
+Scheduling Split Async branch (thread 'main', active threads: 2).
+Split Async branch 'notify' started (thread 'worker-1', active threads: 2).
+Split Async branch 'notify' finished with status COMPLETED NORMALLY (thread 'worker-1', remaining active threads: 1).
+```
+
+The engine logs each scheduling attempt before it submits the branch to Camel. This message has no branch ID and does not confirm that Camel accepted the task. If a branch has no start message, check the engine logs around the scheduling attempt. If it started but has no finish message, check the logs after the start time.
+
+Look for an `ERROR` such as `Uncaught failure in Camel async task on thread 'worker-1'`. Check the thread name, timestamp, and stack trace to determine whether the failure affected the branch. A successful main flow does not guarantee that every branch finished.

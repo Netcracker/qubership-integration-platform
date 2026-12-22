@@ -28,12 +28,22 @@ import org.qubership.integration.platform.engine.camel.context.propagation.Chann
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.doThrow;
@@ -183,5 +193,59 @@ class ContextCustomizerTest {
         assertSame(exception, result);
         verify(tracer).init(camelContext);
         verify(camelContext, org.mockito.Mockito.never()).setDebugging(true);
+    }
+
+    @Test
+    void shouldLogUncaughtVirtualMachineErrorFromWireTapAsyncBranch() throws Exception {
+        List<LogRecord> errorRecords = new CopyOnWriteArrayList<>();
+        CountDownLatch errorLogged = new CountDownLatch(1);
+        Logger rootLogger = Logger.getLogger("");
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel().intValue() >= Level.SEVERE.intValue()
+                        && record.getThrown() instanceof VirtualMachineError) {
+                    errorRecords.add(record);
+                    errorLogged.countDown();
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        rootLogger.addHandler(handler);
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
+            context.setDebugging(false);
+            context.getShutdownStrategy().setTimeout(1);
+            VirtualMachineError codeCacheError = new VirtualMachineError("Out of space in CodeCache for adapters") { };
+            context.addRoutes(new RouteBuilder() {
+                @Override
+                public void configure() {
+                    from("direct:start")
+                            .wireTap("direct:async-branch")
+                            .setBody(constant("ok"));
+                    from("direct:async-branch")
+                            .process(exchange -> {
+                                throw codeCacheError;
+                            });
+                }
+            });
+            context.start();
+
+            String response = context.createProducerTemplate().requestBody("direct:start", "input", String.class);
+
+            assertEquals("ok", response);
+            assertTrue(errorLogged.await(2, TimeUnit.SECONDS), "Timed out waiting for VirtualMachineError log record");
+            assertEquals(1, errorRecords.size());
+            assertSame(codeCacheError, errorRecords.getFirst().getThrown());
+        } finally {
+            rootLogger.removeHandler(handler);
+        }
     }
 }

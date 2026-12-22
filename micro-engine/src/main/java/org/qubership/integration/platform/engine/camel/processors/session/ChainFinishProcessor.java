@@ -112,8 +112,16 @@ public class ChainFinishProcessor implements Processor {
 
         trackSyncDurationIfMainExchange(exchange, sessionId, isMainExchange);
 
+        int remainingThreads = sessionActiveThreadCounter == null
+                ? 0
+                : sessionActiveThreadCounter.decrementAndGet();
+        if (!Boolean.TRUE.equals(isMainExchange)) {
+            chainLogger.logSplitAsyncBranchFinished(
+                    exchange, DebuggerUtils.extractBranchStatus(exchange), remainingThreads);
+        }
+
         // finish session if this is the last thread
-        if (sessionActiveThreadCounter == null || sessionActiveThreadCounter.decrementAndGet() <= 0) {
+        if (remainingThreads <= 0) {
             finishLastThread(exchange, sessionId, threadsStatuses, chainInfo);
         }
     }

@@ -42,6 +42,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -696,6 +697,31 @@ class ChainFinishProcessorTest {
                 eq(ExecutionStatus.COMPLETED_NORMALLY.toString()),
                 anyLong()
         );
+    }
+
+    @Test
+    void shouldLogNormalBranchCompletionWhenAnotherBranchWarns() throws Exception {
+        ChainFinishProcessor processor = createProcessor(
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty()
+        );
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<Long, ExecutionStatus>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID_15);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        Exchange sibling = createExchange();
+        AtomicBoolean sessionWarning = new AtomicBoolean();
+        exchange.setProperty(Properties.OVERALL_STATUS_WARNING, sessionWarning);
+        sibling.setProperty(Properties.OVERALL_STATUS_WARNING, sessionWarning);
+        new SessionWarningStatusProcessor().process(sibling);
+
+        processor.process(exchange);
+
+        verify(chainLogger).logSplitAsyncBranchFinished(exchange, ExecutionStatus.COMPLETED_NORMALLY, 1);
     }
 
     private ChainFinishProcessor createProcessor(

@@ -54,13 +54,18 @@ public class DebuggerUtils {
     }
 
     public static ExecutionStatus extractExecutionStatus(Exchange exchange) {
-        AtomicBoolean overallStatusWarn = exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
-        boolean isWarn = Boolean.TRUE.equals(exchange.getProperty(Properties.ELEMENT_WARNING, Boolean.class));
-        if (overallStatusWarn != null) {
-            isWarn = isWarn || overallStatusWarn.get();
-        }
+        AtomicBoolean warning = exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
+        boolean elementWarning = Boolean.TRUE.equals(exchange.getProperty(Properties.ELEMENT_WARNING, Boolean.class));
+        return resolveStatus(exchange, elementWarning || (warning != null && warning.get()));
+    }
 
-        if (isWarn) {
+    public static ExecutionStatus extractBranchStatus(Exchange exchange) {
+        AtomicBoolean warning = exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_WARNING, AtomicBoolean.class);
+        return resolveStatus(exchange, warning != null && warning.get());
+    }
+
+    private static ExecutionStatus resolveStatus(Exchange exchange, boolean warning) {
+        if (warning) {
             return ExecutionStatus.COMPLETED_WITH_WARNINGS;
         }
 
@@ -118,10 +123,14 @@ public class DebuggerUtils {
     }
 
     public static void setOverallWarning(Exchange exchange, boolean value) {
-        AtomicBoolean overallStatusWarn =
-            exchange.getProperty(Properties.OVERALL_STATUS_WARNING, AtomicBoolean.class);
-        if (overallStatusWarn != null) {
-            overallStatusWarn.set(value);
+        setWarning(exchange, Properties.OVERALL_STATUS_WARNING, value);
+        setWarning(exchange, Properties.SPLIT_ASYNC_BRANCH_WARNING, value);
+    }
+
+    private static void setWarning(Exchange exchange, String property, boolean value) {
+        AtomicBoolean warning = exchange.getProperty(property, AtomicBoolean.class);
+        if (warning != null) {
+            warning.set(value);
         }
     }
 }

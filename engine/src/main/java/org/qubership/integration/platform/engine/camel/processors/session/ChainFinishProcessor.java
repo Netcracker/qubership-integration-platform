@@ -106,7 +106,21 @@ public class ChainFinishProcessor implements Processor {
 
         trackSyncDurationIfMainExchange(exchange, sessionId, isMainExchange);
 
-        if (sessionActiveThreadCounter == null || sessionActiveThreadCounter.decrementAndGet() <= 0) {
+        int remainingThreads = sessionActiveThreadCounter == null
+                ? 0
+                : sessionActiveThreadCounter.decrementAndGet();
+        if (!Boolean.TRUE.equals(isMainExchange)
+                && exchange.getContext().getDebugger() instanceof CamelDebugger camelDebugger) {
+            CamelDebuggerProperties dbgProperties = propertiesService.getProperties(
+                    exchange, camelDebugger.getDeploymentId());
+            chainLogger.logSplitAsyncBranchFinished(
+                    exchange,
+                    dbgProperties.getRuntimeProperties(exchange),
+                    DebuggerUtils.extractBranchStatus(exchange),
+                    remainingThreads);
+        }
+
+        if (remainingThreads <= 0) {
             finishLastThread(exchange, sessionId, threadsStatuses);
         }
     }

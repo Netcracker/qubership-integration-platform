@@ -15,6 +15,7 @@ import org.qubership.integration.platform.engine.routes.entrypoint.execution.Sna
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureExchangeExpectation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureInteraction;
 import org.qubership.integration.platform.engine.routes.support.SnapshotFailureAssertions;
+import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 class AsyncFlowSnapshotFixtureProvider implements SnapshotFixtureProvider {
     private static final String PROVIDER_ID = "async-flow";
@@ -85,8 +87,10 @@ class AsyncFlowSnapshotFixtureProvider implements SnapshotFixtureProvider {
         private final AtomicInteger counterInvocationCount = new AtomicInteger();
         private final AtomicReference<AtomicInteger> activeThreadCounter = new AtomicReference<>();
         private final List<CapturedExchange> completedExchanges = new CopyOnWriteArrayList<>();
-        private final ActiveThreadCounterIncrementer counterDelegate = new ActiveThreadCounterIncrementer();
-        private final SplitAsyncProcessor splitAsyncDelegate = new SplitAsyncProcessor();
+        private final AbstractChainLogger chainLogger = mock(AbstractChainLogger.class);
+        private final ActiveThreadCounterIncrementer counterDelegate =
+                new ActiveThreadCounterIncrementer(chainLogger);
+        private final SplitAsyncProcessor splitAsyncDelegate = new SplitAsyncProcessor(chainLogger);
         private boolean dispatchedBeforeRelease;
         private boolean branchStartedBeforeRelease;
         private boolean noCompletionBeforeRelease;

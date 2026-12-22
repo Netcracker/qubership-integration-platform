@@ -31,6 +31,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -242,6 +244,53 @@ class ChainFinishProcessorTest {
 
         verify(sessionsService).finishSession(any(), eq(dbgProperties), eq(ExecutionStatus.COMPLETED_NORMALLY), anyString(), anyLong(), anyLong());
         verify(camelDebugger).finishCheckpointSession(any(), eq(dbgProperties), eq(SESSION_ID), eq(ExecutionStatus.COMPLETED_NORMALLY), anyLong());
+    }
+
+    @Test
+    void shouldLogNormalBranchCompletionWhenAnotherBranchWarns() throws Exception {
+        ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
+
+        when(propertiesService.getProperties(any(), anyString())).thenReturn(dbgProperties);
+        when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
+
+        Exchange sibling = createExchange();
+        AtomicBoolean sessionWarning = new AtomicBoolean();
+        exchange.setProperty(Properties.OVERALL_STATUS_WARNING, sessionWarning);
+        sibling.setProperty(Properties.OVERALL_STATUS_WARNING, sessionWarning);
+        new SessionWarningStatusProcessor().process(sibling);
+
+        processor.process(exchange);
+
+        verify(chainLogger).logSplitAsyncBranchFinished(
+                exchange,
+                runtimeProperties,
+                ExecutionStatus.COMPLETED_NORMALLY,
+                1);
+    }
+
+    @Test
+    void shouldNotLogAsyncBranchFinishedWhenMainExchangeCompletes() throws Exception {
+        ChainFinishProcessor processor = createProcessor(Optional.empty(), Optional.empty());
+        Exchange exchange = createExchange();
+
+        exchange.setProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, new AtomicInteger(2));
+        exchange.setProperty(Properties.THREAD_SESSION_STATUSES, new ConcurrentHashMap<>());
+        exchange.setProperty(CamelConstants.Properties.SESSION_ID, SESSION_ID);
+        exchange.setProperty(Properties.IS_MAIN_EXCHANGE, true);
+        exchange.setProperty(CamelConstants.Properties.START_TIME_MS, System.currentTimeMillis() - 10);
+
+        try (MockedStatic<DebuggerUtils> utils = mockStatic(DebuggerUtils.class)) {
+            utils.when(() -> DebuggerUtils.extractExecutionStatus(any())).thenReturn(ExecutionStatus.COMPLETED_NORMALLY);
+            processor.process(exchange);
+        }
+
+        verifyNoInteractions(propertiesService, chainLogger);
     }
 
     private ChainFinishProcessor createProcessor(Optional<SessionsService> sessionsServiceOptional,

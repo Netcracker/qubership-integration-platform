@@ -3,8 +3,10 @@ package org.qubership.integration.platform.engine.service.debugger.logging;
 import jakarta.enterprise.inject.Instance;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.CamelException;
+import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExchangePropertyKey;
+import org.apache.camel.Route;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.apache.camel.support.http.HttpUtil;
 import org.apache.camel.tracing.ActiveSpanManager;
@@ -227,6 +229,86 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
 
         logExchange(String.format("Session %s. Duration %dms.", ExecutionStatus.formatToLogStatus(executionStatus),
                 duration), loggedPayloadValues);
+    }
+
+    public void logSplitAsyncBranchScheduled(Exchange exchange, int activeThreads) {
+        if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()) {
+            chainLogger.info(
+                    "Scheduling Split Async branch (thread '{}', active threads: {}).",
+                    Thread.currentThread().getName(),
+                    activeThreads);
+        }
+    }
+
+    public void logSplitAsyncBranchStarted(Exchange exchange, int activeThreads) {
+        if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()) {
+            chainLogger.info(
+                    "Split Async branch '{}' started (thread '{}', active threads: {}).",
+                    resolveSplitAsyncBranchId(exchange),
+                    Thread.currentThread().getName(),
+                    activeThreads);
+        }
+    }
+
+    public void logSplitAsyncBranchFinished(
+            Exchange exchange,
+            ExecutionStatus executionStatus,
+            int remainingThreads) {
+        if (chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()) {
+            chainLogger.info(
+                    "Split Async branch '{}' finished with status {} (thread '{}', remaining active threads: {}).",
+                    resolveSplitAsyncBranchId(exchange),
+                    ExecutionStatus.formatToLogStatus(executionStatus),
+                    Thread.currentThread().getName(),
+                    remainingThreads);
+        }
+    }
+
+    public static String resolveCurrentSplitAsyncBranchId(Exchange exchange) {
+        Route route = exchange.getUnitOfWork() != null ? exchange.getUnitOfWork().getRoute() : null;
+        if (route != null) {
+            String directBranchId = extractDirectBranchId(route.getEndpoint());
+            if (directBranchId != null) {
+                return directBranchId;
+            }
+            if (StringUtils.isNotBlank(route.getRouteId())) {
+                return route.getRouteId();
+            }
+        }
+        return StringUtils.isNotBlank(exchange.getFromRouteId()) ? exchange.getFromRouteId() : "unknown";
+    }
+
+    private static String resolveSplitAsyncBranchId(Exchange exchange) {
+        String storedBranchId = exchange.getProperty(Properties.SPLIT_ASYNC_BRANCH_ID, String.class);
+        return StringUtils.isNotBlank(storedBranchId)
+                ? storedBranchId
+                : resolveCurrentSplitAsyncBranchId(exchange);
+    }
+
+    private static String extractDirectBranchId(@Nullable Endpoint endpoint) {
+        if (endpoint == null) {
+            return null;
+        }
+        String baseUri = endpoint.getEndpointBaseUri();
+        if (baseUri == null) {
+            return null;
+        }
+        String name;
+        if (baseUri.startsWith("direct://")) {
+            name = baseUri.substring("direct://".length());
+        } else if (baseUri.startsWith("direct:")) {
+            name = baseUri.substring("direct:".length());
+        } else {
+            return null;
+        }
+        int queryIdx = name.indexOf('?');
+        if (queryIdx >= 0) {
+            name = name.substring(0, queryIdx);
+        }
+        if (name.endsWith("-on-completion")) {
+            name = name.substring(0, name.length() - "-on-completion".length());
+        }
+        return StringUtils.isNotBlank(name) ? name : null;
     }
 
     public void logHTTPExchangeFinished(
