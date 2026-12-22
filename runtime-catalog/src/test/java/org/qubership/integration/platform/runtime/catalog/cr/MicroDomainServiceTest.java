@@ -26,6 +26,7 @@ import io.kubernetes.client.openapi.models.V1Service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -49,6 +50,8 @@ import org.qubership.integration.platform.runtime.catalog.exception.exceptions.D
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiConflictException;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiException;
 import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -411,9 +414,9 @@ class MicroDomainServiceTest {
                 assertThrows(KubeApiException.class, service::getExistingDestinationRules).getMessage());
     }
 
-    @DisplayName("Wraps a failed apply in a MicroDomainDeployError that keeps the cause")
     @Test
-    void wrapsDeployFailure() throws Exception {
+    @ExtendWith(OutputCaptureExtension.class)
+    void deployLogsUnexpectedFailureWithoutExposingItsMessage(CapturedOutput output) {
         String manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm-1\n";
         RuntimeException cause = new RuntimeException("boom");
         doThrow(cause).when(kubeOperator).createOrUpdateResource(any());
@@ -424,12 +427,12 @@ class MicroDomainServiceTest {
                 assertThrows(MicroDomainDeployError.class, () -> service.deploy(built));
 
         assertSame(cause, error.getCause());
-        assertEquals("Failed to deploy resources: boom", error.getMessage());
+        assertEquals("Failed to deploy resources.", error.getMessage());
+        assertTrue(output.getAll().contains("java.lang.RuntimeException: boom"));
     }
 
-    @DisplayName("Lets a KubeApiConflictException through unwrapped so a caller can retry it")
     @Test
-    void deployDoesNotWrapAConflictException() {
+    void deployIdentifiesTheConflictingResourceAndPreservesTheCause() {
         String manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: cm-1\n";
         KubeApiConflictException conflict = new KubeApiConflictException("conflict", null);
         doThrow(conflict).when(kubeOperator).createOrUpdateResource(any());
@@ -439,8 +442,8 @@ class MicroDomainServiceTest {
         KubeApiConflictException thrown =
                 assertThrows(KubeApiConflictException.class, () -> service.deploy(built));
 
-        assertSame(conflict, thrown,
-                "MicroDomainDeployError would hide the conflict from a caller's retry logic");
+        assertEquals("Failed to deploy ConfigMap due to conflicting changes.", thrown.getMessage());
+        assertSame(conflict, thrown.getCause());
     }
 
     @DisplayName("Stamps the observed resourceVersion onto a document before writing it")
@@ -968,7 +971,7 @@ class MicroDomainServiceTest {
         verify(kubeOperator, times(2)).createOrUpdateResource(cfg);
     }
 
-    @DisplayName("Reports snapshot removal after the retry budget is exhausted")
+    @DisplayName("Reports the conflicting snapshot update after the retry budget is exhausted")
     @Test
     void deleteChainSnapshotReportsTheConflictAfterTheBudget() {
         stubNamingStrategies();
@@ -982,7 +985,7 @@ class MicroDomainServiceTest {
                 () -> service.deleteChainSnapshot(DOMAIN, "s1"));
 
         assertSame(conflict, thrown.getCause());
-        assertEquals("Removal of snapshot 's1' from micro-domain 'payments' failed after 3 attempts due to conflicting changes.",
+        assertEquals("Failed to update the integration configuration for domain 'payments' due to conflicting changes.",
                 thrown.getMessage());
         verify(kubeOperator, times(ConflictRetry.MAX_ATTEMPTS)).createOrUpdateResource(cfg);
     }

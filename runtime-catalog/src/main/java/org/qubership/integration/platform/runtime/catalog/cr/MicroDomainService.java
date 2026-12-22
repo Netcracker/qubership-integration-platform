@@ -195,12 +195,12 @@ public class MicroDomainService {
                 kubeOperator.createOrUpdateResource(resource);
             }
         } catch (KubeApiConflictException conflict) {
-            throw conflict;
+            throw operationConflict(operation, conflict);
         } catch (KubeApiException failure) {
             throw new MicroDomainDeployError("Failed to " + operation + ".", failure);
         } catch (Exception exception) {
             log.error("Failed to deploy resources", exception);
-            throw new MicroDomainDeployError("Failed to deploy resources: " + exception.getMessage(), exception);
+            throw new MicroDomainDeployError("Failed to deploy resources.", exception);
         }
     }
 
@@ -273,11 +273,15 @@ public class MicroDomainService {
         throw new DomainTypeDisabledException(DomainType.MICRO);
     }
 
+    private KubeApiConflictException operationConflict(String operation, KubeApiConflictException conflict) {
+        return new KubeApiConflictException("Failed to " + operation + " due to conflicting changes.", conflict);
+    }
+
     private <T> T withOperation(String operation, Supplier<T> action) {
         try {
             return action.get();
         } catch (KubeApiConflictException conflict) {
-            throw conflict;
+            throw operationConflict(operation, conflict);
         } catch (KubeApiException failure) {
             throw new KubeApiException("Failed to " + operation + ".", failure);
         }

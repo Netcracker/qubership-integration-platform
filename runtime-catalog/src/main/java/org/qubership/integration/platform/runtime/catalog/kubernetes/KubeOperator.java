@@ -216,7 +216,7 @@ public class KubeOperator {
             createSecretIfAbsent(secret);
         } else {
             log.error("Unsupported resource type: {}", resource.getClass().getName());
-            throw new MicroDomainDeployError("Unsupported resource type: " + resource);
+            throw new MicroDomainDeployError("Unsupported resource type: " + resource.getClass().getSimpleName());
         }
     }
 

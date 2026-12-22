@@ -17,8 +17,7 @@ final class ConflictRetry {
                 return;
             } catch (KubeApiConflictException conflict) {
                 if (attemptNumber == MAX_ATTEMPTS) {
-                    throw new KubeApiConflictException(
-                            subject + " failed after " + MAX_ATTEMPTS + " attempts due to conflicting changes.", conflict);
+                    throw conflict;
                 }
                 log.warn("{} lost a concurrency race on attempt {}/{}; retrying against current state",
                         subject, attemptNumber, MAX_ATTEMPTS);

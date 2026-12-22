@@ -582,7 +582,9 @@ class KubeOperatorCreateOrUpdateTest {
     void rejectsAResourceTypeItCannotApply() {
         V1Pod pod = new V1Pod().metadata(new V1ObjectMeta().name("engine-service-6d4f8b7c9d-abcde"));
 
-        assertThrows(MicroDomainDeployError.class, () -> kubeOperator.createOrUpdateResource(pod));
+        MicroDomainDeployError error = assertThrows(MicroDomainDeployError.class, () -> kubeOperator.createOrUpdateResource(pod));
+
+        assertEquals("Unsupported resource type: V1Pod", error.getMessage());
     }
 
     private static V1ConfigMap configMap(String name) {

@@ -445,11 +445,12 @@ class BulkDeploymentServiceTest {
     @Test
     void deployStopsRetryingAfterTheBudgetIsExhausted() {
         resourceBuildSucceeds();
-        doThrow(new KubeApiConflictException("conflict", null)).when(microDomainService).deploy(any());
+        KubeApiConflictException conflict = new KubeApiConflictException("Failed to deploy ConfigMap due to conflicting changes.", null);
+        doThrow(conflict).when(microDomainService).deploy(any());
         ResourceDeployRequest request = deployRequest("payments");
 
         KubeApiConflictException failure = assertThrows(KubeApiConflictException.class, () -> service.deployResource(request));
-        assertEquals("Deployment of micro-domain 'payments' failed after 3 attempts due to conflicting changes.", failure.getMessage());
+        assertThat(failure).isSameAs(conflict);
 
         verify(microDomainService, times(3)).deploy(any());
     }
