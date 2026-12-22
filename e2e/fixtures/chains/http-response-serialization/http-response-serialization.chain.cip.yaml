@@ -28,13 +28,14 @@ content:
         if (mode == 'chars') {
           exchange.getMessage().setBody('café'.toCharArray());
         } else if (mode == 'explicit' || mode == 'explicit-gzip') {
-          def response = exchange.getOut();
+          def response = exchange.getMessage().copy();
           response.setHeader('Content-Type', new String(exchange.getIn().getHeader('Content-Type')));
-          response.setBody([message: 'café']);
+          response.setBody('{"message":"café"}');
+          exchange.setMessage(response);
           if (mode == 'explicit-gzip') response.setHeader('Content-Encoding', 'gzip');
         } else {
           def response = exchange.getMessage();
-          response.setBody([message: 'café']);
+          response.setBody('{"message":"café"}');
           if (mode == 'gzip') response.setHeader('Content-Encoding', 'gzip');
           if (mode == 'chunked') response.setHeader('CamelHttpChunked', true);
         }

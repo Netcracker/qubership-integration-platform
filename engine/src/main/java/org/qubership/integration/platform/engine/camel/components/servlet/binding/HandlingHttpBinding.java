@@ -38,8 +38,6 @@ import java.io.InputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.ByteBuffer;
-import java.nio.charset.Charset;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
@@ -115,7 +113,6 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
         Object body = message.getBody();
         boolean javaSerialized = HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(
                 message.getHeader(Exchange.CONTENT_TYPE, String.class));
-        String contentType = explicitlySelectedContentType(message, exchange);
         if (body instanceof char[] chars && !javaSerialized) {
             body = new String(chars);
         }
@@ -133,22 +130,6 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
         if (!exchange.isFailed()) {
             filterFieldsInResponse(message, exchange);
         }
-        body = message.getBody();
-        if (body instanceof String text && !javaSerialized) {
-            String selectedContentType = contentType;
-            if (selectedContentType == null) {
-                selectedContentType = structured ? "application/json" : "text/plain";
-            }
-            org.springframework.http.MediaType mediaType = org.springframework.http.MediaType.parseMediaType(
-                    selectedContentType);
-            Charset charset = mediaType.getCharset();
-            if (charset == null) {
-                charset = StandardCharsets.UTF_8;
-                mediaType = new org.springframework.http.MediaType(mediaType, Map.of("charset", charset.name()));
-            }
-            message.setHeader(Exchange.CONTENT_TYPE, mediaType.toString());
-            message.setBody(text.getBytes(charset));
-        }
     }
 
     private boolean isStructuredBody(Object body, boolean javaSerialized, Exchange exchange) {
@@ -156,18 +137,6 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
                 || (!(body instanceof String) && !(body instanceof InputStream) && !(body instanceof byte[])
                 && !(body instanceof ByteBuffer)
                 && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null));
-    }
-
-    private String explicitlySelectedContentType(Message message, Exchange exchange) {
-        Object responseContentType = message.getHeader(Exchange.CONTENT_TYPE);
-        if (responseContentType == null) {
-            return null;
-        }
-        Object requestContentType = exchange.getIn().getHeader(Exchange.CONTENT_TYPE);
-        if (requestContentType == null || requestContentType != responseContentType) {
-            return String.valueOf(responseContentType);
-        }
-        return null;
     }
 
     private void sendInternalException(Throwable e, HttpServletResponse response) throws IOException {

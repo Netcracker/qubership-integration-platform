@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -82,7 +83,7 @@ public class McpToolRegistrar extends ElementProcessingAction {
                                 Objects.toString(exception.getMessage(), exception.getClass().getName()));
                     } else if (isNull(tool.outputSchema())) {
                         builder.textContent(Collections.singletonList(
-                                Objects.toString(result.getMessage().getBody(String.class), "")));
+                                Objects.toString(textBody(result), "")));
                     } else {
                         builder.structuredContent(result.getMessage().getBody());
                     }
@@ -92,6 +93,14 @@ public class McpToolRegistrar extends ElementProcessingAction {
         log.debug("Prepared MCP tool: {}", toolSpecification.tool());
         toolSpecifications(context).add(toolSpecification);
         targets(context).put(tool.name(), own);
+    }
+
+    private static String textBody(Exchange exchange) {
+        Object body = exchange.getMessage().getBody();
+        if (body instanceof ByteBuffer buffer) {
+            return exchange.getContext().getTypeConverter().convertTo(String.class, exchange, buffer.slice());
+        }
+        return exchange.getMessage().getBody(String.class);
     }
 
     private static Exchange send(McpToolTargets.Target target, Object arguments) {

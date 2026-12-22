@@ -45,6 +45,14 @@ Under the chain it is possible to navigate on "**Deployments**" tab. The followi
 - **Created By**: The user who initiated the deployment.
 - **Created At**: The exact date and time of deployment.
 
+**Control panel**
+
+At the top of the table the following options are available:
+  - **Search deployments** - search box, provides ability to find respective data in the table.
+  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
+  - ![plus](img/plus.svg) - opens the **Create deployment** dialog.
+
 ### Create Deployment
 
 Click **"Create deployment"** button marked with ![plus](img/plus.svg). The window for setting deployment parameters will appear. Fill in the following deployment parameters and click **"Deploy"**:

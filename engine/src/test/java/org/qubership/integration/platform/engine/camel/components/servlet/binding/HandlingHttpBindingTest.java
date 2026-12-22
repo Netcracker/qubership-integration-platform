@@ -58,6 +58,7 @@ import java.util.TimeZone;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class HandlingHttpBindingTest {
 
@@ -68,6 +69,32 @@ class HandlingHttpBindingTest {
 
         public String getURL() {
             return "url-value";
+        }
+
+        public String getNote() {
+            return "kept";
+        }
+    }
+
+    static class AccessorNamesBean {
+        public String getURLValue() {
+            return "url";
+        }
+
+        public String getFullName() {
+            return "name";
+        }
+
+        @JsonProperty("ID")
+        public String getID() {
+            return "explicit";
+        }
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    static class SnakeCaseAccessorBean {
+        public String getURLValueCode() {
+            return "code";
         }
     }
 
@@ -133,6 +160,8 @@ class HandlingHttpBindingTest {
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     static class SerializedResponse {
+        public String fullName = "Ada Lovelace";
+
         @JsonSerialize(using = QuotedInvoiceSerializer.class)
         public long invoiceId = 9007199254740993L;
     }
@@ -272,7 +301,7 @@ class HandlingHttpBindingTest {
         binding.writeResponse(exchange, response);
 
         assertEquals("{\"key\":\"value\"}", response.getContentAsString());
-        assertEquals("application/json;charset=UTF-8", response.getContentType());
+        assertNull(response.getContentType());
     }
 
     @Test
@@ -289,8 +318,10 @@ class HandlingHttpBindingTest {
         body.put("wrappedLocale", new tools.jackson.databind.node.POJONode(Locale.US));
         body.put("raw", Map.of("value", new RawValue("{\"kept\":true}")));
         body.put("tree", jackson3.readTree("{\"node\":true}"));
-        body.put("dateKey", Map.of(new Date(1000L), "date"));
-        body.put("isoKey", Map.of("1970-01-01T00:00:01.000+00:00", "string"));
+        Map<Object, String> dateKeys = new LinkedHashMap<>();
+        dateKeys.put(new Date(1000L), "date");
+        dateKeys.put("1970-01-01T00:00:01.000Z", "string");
+        body.put("dateKeys", dateKeys);
         body.put("dateValue", new Date(1000L));
         body.put("annotated", new SerializedResponse());
         body.put("annotations", Map.of("list", List.of(new SerializedResponse()),
@@ -306,16 +337,17 @@ class HandlingHttpBindingTest {
 
         tools.jackson.databind.JsonNode json = jackson3.readTree(response.getContentAsString());
         assertAll("response serialization: " + json,
-                () -> assertEquals("id-value", json.get("bean").get("ID").asText()),
-                () -> assertEquals("url-value", json.get("bean").get("URL").asText()),
-                () -> assertEquals("id-value", json.get("beans").get(0).get("ID").asText()),
-                () -> assertEquals("url-value", json.get("beans").get(0).get("URL").asText()),
+                () -> assertEquals("id-value", json.get("bean").get("id").asText()),
+                () -> assertEquals("url-value", json.get("bean").get("url").asText()),
+                () -> assertEquals("id-value", json.get("beans").get(0).get("id").asText()),
+                () -> assertEquals("url-value", json.get("beans").get(0).get("url").asText()),
                 () -> assertEquals(true, json.get("nestedNull").isNull()),
                 () -> assertEquals(true, json.at("/raw/value/kept").asBoolean()),
                 () -> assertEquals(true, json.get("tree").get("node").asBoolean()),
-                () -> assertEquals("date", json.get("dateKey").get("1970-01-01T00:00:01.000+00:00").asText()),
-                () -> assertEquals("string", json.get("isoKey").get("1970-01-01T00:00:01.000+00:00").asText()),
+                () -> assertEquals(jackson3.readTree("{\"1970-01-01T00:00:01.000+00:00\":\"date\","
+                        + "\"1970-01-01T00:00:01.000Z\":\"string\"}"), json.get("dateKeys")),
                 () -> assertEquals(1000, json.get("dateValue").asLong()),
+                () -> assertEquals("Ada Lovelace", json.get("annotated").get("full_name").asText()),
                 () -> assertEquals("9007199254740993", json.get("annotated").get("invoice_id").asText()),
                 () -> assertEquals("9007199254740993", json.get("annotations").get("list").get(0)
                         .get("invoice_id").asText()),
@@ -336,6 +368,7 @@ class HandlingHttpBindingTest {
         tools.jackson.databind.JsonNode filteredJson = jackson3.readTree(filtered.getContentAsString());
         assertEquals(false, filteredJson.has("full_name"));
         assertEquals(false, filteredJson.has("fullName"));
+        assertEquals("9007199254740993", filteredJson.get("invoice_id").asText());
 
         exchange.getMessage().setBody(Map.of("raw", Map.of("value", new RawValue("{\"kept\":true}")),
                 "bean", new SerializedResponse()));
@@ -351,7 +384,41 @@ class HandlingHttpBindingTest {
     }
 
     @Test
-    void doesNotUseLatin1RequestCharsetForJsonResponse() throws Exception {
+    void excludesAcronymPropertiesFromBeanAndList() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        ObjectMapper parser = new ObjectMapper();
+        for (Object body : List.of(new LegacyAcronymBean(), List.of(new LegacyAcronymBean()))) {
+            Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+            exchange.getMessage().setBody(body);
+            exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id,url");
+            MockHttpServletResponse response = new MockHttpServletResponse();
+
+            binding.writeResponse(exchange, response);
+
+            String expected = body instanceof List<?> ? "[{\"note\":\"kept\"}]" : "{\"note\":\"kept\"}";
+            assertEquals(parser.readTree(expected), parser.readTree(response.getContentAsString()));
+        }
+    }
+
+    @Test
+    void preservesAccessorNamesAndNamingAnnotations() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(
+                new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
+        Exchange exchange = new DefaultExchange(new DefaultCamelContext());
+        exchange.getMessage().setBody(Map.of("plain", new AccessorNamesBean(), "snake", new SnakeCaseAccessorBean()));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        binding.writeResponse(exchange, response);
+
+        ObjectMapper parser = new ObjectMapper();
+        assertEquals(parser.readTree("{\"plain\":{\"urlvalue\":\"url\",\"fullName\":\"name\","
+                        + "\"ID\":\"explicit\"},\"snake\":{\"urlvalue_code\":\"code\"}}"),
+                parser.readTree(response.getContentAsString()));
+    }
+
+    @Test
+    void preservesInheritedContentTypeAndUtf8BytesForJsonResponse() throws Exception {
         HandlingHttpBinding binding = new HandlingHttpBinding(
                 new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
         Exchange exchange = new DefaultExchange(new DefaultCamelContext());
@@ -361,9 +428,8 @@ class HandlingHttpBindingTest {
 
         binding.writeResponse(exchange, response);
 
-        assertEquals("application/json;charset=UTF-8", response.getContentType());
-        assertEquals("UTF-8", response.getCharacterEncoding());
-        String responseText = response.getContentAsString();
+        assertEquals("text/plain; charset=ISO-8859-1", response.getContentType());
+        String responseText = new String(response.getContentAsByteArray(), StandardCharsets.UTF_8);
         assertEquals("{\n  \"message\" : \"é\"\n}", responseText);
         assertArrayEquals(responseText.getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
     }
@@ -378,12 +444,11 @@ class HandlingHttpBindingTest {
 
         binding.writeResponse(exchange, response);
 
-        assertEquals("UTF-8", response.getCharacterEncoding());
         assertArrayEquals("café".getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
     }
 
     @Test
-    void honorsExplicitResponseCharsetEvenWhenItMatchesRequestContentType() throws Exception {
+    void preservesExplicitContentTypeAndLegacyUtf8Bytes() throws Exception {
         HandlingHttpBinding binding = new HandlingHttpBinding(
                 new ServletCustomFilterStrategy(new ContextPropsProvider()), new MapperConfiguration().objectMapper());
         String contentType = "text/plain; charset=ISO-8859-1";
@@ -395,10 +460,9 @@ class HandlingHttpBindingTest {
 
         binding.writeResponse(exchange, response);
 
-        assertEquals("text/plain;charset=ISO-8859-1", response.getContentType());
-        assertEquals("ISO-8859-1", response.getCharacterEncoding());
+        assertEquals("text/plain; charset=ISO-8859-1", response.getContentType());
         assertEquals("{\n  \"message\" : \"café\"\n}",
-                new String(response.getContentAsByteArray(), java.nio.charset.StandardCharsets.ISO_8859_1));
+                new String(response.getContentAsByteArray(), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -442,7 +506,7 @@ class HandlingHttpBindingTest {
         assertEquals(jackson3.readTree("{\"id\":3,\"note\":null,\"nested\":{\"note\":null},"
                 + "\"trees\":[{\"name\":\"value\"},[1,2]]}"), jackson3.readTree(response.getContentAsString()));
         assertEquals(200, response.getStatus());
-        assertEquals("application/json;charset=UTF-8", response.getContentType());
+        assertNull(response.getContentType());
 
         exchange.getMessage().setBody(body);
         exchange.setProperty(CamelConstants.Properties.RESPONSE_FILTER_EXCLUDE_FIELDS, "id");

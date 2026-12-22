@@ -23,6 +23,7 @@ import org.qubership.integration.platform.engine.metadata.McpTriggerInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
 
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,6 +67,14 @@ public class McpToolRegistrar implements EventProcessingAction<CamelEvent.RouteA
         return ChainElementType.MCP_TRIGGER.equals(elementType);
     }
 
+    private static String textBody(Exchange exchange) {
+        Object body = exchange.getMessage().getBody();
+        if (body instanceof ByteBuffer buffer) {
+            return exchange.getContext().getTypeConverter().convertTo(String.class, exchange, buffer.slice());
+        }
+        return exchange.getMessage().getBody(String.class);
+    }
+
     public void registerMcpTool(Route route, DeploymentInfo deploymentInfo, ElementInfo elementInfo, McpTriggerInfo mcpTriggerInfo) {
         CamelContext context = route.getCamelContext();
         try {
@@ -103,7 +112,7 @@ public class McpToolRegistrar implements EventProcessingAction<CamelEvent.RouteA
                 }
                 return hasOutputSchema
                         ? ToolResponse.structuredSuccess(result.getMessage().getBody())
-                        : ToolResponse.success(result.getMessage().getBody(String.class));
+                        : ToolResponse.success(textBody(result));
             });
             toolDefinition.register();
         } catch (JsonProcessingException exception) {

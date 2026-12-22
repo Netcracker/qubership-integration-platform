@@ -25,6 +25,10 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.cfg.MapperConfig;
+import tools.jackson.databind.introspect.AccessorNamingStrategy;
+import tools.jackson.databind.introspect.AnnotatedClass;
+import tools.jackson.databind.introspect.DefaultAccessorNamingStrategy;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -64,6 +68,34 @@ public class HttpResponseObjectMapperConfiguration {
             }
         });
         this.objectMapper = jsonMapper.rebuild()
+                .accessorNaming(new DefaultAccessorNamingStrategy.Provider() {
+                    @Override
+                    public AccessorNamingStrategy forPOJO(MapperConfig<?> config, AnnotatedClass targetClass) {
+                        return new DefaultAccessorNamingStrategy(config, targetClass, _setterPrefix, _getterPrefix,
+                                _isGetterPrefix, _baseNameValidator) {
+                            @Override
+                            protected String stdManglePropertyName(String name, int offset) {
+                                if (offset == name.length()
+                                        || (_baseNameValidator != null
+                                        && !_baseNameValidator.accept(name.charAt(offset), name, offset))) {
+                                    return null;
+                                }
+                                StringBuilder result = new StringBuilder(name.length() - offset);
+                                int i = offset;
+                                while (i < name.length()) {
+                                    char c = name.charAt(i);
+                                    char lower = Character.toLowerCase(c);
+                                    if (c == lower) {
+                                        break;
+                                    }
+                                    result.append(lower);
+                                    i++;
+                                }
+                                return result.append(name, i, name.length()).toString();
+                            }
+                        };
+                    }
+                })
                 .enable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .disable(EnumFeature.WRITE_ENUMS_USING_TO_STRING)
                 .changeDefaultPropertyInclusion(inclusion -> inclusion

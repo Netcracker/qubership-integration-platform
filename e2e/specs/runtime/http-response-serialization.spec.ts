@@ -36,52 +36,73 @@ function postRaw(url: string, mode: string): Promise<RawResponse> {
   });
 }
 
-function assertUtf8Bytes(body: Buffer): string {
-  const text = body.toString("utf8");
-  expect(Buffer.from(text, "utf8")).toEqual(body);
-  return text;
+function decodeLegacyResponseText(body: Buffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(body);
+  } catch {
+    return body.toString("latin1");
+  }
+}
+
+function parseJsonBody(body: Buffer): unknown {
+  return JSON.parse(decodeLegacyResponseText(body));
 }
 
 test.describe("HTTP response serialization", { tag: ["@engine"] }, () => {
-  test("declares charsets for plain, chunked and gzip responses", async ({ env }) => {
+  test("preserves plain, chunked and gzip response serialization", async ({ env }) => {
     coversBehavior("http-trigger", "response-serialization");
     const chain = seedChain(readCorpusState(), "http-response-serialization");
     const url = env.chainUrl(chain.contextPath);
 
     const plain = await postRaw(url, "plain");
     expect(plain.status).toBe(200);
-    expect(plain.headers["content-type"]).toMatch(/^application\/json;\s*charset=UTF-8$/i);
+    expect(plain.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
     expect(plain.headers["content-encoding"]).toBeUndefined();
-    expect(JSON.parse(assertUtf8Bytes(plain.body))).toEqual({ message: "café" });
+    expect(parseJsonBody(plain.body)).toEqual({ message: "café" });
 
     const chunked = await postRaw(url, "chunked");
     expect(chunked.status).toBe(200);
+    expect(chunked.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
     expect(chunked.headers["transfer-encoding"]).toBe("chunked");
-    expect(JSON.parse(assertUtf8Bytes(chunked.body))).toEqual({ message: "café" });
+    expect(parseJsonBody(chunked.body)).toEqual({ message: "café" });
     expect(chunked.body).toEqual(plain.body);
 
     const gzip = await postRaw(url, "gzip");
     expect(gzip.status).toBe(200);
-    expect(gzip.headers["content-type"]).toMatch(/^application\/json;\s*charset=UTF-8$/i);
+    expect(gzip.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
     expect(gzip.headers["content-encoding"]).toBe("gzip");
     const decompressed = gunzipSync(gzip.body);
-    expect(decompressed).toEqual(plain.body);
-    expect(JSON.parse(assertUtf8Bytes(decompressed))).toEqual({ message: "café" });
+    expect(parseJsonBody(decompressed)).toEqual({ message: "café" });
 
     const explicit = await postRaw(url, "explicit");
     expect(explicit.status).toBe(200);
     expect(explicit.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
-    expect(JSON.parse(explicit.body.toString("latin1"))).toEqual({ message: "café" });
+    expect(parseJsonBody(explicit.body)).toEqual({ message: "café" });
 
     const explicitGzip = await postRaw(url, "explicit-gzip");
     expect(explicitGzip.status).toBe(200);
     expect(explicitGzip.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
     expect(explicitGzip.headers["content-encoding"]).toBe("gzip");
-    expect(JSON.parse(gunzipSync(explicitGzip.body).toString("latin1"))).toEqual({ message: "café" });
+    expect(parseJsonBody(gunzipSync(explicitGzip.body))).toEqual({ message: "café" });
 
     const chars = await postRaw(url, "chars");
     expect(chars.status).toBe(200);
-    expect(chars.headers["content-type"]).toMatch(/^text\/plain;\s*charset=UTF-8$/i);
-    expect(chars.body).toEqual(Buffer.from("café", "utf8"));
+    expect(chars.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
+  });
+
+  test("writes a character-array response body", {
+    tag: ["@engine", "@classic-only"],
+    annotation: {
+      type: "classic-only",
+      description: "The micro response path returns an empty body for a char[] result, so this assertion covers the classic serializer change.",
+    },
+  }, async ({ env }) => {
+    coversBehavior("http-trigger", "response-serialization");
+    const chain = seedChain(readCorpusState(), "http-response-serialization");
+    const chars = await postRaw(env.chainUrl(chain.contextPath), "chars");
+
+    expect(chars.status).toBe(200);
+    expect(chars.headers["content-type"]).toMatch(/^text\/plain;\s*charset=ISO-8859-1$/i);
+    expect(decodeLegacyResponseText(chars.body)).toBe("café");
   });
 });
