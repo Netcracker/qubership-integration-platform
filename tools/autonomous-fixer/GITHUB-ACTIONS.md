@@ -41,6 +41,12 @@ The controller saves the text, author, and source of earlier comments from allow
 When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
+If you edit the issue while a worker is queued, the controller waits for that run to finish and queues the updated issue.
+If the old run finished but the issue still shows `queued`, post `/agent retry`. The controller checks the recorded run and attempt before starting another worker.
+If a completed run still needs processing, an allowed operator can run **QIP agent control** on the default branch.
+Choose `reconcile-run` and enter the issue number, worker run ID, and attempt number from the worker link.
+This operation processes the recorded completion. It can queue work for an edited issue or recover a candidate for manual publication.
+
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
 The controller checks the failed attempt, current issue, settings, and operator before dispatching a fresh worker.
 The rerun notifies the controller. The replacement execution appears as a separate Actions run with its own admission and checkpoint. A stop, a changed issue,
