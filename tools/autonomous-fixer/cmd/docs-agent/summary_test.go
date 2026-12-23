@@ -312,3 +312,16 @@ func TestDocsWorkspaceBudget(t *testing.T) {
 		t.Fatalf("missing budget guidance: %+v", stop)
 	}
 }
+
+func TestClassifierDiagnosticDoesNotCopyUntrustedText(t *testing.T) {
+	attempted := true
+	report := classifierDiagnostics{Attempted: &attempted, HTTPStatus: 403, ProviderReason: "private response"}
+	got := describeClassifier(report, nil, false).Description
+	if !strings.Contains(got, "HTTP 403 Forbidden") || strings.Contains(got, "private") {
+		t.Fatal(got)
+	}
+	report.ProviderReason = "workspace_budget_exceeded"
+	if got = describeClassifier(report, nil, false).Description; !strings.Contains(got, "budget exceeded") {
+		t.Fatal(got)
+	}
+}

@@ -41,6 +41,7 @@ jobs:
           if (( remaining > 0 )); then sleep "$remaining"; fi
 
   triage:
+    name: "Triage issue #${{ github.event.issue.number || inputs.issue }}"
     needs: wait-for-pr
     if: >-
       ${{ !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&

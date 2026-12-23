@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -102,6 +103,8 @@ type Report struct {
 	Response         *jev.Response `json:"response,omitempty"`
 	Selection        Selection     `json:"selection"`
 	Error            string        `json:"error,omitempty"`
+	HTTPStatus       int           `json:"http_status,omitempty"`
+	ProviderReason   string        `json:"provider_reason,omitempty"`
 }
 type Classifier interface {
 	Classify(context.Context, jev.Request) (jev.Response, error)
@@ -350,6 +353,10 @@ func Evaluate(ctx context.Context, p Packet, c Classifier) (Report, error) {
 	}
 	if e != nil {
 		r.Error = e.Error()
+		var failure *jev.APIError
+		if errors.As(e, &failure) {
+			r.HTTPStatus, r.ProviderReason = failure.StatusCode, failure.Reason
+		}
 		r.Selection = Select(p, jev.Response{})
 		return r, nil
 	}

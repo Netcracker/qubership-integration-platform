@@ -25,6 +25,11 @@ func discoverSchedule(ctx context.Context, repository, actor string, project, is
 	if repository == "" || project <= 0 || issue < 0 {
 		return fmt.Errorf("discover requires a repository and a positive project number")
 	}
+	if os.Getenv("GITHUB_EVENT_NAME") == "pull_request_target" && !fixer.Allowed(os.Getenv("AGENT_ALLOWED_ACTORS"), actor, os.Getenv("GITHUB_TRIGGERING_ACTOR")) {
+		return json.NewEncoder(os.Stdout).Encode(docgithub.ScheduleReport{
+			Eligible: []docgithub.ScheduleCandidate{}, Skipped: []docgithub.ScheduleSkip{{Reason: "operator-not-allowed"}},
+		})
+	}
 	client, err := github(repository)
 	if err != nil {
 		return err
@@ -41,7 +46,16 @@ func discoverSchedule(ctx context.Context, repository, actor string, project, is
 	if err != nil {
 		return err
 	}
-	report, err := docgithub.Discover(ctx, client, actions, project, issue)
+	var report docgithub.ScheduleReport
+	if os.Getenv("GITHUB_EVENT_NAME") == "pull_request_target" {
+		var event docgithub.DocumentationMergeEvent
+		if err := read(os.Getenv("GITHUB_EVENT_PATH"), &event); err != nil {
+			return err
+		}
+		report, err = docgithub.DiscoverMerged(ctx, client, actions, project, event)
+	} else {
+		report, err = docgithub.Discover(ctx, client, actions, project, issue)
+	}
 	if err != nil {
 		return err
 	}
@@ -71,8 +85,7 @@ func claimSchedule(ctx context.Context, prepared, basis, actor string) error {
 	if err != nil {
 		return err
 	}
-	background := os.Getenv("GITHUB_EVENT_NAME") != "issue_comment"
-	if !background {
+	if os.Getenv("GITHUB_EVENT_NAME") == "issue_comment" {
 		allowed, err := client.API.RepositoryVariable(ctx, "AGENT_ALLOWED_ACTORS")
 		if err != nil {
 			return err
@@ -85,7 +98,7 @@ func claimSchedule(ctx context.Context, prepared, basis, actor string) error {
 			return fmt.Errorf("documentation command changed before claim")
 		}
 	}
-	claimed, hold, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt, background)
+	claimed, hold, err := docgithub.ClaimSchedule(ctx, client, actions, plan, basis, actor, attempt)
 	if err != nil {
 		return err
 	}

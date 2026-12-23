@@ -231,6 +231,19 @@ class RecommendationTest(TriageFixture):
         self.assertEqual(self._agreement()["status"], "classification_failed")
         self.assertIsNone(self._agreement()["jev_recommendation"])
 
+    def test_provider_failure_identifies_the_http_status_in_actions(self):
+        self.assess_snapshot("ready")
+        self.write_report(error="private response", http_status=402)
+        self.assertIn("HTTP 402 Payment Required", self.summary())
+        self.write_report(
+            error="private response",
+            http_status=403,
+            provider_reason="workspace_budget_exceeded",
+        )
+        summary = self.summary()
+        self.assertNotIn("private response", summary)
+        self.assertIn("HTTP 403 Workspace lifetime budget exceeded", summary)
+
     def test_abstention_shows_the_raw_next_step(self):
         self.assess_snapshot("ready")
         self.write_report("uncertain")
