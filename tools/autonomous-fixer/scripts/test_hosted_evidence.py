@@ -208,6 +208,17 @@ class HostedEvidenceTest(unittest.TestCase):
         self.assertEqual(diagnostic["stdout"], {"capture": "unavailable"})
         self.assertFalse((self.archive / succeeded / "runtime-failure.json").exists())
 
+    def test_form_failure_omits_the_form_title(self):
+        fixture = (
+            Path(__file__).resolve().parents[1]
+            / "internal/localwork/testdata/opencode-form.json"
+        )
+        event = json.loads(fixture.read_bytes())
+        self.assertEqual(
+            hosted_evidence.last_opencode_error(json.dumps(event).encode()),
+            {"type": "unknown", "reason": "unanswered-form"},
+        )
+
     def test_error_records_time_and_recognized_cli_reason_without_message_text(self):
         for message, reason in (
             (
@@ -217,10 +228,6 @@ class HostedEvidenceTest(unittest.TestCase):
             (
                 "Event stream disconnected before prompt admission",
                 "stream-lost-before-admission",
-            ),
-            (
-                "Cancelled a request for input this run cannot answer: private form",
-                "unanswered-form",
             ),
             ("Session interrupted: private text", "session-interrupted"),
         ):
