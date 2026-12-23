@@ -547,6 +547,38 @@
             </execution>
           </executions>
         </plugin>
+
+        <plugin>
+          <groupId>io.swagger.core.v3</groupId>
+          <artifactId>swagger-maven-plugin-jakarta</artifactId>
+          <version>${swagger-core.version}</version>
+          <dependencies>
+            <dependency>
+              <groupId>org.qubership.integration.platform</groupId>
+              <artifactId>qip-openapi-spring-reader</artifactId>
+              <version>${project.parent.version}</version>
+            </dependency>
+          </dependencies>
+          <configuration>
+            <outputPath>${project.build.directory}/openapi</outputPath>
+            <outputFileName>openapi</outputFileName>
+            <outputFormat>JSONANDYAML</outputFormat>
+            <prettyPrint>true</prettyPrint>
+            <sortOutput>true</sortOutput>
+            <openapi31>true</openapi31>
+            <scannerClass>org.qubership.integration.platform.openapi.SpringMvcOpenApiScanner</scannerClass>
+            <readerClass>org.qubership.integration.platform.openapi.SpringMvcOpenApiReader</readerClass>
+          </configuration>
+          <executions>
+            <execution>
+              <id>compile-openapi</id>
+              <phase>process-classes</phase>
+              <goals>
+                <goal>resolve</goal>
+              </goals>
+            </execution>
+          </executions>
+        </plugin>
       </plugins>
     </pluginManagement>
     <plugins>

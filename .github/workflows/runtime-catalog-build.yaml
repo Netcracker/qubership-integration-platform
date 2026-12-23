@@ -9,6 +9,7 @@ on:
       - '.github/maven-settings.xml'
       - 'runtime-catalog/**'
       - 'integration-build-pipeline/**'
+      - 'openapi-spring-reader/**'
       - 'parents/**'
       - 'pom.xml'
 
@@ -24,6 +25,7 @@ jobs:
       module: runtime-catalog
       sonar-project-key: ${{ vars.SONAR_RUNTIME_CATALOG_PROJECT_KEY }}
       ensure-openapi-spec: true
+      compile-openapi-spec: true
       preinstall-integration-build-pipeline-library: true
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

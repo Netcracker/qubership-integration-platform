@@ -702,6 +702,22 @@
   </build>
   <profiles>
     <profile>
+      <id>compile-openapi</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>io.swagger.core.v3</groupId>
+            <artifactId>swagger-maven-plugin-jakarta</artifactId>
+            <configuration>
+              <resourcePackages>
+                <package>org.qubership.integration.platform.runtime.catalog</package>
+              </resourcePackages>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
       <id>snapshotTests</id>
       <properties>
         <snapshot.bundle.directory>

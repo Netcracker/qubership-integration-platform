@@ -26,6 +26,7 @@
     <module>parents</module>
     <module>bom</module>
     <module>checkstyle</module>
+    <module>openapi-spring-reader</module>
     <module>schemas</module>
     <module>integration-build-pipeline</module>
     <module>integration-build-maven-plugin</module>

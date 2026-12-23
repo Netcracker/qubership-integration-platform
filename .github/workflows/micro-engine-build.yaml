@@ -25,5 +25,6 @@ jobs:
       # Its com.netcracker.cloud BOMs import 1.0.0-SNAPSHOT BOMs from GitHub
       # Packages; -U fetches their current metadata instead of the cached copy.
       force-update: true
+      compile-openapi-spec: true
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
