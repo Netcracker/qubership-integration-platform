@@ -107,7 +107,7 @@ jobs:
           fi
           set -- verify
           if [ "$FORCE_UPDATE" = true ]; then set -- "$@" -U; fi
-          if [ "$COMPILE_OPENAPI" = true ]; then set -- "$@" -Pcompile-openapi; fi
+          if [ "${COMPILE_OPENAPI:-false}" = true ]; then set -- "$@" -Pcompile-openapi; fi
           mvn --batch-mode -s "$GITHUB_WORKSPACE/.github/maven-settings.xml" \
             "$@" \
             -pl "$MODULE_NAME" -am -Dgpg.skip=true
