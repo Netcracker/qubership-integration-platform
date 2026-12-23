@@ -99,6 +99,9 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		return e
 	}
 	if current.IssueState != "closed" {
+		if current.ProjectStatus == p.plan.Project.DoneOptionID {
+			return fmt.Errorf("the documentation issue is open on a completed project card")
+		}
 		if p.state.CloseAttempted {
 			return publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue was reopened or a prior close is unresolved"))
 		}
@@ -157,7 +160,7 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 		if current.ProjectStatus != p.plan.Project.DoneOptionID {
 			return publicationFailed(PublicationFailedProjectDone, fmt.Errorf("project completion result is unresolved: %v", requestErr))
 		}
-	} else if !p.state.ProjectDoneAttempted && !p.state.CloseAttempted && p.state.Status != "completed" {
+	} else if mergeSHA == "" && !p.state.ProjectDoneAttempted && !p.state.CloseAttempted && p.state.Status != "completed" {
 		return fmt.Errorf("project completion was not requested by this task")
 	}
 	if current.IssueState != "closed" {

@@ -14,7 +14,7 @@
   <groupId>org.qubership.integration.platform</groupId>
   <artifactId>qip-parent-spring</artifactId>
   <!-- Literal, not ${revision}: children pin this version; ${revision} breaks parent resolution on a clean repo. -->
-  <version>1.9.2-SNAPSHOT</version>
+  <version>1.9.3-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>QIP Parent POM - Spring Boot</name>
@@ -103,7 +103,7 @@
     <woden-core.version>1.0M10</woden-core.version>
 
     <!--  Overridden due to vulnerabilities  -->
-    <tomcat-embed.version>10.1.60</tomcat-embed.version>
+    <tomcat-embed.version>10.1.62</tomcat-embed.version>
     <bouncycastle.version>1.86</bouncycastle.version>
     <httpclient5.version>5.6.4</httpclient5.version>
     <httpcore5.version>5.4.3</httpcore5.version>

@@ -117,6 +117,7 @@ type Report struct {
 	SuggestedRoute     string         `json:"suggested_route"`
 	EffectiveRoute     string         `json:"effective_route"`
 	Error              string         `json:"error,omitempty"`
+	ProviderReason     string         `json:"provider_reason,omitempty"`
 	HTTPStatus         int            `json:"http_status,omitempty"`
 }
 
@@ -251,7 +252,7 @@ func SkipIncomplete(packet Packet, model string) Report {
 }
 
 func IsPreflightSkip(report Report) bool {
-	return report.Mode == "preflight" && !report.RequestAttempted && report.Response == nil && report.Error == IncompleteSkipReason && report.DurationMS == 0 && report.HTTPStatus == 0 && report.AssessmentRequired && report.SuggestedRoute == "docs-assess" && report.EffectiveRoute == "observe_only" && report.Recommendation == (Recommendation{Action: "investigate", Reason: "insufficient_evidence", Attribution: "unclear"})
+	return report.Mode == "preflight" && !report.RequestAttempted && report.Response == nil && report.Error == IncompleteSkipReason && report.DurationMS == 0 && report.HTTPStatus == 0 && report.ProviderReason == "" && report.AssessmentRequired && report.SuggestedRoute == "docs-assess" && report.EffectiveRoute == "observe_only" && report.Recommendation == (Recommendation{Action: "investigate", Reason: "insufficient_evidence", Attribution: "unclear"})
 }
 
 func Evaluate(ctx context.Context, packet Packet, model string, c Classifier) (Report, error) {
@@ -267,7 +268,7 @@ func Evaluate(ctx context.Context, packet Packet, model string, c Classifier) (R
 		r.Error = err.Error()
 		var apiErr *jev.APIError
 		if errors.As(err, &apiErr) {
-			r.HTTPStatus = apiErr.StatusCode
+			r.HTTPStatus, r.ProviderReason = apiErr.StatusCode, apiErr.Reason
 		}
 		return r, err
 	}

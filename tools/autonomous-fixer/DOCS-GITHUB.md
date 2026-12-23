@@ -1,4 +1,4 @@
-# Manual documentation workflow
+# Documentation workflow
 
 **QIP documentation agent** runs the documentation workflow on the default branch when `AGENT_DOCS_ENABLED` is `true`. The issue must be in **In doc review** on the configured project. The agent checks its merged implementation or, for a parent, duplicate, or issue closed as not planned, the relevant GitHub records described below.
 
@@ -45,21 +45,25 @@ Choose one GitHub credential mode.
 
 The publisher rereads the enable switch, actor allowlist, and publisher identity from GitHub before applying changes. The pinned App token action reads `INPUT_PERMISSION-VARIABLES` from its environment to request repository Variables read. Check that input when updating the action.
 
-## Process the documentation queue
+## Review documentation after a merge
 
-Run **QIP documentation queue** from the default branch to preview the configured project. Leave **Apply** clear. The job lists eligible issue numbers and records the reason for each skipped item in `docs-discovery-*`. Preview uses GitHub reads and finishes before model work.
+When an operator merges an implementation PR into the default branch, **QIP documentation queue**
+checks the issues that GitHub links to that PR for closure and the issues its commits explicitly
+name in a subject or trailer such as `Refs #688`. It considers only issues in this
+repository where the merged PR appears in the verified implementation history. This check uses
+the default branch workflow and never checks out the contributor's branch. Both the actor and
+the user who starts a rerun must be in `AGENT_ALLOWED_ACTORS`.
 
-| Repository variable | Value |
-| --- | --- |
-| `AGENT_DOCS_SCHEDULE_ENABLED` | Set to `true` to run discovery every day at 03:17 UTC. |
-| `AGENT_DOCS_SCHEDULE_APPLY` | Set to `true` after checking a live preview. Scheduled runs process eligible issues when both schedule variables are `true`. |
-| `AGENT_DOCS_SCHEDULE_BATCH_SIZE` | Maximum issues to process in one run, from 1 to 10. Defaults to 2. The preview still lists every eligible issue. |
+The queue checks the project again after 15 seconds if an issue has not reached **In doc review**.
+If a card enters review later, run `/agent docs` on the issue. The queue has no periodic scan.
+Merging an agent documentation PR completes its existing review without starting a new one.
 
-To process the queue manually, set both `AGENT_DOCS_SCHEDULE_ENABLED` and `AGENT_DOCS_SCHEDULE_APPLY` to
-`true`, then select **Apply** when you dispatch the workflow. You can preview the queue with either
-variable unset.
+## Process the documentation queue manually
 
-The queue uses the same repository and project permissions as manual documentation work. The GitHub Actions actor and triggering actor must both be in `AGENT_ALLOWED_ACTORS`. For a cron run, GitHub chooses the actor associated with the schedule. Check that login in a scheduled preview before enabling application.
+Run **QIP documentation queue** from the default branch to preview the configured project.
+Leave **Apply** clear. The job lists eligible issues and records each skip reason in
+`docs-discovery-*`. A preview stops before model work. Select **Apply** to process the first
+`batch_size` eligible issues (1 to 10, default 2). The batch size applies only to manual runs.
 
 Manual runs, commands, and the queue check implementation links before starting model work. An issue mention in a PR
 that changes only agent instructions, skills, or their configuration does not establish a product implementation.
@@ -73,12 +77,12 @@ the author still receives the file list and the reason for the omission.
 The author checks whether the extra changes affect the original issue. If the evidence is inconclusive, the author asks for help.
 Parent reviews and duplicate resolution still require verified relationships.
 
-If the run stops before authoring, check the linked PRs and excerpts in the run summary.
+If the run stops before authoring, check the run summary for the closing relationship and the excerpt from the PR title or description.
 A link from the GitHub timeline alone does not establish what a PR implemented.
 
 The queue also skips active documentation runs and items outside **In doc review**. A past
 mention in a merged help PR leaves the issue eligible. The queue processes selected issues one at a time. A
-scheduled attempt claims the issue and its implementing changes after preparation. Manual and scheduled runs
+queue run claims the issue and its implementing changes after preparation. Manual and automatic runs
 share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
@@ -94,9 +98,8 @@ If the default branch changed, reconcile the saved publication before starting a
 If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
 step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
 overlapping documentation PR. This also applies to duplicate and not-planned issues that go straight to publication.
-Use the manual `run` operation to retry after inspecting the scheduled run. If a publication is still open, use
-`reconcile` to finish or recover it before starting a new assessment. To return the queue to preview, unset
-`AGENT_DOCS_SCHEDULE_APPLY`.
+Use the manual `run` operation to retry after inspecting the queue run. If a publication is still open, use
+`reconcile` to finish or recover it before starting a new assessment.
 
 ### Review parents, children, and duplicates
 
@@ -120,9 +123,9 @@ appears in the run summary and in the reply to an authorized command.
 
 ### Request documentation from an issue
 
-Post exactly `/agent docs` as a new comment on the issue. The command requires `AGENT_DOCS_ENABLED` and an allowlisted actor. Use it on an issue in **In doc review**, including an issue that is already closed. The command processes only that issue, even when the daily queue is disabled.
+Post exactly `/agent docs` as a new comment on the issue. The command requires `AGENT_DOCS_ENABLED` and an allowlisted actor. Use it on an issue in **In doc review**, including an issue that is already closed. The command processes only that issue.
 
-The command uses the same eligibility, concurrency, and duplicate checks as the daily queue. An ineligible or duplicate request gets an English reply that links to its workflow run and identifies any blocking issue or PR, including one linked after the initial check. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
+The command checks the named issue directly, including parents and duplicates. It shares the queue's concurrency and duplicate checks. Automatic review also requires the triggering PR in the verified implementation history. An ineligible or duplicate request gets an English reply that links to its workflow run and identifies any blocking issue or PR, including one linked after the initial check. The queue ignores edited comments, pull request comments, and requests from actors outside the allowlist.
 
 ## Model execution and evidence
 
