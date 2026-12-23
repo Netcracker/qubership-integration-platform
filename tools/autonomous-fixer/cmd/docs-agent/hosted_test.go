@@ -28,9 +28,9 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 type handoffScenario struct {
-	question         string
-	route            string
-	patch, omitCheck bool
+	question                                 string
+	route                                    string
+	patch, omitCheck, supplemental, lockOnly bool
 }
 
 func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
@@ -56,6 +56,14 @@ func TestHostedDocumentationStopsWithoutHandoff(t *testing.T) {
 
 func TestHostedDocumentationPreservesRejectedDiff(t *testing.T) {
 	checkHostedHandoff(t, handoffScenario{route: "docs-assess", patch: true, omitCheck: true})
+}
+
+func TestSupplementalPRRequiresAuthorAndSurvivesHandoff(t *testing.T) {
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", supplemental: true})
+}
+
+func TestLockfileOnlySupplementalPRSurvivesHandoff(t *testing.T) {
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", supplemental: true, lockOnly: true})
 }
 
 func checkHostedHandoff(t *testing.T, tc handoffScenario) {
@@ -105,6 +113,27 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: []string{"engine/file.go"},
 		Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}}, Complete: true,
 	}
+	if tc.supplemental {
+		if !tc.lockOnly {
+			writeFixtureFile(t, filepath.Join(source, "engine/consumer.go"), "updated consumer", 0600)
+		}
+		writeFixtureFile(t, filepath.Join(source, "package-lock.json"), "root dependency contents", 0600)
+		writeFixtureFile(t, filepath.Join(source, "ui/package-lock.json"), "nested dependency contents", 0600)
+		if err := git(ctx, source, "add", "."); err != nil {
+			t.Fatal(err)
+		}
+		if err := git(ctx, source, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "reference issue"); err != nil {
+			t.Fatal(err)
+		}
+		head, err := exec.Command("git", "-C", source, "rev-parse", "HEAD").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sha = strings.TrimSpace(string(head))
+		plan.BaseSHA, packet.DocsSHA = sha, sha
+		plan.SupplementalPRs = []docgithub.SupplementalPR{{Number: 3, MergeSHA: sha}}
+		packet.MarkImplementationIncomplete("Review supplemental PR #3.")
+	}
 	plan.PacketSHA256 = docgithub.Digest(packet)
 	plan.ID = docgithub.Digest(plan)
 	task := "The existing instruction matches the implementation.\n"
@@ -118,6 +147,12 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		task += "Omit a required check in the fixture response.\n"
 	}
 	writeFixtureFile(t, filepath.Join(prepared, "task.md"), task, 0600)
+	cfg := docpacket.Config{RepositoryPath: source, DocsRef: sha, ResolvePRHead: func(_ context.Context, pr docpacket.PR) (docpacket.PRHead, error) {
+		return docpacket.PRHead{SHA: pr.MergeSHA, CommitCount: 1}, nil
+	}}
+	if err := prepareSupplementalDiffs(ctx, cfg, plan.SupplementalPRs, prepared); err != nil {
+		t.Fatal(err)
+	}
 	if err := save(filepath.Join(prepared, "plan.json"), plan); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +263,16 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		return
 	}
 	models := []string{jev.DefaultModel}
+	if tc.supplemental {
+		models = nil
+		diff, err := os.ReadFile(filepath.Join(handoff, "task", "supplemental-3.diff"))
+		if err != nil || strings.Contains(string(diff), "updated consumer") == tc.lockOnly ||
+			!strings.Contains(string(diff), "\tpackage-lock.json\n") ||
+			!strings.Contains(string(diff), "\tui/package-lock.json\n") || !strings.Contains(string(diff), "omits package-lock.json") ||
+			strings.Contains(string(diff), "dependency contents") {
+			t.Fatalf("unexpected supplemental diff %q: %v", diff, err)
+		}
+	}
 	if tc.route != "docs-no-change" {
 		models = append(models, "openai/gpt-6-luna")
 	}
@@ -279,6 +324,9 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	if tc.route != "docs-no-change" {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>"
 	}
+	if tc.supplemental {
+		wantSignature = "<sub>🤖 openai/gpt-6-luna medium in=100 cached=0 out=10 usd=0.001</sub>"
+	}
 	if tc.patch {
 		wantPage = "# Help\n\nUpdated instruction.\n"
 	}
@@ -293,7 +341,11 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	if err := read(filepath.Join(publishedRun, "report.json"), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Request.DocumentationEntry.Route != tc.route || report.Workflow != "docs-author" || len(report.Observations) != len(models)-1 {
+	wantObservations := 1
+	if tc.route == "docs-no-change" {
+		wantObservations = 0
+	}
+	if report.Request.DocumentationEntry.Route != tc.route || report.Workflow != "docs-author" || len(report.Observations) != wantObservations {
 		t.Fatalf("unexpected author report: %s, %s, %d observations", report.Request.DocumentationEntry.Route, report.Workflow, len(report.Observations))
 	}
 	if tc.route == "docs-write" {
@@ -465,6 +517,13 @@ prompt = Path(sys.argv[sys.argv.index('--file') + 1]).read_text()
 invocation = json.loads(prompt.split('Controller input:\n', 1)[1].split('\n\nSource base commit:', 1)[0])
 stage = invocation['stage']
 assert stage == 'docs-author'
+scratch = Path(os.environ['DOCS_SCRATCH'])
+assert scratch.is_dir() and not scratch.is_relative_to(Path(os.environ['DOCS_EVIDENCE']))
+assert Path(os.environ['DOCS_FETCH']) == Path.cwd() / 'ui/scripts/fetch-documentation.mjs'
+docs = json.loads((scratch / '.documentation-config.json').read_text())['documentation']
+assert docs == {'source': 'local', 'path': str(Path.cwd() / 'help/docs')}
+assert 'DOCS_SCRATCH' in prompt and 'DOCS_EVIDENCE' in prompt
+assert 'If prior state can prevent an update' in prompt
 assert 'Complete the investigation, any needed edit, and your own final checks in this session.' in prompt
 assert 'one passing result for each required ID: diff_scope, source_facts, structure_links, documentation_index.' in prompt
 config = json.loads(os.environ['OPENCODE_CONFIG_CONTENT'])

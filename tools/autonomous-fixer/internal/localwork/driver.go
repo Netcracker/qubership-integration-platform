@@ -81,6 +81,13 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 	if runtimeConfig.Profile.Runtime == "codex" {
 		defer os.Remove(filepath.Join(home, ".codex", "auth.json"))
 	}
+	if inv.Stage == doccycle.AuthorStage {
+		docsEnv, err := prepareDocumentationEnvironment(dir, d.Config.Workspace, stepEvidence)
+		if err != nil {
+			return response, err
+		}
+		env = append(env, docsEnv...)
+	}
 	var stopRelay func()
 	var providerUsage openrouterusage.Recorder
 	if d.Config.Hosted {
@@ -168,8 +175,7 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 	}
 
 	err = d.verifyArtifacts(response, stepEvidence)
-	code := doccycle.RejectionCodeOf(err)
-	if canRepairDocumentation && (code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)) {
+	if canRepairDocumentation && repairableDocumentationEvidence(err) {
 		response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
 	}
 	if err != nil {

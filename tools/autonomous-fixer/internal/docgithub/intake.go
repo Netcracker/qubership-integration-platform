@@ -232,10 +232,11 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 }
 
 type implementationLinks struct {
-	PRs        []docpacket.PR
-	Excluded   []int
-	Ambiguous  []int
-	References []pullRequestReference
+	PRs          []docpacket.PR
+	Excluded     []int
+	Ambiguous    []int
+	References   []pullRequestReference
+	Supplemental []SupplementalPR
 }
 
 func (c *Client) classifyImplementationLinks(ctx context.Context, number int, related []docpacket.RelatedDocumentation) (implementationLinks, error) {
@@ -269,6 +270,8 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 	selected := []docpacket.PR{}
 	excluded := []int{}
 	ambiguous := []int{}
+	var supplemental []SupplementalPR
+	mention := issueMentionPattern(c.Repository, number)
 	for _, n := range numbers {
 		pr := refs[n]
 		if !pr.Merged || pr.BaseRefName != "main" {
@@ -290,6 +293,7 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 				paths = append(paths, "/commits/"+sha)
 			}
 		}
+		completeListing := pr.ChangedFiles > 0
 		production := false
 		includesTests := false
 		implementation := strong[n] || useScope
@@ -300,6 +304,7 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 				return implementationLinks{}, err
 			}
 			if !implementation && pr.ChangedFiles > 0 && len(files) != pr.ChangedFiles {
+				completeListing = false
 				agentOnly = false
 				production = true
 				break
@@ -332,13 +337,20 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 		}
 		if !implementation || (shared[n] && !useScope) {
 			ambiguous = append(ambiguous, n)
+			if !implementation && completeListing && validCommitSHA.MatchString(pr.MergeCommit.OID) {
+				if excerpt := supplementalExcerpt(pr, mention); excerpt != "" {
+					supplemental = append(supplemental, SupplementalPR{
+						Number: n, MergeSHA: pr.MergeCommit.OID,
+						Title: limitReferenceText(referenceLine(pr.Title), prTitleLimit), Excerpt: excerpt,
+					})
+				}
+			}
 			continue
 		}
 		selected = append(selected, selectedPR)
 	}
-	result := implementationLinks{PRs: selected, Excluded: excluded, Ambiguous: ambiguous}
+	result := implementationLinks{PRs: selected, Excluded: excluded, Ambiguous: ambiguous, Supplemental: supplemental}
 	if len(excluded) > 0 || len(ambiguous) > 0 {
-		mention := issueMentionPattern(c.Repository, number)
 		for _, unresolved := range [][]int{excluded, ambiguous} {
 			for _, n := range unresolved {
 				result.References = append(result.References, describePullRequest(refs[n], number, strong[n], mention))
@@ -457,13 +469,19 @@ func prepare(ctx context.Context, c *Client, number, projectNumber int, sha stri
 		}
 		return out, errNoImplementation
 	}
-	out.Ambiguous = ambiguous
-	if len(ambiguous) > 0 {
-		out.Complete = false
-		out.Limitations = append(out.Limitations, fmt.Sprintf("Referenced production PRs require relationship review: %v.", ambiguous))
-	}
 	out.Issue = docpacket.Issue{Number: number, Title: issue.Title, Body: issue.Body, URL: issue.HTMLURL, PRs: prs, RelatedDocumentation: relationships.Children}
 	out.Plan = Plan{Version: "docs-plan-v2", IssueState: issue.State, Repository: c.Repository, IssueNumber: number, IssueNodeID: issue.NodeID, IssueTitle: issue.Title, IssueBodyHash: Digest(issue.Body), DefaultBranch: "main", BaseSHA: sha, Project: project, ImplementingPRs: prs, Resolution: relationships.Resolution, RelatedDocumentation: relationships.Children}
+	if len(ambiguous) > 0 {
+		out.Complete = false
+		out.Plan.SupplementalPRs = relationships.supplementalForReview()
+		if len(out.Plan.SupplementalPRs) == 0 {
+			out.Ambiguous = ambiguous
+			out.Limitations = append(out.Limitations, fmt.Sprintf("Referenced production PRs require relationship review: %v.", ambiguous))
+		}
+		for _, pr := range out.Plan.SupplementalPRs {
+			out.Limitations = append(out.Limitations, fmt.Sprintf("Review supplemental PR #%d (%s). Issue mention: %s", pr.Number, pr.Title, pr.Excerpt))
+		}
+	}
 	out.Plan.compactRelationshipEvidence()
 	out.Plan.ID = Digest(out.Plan)
 	if err := out.Plan.Validate(); err != nil {
@@ -542,7 +560,7 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 	if p.Resolution != nil {
 		return current, nil
 	}
-	if len(relationships.Ambiguous) > 0 || Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
+	if !p.matchesSupplemental(relationships) || Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
 		return current, fmt.Errorf("implementing pull requests changed or require review")
 	}
 	current.implementingPRs = implementationWithChildReviews(relationships.PRs, relationships.Children)

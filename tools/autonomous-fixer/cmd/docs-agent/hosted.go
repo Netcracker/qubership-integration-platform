@@ -158,6 +158,11 @@ func exportHandoff(ctx context.Context, plan docgithub.Plan, output, workspace, 
 			return err
 		}
 	}
+	for _, pr := range plan.SupplementalPRs {
+		if err := copyFile(filepath.Join("task", supplementalFile(pr.Number)), false); err != nil {
+			return err
+		}
+	}
 	runDir := filepath.Join(output, "work")
 	targetRun := filepath.Join(tmp, "work")
 	var cfg localwork.Config

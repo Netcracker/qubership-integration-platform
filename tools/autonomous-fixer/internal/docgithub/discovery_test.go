@@ -688,6 +688,94 @@ func TestAgentOnlyReferenceRequiresTheWholeDiff(t *testing.T) {
 	}
 }
 
+func TestConfirmedImplementationAllowsSupplementaryReview(t *testing.T) {
+	c, api, original := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = "Improve navigation"
+	api.referenceBody = "Includes a regression test for #1."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Complete || len(p.Plan.ImplementingPRs) != 1 || p.Plan.ImplementingPRs[0].Number != 2 || len(p.Limitations) == 0 || !strings.Contains(strings.Join(p.Limitations, " "), "regression test for #1") {
+		t.Fatalf("unexpected primary or supplementary evidence: %+v", p)
+	}
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(p.Plan) || scheduleBasis(original) == scheduleBasis(p.Plan) {
+		t.Fatalf("discovery did not pin the supplemental PR: %+v, %v", report, err)
+	}
+	if _, err := Revalidate(t.Context(), c, p.Plan); err != nil {
+		t.Fatal(err)
+	}
+	api.reference = nil
+	if _, err := Revalidate(t.Context(), c, p.Plan); err == nil {
+		t.Fatal("accepted a missing supplemental PR")
+	}
+}
+
+func TestSupplementalPRDoesNotReplaceMissingEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, primary, mention string
+		files                  int
+	}{
+		{"no primary implementation", "help/docs/topic.md", "Follow-up to #1", 1},
+		{"incomplete listing", "engine/main.go", "Follow-up to #1", 2},
+		{"foreign issue number", "engine/main.go", "Follow-up to other/repo#1", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, api, _ := scheduleFixture(t)
+			api.implementationFile = tc.primary
+			api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+			api.referenceBody, api.referenceFileCount = tc.mention, tc.files
+			_, err := PrepareReview(t.Context(), c, 1, 12)
+			if hold := AsReviewHold(err); hold == nil || hold.Reason != "ambiguous-implementations" {
+				t.Fatalf("expected a hold for %s, got %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestSupplementalPRIncludesCauseAndFixAroundMention(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "engine/main.go"}
+	api.referenceFileCount = 1
+	api.referenceBody = strings.Repeat("Unrelated introduction. ", 180) + "\nA restart skipped cleanup for issue #1.\n\nMicroDomainService.deploy writes configuration first to prevent another rollout.\n" + strings.Repeat("Unrelated appendix. ", 180)
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	text := p.Plan.SupplementalPRs[0].Excerpt
+	if !strings.Contains(text, "issue #1") || !strings.Contains(text, "MicroDomainService.deploy") || len(text) >= len(api.referenceBody) {
+		t.Errorf("missing context or unbounded excerpt: %q", text)
+	}
+}
+
+func TestSupplementalPRPreservesMentionAtEndOfTitle(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = strings.Repeat("Long description. ", 7) + "Fix navigation for #1"
+	api.referenceBody = "The change affects the parent folder."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	if excerpt := p.Plan.SupplementalPRs[0].Excerpt; !strings.Contains(excerpt, "Fix navigation for #1") {
+		t.Fatalf("missing title reference in %q", excerpt)
+	}
+}
+
+func TestSupplementalPRMustMatchUnresolvedNumber(t *testing.T) {
+	e := relationshipEvidence{implementationLinks: implementationLinks{
+		PRs: []docpacket.PR{{Number: 1}}, Ambiguous: []int{2}, Supplemental: []SupplementalPR{{Number: 3}},
+	}}
+	p := Plan{SupplementalPRs: e.Supplemental}
+	if len(e.supplementalForReview()) != 0 || p.matchesSupplemental(e) {
+		t.Fatal("PR #3 cannot resolve a reference to PR #2")
+	}
+}
+
 func TestDiscoverMergedOnlyReviewsIssuesImplementedByThisPR(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
 	head := strings.Repeat("a", 40)

@@ -281,6 +281,16 @@ jobs:
         with:
           node-version: '22.x'
           package-manager-cache: false
+      - name: Prepare the help index dependency
+        working-directory: source
+        run: |
+          deps="$RUNNER_TEMP/docs-index"
+          mkdir -p "$deps"
+          jq -e '.packages["node_modules/marked"] | {dependencies: {marked: .version}}' package-lock.json > "$deps/package.json"
+          jq --slurpfile root "$deps/package.json" '{
+            lockfileVersion, packages: {"": $root[0], "node_modules/marked": .packages["node_modules/marked"]}
+          }' package-lock.json > "$deps/package-lock.json"
+          npm ci --prefix "$deps" --ignore-scripts --no-audit --no-fund
       - name: Install OpenCode
         run: |
           opencode_archive="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
@@ -297,7 +307,7 @@ jobs:
           DOCS_EFFORT: ${{ vars.AGENT_DOCS_EFFORT || 'medium' }}
         run: |
           "$RUNNER_TEMP/docs-agent" work --prepared "$RUNNER_TEMP/prepared" \
-            --source "$GITHUB_WORKSPACE/source" --workspace "$RUNNER_TEMP/docs-candidate" \
+            --source "$GITHUB_WORKSPACE/source" --workspace "$RUNNER_TEMP/docs-index/candidate" \
             --output "$RUNNER_TEMP/docs-result" --handoff "$RUNNER_TEMP/docs-handoff" \
             --hosted --runtime "$RUNNER_TEMP/opencode" --runtime-version 'opencode v2.2.6' \
             --model "$DOCS_MODEL" --effort "$DOCS_EFFORT" > "$RUNNER_TEMP/docs-status.json"
@@ -340,7 +350,7 @@ jobs:
           report="$RUNNER_TEMP/docs-result/work/report.json"
           if [[ "$WORK_OUTCOME" == failure && -f "$report" && ! -L "$report" ]]; then
             "$agent" rejected-diff --prepared "$RUNNER_TEMP/prepared" \
-              --run "$RUNNER_TEMP/docs-result/work" --workspace "$RUNNER_TEMP/docs-candidate" \
+              --run "$RUNNER_TEMP/docs-result/work" --workspace "$RUNNER_TEMP/docs-index/candidate" \
               --output "$diagnostics/rejected.patch" || echo 'Rejected documentation diff is unavailable.'
           fi
           "$agent" work-summary --prepared "$RUNNER_TEMP/prepared" --run "$RUNNER_TEMP/docs-result" \

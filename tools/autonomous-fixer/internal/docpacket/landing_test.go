@@ -103,13 +103,27 @@ func TestBuildVerifiesCompleteLandedChanges(t *testing.T) {
 				cfg.ResolvePRHead = nil
 			}
 			p, r, err := Build(context.Background(), cfg)
+			primaryCalls := calls
+			supplemental, diffErr := cfg.SupplementalDiff(t.Context(), cfg.Issue.PRs[0])
 			if name == "unrelated merge" || name == "missing first change" || name == "wrong commit count" || name == "missing source history" {
+				if diffErr == nil || len(supplemental) != 0 {
+					t.Fatalf("accepted an unverified supplemental diff: %s", supplemental)
+				}
 				if err == nil || !strings.Contains(err.Error(), "PR #42") || p.Complete || len(r.PRs) != 0 {
 					t.Fatalf("accepted unverified landing: %+v %+v %v", p, r, err)
 				}
 				return
 			}
-			if name == "nested rewrite" || name == "nested revert" {
+			diff := string(supplemental)
+			if diffErr != nil || !strings.Contains(diff, "+Duplicate chain") || !strings.Contains(diff, "+Delete chain") ||
+				strings.Contains(diff, "+Open chain") || strings.Contains(diff, "unrelated.md") {
+				t.Fatalf("wrong supplemental diff: %v\n%s", diffErr, diff)
+			}
+			rewritten := name == "nested rewrite" || name == "nested revert"
+			if rewritten != strings.Contains(diff, "changed or reverted") {
+				t.Fatalf("unexpected nested merge assessment: %s", diff)
+			}
+			if rewritten {
 				if err != nil || p.CanClassify() || len(p.Limitations) == 0 || !strings.Contains(strings.Join(p.Limitations, " "), tip) {
 					t.Fatalf("nested change must reach assessment with the enclosing merge: %v %v", err, p.Limitations)
 				}
@@ -128,7 +142,7 @@ func TestBuildVerifiesCompleteLandedChanges(t *testing.T) {
 			if !strings.Contains(p.Diff, "+Duplicate chain") || !strings.Contains(p.Diff, "+Delete chain") || strings.Contains(p.Diff, "+Open chain") {
 				t.Fatalf("wrong landed diff:\n%s", p.Diff)
 			}
-			if calls != 1 {
+			if primaryCalls != 1 || calls != 2 {
 				t.Fatalf("PR head lookups: %d", calls)
 			}
 		})
