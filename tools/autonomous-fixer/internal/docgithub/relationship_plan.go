@@ -1,6 +1,10 @@
 package docgithub
 
-import "github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
+import (
+	"slices"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
+)
 
 func (p *Plan) compactRelationshipEvidence() {
 	if !p.hasChildReviews() && (p.Resolution == nil || p.Resolution.Canonical == nil) {
@@ -45,4 +49,23 @@ func (p Plan) matchesRelationships(evidence relationshipEvidence) bool {
 		return scheduleBasis(withEvidence) == p.RelationshipBasis
 	}
 	return Digest(p.RelatedDocumentation) == Digest(evidence.Children) && Digest(p.Resolution) == Digest(evidence.Resolution)
+}
+
+func (e relationshipEvidence) supplementalForReview() []SupplementalPR {
+	if len(e.PRs) == 0 || len(e.Children) > 0 {
+		return nil
+	}
+	if !slices.EqualFunc(e.Ambiguous, e.Supplemental, func(number int, pr SupplementalPR) bool {
+		return number == pr.Number
+	}) {
+		return nil
+	}
+	return e.Supplemental
+}
+
+func (p Plan) matchesSupplemental(e relationshipEvidence) bool {
+	if len(e.Ambiguous) == 0 {
+		return len(p.SupplementalPRs) == 0
+	}
+	return len(p.SupplementalPRs) > 0 && slices.Equal(p.SupplementalPRs, e.supplementalForReview())
 }
