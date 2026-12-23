@@ -248,12 +248,16 @@ func (a *GitHubAdapter) replyToDispatchCommand(ctx context.Context, command disp
 			return nil
 		}
 		message = result.Reason
-		if result.State != nil && (message == existingTask || message == activeWorkerRun) {
+		switch message {
+		case existingTask:
+			message = "This issue already has an agent task. Use `/agent status` to check its phase."
+		case activeWorkerRun, finishedWorkerRun:
+			if message == activeWorkerRun {
+				message = "A worker is already active for this issue."
+			}
 			if workers := active(result.State); len(workers) > 0 {
-				run := result.State.executionRun(result.State.Executions[workers[len(workers)-1]])
-				message = "A worker is already active for this issue." + actionRunLink(result.State.Repository, run, "View worker run")
-			} else if message == existingTask {
-				message = "This issue already has an agent task. Use `/agent status` to check its phase."
+				run := result.State.executionRun(result.State.Executions[workers[0]])
+				message += actionRunLink(result.State.Repository, run, "View worker run")
 			}
 		}
 	}

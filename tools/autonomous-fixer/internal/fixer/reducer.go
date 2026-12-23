@@ -117,10 +117,12 @@ func (s *State) executionRun(execution Execution) *RunIdentity {
 }
 
 const (
-	actorNotAllowed  = "Actor is not allowed."
-	existingTask     = "Use resume or retry for an existing task."
-	activeWorkerRun  = "Wait for active executions to finish."
-	staleShortAnswer = "The task state changed before this answer could be matched to a question."
+	actorNotAllowed   = "Actor is not allowed."
+	existingTask      = "Use resume or retry for an existing task."
+	activeWorkerRun   = "Wait for active executions to finish."
+	finishedWorkerRun = "The worker finished. The controller has not processed its result yet."
+	unknownWorkerRun  = "The controller could not verify the worker status. Try again later."
+	staleShortAnswer  = "The task state changed before this answer could be matched to a question."
 )
 
 func (e Event) dispatchCommand() *dispatchCommand {
@@ -268,6 +270,24 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		dispatch(s)
 		s.Executions[0].Command = event.dispatchCommand()
 		return accept("Task accepted.")
+	}
+	if workers := active(s); event.dispatchCommand() != nil && len(workers) > 0 {
+		switch context.workerStatus {
+		case "active":
+			return reject(activeWorkerRun)
+		case "completed", "cancelled":
+			e := &s.Executions[workers[0]]
+			if event.Type != "retry" || !s.Replan || s.Desired != "running" || !context.RequirementsCurrent ||
+				e.ContractVersion == s.Contract.Version || !Allowed(context.AllowedActors, s.Initiator) {
+				return reject(finishedWorkerRun)
+			}
+			e.Status = context.workerStatus
+			dispatch(s)
+			s.Executions[len(s.Executions)-1].Command = event.dispatchCommand()
+			return accept("The previous worker finished. Queued the updated issue.")
+		default:
+			return reject(unknownWorkerRun)
+		}
 	}
 	if event.Type == "fix" || event.Type == "label-added" {
 		return reject(existingTask)
