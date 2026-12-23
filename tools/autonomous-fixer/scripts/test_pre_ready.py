@@ -142,6 +142,8 @@ class IntakeTest(TriageFixture):
 class RecommendationTest(TriageFixture):
     def test_manual_agreement_archives_only_the_reviewed_snapshot(self):
         assessed = self.assess_snapshot("ready")
+        self.run_script("prepare")
+        self.assertIn("compare=true", (self.root / "output").read_text())
         self.write_report()
         result = self.summary()
         self.assertIn(
@@ -334,3 +336,30 @@ class RecommendationTest(TriageFixture):
     def test_id_validation(self):
         with self.assertRaises(ValueError):
             pre_ready.prepare(self.issue, "../12", "org/repo")
+
+    def test_manual_triage_needs_only_an_issue_number(self):
+        self.env.update(
+            GITHUB_EVENT_NAME="workflow_dispatch",
+            ENGINEER_DECISION="skip",
+            ASSESSMENT_SNAPSHOT="",
+        )
+        self.run_script("prepare")
+        self.write_report()
+        summary = self.summary()
+        self.assertIn("Manual triage", summary)
+        self.assertNotIn("compare=true", (self.root / "output").read_text())
+        self.assertIn("publish=true", (self.root / "output").read_text())
+        self.assertFalse((self.root / "agreement.json").exists())
+        self.assertFalse((self.root / "reviewed-snapshot.json").exists())
+
+    def test_partial_assessments_stop_before_creating_a_packet(self):
+        for decision, digest in [("ready", ""), ("skip", "a" * 64)]:
+            with self.subTest(decision=decision):
+                self.env.update(
+                    GITHUB_EVENT_NAME="workflow_dispatch",
+                    ENGINEER_DECISION=decision,
+                    ASSESSMENT_SNAPSHOT=digest,
+                )
+                with self.assertRaises(ValueError):
+                    self.run_script("prepare")
+                self.assertFalse((self.root / "packet.json").exists())

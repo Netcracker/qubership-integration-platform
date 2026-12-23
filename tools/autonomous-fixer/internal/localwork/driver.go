@@ -9,50 +9,35 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
-	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/checkrunner"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
-	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/tasktriage"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcontext"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-type Driver struct {
-	authorSessionID      string
-	authorSessionRuntime string
-	authorProfile        experimentruntime.Profile
-	authorArchive        string
-	reviewRefreshSocket  string
-	providerTrace        openrouterusage.Trace
-	lastStaticCheck      *checkrunner.Record
-	checkInputs          *checkrunner.InputCache
-	failureKind          string
-	reviewFailureArchive string
-	triageClient         tasktriage.Classifier
-	triageStep           int
-	Config               Config
-	Packet               workcontext.Packet
-	Request              workcycle.Request
-	base                 string
-	evidence             string
-	step                 int
-	checkpoint           int
-	artifacts            map[string]string
-	priorArtifacts       map[string]string
-	priorEvidence        string
-	resume               *workcycle.Report
-	triageProofHash      string
+type workspaceRun struct {
+	Config           Config
+	Request          workcycle.Request
+	base, evidence   string
+	step, checkpoint int
 }
 
-func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response workcycle.Response, err error) {
-	d.failureKind = ""
+type DocumentationRun struct {
+	*workspaceRun
+	Packet          workcontext.Packet
+	artifacts       map[string]string
+	priorArtifacts  map[string]string
+	priorEvidence   string
+	resume          *workcycle.Report
+	triageProofHash string
+}
+
+func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (response workcycle.Response, err error) {
 	if err = d.checkArtifacts(); err != nil {
 		return response, err
 	}
@@ -62,24 +47,15 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	if inv.Request.Context != d.Packet.Text {
 		return response, fmt.Errorf("invocation context differs from the prepared packet")
 	}
-	d.step++
-	dir := filepath.Join(d.Config.OutputDirectory, fmt.Sprintf("step-%04d-%s", d.step, inv.Stage))
-	if err = os.Mkdir(dir, 0700); err != nil {
+	dir, stepEvidence, err := d.newStep(string(inv.Stage))
+	if err != nil {
 		return response, err
 	}
 	home := filepath.Join(dir, "home")
 	if err = os.Mkdir(home, 0700); err != nil {
 		return response, err
 	}
-	stepEvidence := filepath.Join(d.evidence, filepath.Base(dir))
-	if err = os.Mkdir(stepEvidence, 0700); err != nil {
-		return response, err
-	}
-	promptInput := inv
-	if inv.Request.Kind != "documentation" {
-		promptInput.Request.Context += ProductCheckGuidance(d.Config.ProductCheckBinary, stepEvidence)
-	}
-	prompt := Prompt(promptInput, stepEvidence, d.base)
+	prompt := documentationPrompt(inv, stepEvidence, d.base)
 	if d.Config.Context.AttachmentsAsFiles {
 		prompt += fmt.Sprintf("\nTask attachment directory: %q. Read the selected attachments from this directory; they are complete files, not omitted evidence.\n", d.Config.TaskDirectory)
 	}
@@ -98,44 +74,16 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	if err != nil {
 		return response, err
 	}
-	env, err := d.environmentFor(home, runtimeConfig.Profile)
+	env, err := d.prepareRuntime(ctx, &command, runtimeConfig.Profile, dir, home)
 	if err != nil {
 		return response, err
 	}
-	version := exec.CommandContext(ctx, command.Program, "--version")
-	version.Env = env
-	output, err := version.Output()
-	if err != nil {
-		return response, fmt.Errorf("read runtime version: %w", err)
-	}
-	if strings.TrimSpace(string(output)) != d.Config.RuntimeVersion {
-		return response, fmt.Errorf("runtime version differs from the configured version")
-	}
-	if d.Config.Profile.Runtime == "codex" {
-		if inv.Request.Kind != "documentation" {
-			schemaPath := filepath.Join(dir, "response-schema.json")
-			schema := engineeringResponseSchema()
-			schema["properties"].(map[string]any)["candidate_id"] = map[string]any{"type": "string", "enum": []string{inv.Candidate.ID}}
-			if err = writeJSON(schemaPath, schema); err != nil {
-				return response, err
-			}
-			command.Args = append(command.Args[:len(command.Args)-1], "--output-schema", schemaPath, "-")
-		}
-		selection, e := experimentruntime.PinCatalog(&command, runtimeConfig.Profile, d.Config.ModelCatalog, home)
-		if e != nil {
-			return response, e
-		}
-		if err = writeJSON(filepath.Join(dir, "model-catalog.json"), selection); err != nil {
-			return response, err
-		}
-		if err = copyLogin(d.Config.LoginFile, filepath.Join(home, ".codex", "auth.json")); err != nil {
-			return response, err
-		}
+	if runtimeConfig.Profile.Runtime == "codex" {
 		defer os.Remove(filepath.Join(home, ".codex", "auth.json"))
 	}
 	var stopRelay func()
 	var providerUsage openrouterusage.Recorder
-	if d.Config.Hosted && inv.Request.Kind == "documentation" {
+	if d.Config.Hosted {
 		relayURL, stop, relayErr := startOpenRouterRelay(strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY")), &providerUsage, runtimeConfig.Profile)
 		if relayErr != nil {
 			return response, relayErr
@@ -169,9 +117,6 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		return response, err
 	}
 	if runErr != nil {
-		if process.Classification == "start_error" {
-			d.failureKind = "environment"
-		}
 		return response, runErr
 	}
 	f, err := os.Open(process.StdoutPath)
@@ -181,16 +126,12 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	events, parseErr := experimentruntime.ParseEvents(f, d.Config.Profile.Runtime)
 	f.Close()
 	if parseErr != nil {
-		d.failureKind = "agent_protocol"
 		return response, parseErr
 	}
 	if err = writeJSON(filepath.Join(dir, "runtime-events.json"), events); err != nil {
 		return response, err
 	}
 	if !events.CompletionValid {
-		if events.MalformedLines != 0 {
-			d.failureKind = "agent_protocol"
-		}
 		return response, fmt.Errorf("runtime did not produce a complete response")
 	}
 	f, err = os.Open(process.StdoutPath)
@@ -200,46 +141,25 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	final, finalErr := experimentruntime.FinalText(f, d.Config.Profile.Runtime)
 	f.Close()
 	if finalErr != nil {
-		d.failureKind = "agent_protocol"
+
 		return response, finalErr
 	}
-	canRepairDocumentation := inv.Request.Kind == "documentation" && inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode"
-	if inv.Request.Kind == "documentation" {
-		response, err = decodeDocumentationResponse(final)
-		var typeErr *json.UnmarshalTypeError
-		if err != nil && canRepairDocumentation && (!json.Valid([]byte(final)) || errors.As(err, &typeErr)) {
-			canRepairDocumentation = false
-			response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, err)
-		}
-	} else {
-		if err = os.WriteFile(filepath.Join(dir, "response-raw.txt"), []byte(final), 0600); err != nil {
-			return response, err
-		}
-		var normalizationError string
-		normalizationError, err = decodeEngineeringDeclaration(final, &response)
-		if normalizationError != "" && err == nil {
-			if err = writeJSON(filepath.Join(dir, "declaration-format-correction.json"), map[string]any{"method": "removed one JSON Markdown fence with no surrounding text", "initial_error": normalizationError, "raw_response_sha256": bytesDigest([]byte(final)), "model_calls": 0, "accepted": true}); err != nil {
-				return response, err
-			}
-		}
+	canRepairDocumentation := inv.Stage == doccycle.AuthorStage && runtimeConfig.Profile.Runtime == "opencode"
+	response, err = decodeDocumentationResponse(final)
+	var typeErr *json.UnmarshalTypeError
+	if err != nil && canRepairDocumentation && (!json.Valid([]byte(final)) || errors.As(err, &typeErr)) {
+		canRepairDocumentation = false
+		response, err = d.repairDocumentationFormat(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, err)
 	}
 	if err != nil {
-		d.failureKind = "agent_protocol"
 		decodeErr := fmt.Errorf("decode stage result: %w", err)
-		if inv.Request.Kind == "documentation" {
-			return response, doccycle.Reject(doccycle.RejectedResultFormat, decodeErr)
-		}
-		return response, decodeErr
+		return response, doccycle.Reject(doccycle.RejectedResultFormat, decodeErr)
 	}
 	if err = writeJSON(filepath.Join(dir, "response.json"), response); err != nil {
 		return response, err
 	}
 	echo := response.CandidateID
-	if inv.Request.Kind == "documentation" {
-		response = normalizeDocumentationResponse(response, inv.Candidate.ID)
-	} else {
-		response.CandidateID = inv.Candidate.ID
-	}
+	response = normalizeDocumentationResponse(response, inv.Candidate.ID)
 	if err = writeJSON(filepath.Join(dir, "response-binding.json"), map[string]any{"candidate_id": inv.Candidate.ID, "model_echo": echo, "context_sha256": d.Packet.SHA256, "binding": "controller-owned synchronous invocation; source snapshot checked before and after", "evidence_binding": "references supplied by this invocation and checked against its evidence directory"}); err != nil {
 		return response, err
 	}
@@ -247,34 +167,16 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 		return response, err
 	}
 
-	if inv.Request.Kind == "documentation" {
-		err = d.verifyArtifacts(response, stepEvidence)
-		code := doccycle.RejectionCodeOf(err)
-		if canRepairDocumentation && (code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)) {
-			response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
-		}
-	} else {
-		response, err = d.resolveDeclarationBindings(ctx, inv, response, stepEvidence, dir)
-		if err == nil {
-			response, err = d.validateOrRepairEvidence(ctx, response, stepEvidence, dir)
-		}
+	err = d.verifyArtifacts(response, stepEvidence)
+	code := doccycle.RejectionCodeOf(err)
+	if canRepairDocumentation && (code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)) {
+		response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
 	}
 	if err != nil {
 		return response, err
 	}
-	if inv.Request.Kind != "documentation" && d.Config.ProductCheckBinary != "" {
-		if err = d.validateProductResults(response, stepEvidence, inv.Stage); err != nil {
-			d.failureKind = "agent_protocol"
-			return response, err
-		}
-	}
 	if err = workcontext.Verify(d.Config.Workspace, d.Config.TaskDirectory, d.Packet); err != nil {
 		return response, err
-	}
-	if inv.Request.Kind != "documentation" && d.Config.ProductCheckBinary != "" {
-		if err = d.recordDeclarationResolution(response, stepEvidence, dir); err != nil {
-			return response, err
-		}
 	}
 	if err = writeJSON(filepath.Join(dir, "evidence-sha256.json"), d.artifacts); err != nil {
 		return response, err
@@ -352,90 +254,7 @@ func normalizeDocumentationResponse(r workcycle.Response, candidate string) work
 	return r
 }
 
-func runtimeCommand(cfg Config, prompt, promptPath string) (experimentruntime.Command, error) {
-	return buildPromptCommand(cfg, prompt, promptPath, "Execute the complete stage assignment in the attached prompt.txt. Return the requested JSON object.", "", "")
-}
-
-func buildPromptCommand(cfg Config, prompt, promptPath, message, agent, session string) (experimentruntime.Command, error) {
-	command, err := experimentruntime.BuildCommand(cfg.Profile, cfg.Workspace, prompt)
-	if err != nil {
-		return command, err
-	}
-	command.Program = cfg.RuntimeBinary
-	if cfg.Profile.Runtime == "opencode" {
-		command.Args = command.Args[:len(command.Args)-2]
-		if agent != "" {
-			command.Args = append(command.Args, "--agent", agent)
-		}
-		if session != "" {
-			command.Args = append(command.Args, "--session", session)
-		}
-		command.Args = append(command.Args, "--file", promptPath, "--", message)
-	}
-	return command, nil
-}
-
-func (d *Driver) environment(home string) ([]string, error) {
-	return d.environmentFor(home, d.Config.Profile)
-}
-func (d *Driver) environmentFor(home string, profile experimentruntime.Profile) ([]string, error) {
-	values := map[string]string{"HOME": home, "CODEX_HOME": filepath.Join(home, ".codex"), "PATH": os.Getenv("PATH"), "LANG": "C.UTF-8", "XDG_CONFIG_HOME": filepath.Join(home, "config"), "XDG_DATA_HOME": filepath.Join(home, "data"), "XDG_CACHE_HOME": filepath.Join(home, "cache"), "OPENCODE_CONFIG_PROJECT_DISABLE": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_CONFIG_DIR": filepath.Join(home, "config", "opencode")}
-	shared := filepath.Join(d.Config.OutputDirectory, "build-cache")
-	values["MAVEN_ARGS"] = "-Dmaven.repo.local=" + filepath.Join(shared, "maven") + " -Dgpg.skip=true"
-	values["npm_config_cache"] = filepath.Join(shared, "npm")
-	values["GOCACHE"] = filepath.Join(shared, "go-build")
-	values["GOMODCACHE"] = filepath.Join(shared, "go-mod")
-	for _, name := range []string{"JAVA_HOME", "DOCKER_HOST", "KUBECONFIG", "PLAYWRIGHT_BROWSERS_PATH", "GOCACHE", "GOMODCACHE", "MAVEN_ARGS", "NODE_OPTIONS", "JAVA_TOOL_OPTIONS", "npm_config_cache"} {
-		if value := os.Getenv(name); value != "" {
-			values[name] = value
-		}
-	}
-	for k, v := range d.Config.Environment {
-		values[k] = v
-	}
-	if profile.Runtime == "opencode" && !d.Config.Hosted {
-		config, err := experimentruntime.OpenCodeConfig(profile, d.Config.Workspace)
-		if err != nil {
-			return nil, err
-		}
-		values["OPENCODE_CONFIG_CONTENT"] = config
-	}
-	keys := make([]string, 0, len(values))
-	for k := range values {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var env []string
-	for _, k := range keys {
-		env = append(env, k+"="+values[k])
-	}
-	return env, nil
-}
-
-func copyLogin(source, dest string) error {
-	if source == "" {
-		return fmt.Errorf("Codex requires an explicit subscription login file")
-	}
-	data, err := os.ReadFile(source)
-	if err != nil {
-		return fmt.Errorf("cannot read the selected login file")
-	}
-	var auth struct {
-		Mode   string          `json:"auth_mode"`
-		APIKey *string         `json:"OPENAI_API_KEY"`
-		Tokens json.RawMessage `json:"tokens"`
-	}
-	if json.Unmarshal(data, &auth) != nil || auth.Mode != "chatgpt" || len(auth.Tokens) == 0 || string(auth.Tokens) == "null" || (auth.APIKey != nil && *auth.APIKey != "") {
-		return fmt.Errorf("the selected file is not a subscription login")
-	}
-	// The credential is copied only into this invocation's private home and removed on return.
-	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-		return err
-	}
-	return os.WriteFile(dest, data, 0600)
-}
-
-func (d *Driver) verifyArtifacts(response workcycle.Response, outputDir string) error {
+func (d *DocumentationRun) verifyArtifacts(response workcycle.Response, outputDir string) error {
 	var refs []string
 	for _, list := range evidenceLists(&response) {
 		refs = append(refs, (*list)...)
@@ -489,7 +308,7 @@ func resolveEvidenceFile(ref, outputDir string) (string, error) {
 	return path, nil
 }
 
-func (d *Driver) checkArtifacts() error {
+func (d *DocumentationRun) checkArtifacts() error {
 	for _, group := range []struct {
 		root      string
 		artifacts map[string]string
@@ -511,6 +330,8 @@ func (d *Driver) checkArtifacts() error {
 	return nil
 }
 
+func bytesDigest(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
+
 func hashEvidence(path string, dest io.Writer) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -524,9 +345,7 @@ func hashEvidence(path string, dest io.Writer) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func (d *Driver) Save(ctx context.Context, report workcycle.Report) error {
-	d.checkpoint++
-	path := filepath.Join(d.Config.OutputDirectory, fmt.Sprintf("checkpoint-%04d.json", d.checkpoint))
+func (d *DocumentationRun) Save(ctx context.Context, report workcycle.Report) error {
 	var validationErr error
 	if report.Successful() {
 		if err := d.checkArtifacts(); err != nil {
@@ -541,10 +360,8 @@ func (d *Driver) Save(ctx context.Context, report workcycle.Report) error {
 				validationErr = doccycle.Reject(doccycle.RejectedSnapshotMismatch, validationErr)
 			}
 		}
-		if report.Workflow != "agent" {
-			if err := workcontext.Verify(d.Config.Workspace, d.Config.TaskDirectory, d.Packet); err != nil {
-				validationErr = err
-			}
+		if err := workcontext.Verify(d.Config.Workspace, d.Config.TaskDirectory, d.Packet); err != nil {
+			validationErr = err
 		}
 	}
 	if validationErr == nil && report.Successful() {
@@ -555,16 +372,19 @@ func (d *Driver) Save(ctx context.Context, report workcycle.Report) error {
 		report.Error = validationErr.Error()
 		report.RejectionCode = doccycle.RejectionCodeOf(validationErr)
 	}
+	return errors.Join(validationErr, d.saveReport(report))
+}
+
+func (d *workspaceRun) saveReport(report workcycle.Report) error {
+	d.checkpoint++
+	path := filepath.Join(d.Config.OutputDirectory, fmt.Sprintf("checkpoint-%04d.json", d.checkpoint))
 	if err := writeJSON(path, report); err != nil {
 		return err
 	}
-	if err := writeJSON(filepath.Join(d.Config.OutputDirectory, "report.json"), report); err != nil {
-		return err
-	}
-	return validationErr
+	return writeJSON(filepath.Join(d.Config.OutputDirectory, "report.json"), report)
 }
 
-func (d *Driver) saveReceipt(ctx context.Context, report workcycle.Report) error {
+func (d *DocumentationRun) saveReceipt(ctx context.Context, report workcycle.Report) error {
 	if report.Documentation != nil {
 		if err := d.saveDocumentationDraft(ctx, report); err != nil {
 			return err
@@ -584,7 +404,7 @@ func (d *Driver) saveReceipt(ctx context.Context, report workcycle.Report) error
 	}{d.Packet.SHA256, hex.EncodeToString(sum[:]), report.Candidate.ID, d.artifacts, d.priorArtifacts})
 }
 
-func (d *Driver) saveDocumentationDraft(ctx context.Context, report workcycle.Report) error {
+func (d *DocumentationRun) saveDocumentationDraft(ctx context.Context, report workcycle.Report) error {
 	doc := report.Documentation
 	draft := map[string]any{"mode": "local-draft", "task_id": report.Request.TaskID, "status": report.Status, "candidate_id": report.Candidate.ID, "decision": doc.Decision, "reason": doc.Reason, "separate_findings": doc.SeparateFindings, "issue_comment": doc.IssueComment, "github_effects_executed": false, "documentation_entry": report.Request.DocumentationEntry}
 	if report.Status == "docs-no-change" {

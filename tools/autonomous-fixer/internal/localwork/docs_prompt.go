@@ -12,6 +12,8 @@ import (
 )
 
 func documentationPrompt(inv workcycle.Invocation, evidence, base string) string {
+	inv.Candidate.FileHashes = nil
+	inv.Request.Context += "\nThe candidate.id is an opaque controller identifier, not a raw file or Git hash. The controller validates checkout identity before and after this stage. Do not reconstruct its internal digest. Still verify that the running product and built artifacts correspond to this checkout.\n"
 	guidance := inv.Request.Context
 	inv.Request.Context = ""
 	input, _ := json.MarshalIndent(inv, "", "  ")

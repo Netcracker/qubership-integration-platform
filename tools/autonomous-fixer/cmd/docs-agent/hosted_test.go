@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -26,27 +27,38 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
+type handoffScenario struct {
+	question         string
+	route            string
+	patch, omitCheck bool
+}
+
 func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
-	for _, tc := range []struct {
-		route string
-		patch bool
-	}{
+	for _, tc := range []handoffScenario{
 		{route: "docs-write", patch: true},
 		{route: "docs-assess", patch: true},
 		{route: "docs-assess", patch: false},
 		{route: "docs-no-change", patch: false},
 	} {
 		t.Run(fmt.Sprintf("%s-patch-%t", tc.route, tc.patch), func(t *testing.T) {
-			checkHostedHandoff(t, tc.route, tc.patch, false)
+			checkHostedHandoff(t, tc)
+		})
+	}
+}
+
+func TestHostedDocumentationStopsWithoutHandoff(t *testing.T) {
+	for _, kind := range []string{"needs-human", "verification-blocked"} {
+		t.Run(kind, func(t *testing.T) {
+			checkHostedHandoff(t, handoffScenario{route: "docs-assess", question: kind})
 		})
 	}
 }
 
 func TestHostedDocumentationPreservesRejectedDiff(t *testing.T) {
-	checkHostedHandoff(t, "docs-assess", true, true)
+	checkHostedHandoff(t, handoffScenario{route: "docs-assess", patch: true, omitCheck: true})
 }
 
-func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
+func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -96,10 +108,13 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	plan.PacketSHA256 = docgithub.Digest(packet)
 	plan.ID = docgithub.Digest(plan)
 	task := "The existing instruction matches the implementation.\n"
-	if patch {
+	if tc.question != "" {
+		task = "Ask: " + tc.question + "\n"
+	}
+	if tc.patch {
 		task = "Update the outdated instruction.\n"
 	}
-	if omitCheck {
+	if tc.omitCheck {
 		task += "Omit a required check in the fixture response.\n"
 	}
 	writeFixtureFile(t, filepath.Join(prepared, "task.md"), task, 0600)
@@ -125,7 +140,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 		switch r.URL.Path {
 		case "/api/alpha/decisions":
 			choices := map[string]string{"documentation_action": "no_change", "documentation_reason": "outside_help_scope", "change_attribution": "unchanged"}
-			if route != "docs-no-change" {
+			if tc.route != "docs-no-change" {
 				choices = map[string]string{"documentation_action": "needed", "documentation_reason": "stale_guidance", "change_attribution": "change_related"}
 			}
 			answers := make(map[string]jev.Answer)
@@ -135,7 +150,7 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 					probabilities[option] = 0
 				}
 				probabilities[choices[name]] = 1
-				if route == "docs-assess" && name == "documentation_action" {
+				if tc.route == "docs-assess" && name == "documentation_action" {
 					probabilities[choices[name]] = .68
 					probabilities["no_change"] = .32
 				}
@@ -152,12 +167,13 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	})
 	runtime := filepath.Join(root, "opencode")
 	writeFixtureFile(t, runtime, hostedRuntimeFixture, 0700)
-	workErr := run(ctx, []string{
+	var stdout bytes.Buffer
+	workErr := run(ctx, &stdout, []string{
 		"work", "--hosted", "--prepared", prepared, "--source", source, "--workspace", workspace, "--output", output,
 		"--runtime", runtime, "--runtime-version", "opencode v2.2.6", "--model", "openrouter/openai/gpt-6-luna", "--effort", "medium",
 		"--handoff", handoff,
 	})
-	if omitCheck {
+	if tc.omitCheck {
 		if workErr == nil || workErr.Error() != "missing required documentation checks: documentation_index" {
 			t.Fatalf("unexpected work error: %v", workErr)
 		}
@@ -181,11 +197,38 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 		}
 		return
 	}
+	if tc.question != "" {
+		if _, err := os.Lstat(handoff); !os.IsNotExist(err) {
+			t.Fatalf("%s created a publication handoff: %v", tc.question, err)
+		}
+		if tc.question == "verification-blocked" {
+			if workErr == nil || !strings.Contains(workErr.Error(), tc.question) || stdout.Len() != 0 {
+				t.Fatalf("blocked work returned %q, %v, want only a verification error", stdout.String(), workErr)
+			}
+			return
+		}
+	}
 	if workErr != nil {
 		t.Fatal(workErr)
 	}
+	wantStatus := "docs-no-change"
+	if tc.patch {
+		wantStatus = "docs-ready-for-pr"
+	} else if tc.question != "" {
+		wantStatus = tc.question
+	}
+	var result map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != wantStatus || result["publishable"] != (tc.question == "") {
+		t.Fatalf("work returned %v, want status %q and publishable=%t", result, wantStatus, tc.question == "")
+	}
+	if tc.question != "" {
+		return
+	}
 	models := []string{jev.DefaultModel}
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		models = append(models, "openai/gpt-6-luna")
 	}
 	for _, want := range models {
@@ -203,12 +246,12 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	}
 	expected := []string{"feedback.json"}
 	excluded := []string{"work/step-0001-docs-author/home", "work/step-0001-docs-author/stdout.jsonl", "work/evidence/step-0001-docs-author/unlisted", "work/step-0002-docs-review"}
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		expected = append(expected, "work/provider-usage.json", "work/step-0001-docs-author/observed-agent.json")
 	} else {
 		excluded = append(excluded, "work/provider-usage.json", "work/step-0001-docs-author")
 	}
-	if patch {
+	if tc.patch {
 		expected = append(expected, "work/candidate-files/help/docs/readme.md")
 	} else {
 		excluded = append(excluded, "work/candidate-files")
@@ -233,10 +276,10 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	}
 	patched, err := os.ReadFile(filepath.Join(publisherWorkspace, "help/docs/readme.md"))
 	wantPage, wantSignature := "# Help\n\nOld instruction.\n", "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.004</sub>"
-	if route != "docs-no-change" {
+	if tc.route != "docs-no-change" {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>"
 	}
-	if patch {
+	if tc.patch {
 		wantPage = "# Help\n\nUpdated instruction.\n"
 	}
 	if err != nil || string(patched) != wantPage {
@@ -250,10 +293,10 @@ func checkHostedHandoff(t *testing.T, route string, patch, omitCheck bool) {
 	if err := read(filepath.Join(publishedRun, "report.json"), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Request.DocumentationEntry.Route != route || report.Workflow != "docs-author" || len(report.Observations) != len(models)-1 {
+	if report.Request.DocumentationEntry.Route != tc.route || report.Workflow != "docs-author" || len(report.Observations) != len(models)-1 {
 		t.Fatalf("unexpected author report: %s, %s, %d observations", report.Request.DocumentationEntry.Route, report.Workflow, len(report.Observations))
 	}
-	if route == "docs-write" {
+	if tc.route == "docs-write" {
 		rejectInvalidAuthorProof(t, plan, publishedRun, publisherWorkspace)
 	}
 	leaked := filepath.Join(output, "task/task.md")
@@ -271,7 +314,7 @@ func checkRejectedDiff(t *testing.T, source, workspace, prepared, runDir, base s
 	t.Helper()
 	ctx := context.Background()
 	output := filepath.Join(t.TempDir(), "rejected.patch")
-	if err := run(ctx, []string{"rejected-diff", "--prepared", prepared, "--run", runDir, "--workspace", workspace, "--output", output}); err != nil {
+	if err := run(ctx, io.Discard, []string{"rejected-diff", "--prepared", prepared, "--run", runDir, "--workspace", workspace, "--output", output}); err != nil {
 		t.Fatal(err)
 	}
 	restored := filepath.Join(t.TempDir(), "restored")
@@ -466,7 +509,11 @@ if invocation['request']['task'].startswith('Update'):
 else:
     doc.update(decision='no_change', reason='already_covered', issue_comment='The existing instruction still matches the implementation.')
     doc['claims'][0].update(attribution='unchanged', needs_change=False, action='Keep the existing instruction.')
-response['documentation'] = doc
+if invocation['request']['task'].startswith('Ask: '):
+    response['question'] = {'kind': invocation['request']['task'].split()[1], 'text': 'Which release applies?',
+                            'needed': 'Confirm the release.', 'evidence': refs}
+else:
+    response['documentation'] = doc
 print(json.dumps({'type': 'text', 'sessionID': 'fixture', 'part': {'type': 'text', 'messageID': 'fixture', 'text': json.dumps(response)}}))
 `
 

@@ -301,20 +301,12 @@ jobs:
             --output "$RUNNER_TEMP/docs-result" --handoff "$RUNNER_TEMP/docs-handoff" \
             --hosted --runtime "$RUNNER_TEMP/opencode" --runtime-version 'opencode v2.2.6' \
             --model "$DOCS_MODEL" --effort "$DOCS_EFFORT" > "$RUNNER_TEMP/docs-status.json"
-          status=$(jq -er '.status' "$RUNNER_TEMP/docs-status.json")
-          case "$status" in
-            docs-no-change|docs-ready-for-pr)
-              echo 'publishable=true' >> "$GITHUB_OUTPUT"
-              jq '{status, route, plan_id}' "$RUNNER_TEMP/docs-status.json"
-              ;;
-            needs-human|verification-blocked)
-              [[ "$status" == needs-human ]]
-              ;;
-            *)
-              echo 'Documentation work returned an unexpected status.'
-              exit 1
-              ;;
-          esac
+          jq -e '{status, route, plan_id}' "$RUNNER_TEMP/docs-status.json"
+          jq -er '
+            if (.publishable | type) == "boolean" then "publishable=\(.publishable)"
+            else error("Expected a boolean publishable field in the documentation result")
+            end
+          ' "$RUNNER_TEMP/docs-status.json" >> "$GITHUB_OUTPUT"
       - name: Save the documentation result
         id: result
         if: steps.work.outputs.publishable == 'true'

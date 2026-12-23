@@ -36,7 +36,7 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
-Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. If GitHub confirms the run later, the fixer adds the worker link to the same reply.
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. The task comment links to the latest worker, including runs started by a label. If an answer starts a worker, the reply links to that run. When GitHub confirms a run later, the fixer updates the original reply.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
 When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
@@ -193,6 +193,8 @@ To preview the report, run **QIP agent CI observation** with `weekly_report_prev
 A preview skips PR observation and email delivery. A rerun also skips delivery.
 
 The report counts engineering issues separately from attempts and lists PRs opened or merged during the week.
+The triage table separates automatic runs on issue creation from manual runs. Each repeat counts separately.
+A read without a classification attempt counts as skipped, including comparisons with a stale snapshot.
 It distinguishes available documentation publication receipts from dry runs. Missing receipts leave the outcome unknown.
 The email compares merged PRs, active runs, and pass rates with the preceding UTC week. Active runs exclude skipped events.
 **Needs attention** lists up to ten open fixer PRs at report time, including drafts from earlier weeks.

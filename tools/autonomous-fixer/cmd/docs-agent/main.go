@@ -99,7 +99,7 @@ func github(repo string) (*docgithub.Client, error) {
 	}
 	return docgithub.NewClient(repo, token, docgithub.ClientOptions{ProjectToken: projectToken, UseOrgBot: useOrgBot})
 }
-func run(ctx context.Context, args []string) error {
+func run(ctx context.Context, stdout io.Writer, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: docs-agent prepare|work|work-summary|publish|reconcile|discover|claim|record-stop")
 	}
@@ -184,7 +184,7 @@ func run(ctx context.Context, args []string) error {
 			}
 		}
 		reportHold := func(hold *docgithub.ReviewHold) error {
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{"skip_reason": hold.Reason, "related": hold, "message": hold.Message(client.Repository)})
+			return json.NewEncoder(stdout).Encode(map[string]any{"skip_reason": hold.Reason, "related": hold, "message": hold.Message(client.Repository)})
 		}
 		intake, e := docgithub.PrepareReview(ctx, client, *number, *project)
 		if e != nil {
@@ -210,7 +210,7 @@ func run(ctx context.Context, args []string) error {
 			if e = save(filepath.Join(*output, "plan.json"), intake.Plan); e != nil {
 				return e
 			}
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{
+			return json.NewEncoder(stdout).Encode(map[string]any{
 				"base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
 			})
 		}
@@ -266,7 +266,7 @@ func run(ctx context.Context, args []string) error {
 		if e = os.WriteFile(filepath.Join(*output, "task.md"), []byte(task), 0600); e != nil {
 			return e
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		return json.NewEncoder(stdout).Encode(map[string]any{
 			"plan_id":            intake.Plan.ID,
 			"base_sha":           intake.Plan.BaseSHA,
 			"complete":           packet.Complete,
@@ -338,11 +338,8 @@ func run(ctx context.Context, args []string) error {
 			if e = read(*runtimeConfig, &cfg); e != nil {
 				return e
 			}
-		} else if !*hosted {
-			if routing.Route != "docs-no-change" {
-				return fmt.Errorf("route %s requires runtime-config; classifier artifacts are preserved (%v)", routing.Route, callErr)
-			}
-			cfg = localwork.Config{RuntimeBinary: "/unused/codex", RuntimeVersion: "unused-auto-completion", Profile: experimentruntime.Profile{Runtime: "codex", Model: "gpt-6.1-terra", Effort: "high"}}
+		} else if !*hosted && routing.Route != "docs-no-change" {
+			return fmt.Errorf("route %s requires runtime-config; classifier artifacts are preserved (%v)", routing.Route, callErr)
 		}
 		if e = git(ctx, *source, "worktree", "add", "--detach", *workspace, plan.BaseSHA); e != nil {
 			return e
@@ -363,7 +360,6 @@ func run(ctx context.Context, args []string) error {
 		if e = save(filepath.Join(taskDir, "jev-report.json"), classification); e != nil {
 			return e
 		}
-		cfg.TaskKind = "documentation"
 		cfg.TaskID = fmt.Sprintf("%s#%d:documentation", plan.Repository, plan.IssueNumber)
 		cfg.Workspace = *workspace
 		cfg.TaskDirectory = taskDir
@@ -373,11 +369,15 @@ func run(ctx context.Context, args []string) error {
 		cfg.Context = workcontext.Selection{AttachmentsAsFiles: true, Instructions: []string{".agents/skills/english-developer-style/SKILL.md", "help/README.md"}, Attachments: []string{"packet.json", "jev-report.json", "plan.json"}}
 		cfg.DocumentationTriage = &localwork.DocumentationTriage{PacketPath: "packet.json", ReportPath: "jev-report.json"}
 		cfg.RequiredChecks = doccycle.PublicationChecks()
-		result, e := localwork.Execute(ctx, cfg)
+		result, e := localwork.RunDocumentation(ctx, cfg)
 		if e != nil {
 			return e
 		}
-		if result.Status == "docs-no-change" || result.Status == "docs-ready-for-pr" {
+		publishable, err := documentationOutcome(result.Status)
+		if err != nil && *hosted {
+			return err
+		}
+		if publishable {
 			record, e := docfeedback.Import(cfg.OutputDirectory, nil)
 			if e != nil {
 				return e
@@ -391,7 +391,7 @@ func run(ctx context.Context, args []string) error {
 				}
 			}
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{"status": result.Status, "route": routing.Route, "plan_id": plan.ID, "work_directory": cfg.OutputDirectory})
+		return json.NewEncoder(stdout).Encode(map[string]any{"status": result.Status, "publishable": publishable, "route": routing.Route, "plan_id": plan.ID, "work_directory": cfg.OutputDirectory})
 	case "work-summary":
 		return writeWorkSummary(*prepared, *runDir, *output, *workOutcome, *checkIDs)
 	case "restore":
@@ -432,17 +432,17 @@ func run(ctx context.Context, args []string) error {
 			result, e := docgithub.Publish(ctx, client, plan, *runDir, opts)
 			if e != nil {
 				if hold := docgithub.AsReviewHold(e); hold != nil && hold.Reason == docgithub.OverlappingDocsPR {
-					return writePublicationHold(os.Stdout, plan, result, hold)
+					return writePublicationHold(stdout, plan, result, hold)
 				}
 				return reportPublicationFailure(e)
 			}
-			return json.NewEncoder(os.Stdout).Encode(result)
+			return json.NewEncoder(stdout).Encode(result)
 		}
 		result, e := docgithub.Reconcile(ctx, client, plan, opts)
 		if e != nil {
 			return e
 		}
-		return json.NewEncoder(os.Stdout).Encode(result)
+		return json.NewEncoder(stdout).Encode(result)
 	default:
 		return fmt.Errorf("unknown docs-agent mode")
 	}
@@ -450,9 +450,20 @@ func run(ctx context.Context, args []string) error {
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if e := run(ctx, os.Args[1:]); e != nil {
+	if e := run(ctx, os.Stdout, os.Args[1:]); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)
+	}
+}
+
+func documentationOutcome(status string) (bool, error) {
+	switch status {
+	case "docs-no-change", "docs-ready-for-pr":
+		return true, nil
+	case "needs-human":
+		return false, nil
+	default:
+		return false, fmt.Errorf("documentation work stopped with status %q", status)
 	}
 }
 

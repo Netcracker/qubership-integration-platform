@@ -11,7 +11,7 @@ import (
 )
 
 func TestFinalReceiptFailureDoesNotPublishVerifiedReport(t *testing.T) {
-	d, err := Prepare(context.Background(), agentFixture(t))
+	d, err := PrepareDocumentation(context.Background(), triageFixture(t, triageClassifier{"no_change", "outside_help_scope", "unchanged", 1}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,14 +19,14 @@ func TestFinalReceiptFailureDoesNotPublishVerifiedReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := workcycle.Report{Workflow: "agent", Status: "running", Candidate: s}
+	r := workcycle.Report{Workflow: "docs-author", Status: "running", Candidate: s}
 	if err = d.Save(context.Background(), r); err != nil {
 		t.Fatal(err)
 	}
 	if err = os.Mkdir(filepath.Join(d.Config.OutputDirectory, "receipt.json"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	r.Status = "verified"
+	r.Status = "docs-no-change"
 	if err = d.Save(context.Background(), r); err == nil {
 		t.Fatal("expected receipt write failure")
 	}
@@ -34,7 +34,7 @@ func TestFinalReceiptFailureDoesNotPublishVerifiedReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = json.Unmarshal(data, &r); err != nil || r.Status == "verified" {
+	if err = json.Unmarshal(data, &r); err != nil || r.Status == "docs-no-change" {
 		t.Fatalf("status %q after receipt write failure: %v", r.Status, err)
 	}
 }

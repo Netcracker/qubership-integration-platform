@@ -11,7 +11,7 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-func (d *Driver) repairDocumentationFormat(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, initialErr error) (workcycle.Response, error) {
+func (d *DocumentationRun) repairDocumentationFormat(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, initialErr error) (workcycle.Response, error) {
 	prompt := fmt.Sprintf("The controller could not decode your documentation result.\n%s\nReturn the final documentation result as one JSON object with no surrounding text. Use {\"documentation\":{...},\"checks\":[...]} for an edit or {\"documentation\":{...}} for no_change. Put decision, reason, claims, and publication drafts inside documentation. Keep checks at the top level. Preserve the decision, claims, evidence paths, check results, and publication drafts from your completed work. Do not use tools, edit files, or repeat checks.", initialErr)
 	return d.withImmutableDeclarationInputs(ctx, evidence, func(workcycle.Snapshot, map[string]string) (workcycle.Response, map[string]string, error) {
 		text, err := continueDocumentationAuthor(ctx, cfg, stageDir, env, stdout, "format-repair", prompt)
