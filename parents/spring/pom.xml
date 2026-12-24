@@ -104,7 +104,7 @@
     <woden-core.version>1.0M10</woden-core.version>
 
     <!--  Overridden due to vulnerabilities  -->
-    <tomcat-embed.version>11.0.24</tomcat-embed.version>
+    <tomcat-embed.version>11.0.29</tomcat-embed.version>
     <bouncycastle.version>1.86</bouncycastle.version>
     <httpclient5.version>5.6.4</httpclient5.version>
     <httpcore5.version>5.4.3</httpcore5.version>
