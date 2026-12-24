@@ -6,10 +6,11 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeOverrideContextData;
 
 import java.util.Collections;
-import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class AppDefaultTenantProviderTest {
 
@@ -52,16 +53,8 @@ class AppDefaultTenantProviderTest {
     }
 
     private IncomingContextData dataWithTenant(String tenant) {
-        return new IncomingContextData() {
-            @Override
-            public Object get(String name) {
-                return TenantContextObject.TENANT_HEADER.equals(name) ? tenant : null;
-            }
-
-            @Override
-            public Map<String, List<?>> getAll() {
-                return Map.of();
-            }
-        };
+        IncomingContextData data = mock(IncomingContextData.class);
+        when(data.get(TenantContextObject.TENANT_HEADER)).thenReturn(tenant);
+        return data;
     }
 }

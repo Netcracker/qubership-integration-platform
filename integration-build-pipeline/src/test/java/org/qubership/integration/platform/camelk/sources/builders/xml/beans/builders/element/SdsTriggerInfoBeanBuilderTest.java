@@ -2,7 +2,8 @@ package org.qubership.integration.platform.camelk.sources.builders.xml.beans.bui
 
 import com.ctc.wstx.stax.WstxOutputFactory;
 import org.codehaus.stax2.XMLStreamWriter2;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.qubership.integration.platform.camelk.sources.SourceBuilderContext;
 import org.qubership.integration.platform.chain.impl.ElementBuilder;
 import org.qubership.integration.platform.chain.model.Element;
@@ -14,6 +15,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,50 +27,27 @@ class SdsTriggerInfoBeanBuilderTest {
 
     private final SdsTriggerInfoBeanBuilder builder = new SdsTriggerInfoBeanBuilder();
 
-    @Test
-    void shouldOmitOptionalPropertiesWhenTheyAreAbsent() throws Exception {
-        Element element = sdsTriggerElement(Map.of("jobId", "job-1"));
-
-        Map<String, String> actual = buildProperties(element);
-
-        assertEquals(Map.of("jobId", "job-1"), actual);
+    @ParameterizedTest(name = "#{index} => {0}")
+    @MethodSource("presentPropertyCases")
+    void shouldWriteOnlyPresentProperties(Map<String, Object> input) throws Exception {
+        assertEquals(input, buildProperties(sdsTriggerElement(input)));
     }
 
-    @Test
-    void shouldBuildWhenOnlyJobIdAndProhibitParallelRunArePresent() throws Exception {
-        Element element = sdsTriggerElement(Map.of(
-                "jobId", "job-1",
-                "prohibitParallelRun", "false"));
-
-        Map<String, String> actual = buildProperties(element);
-
-        assertEquals(Map.of("jobId", "job-1", "prohibitParallelRun", "false"), actual);
+    private static Stream<Map<String, Object>> presentPropertyCases() {
+        return Stream.of(
+                Map.of("jobId", "job-1"),
+                Map.of("jobId", "job-1", "prohibitParallelRun", "false"),
+                Map.of(
+                        "jobId", "job-1",
+                        "prohibitParallelRun", "true",
+                        "parallelRunTimeout", "1200000",
+                        "cron", "0 0/5 * * * ? *"));
     }
 
-    @Test
-    void shouldWriteAllPropertiesWhenTheyArePresent() throws Exception {
-        Element element = sdsTriggerElement(Map.of(
-                "jobId", "job-1",
-                "prohibitParallelRun", "true",
-                "parallelRunTimeout", "1200000",
-                "cron", "0 0/5 * * * ? *"));
-
-        Map<String, String> actual = buildProperties(element);
-
-        assertEquals(Map.of(
-                "jobId", "job-1",
-                "prohibitParallelRun", "true",
-                "parallelRunTimeout", "1200000",
-                "cron", "0 0/5 * * * ? *"), actual);
-    }
-
-    @Test
-    void shouldFailWithElementIdWhenJobIdIsAbsent() {
-        Element element = ElementBuilder.createNew()
-                .id(ELEMENT_ID)
-                .type(CamelNames.SDS_TRIGGER_COMPONENT)
-                .properties(Map.of("prohibitParallelRun", "false"))
-                .build();
+    @ParameterizedTest(name = "#{index} => {0}")
+    @MethodSource("missingJobIdCases")
+    void shouldFailWithElementIdWhenJobIdIsMissingOrBlank(Map<String, Object> input) {
+        Element element = sdsTriggerElement(input);
 
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> builder.build(newWriter(), element, SourceBuilderContext.builder().build()));
@@ -77,15 +56,10 @@ class SdsTriggerInfoBeanBuilderTest {
         assertTrue(thrown.getMessage().contains("jobId"));
     }
 
-    @Test
-    void shouldFailWithElementIdWhenJobIdIsBlank() {
-        Element element = sdsTriggerElement(Map.of("jobId", " "));
-
-        IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> builder.build(newWriter(), element, SourceBuilderContext.builder().build()));
-
-        assertTrue(thrown.getMessage().contains(ELEMENT_ID));
-        assertTrue(thrown.getMessage().contains("jobId"));
+    private static Stream<Map<String, Object>> missingJobIdCases() {
+        return Stream.of(
+                Map.of("prohibitParallelRun", "false"),
+                Map.of("jobId", " "));
     }
 
     private static Element sdsTriggerElement(Map<String, Object> properties) {

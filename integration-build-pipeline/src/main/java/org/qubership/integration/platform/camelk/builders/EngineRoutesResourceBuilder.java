@@ -142,7 +142,6 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
         private List<ParentRefData> parentRefs;
         private List<RuleData> rules;
         private boolean sdsEnabled;
-        private String sdsRouteName;
         private String sdsPath;
         private String internalGatewayName;
         private String backendServiceName;
@@ -181,7 +180,6 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
                 .parentRefs(parentRefs)
                 .rules(rules)
                 .sdsEnabled(sdsEnabled)
-                .sdsRouteName(routeName + "-sds")
                 .sdsPath("/" + cloudServiceNamingStrategy.getName(context) + SDS_PATH)
                 .internalGatewayName(internalGatewayName)
                 .backendServiceName(backendServiceName)
