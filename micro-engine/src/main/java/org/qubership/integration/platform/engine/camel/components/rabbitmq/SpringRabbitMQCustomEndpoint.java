@@ -21,6 +21,7 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Category;
 import org.apache.camel.Component;
+import org.apache.camel.Producer;
 import org.apache.camel.component.springrabbit.SpringRabbitMQConstants;
 import org.apache.camel.component.springrabbit.SpringRabbitMQEndpoint;
 import org.apache.camel.spi.UriEndpoint;
@@ -85,6 +86,18 @@ public class SpringRabbitMQCustomEndpoint extends SpringRabbitMQEndpoint {
     public SpringRabbitMQCustomEndpoint(String endpointUri, Component component,
         String exchangeName) {
         super(endpointUri, component, exchangeName);
+    }
+
+    @Override
+    public Map<String, Object> getQueueArgs() {
+        Map<String, Object> queueArgs = super.getQueueArgs();
+        queueArgs.putIfAbsent("durable", false);
+        return queueArgs;
+    }
+
+    @Override
+    public Producer createProducer() {
+        return new SpringRabbitMQCustomProducer(this);
     }
 
 

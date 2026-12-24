@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,7 +60,7 @@ func TestWorkPersistsRouteBeforeWorktreeFailure(t *testing.T) {
 	}
 	config := filepath.Join(root, "config.json")
 	writeFixtureFile(t, config, `{}`, 0600)
-	err := run(context.Background(), []string{"work", "--prepared", prepared, "--output", output,
+	err := run(context.Background(), io.Discard, []string{"work", "--prepared", prepared, "--output", output,
 		"--source", filepath.Join(root, "missing-repo"), "--workspace", filepath.Join(root, "candidate"), "--runtime-config", config})
 	if err == nil || !strings.Contains(err.Error(), "git worktree") {
 		t.Fatalf("work error = %v, want worktree failure", err)

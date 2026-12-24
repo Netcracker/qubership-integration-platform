@@ -36,14 +36,13 @@
     <!-- Quarkus-related dependencies -->
     <camel-k-runtime.version>3.15.3</camel-k-runtime.version>
     <quarkiverse.loggingjson.version>3.5.0</quarkiverse.loggingjson.version>
-    <quarkus-mcp-server.version>1.8.0</quarkus-mcp-server.version>
 
     <!-- Non-Quarkus dependencies -->
     <atlasmap.version>2.5.2</atlasmap.version>
-    <camel.version>4.18.2</camel.version>
+    <camel.version>4.22.2</camel.version>
     <commons-lang3.version>3.18.0</commons-lang3.version>
     <commons-text.version>1.11.0</commons-text.version>
-    <groovy-apache-bom.version>4.0.30</groovy-apache-bom.version>
+    <groovy-apache-bom.version>5.0.8</groovy-apache-bom.version>
     <hypersistence-utils-hibernate.version>3.14.1</hypersistence-utils-hibernate.version>
     <jetbrains.annotations.version>26.0.2-1</jetbrains.annotations.version>
     <json-filter.version>4.0.1</json-filter.version>
@@ -55,9 +54,9 @@
     <wiremock.version>3.13.2</wiremock.version>
 
     <!-- Cloud Core dependencies -->
-    <maas-client.version>12.2.6</maas-client.version>
-    <maas-client-quarkus.version>11.0.6</maas-client-quarkus.version>
-    <blue-green-state-monitor.version>4.0.1</blue-green-state-monitor.version>
+    <maas-client.version>12.5.2</maas-client.version>
+    <maas-client-quarkus.version>11.2.2</maas-client-quarkus.version>
+    <blue-green-state-monitor.version>4.2.2</blue-green-state-monitor.version>
 
     <!-- Common plugin versions -->
     <maven-antrun-plugin.version>3.2.0</maven-antrun-plugin.version>
@@ -79,13 +78,6 @@
         <groupId>${quarkus.platform.group-id}</groupId>
         <artifactId>quarkus-camel-bom</artifactId>
         <version>${quarkus.platform.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
-      <dependency>
-        <groupId>io.quarkiverse.mcp</groupId>
-        <artifactId>quarkus-mcp-server-bom</artifactId>
-        <version>${quarkus-mcp-server.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -645,6 +637,11 @@
     <dependency>
       <groupId>io.quarkus</groupId>
       <artifactId>quarkus-junit-component</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-registry-prometheus-simpleclient</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

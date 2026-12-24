@@ -84,7 +84,7 @@ func (a *GitHubAdapter) Context(ctx context.Context, event *Event) (TransitionCo
 		}
 	}
 	if event != nil && event.dispatchCommand() != nil && a.state != nil && Allowed(actors, event.Actor) {
-		result.workerStatus = a.activeWorkerStatus(ctx)
+		result.worker = a.observeActiveWorker(ctx)
 	}
 	if event != nil && event.Source.Kind == "workflow" {
 		execution, err := a.execution(event.ExecutionID)
@@ -100,31 +100,34 @@ func (a *GitHubAdapter) Context(ctx context.Context, event *Event) (TransitionCo
 	return result, nil
 }
 
-func (a *GitHubAdapter) activeWorkerStatus(ctx context.Context) string {
+func (a *GitHubAdapter) observeActiveWorker(ctx context.Context) *workerObservation {
 	workers := active(a.state)
 	if len(workers) != 1 {
-		return ""
+		return nil
 	}
 	e := a.state.Executions[workers[0]]
 	id := a.state.executionRun(e)
 	if id == nil {
-		return ""
+		return nil
 	}
 	run, err := a.workerAttempt(ctx, e, *id)
 	if err != nil || run == nil {
-		return ""
+		return nil
 	}
+	observation := &workerObservation{executionID: e.ID, run: *id}
 	switch run.Status {
 	case "completed":
 		if run.Conclusion == "cancelled" {
-			return "cancelled"
+			observation.status = workerCancelled
+		} else {
+			observation.status = workerCompleted
 		}
-		return "completed"
 	case "queued", "in_progress", "pending", "requested", "waiting":
-		return "active"
+		observation.status = workerActive
 	default:
-		return ""
+		return nil
 	}
+	return observation
 }
 
 func (a *GitHubAdapter) workerAttempt(ctx context.Context, e Execution, id RunIdentity) (*WorkflowRun, error) {

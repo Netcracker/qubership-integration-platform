@@ -3,6 +3,10 @@ package fixer
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -203,5 +207,61 @@ func TestRetryCannotStartWorkForARevokedInitiator(t *testing.T) {
 	checkDispatchReply(t, api, retry, "finished")
 	if len(api.Runs) != 1 {
 		t.Errorf("runs after revoking the initiator = %d, want 1", len(api.Runs))
+	}
+}
+
+func TestWorkerCompletionPublishesOneConsistentTaskState(t *testing.T) {
+	for _, outcome := range []string{"author-reported-fixed", "needs-human"} {
+		t.Run(outcome, func(t *testing.T) {
+			api := testGitHubServer(t)
+			cfg, checkpoint := actionStartHosted(t, api)
+			sealed, _ := sealFixture(t, *checkpoint, outcome, "Which option should we use?")
+			done := actionHostedComplete(api, cfg, sealed)
+			path := ""
+			for _, comment := range api.Comments {
+				if strings.Contains(comment.Body, stateMarker) {
+					path = fmt.Sprintf("/repos/%s/issues/comments/%d", api.Repository, comment.ID)
+				}
+			}
+			before := api.count("PATCH", path)
+			actionCall(t, "control", done)
+			actionCall(t, "control", done)
+			if writes := api.count("PATCH", path) - before; writes != 1 {
+				t.Fatalf("task state writes after completion and replay = %d, want 1", writes)
+			}
+			state := actionReadState(t, api)
+			if len(active(state)) != 0 || (outcome == "needs-human" && len(openQuestions(state)) != 1) ||
+				(outcome == "author-reported-fixed" && state.HostedCandidate == nil) {
+				t.Fatalf("completion left phase %q with %d active executions and %d questions", state.Phase, len(active(state)), len(openQuestions(state)))
+			}
+		})
+	}
+}
+
+func TestCompletionRetainsAPreviouslyRecordedCandidate(t *testing.T) {
+	api := testGitHubServer(t)
+	cfg, checkpoint := actionStartHosted(t, api)
+	sealed, _ := sealFixture(t, *checkpoint, "author-reported-fixed", "Checked.")
+	done := actionHostedComplete(api, cfg, sealed)
+	// The two-step controller saved these comments after hosted-candidate and before run-finished.
+	data, err := os.ReadFile("testdata/hosted-candidate-before-completion.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &api.Comments); err != nil {
+		t.Fatal(err)
+	}
+	prior := actionReadState(t, api)
+	if prior.HostedCandidate == nil || len(active(prior)) != 1 {
+		t.Fatalf("saved candidate = %+v, active = %d, want a candidate and one active worker", prior.HostedCandidate, len(active(prior)))
+	}
+	actionCall(t, "control", done)
+	actionCall(t, "control", done)
+	state := actionReadState(t, api)
+	if !reflect.DeepEqual(state.HostedCandidate, prior.HostedCandidate) {
+		t.Fatalf("candidate after replay = %+v, want %+v", state.HostedCandidate, prior.HostedCandidate)
+	}
+	if state.Phase != "awaiting-publication" || len(active(state)) != 0 || len(openQuestions(state)) != 0 || len(api.Runs) != 1 {
+		t.Fatalf("phase = %q, active = %d, questions = %d, runs = %d, want awaiting-publication, 0, 0, 1", state.Phase, len(active(state)), len(openQuestions(state)), len(api.Runs))
 	}
 }

@@ -25,7 +25,7 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 			plan.ID = Digest(plan)
 			attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
 			basis := scheduleBasis(plan)
-			claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+			claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt)
 			if err != nil || !claimed || hold != nil {
 				t.Fatal(claimed, hold, err)
 			}
@@ -56,7 +56,7 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 					"name": "Run documentation work", "status": "completed", "conclusion": "failure",
 				}},
 			}}
-			claimed, hold, err = ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: 501, Attempt: 1}, true)
+			claimed, hold, err = ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: 501, Attempt: 1})
 			if err != nil || claimed || (hold == nil || hold.Reason != "basis-already-attempted") || a.commentCreates != 1 {
 				t.Fatal(claimed, hold, err, a.commentCreates)
 			}

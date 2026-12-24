@@ -24,6 +24,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 
 
@@ -38,6 +40,9 @@ public class KafkaCustomComponentCustomizerProducer {
     @ConfigProperty(name = "camel.component.kafka.ssl-truststore-type")
     String sslTruststoreType;
 
+    @ConfigProperty(name = "cip.camel.component.kafka.legacy-header-names")
+    Optional<String> legacyHeaderNames;
+
     @Produces
     @ApplicationScoped
     @Named("kafkaCustomComponentCustomizer")
@@ -50,6 +55,12 @@ public class KafkaCustomComponentCustomizerProducer {
                 config.setSslTruststoreLocation(sslTruststoreLocation);
                 config.setSslTruststorePassword(sslTruststorePassword.orElse(""));
                 config.setSslTruststoreType(sslTruststoreType);
+                config.setLegacyHeaderNames(legacyHeaderNames
+                    .map(value -> Arrays.stream(value.split(","))
+                        .map(String::trim)
+                        .filter(name -> !name.isEmpty())
+                        .toList())
+                    .orElseGet(List::of));
             });
     }
 }

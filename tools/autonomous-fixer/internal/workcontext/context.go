@@ -167,25 +167,3 @@ func Verify(workspace, taskDir string, packet Packet) error {
 	}
 	return nil
 }
-
-func ReadBoundFile(root string, file File) ([]byte, error) {
-	data, err := read(root, file.Path)
-	if err != nil {
-		return nil, err
-	}
-	if digest(data) != file.SHA256 {
-		return nil, fmt.Errorf("context file %q changed after preparation", file.Path)
-	}
-	return data, nil
-}
-
-func VerifyTaskFiles(taskDir string, packet Packet) error {
-	for _, file := range packet.Files {
-		if file.Root == "task" {
-			if _, err := ReadBoundFile(taskDir, file); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}

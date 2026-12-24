@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 )
 
 const DefaultModel = "typesafe/jev-1.14"
@@ -83,12 +85,29 @@ type Client struct {
 }
 type APIError struct {
 	StatusCode int
+	Reason     string
 	RequestID  string
 	RetryAfter string
 }
 
+const (
+	workspaceLimit  = "workspace_budget_exceeded"
+	creditsReserved = "credits_in_flight"
+)
+
 func (e *APIError) Error() string {
-	return fmt.Sprintf("OpenRouter Decisions request failed (HTTP %d)", e.StatusCode)
+	return HTTPDiagnostic(e.StatusCode, e.Reason)
+}
+
+func HTTPDiagnostic(status int, reason string) string {
+	detail := http.StatusText(status)
+	switch {
+	case status == http.StatusForbidden && reason == workspaceLimit:
+		detail = "Workspace lifetime budget exceeded"
+	case status == http.StatusPaymentRequired && reason == creditsReserved:
+		detail = "Credits reserved by in-flight requests"
+	}
+	return fmt.Sprintf("OpenRouter Decisions request failed (HTTP %d %s)", status, detail)
 }
 
 func NewClient(token string, options Options) (*Client, error) {
@@ -142,7 +161,22 @@ func (c *Client) Classify(ctx context.Context, request Request) (Response, error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return result, &APIError{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("X-Request-ID"), RetryAfter: resp.Header.Get("Retry-After")}
+		failure := &APIError{StatusCode: resp.StatusCode, RequestID: resp.Header.Get("X-Request-ID"), RetryAfter: resp.Header.Get("Retry-After")}
+		if resp.StatusCode == http.StatusPaymentRequired || resp.StatusCode == http.StatusForbidden {
+			var payload struct {
+				Error json.RawMessage `json:"error"`
+			}
+			if json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&payload) == nil {
+				detail := openrouterusage.ObserveError(payload.Error)
+				switch {
+				case detail.WorkspaceBudgetExceeded && resp.StatusCode == http.StatusForbidden:
+					failure.Reason = workspaceLimit
+				case detail.CreditsInFlight && resp.StatusCode == http.StatusPaymentRequired:
+					failure.Reason = creditsReserved
+				}
+			}
+		}
+		return result, failure
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {

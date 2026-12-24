@@ -48,35 +48,16 @@ func TestLongContextNeverUsesOneCommandArgument(t *testing.T) {
 }
 
 func TestPromptKeepsInternalFileDigestsOutOfModelInput(t *testing.T) {
-	for _, kind := range []string{"", "documentation"} {
-		inv := workcycle.Invocation{Request: workcycle.Request{Kind: kind}, Candidate: workcycle.Snapshot{ID: "opaque-candidate", ChangedPaths: []string{"ui/src/page.tsx"}, FileHashes: map[string]string{"ui/src/page.tsx": "mode-prefixed-digest"}}}
-		prompt := Prompt(inv, "/tmp/evidence/step-0001-verify", "base")
-		if strings.Contains(prompt, "file_hashes") || strings.Contains(prompt, "mode-prefixed-digest") {
-			t.Fatal("internal digest exposed", kind)
-		}
-		if !strings.Contains(prompt, "opaque-candidate") || !strings.Contains(prompt, "ui/src/page.tsx") || !strings.Contains(prompt, "opaque controller identifier") {
-			t.Fatal("source identity guidance omitted", kind)
-		}
-		if inv.Candidate.FileHashes["ui/src/page.tsx"] != "mode-prefixed-digest" || inv.Request.Context != "" {
-			t.Fatal("prompt changed the archived invocation")
-		}
+	const kind = "documentation"
+	inv := workcycle.Invocation{Request: workcycle.Request{Kind: kind}, Candidate: workcycle.Snapshot{ID: "opaque-candidate", ChangedPaths: []string{"ui/src/page.tsx"}, FileHashes: map[string]string{"ui/src/page.tsx": "mode-prefixed-digest"}}}
+	prompt := documentationPrompt(inv, "/tmp/evidence/step-0001-verify", "base")
+	if strings.Contains(prompt, "file_hashes") || strings.Contains(prompt, "mode-prefixed-digest") {
+		t.Fatal("internal digest exposed", kind)
 	}
-}
-
-func TestRepairPromptKeepsWorkFocusedAndFinalVerificationFresh(t *testing.T) {
-	inv := workcycle.Invocation{Stage: workcycle.ImplementStage, Findings: []workcycle.Finding{{ID: "static-check:unit"}}}
-	repair := Prompt(inv, "/tmp/evidence/repair", "base")
-	for _, text := range []string{"focused repair", "test-expectation-only", "fresh final dataset B", "existing tests for affected files early", "working_directory", "environment_keys"} {
-		if !strings.Contains(repair, text) {
-			t.Fatalf("missing %q", text)
-		}
+	if !strings.Contains(prompt, "opaque-candidate") || !strings.Contains(prompt, "ui/src/page.tsx") || !strings.Contains(prompt, "opaque controller identifier") {
+		t.Fatal("source identity guidance omitted", kind)
 	}
-	reproduce := Prompt(workcycle.Invocation{Stage: workcycle.ReproduceStage}, "/tmp/evidence/baseline", "base")
-	if !strings.Contains(reproduce, "permanent regression test now") || strings.Contains(reproduce, "Keep source and tests unchanged") {
-		t.Fatal("reproduction still forbids the regression test")
-	}
-	verify := Prompt(workcycle.Invocation{Stage: workcycle.VerifyStage}, "/tmp/evidence/verify", "base")
-	if !strings.Contains(verify, "Keep source and tests unchanged") || !strings.Contains(verify, "Every product scenario must run freshly") {
-		t.Fatal("final verification weakened")
+	if inv.Candidate.FileHashes["ui/src/page.tsx"] != "mode-prefixed-digest" || inv.Request.Context != "" {
+		t.Fatal("prompt changed the archived invocation")
 	}
 }

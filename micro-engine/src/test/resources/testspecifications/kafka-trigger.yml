@@ -493,7 +493,7 @@ scenarios:
             internalProperty_elementFailed: null
   - id: protected-kafka-and-camel-headers
     expectedBehavior: >-
-      Retain actual Kafka metadata and allowed headers while filtering protected Kafka and Camel header names.
+      Retain actual Kafka metadata and allowed headers while filtering reserved Kafka and Camel-prefixed headers.
     driver:
       provider: kafka-trigger
       sourceElementId: 6bc40d46-ffcd-45d6-b1f3-9f32c5bf4599
@@ -512,20 +512,20 @@ scenarios:
       CamelMessageTimestamp: '999'
       CamelSnapshot: filtered
       camelSnapshot: filtered
-      org.apache.camel.snapshot: filtered
+      org.apache.camel.snapshot: retained
       kafka.snapshot: filtered
       X-Snapshot-Allowed: kept
     expectedBody: Triggered
     expectedHeaders:
       Content-Type: application/json
-      kafka.TOPIC: snapshot.kafka.trigger.one
-      kafka.PARTITION: 0
-      kafka.KEY: real-key
+      CamelKafkaTopic: snapshot.kafka.trigger.one
+      CamelKafkaPartition: 0
+      CamelKafkaKey: real-key
+      org.apache.camel.snapshot: retained
       X-Snapshot-Allowed: kept
     expectedAbsentHeaders:
     - CamelSnapshot
     - camelSnapshot
-    - org.apache.camel.snapshot
     - kafka.snapshot
     expectedProperties:
       internalProperty_sessionFailed: null
@@ -537,9 +537,10 @@ scenarios:
         body: protected-metadata
         headers:
           Content-Type: application/json
-          kafka.TOPIC: snapshot.kafka.trigger.one
-          kafka.PARTITION: 0
-          kafka.KEY: real-key
+          CamelKafkaTopic: snapshot.kafka.trigger.one
+          CamelKafkaPartition: 0
+          CamelKafkaKey: real-key
+          org.apache.camel.snapshot: retained
           X-Snapshot-Allowed: kept
       response:
         properties:
@@ -550,7 +551,6 @@ scenarios:
           expectedAbsentHeaders:
           - CamelSnapshot
           - camelSnapshot
-          - org.apache.camel.snapshot
           - kafka.snapshot
   - id: repeated-key-first
     expectedBehavior: Deliver the first record with a repeated key and its request-specific header.
