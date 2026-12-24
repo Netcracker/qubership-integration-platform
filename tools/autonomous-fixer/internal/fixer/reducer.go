@@ -152,6 +152,19 @@ func continuationBlock(s *State, retry bool) string {
 	return ""
 }
 
+func retryFreshnessBlock(s *State, event Event, updatedAt string) string {
+	if event.Type != "retry" || event.commentCreatedAt == nil {
+		return ""
+	}
+	if s.RetryAvailableAt != "" {
+		updatedAt = s.RetryAvailableAt
+	}
+	if !commentAfterState(*event.commentCreatedAt, updatedAt) {
+		return "Post a new /agent retry after the task is ready to continue."
+	}
+	return ""
+}
+
 func preserveCommandTimes(previous, next *State, updatedAt string) {
 	if previous == nil {
 		return
@@ -281,6 +294,9 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 				e.ContractVersion == s.Contract.Version || !Allowed(context.AllowedActors, s.Initiator) {
 				return reject(finishedWorkerRun)
 			}
+			if reason := retryFreshnessBlock(s, event, context.stateUpdatedAt); reason != "" {
+				return reject(reason)
+			}
 			e.Status = context.workerStatus
 			dispatch(s)
 			s.Executions[len(s.Executions)-1].Command = event.dispatchCommand()
@@ -387,14 +403,8 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if reason := continuationBlock(s, retry); reason != "" {
 			return reject(reason)
 		}
-		if retry && event.commentCreatedAt != nil {
-			availableAt := s.RetryAvailableAt
-			if availableAt == "" {
-				availableAt = context.stateUpdatedAt
-			}
-			if !commentAfterState(*event.commentCreatedAt, availableAt) {
-				return reject("Post a new /agent retry after the task is ready to continue.")
-			}
+		if reason := retryFreshnessBlock(s, event, context.stateUpdatedAt); reason != "" {
+			return reject(reason)
 		}
 		for _, i := range openQuestions(s) {
 			d := &s.Decisions[i]
