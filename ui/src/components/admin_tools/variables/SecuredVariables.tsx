@@ -570,7 +570,9 @@ export const SecuredVariables: React.FC = () => {
         columns={secretListColumnsResized}
         loading={isLoading}
         expandable={{
+          columnWidth: 24,
           expandIcon: treeExpandIcon(),
+          expandedRowClassName: () => styles.expandedSecret,
           expandedRowRender: (record) => expandedRowRender(record.secret),
           rowExpandable: () => true,
           expandedRowKeys,
