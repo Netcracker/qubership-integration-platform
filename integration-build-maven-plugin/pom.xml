@@ -22,7 +22,7 @@
     <revision>1.9.3</revision>
     <changelist>-SNAPSHOT</changelist>
 
-    <qip.integration-build-pipeline.revision>1.9.3</qip.integration-build-pipeline.revision>
+    <qip.integration-build-pipeline.revision>1.10.0</qip.integration-build-pipeline.revision>
   </properties>
 
   <dependencyManagement>
