@@ -1,7 +1,7 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import net.logstash.logback.marker.LogstashMarker;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
@@ -139,7 +139,7 @@ public class JsonChainLogger extends AbstractChainLogger {
         }
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return value.toString();
         }
     }

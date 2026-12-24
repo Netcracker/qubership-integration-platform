@@ -1,7 +1,7 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import net.logstash.logback.marker.LogstashMarker;
 import net.logstash.logback.marker.Markers;
 import org.apache.camel.http.base.HttpOperationFailedException;
@@ -95,8 +95,8 @@ class JsonChainLoggerTest {
     void shouldUseMapStringWhenJsonSerializationFails() {
         ObjectMapper failingMapper = new ObjectMapper() {
             @Override
-            public String writeValueAsString(Object value) throws JsonProcessingException {
-                throw new JsonProcessingException("serialization failed") { };
+            public String writeValueAsString(Object value) throws JacksonException {
+                throw new JacksonException("serialization failed");
             }
         };
         JsonChainLogger logger = new JsonChainLogger(tracingService, originatingBusinessIdProvider,
