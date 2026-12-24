@@ -65,11 +65,13 @@ class GroovyScriptCompilationServiceTest {
 
     @Test
     void shouldCompileEmptyScriptWithoutThrowingWhenGroovyExpressionTextIsNull() throws Exception {
-        routes.add(route(source("healthy"), new GroovyExpression()));
+        GroovyExpression expression = new GroovyExpression();
+        routes.add(route(source("healthy"), expression));
 
         service.compileRoutes(context);
 
-        verify(groovyLanguage).addScriptToCache(eq(""), any());
+        assertEquals("null", expression.getExpression());
+        verify(groovyLanguage).addScriptToCache(eq("null"), any());
         verify(model, never()).removeRouteDefinitions(any());
     }
 

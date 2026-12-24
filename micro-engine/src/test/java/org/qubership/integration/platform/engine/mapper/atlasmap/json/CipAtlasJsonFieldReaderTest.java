@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -276,8 +275,9 @@ class CipAtlasJsonFieldReaderTest {
     @Test
     void shouldAddAuditWhenUnexpectedArrayNodeIsReadAsScalar() throws Exception {
         JsonField sourceField = MapperTestUtils.jsonField("/tags");
+        sourceField.setFieldType(FieldType.STRING);
         stubSessionField(sourceField);
-        reader.setDocument("{\"tags\":[\"a\",\"b\"]}");
+        reader.setDocument("{\"tags\":[{\"password\":\"secret-marker\"}]}");
 
         try (MockedStatic<AtlasUtil> atlasUtil = mockStatic(AtlasUtil.class)) {
             Field result = reader.read(session);
@@ -287,9 +287,9 @@ class CipAtlasJsonFieldReaderTest {
             atlasUtil.verify(() -> AtlasUtil.addAudit(
                     eq(session),
                     any(JsonField.class),
-                    contains("Unexpected array node is detected"),
+                    eq("Unexpected array node for field type 'STRING'"),
                     eq(AuditStatus.ERROR),
-                    anyString()
+                    isNull()
             ));
         }
     }

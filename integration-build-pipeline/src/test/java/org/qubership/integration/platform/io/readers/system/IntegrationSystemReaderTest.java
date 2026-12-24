@@ -16,8 +16,6 @@
 
 package org.qubership.integration.platform.io.readers.system;
 
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,13 +29,20 @@ import org.qubership.integration.platform.io.model.exportimport.system.Integrati
 import org.qubership.integration.platform.io.model.exportimport.system.OperationProtocol;
 import org.qubership.integration.platform.io.readers.migrations.FileMigrationService;
 import org.qubership.integration.platform.io.readers.migrations.versions.VersionsGetterService;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -61,7 +66,7 @@ class IntegrationSystemReaderTest {
         VersionsGetterService versionsGetterService = mock(VersionsGetterService.class);
 
         reader = new IntegrationSystemReader(
-                new YAMLMapper(), fileMigrationService, versionsGetterService, java.util.List.of());
+                new YAMLMapper(), fileMigrationService, versionsGetterService, List.of());
     }
 
     @DisplayName("read migrates the file, deserializes it, and maps the enum, audit-user, and environment fields")
@@ -101,7 +106,7 @@ class IntegrationSystemReaderTest {
         ImportEnvironment environment = result.getEnvironments().get(0);
         assertEquals("env-1", environment.getId());
         assertEquals("http://example.org", environment.getAddress());
-        assertEquals(java.util.List.of("prod"), result.getLabels());
+        assertEquals(List.of("prod"), result.getLabels());
     }
 
     @DisplayName("read leaves a separate group file unversioned when the system file has no migration metadata")
@@ -170,5 +175,33 @@ class IntegrationSystemReaderTest {
 
         assertEquals("sys-2", result.getId());
         assertEquals("Order System", result.getName());
+    }
+
+    @DisplayName("malformed group YAML keeps its contextual error and Jackson cause")
+    @Test
+    void malformedGroupYamlKeepsContextAndCause() throws Exception {
+        assertContextualFailure("buildGroup", "group.yaml", "Failed to construct specification group from YAML");
+    }
+
+    @DisplayName("malformed model YAML keeps its contextual error and Jackson cause")
+    @Test
+    void malformedModelYamlKeepsContextAndCause() throws Exception {
+        assertContextualFailure("buildModel", "model.yaml", "Failed to construct specification from YAML");
+    }
+
+    private void assertContextualFailure(String methodName, String name, String message) throws Exception {
+        Path file = Files.createTempFile(serviceDir, name, ".yaml");
+        Files.writeString(file, "[");
+        Method method = methodName.equals("buildGroup")
+                ? reader.getClass().getDeclaredMethod(methodName, java.io.File.class, String.class)
+                : reader.getClass().getDeclaredMethod(methodName, java.io.File.class, String.class, java.io.File.class);
+        method.setAccessible(true);
+        InvocationTargetException invocation = assertThrows(InvocationTargetException.class,
+                () -> method.invoke(reader, methodName.equals("buildGroup")
+                        ? new Object[]{file.toFile(), null}
+                        : new Object[]{file.toFile(), null, serviceDir.toFile()}));
+        RuntimeException exception = assertInstanceOf(RuntimeException.class, invocation.getCause());
+        assertEquals(message, exception.getMessage());
+        assertInstanceOf(tools.jackson.core.JacksonException.class, exception.getCause());
     }
 }

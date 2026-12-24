@@ -183,8 +183,24 @@ public final class SnapshotValueAssertions {
                 requireFields(matcher, pointer, matcherName, Set.of(MATCH_FIELD, VALUE_FIELD));
                 assertXml(matcher, actual, pointer, description);
             }
+            case "non-empty" -> {
+                requireFields(matcher, pointer, matcherName, Set.of(MATCH_FIELD));
+                boolean nonEmpty = actual != null && (actual.isTextual() && !actual.textValue().isBlank()
+                        || actual.isArray() && iterableTextIsNonBlank(actual));
+                assertTrue(nonEmpty, () -> description + " Value at '" + displayPointer(pointer)
+                        + "' must contain a nonblank string, but was " + actual + ".");
+            }
             default -> throw invalidMatcher(pointer, "unsupported matcher '" + matcherName + "'");
         }
+    }
+
+    private static boolean iterableTextIsNonBlank(JsonNode values) {
+        for (JsonNode value : values) {
+            if (value.isTextual() && !value.textValue().isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void assertUuid(JsonNode actual, String pointer, String description) {
