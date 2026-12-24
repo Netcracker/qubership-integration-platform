@@ -431,7 +431,10 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     private DeploymentStatus update(DeploymentUpdate deployment) throws Exception {
         DeploymentInfo deploymentInfo = deployment.getDeploymentInfo();
         String deploymentId = deploymentInfo.getDeploymentId();
-        DeploymentConfiguration configuration = deployment.getConfiguration();
+        DeploymentConfiguration original = deployment.getConfiguration();
+        DeploymentConfiguration configuration = original.toBuilder()
+            .routes(original.getRoutes().stream().map(route -> route.toBuilder().build()).toList())
+            .build();
         String configurationXml = preprocessDeploymentConfigurationXml(configuration);
 
         deploymentProcessingService.processBeforeContextCreated(deploymentInfo, configuration);

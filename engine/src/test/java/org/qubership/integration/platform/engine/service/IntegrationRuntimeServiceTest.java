@@ -17,16 +17,21 @@ import org.qubership.integration.platform.engine.camel.converters.FormDataConver
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory.FilteringEntity;
 import org.qubership.integration.platform.engine.cloudcore.maas.MaasService;
+import org.qubership.integration.platform.engine.configuration.NamespaceProvider;
 import org.qubership.integration.platform.engine.configuration.ServerConfiguration;
 import org.qubership.integration.platform.engine.configuration.TracingConfiguration;
 import org.qubership.integration.platform.engine.consul.DeploymentReadinessService;
 import org.qubership.integration.platform.engine.consul.EngineStateReporter;
+import org.qubership.integration.platform.engine.errorhandling.DeploymentRetriableException;
 import org.qubership.integration.platform.engine.errorhandling.RouteRegistrationException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCodePrefix;
+import org.qubership.integration.platform.engine.kubernetes.KubeOperator;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentConfiguration;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.deployment.update.DeploymentRouteUpdate;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentUpdate;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentsUpdate;
+import org.qubership.integration.platform.engine.model.deployment.update.RouteType;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsStore;
@@ -35,10 +40,14 @@ import org.qubership.integration.platform.engine.service.externallibrary.Externa
 import org.qubership.integration.platform.engine.service.externallibrary.ExternalLibraryService;
 import org.qubership.integration.platform.engine.service.externallibrary.GroovyLanguageWithResettableCache;
 import org.springframework.beans.factory.ObjectFactory;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Predicate;
@@ -64,6 +73,8 @@ class IntegrationRuntimeServiceTest {
     private QuartzSchedulerService quartzSchedulerService;
     private ExternalLibraryGroovyShellFactory groovyShellFactory;
     private CamelDebuggerPropertiesService debuggerPropertiesService;
+    private VariablesService variablesService;
+    private MaasService maasService;
     private Executor deploymentExecutor;
     private IntegrationRuntimeService service;
 
@@ -75,6 +86,11 @@ class IntegrationRuntimeServiceTest {
         groovyShellFactory = mock(ExternalLibraryGroovyShellFactory.class);
         debuggerPropertiesService = mock(CamelDebuggerPropertiesService.class);
         deploymentExecutor = mock(Executor.class);
+        NamespaceProvider namespace = mock(NamespaceProvider.class);
+        when(namespace.getNamespace()).thenReturn("default");
+        variablesService = new VariablesService(mock(ApplicationEventPublisher.class), mock(KubeOperator.class),
+                namespace, "secret", "role", false);
+        maasService = mock(MaasService.class);
         service = new IntegrationRuntimeService(
                 mock(ServerConfiguration.class),
                 quartzSchedulerService,
@@ -82,9 +98,9 @@ class IntegrationRuntimeServiceTest {
                 groovyShellFactory,
                 mock(MetricsStore.class),
                 mock(ExternalLibraryService.class),
-                mock(MaasService.class),
+                maasService,
                 Optional.empty(),
-                mock(VariablesService.class),
+                variablesService,
                 mock(EngineStateReporter.class),
                 deploymentExecutor,
                 debuggerPropertiesService,
@@ -96,6 +112,33 @@ class IntegrationRuntimeServiceTest {
                 mock(SecurityAccessPolicyConverter.class),
                 (ObjectFactory<CamelDebugger>) mock(ObjectFactory.class),
                 (ObjectFactory<MicrometerObservationTracer>) mock(ObjectFactory.class));
+    }
+
+    @Test
+    void retriesResolveRoutePathsFromTheOriginalDeployment() throws Exception {
+        variablesService.updateCommonVariables(new HashMap<>(Map.of("A", "value", "B", "some-#{A}")));
+        DeploymentRouteUpdate route = DeploymentRouteUpdate.builder()
+                .type(RouteType.EXTERNAL_SENDER).variableName("prefix").path("http://backend/#{B}").build();
+        DeploymentUpdate deployment = DeploymentUpdate.builder()
+                .deploymentInfo(DeploymentInfo.builder().deploymentId("d1").chainId("c1")
+                        .snapshotId("s1").createdWhen(1L).build())
+                .configuration(DeploymentConfiguration.builder().xml("<routes/>").routes(List.of(route)).build())
+                .build();
+        when(maasService.resolveDeploymentMaasParameters(any(), any())).thenReturn("<routes/>");
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(deploymentExecutor).execute(any());
+        List<String> paths = new ArrayList<>();
+        doAnswer(invocation -> {
+            paths.add(invocation.getArgument(1, DeploymentConfiguration.class).getRoutes().getFirst().getPath());
+            throw new DeploymentRetriableException("Control plane unavailable");
+        }).when(deploymentProcessingService).processBeforeContextCreated(any(), any());
+
+        service.processAndUpdateState(DeploymentsUpdate.builder().update(List.of(deployment)).build(), false);
+        service.retryProcessingDeploys();
+
+        assertEquals(List.of("http://backend/some-#{A}", "http://backend/some-#{A}"), paths);
     }
 
     @Test
