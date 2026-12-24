@@ -64,14 +64,6 @@ export const SecuredVariables: React.FC = () => {
     [defaultSecret],
   );
 
-  const getAddVariableTooltipTitle = useCallback(
-    (secret: string) =>
-      canAddVariableToSecret(secret)
-        ? "Add variable"
-        : "Adding new variables to default secret is not allowed",
-    [canAddVariableToSecret],
-  );
-
   const showDefaultSecretDeprecationBanner = useMemo(
     () => hasDefaultSecretInList,
     [hasDefaultSecretInList],
@@ -392,6 +384,8 @@ export const SecuredVariables: React.FC = () => {
       filteredVariables,
       selectedKeys,
       newVariableKeys,
+      canAddVariableToSecret,
+      showModal,
       editing,
       editingValue,
       calculateSecuredScrollHeight,
@@ -411,20 +405,6 @@ export const SecuredVariables: React.FC = () => {
       }
     },
     [notificationService],
-  );
-
-  const openNewVariableEditor = useCallback(
-    (secret: string) => {
-      if (!canAddVariableToSecret(secret)) return;
-      setExpandedRowKeys((keys) =>
-        keys.includes(secret) ? keys : [...keys, secret],
-      );
-      setNewVariableKeys((prev) => ({
-        ...prev,
-        [secret]: true,
-      }));
-    },
-    [canAddVariableToSecret],
   );
 
   const secretListColumns = useMemo<TableProps<SecretRow>["columns"]>(
@@ -454,7 +434,7 @@ export const SecuredVariables: React.FC = () => {
       },
       {
         ...createActionsColumnBase<SecretRow>(),
-        render: (secret: string) => (
+        render: (_, { secret }) => (
           <Require permissions={{ secret: ["export"] }}>
             <Tooltip placement="topRight" title="Export secret as Helm Chart">
               <LongActionButton
@@ -468,13 +448,7 @@ export const SecuredVariables: React.FC = () => {
         ),
       },
     ],
-    [
-      defaultSecret,
-      exportHelmChart,
-      openNewVariableEditor,
-      getAddVariableTooltipTitle,
-      canAddVariableToSecret,
-    ],
+    [defaultSecret, exportHelmChart],
   );
 
   const {

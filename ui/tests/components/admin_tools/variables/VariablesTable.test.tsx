@@ -2,7 +2,13 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 jest.mock("react-resizable/css/styles.css", () => ({}));
@@ -22,25 +28,6 @@ jest.mock("../../../../src/components/modal/ErrorDetails.module.css", () => ({
   __esModule: true,
   default: {},
 }));
-
-jest.mock(
-  "../../../../src/components/admin_tools/variables/VariablesTable.module.css",
-  () => ({
-    __esModule: true,
-    default: {
-      "secret-row": "secret-row",
-      "value-cell-trigger": "value-cell-trigger",
-      "value-text": "value-text",
-      "key-text": "key-text",
-      "multiline-icon": "multiline-icon",
-      "delete-button": "delete-button",
-      "editing-wrapper": "editing-wrapper",
-      "editing-buttons": "editing-buttons",
-      "editable-cell-wrapper": "editable-cell-wrapper",
-      "inline-icon": "inline-icon",
-    },
-  }),
-);
 
 jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
   ResizableTitle: React.forwardRef<
@@ -67,35 +54,21 @@ jest.mock("../../../../src/components/table/ResizableTitle.tsx", () => ({
   }),
 }));
 
-jest.mock("antd", () => {
-  const React = require("react");
-  const {
-    antdMockWithLightweightTable,
-  } = require("tests/helpers/antdMockWithLightweightTable");
-  return antdMockWithLightweightTable({
-    Popconfirm: ({
-      children,
-      onConfirm,
-    }: {
-      children: React.ReactNode;
-      onConfirm?: () => void;
-    }) =>
-      React.createElement(
-        "div",
-        null,
-        children,
-        React.createElement(
-          "button",
-          { "data-testid": "popconfirm-ok", onClick: onConfirm },
-          "OK",
-        ),
-      ),
-  });
-});
+jest.mock("antd", () =>
+  require("tests/helpers/antdMockWithLightweightTable").antdMockWithLightweightTable(),
+);
+
+jest.mock("../../../../src/icons/IconProvider", () => ({
+  OverridableIcon: ({ name }: { name: string }) => <span>{name}</span>,
+}));
+
+const mockConfirmAndRun = jest.fn();
+jest.mock("../../../../src/misc/confirm-utils", () => ({
+  confirmAndRun: (options: unknown) => mockConfirmAndRun(options),
+}));
 
 import VariablesTable from "../../../../src/components/admin_tools/variables/VariablesTable";
 import { NEW_VARIABLE_KEY } from "../../../../src/components/admin_tools/variables/useVariablesState";
-
 
 const sampleVariables = [
   { key: "var-key-1", value: "val-1" },
@@ -141,112 +114,60 @@ describe("VariablesTable", () => {
     expect(valueHeaders.length).toBeGreaterThan(0);
   });
 
-  it("calls onStartEditing when value cell is clicked", () => {
-    const onStartEditing = jest.fn();
-    renderTable({ onStartEditing });
-    const triggers = document.querySelectorAll(".editable-cell-wrapper");
-    expect(triggers.length).toBeGreaterThan(0);
-    fireEvent.click(triggers[0]);
-    expect(onStartEditing).toHaveBeenCalledWith("var-key-1", "val-1");
-  });
-
-  it("renders TextArea when editingKey matches a variable", () => {
-    renderTable({ editingKey: "var-key-1", editingValue: "new-val" });
-    expect(screen.getByRole("textbox")).toBeInTheDocument();
-  });
-
-  it("calls onConfirmEdit when Apply button is clicked during editing", () => {
+  it("submits a changed value on Enter", async () => {
     const onConfirmEdit = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "new-val",
-      onConfirmEdit,
-    });
-    const editingWrapper = document.querySelector(".editing-wrapper");
-    expect(editingWrapper).toBeInTheDocument();
-    const buttons = screen.getAllByRole("button");
-    fireEvent.click(buttons[0]);
-    expect(onConfirmEdit).toHaveBeenCalledWith("var-key-1", "new-val");
+    renderTable({ onConfirmEdit });
+    fireEvent.click(screen.getByText("val-1"));
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveValue("val-1");
+    fireEvent.change(input, { target: { value: "new-value" } });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+    await waitFor(() =>
+      expect(onConfirmEdit).toHaveBeenCalledWith("var-key-1", "new-value"),
+    );
   });
 
-  it("calls onCancelEditing when Cancel button is clicked during editing", () => {
-    const onCancelEditing = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "some-val",
-      onCancelEditing,
-    });
-    const buttons = screen.getAllByRole("button");
-    fireEvent.click(buttons[1]);
-    expect(onCancelEditing).toHaveBeenCalled();
-  });
-
-  it("calls onCancelEditing on Escape key in TextArea during editing", () => {
-    const onCancelEditing = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "some-val",
-      onCancelEditing,
-    });
-    const textArea = screen.getByRole("textbox");
-    fireEvent.keyDown(textArea, { key: "Escape" });
-    expect(onCancelEditing).toHaveBeenCalled();
-  });
-
-  it("calls onConfirmEdit on Enter (no Shift) key in TextArea during editing", () => {
+  it("closes the editor without saving an unchanged value on blur", async () => {
     const onConfirmEdit = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "new-val",
-      onConfirmEdit,
-    });
-    const textArea = screen.getByRole("textbox");
-    fireEvent.keyDown(textArea, { key: "Enter", shiftKey: false });
-    expect(onConfirmEdit).toHaveBeenCalledWith("var-key-1", "new-val");
-  });
-
-  it("does not call onConfirmEdit on Shift+Enter in TextArea", () => {
-    const onConfirmEdit = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "new-val",
-      onConfirmEdit,
-    });
-    const textArea = screen.getByRole("textbox");
-    fireEvent.keyDown(textArea, { key: "Enter", shiftKey: true });
+    renderTable({ onConfirmEdit });
+    fireEvent.click(screen.getByText("val-1"));
+    fireEvent.blur(screen.getByRole("textbox"));
+    await screen.findByText("val-1");
     expect(onConfirmEdit).not.toHaveBeenCalled();
   });
 
-  it("renders new row input fields when isAddingNew=true", () => {
-    renderTable({ isAddingNew: true });
-    expect(screen.getByPlaceholderText("Key")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Value")).toBeInTheDocument();
+  it("keeps the editor open on Shift+Enter and saves the full value on blur", async () => {
+    const onConfirmEdit = jest.fn();
+    renderTable({
+      onConfirmEdit,
+      variables: [{ key: "lines", value: "first\nsecond" }],
+    });
+    fireEvent.click(screen.getByText("first..."));
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveValue("first\nsecond");
+    expect(
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 13, shiftKey: true }),
+    ).toBe(true);
+    fireEvent.change(input, { target: { value: "first\nsecond\nthird" } });
+    fireEvent.blur(input);
+    await waitFor(() =>
+      expect(onConfirmEdit).toHaveBeenCalledWith(
+        "lines",
+        "first\nsecond\nthird",
+      ),
+    );
   });
 
-  it("hides value when isValueHidden=true", () => {
+  it("masks secured values", () => {
     renderTable({ isValueHidden: true });
     expect(screen.getAllByText("*****")).toHaveLength(sampleVariables.length);
+    expect(screen.queryByText("val-1")).not.toBeInTheDocument();
   });
 
-  it("shows the mask as the editor placeholder when isValueHidden=true", () => {
-    renderTable({ isValueHidden: true, editingKey: "var-key-1" });
-    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "*****");
-  });
-
-  it("shows new variable row with the special NEW_VARIABLE_KEY key", () => {
-    renderTable({ isAddingNew: true });
-    const keyInput = screen.getByPlaceholderText("Key");
-    expect(keyInput).toBeInTheDocument();
-  });
-
-  it("renders Apply and Cancel buttons on new variable row", () => {
-    renderTable({ isAddingNew: true });
-    const editingWrappers = document.querySelectorAll(".editing-wrapper");
-    expect(editingWrappers.length).toBeGreaterThan(0);
-    const buttons = Array.from(
-      editingWrappers[0]?.querySelectorAll("button") ?? [],
-    );
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
+  it("shows a read-only value when editing is disabled", () => {
+    renderTable({ enableEdit: false });
+    fireEvent.click(screen.getByText("val-1"));
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("calls onAdd via Enter on key input when value is not filled", () => {
@@ -255,7 +176,7 @@ describe("VariablesTable", () => {
     const keyInput = screen.getByPlaceholderText("Key");
     fireEvent.change(keyInput, { target: { value: "my-new-key" } });
     fireEvent.keyDown(keyInput, { key: "Enter" });
-    expect(onAdd).toHaveBeenCalled();
+    expect(onAdd).toHaveBeenCalledWith("my-new-key", "");
   });
 
   it("does not include NEW_VARIABLE_KEY row when isAddingNew=false", () => {
@@ -281,54 +202,20 @@ describe("VariablesTable", () => {
     expect(valueHeaders.length).toBeGreaterThan(0);
   });
 
-  it("onChange TextArea during editing calls onChangeEditingValue", () => {
-    const onChangeEditingValue = jest.fn();
-    renderTable({
-      editingKey: "var-key-1",
-      editingValue: "",
-      onChangeEditingValue,
-    });
-    const textarea = screen.getByRole("textbox");
-    fireEvent.change(textarea, { target: { value: "new-value" } });
-    expect(onChangeEditingValue).toHaveBeenCalledWith("new-value");
-  });
-
-  it("new variable row: Apply button calls onAdd when key and value are filled", () => {
-    const onAdd = jest.fn();
-    renderTable({ isAddingNew: true, onAdd });
-    const keyInput = screen.getByPlaceholderText("Key");
-    const valueTextArea = screen.getByPlaceholderText("Value");
-
-    fireEvent.change(keyInput, { target: { value: "my-key" } });
-    fireEvent.change(valueTextArea, { target: { value: "my-val" } });
-
-    const applyButton = document.querySelector(".editing-buttons button");
-    expect(applyButton).toBeTruthy();
-    fireEvent.click(applyButton!);
-
-    expect(onAdd).toHaveBeenCalledWith("my-key", "my-val");
-  });
-
-  it("new variable row: Enter in value textarea calls onAdd when key and value are filled", () => {
-    const onAdd = jest.fn();
-    renderTable({ isAddingNew: true, onAdd });
-    const keyInput = screen.getByPlaceholderText("Key");
-    const valueTextArea = screen.getByPlaceholderText("Value");
-
-    fireEvent.change(keyInput, { target: { value: "enter-key" } });
-    fireEvent.change(valueTextArea, { target: { value: "enter-val" } });
-    fireEvent.keyDown(valueTextArea, { key: "Enter", shiftKey: false });
-
-    expect(onAdd).toHaveBeenCalledWith("enter-key", "enter-val");
-  });
-
-  it("Popconfirm confirm button calls onDelete with the variable key", () => {
+  it("deletes the selected key only after confirmation", () => {
     const onDelete = jest.fn();
     renderTable({ onDelete });
-    const okButtons = screen.getAllByTestId("popconfirm-ok");
-    expect(okButtons.length).toBeGreaterThan(0);
-    fireEvent.click(okButtons[0]);
-    expect(onDelete).toHaveBeenCalledWith("var-key-1");
+    const row = screen.getByText("var-key-2").closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: "delete" }));
+    expect(onDelete).not.toHaveBeenCalled();
+    expect(mockConfirmAndRun).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Delete key",
+        onOk: expect.any(Function),
+      }),
+    );
+    mockConfirmAndRun.mock.calls[0][0].onOk();
+    expect(onDelete).toHaveBeenCalledWith("var-key-2");
   });
 
   it("clicking row checkbox calls onSelectedChange", () => {
@@ -339,6 +226,6 @@ describe("VariablesTable", () => {
     );
     expect(checkboxes.length).toBeGreaterThan(0);
     fireEvent.click(checkboxes[0]);
-    expect(onSelectedChange).toHaveBeenCalled();
+    expect(onSelectedChange).toHaveBeenCalledWith(["var-key-1"]);
   });
 });

@@ -22,7 +22,6 @@ const mockApi = {
 };
 jest.mock("../../../../src/api/api", () => ({ api: mockApi }));
 
-// --- confirmAndRun: run the onOk callback immediately so line 115 executes ---
 const mockConfirmAndRun = jest.fn<
   (opts: {
     title: unknown;
@@ -34,13 +33,6 @@ const mockConfirmAndRun = jest.fn<
 });
 jest.mock("../../../../src/misc/confirm-utils", () => ({
   confirmAndRun: mockConfirmAndRun,
-}));
-
-// --- context-aware message wrapper ---
-const mockMessage = { success: jest.fn(), error: jest.fn() };
-jest.mock("../../../../src/misc/antd-app", () => ({
-  message: mockMessage,
-  modal: { confirm: jest.fn() },
 }));
 
 // --- antd (real, but with a lightweight Table) ---
@@ -103,7 +95,12 @@ jest.mock("../../../../src/permissions/ProtectedButton", () => ({
     buttonProps: Record<string, unknown>;
     tooltipProps: { title?: unknown };
   }) => {
-    const { iconName: _icon, icon: _iconNode, ...rest } = buttonProps;
+    const {
+      iconName: _icon,
+      icon: _iconNode,
+      loading: _loading,
+      ...rest
+    } = buttonProps;
     return (
       <button
         type="button"
@@ -118,7 +115,7 @@ jest.mock("../../../../src/permissions/ProtectedButton", () => ({
 const mockNotificationService = {
   requestFailed: jest.fn(),
   info: jest.fn(),
-  success: jest.fn(),
+  error: jest.fn(),
 };
 jest.mock("../../../../src/hooks/useNotificationService", () => ({
   useNotificationService: () => mockNotificationService,
@@ -134,9 +131,8 @@ jest.mock("../../../../src/permissions/funcs", () => ({
   hasPermissions: () => true,
 }));
 
-jest.mock("../../../../src/Modals", () => ({
-  useModalsContext: () => ({ showModal: jest.fn(), closeModal: jest.fn() }),
-}));
+jest.mock("antd/es/input/TextArea", () => require("antd").Input.TextArea);
+import { Modals } from "../../../../src/Modals";
 
 jest.mock("../../../../src/misc/download-utils", () => ({
   downloadFile: jest.fn(),
@@ -160,7 +156,7 @@ describe("CommonVariables", () => {
   });
 
   it("should render the header and variable rows when the API returns variables", async () => {
-    render(<CommonVariables />);
+    render(<CommonVariables />, { wrapper: Modals });
 
     expect(screen.getByText("Common Variables")).toBeInTheDocument();
 
@@ -171,8 +167,30 @@ describe("CommonVariables", () => {
     expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
+  it("should create a common variable and reload the list when submitted", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByTestId("row-ALPHA");
+    fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "api-url" },
+    });
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value: "https://example.org" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() =>
+      expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2),
+    );
+    expect(mockApi.createCommonVariable).toHaveBeenCalledWith({
+      key: "api-url",
+      value: "https://example.org",
+    });
+    expect(mockNotificationService.info).toHaveBeenCalledWith("Variable added");
+  });
+
   it("should confirm and delete selected variables when the delete action is triggered", async () => {
-    render(<CommonVariables />);
+    render(<CommonVariables />, { wrapper: Modals });
 
     await waitFor(() =>
       expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
@@ -181,7 +199,6 @@ describe("CommonVariables", () => {
     // Select a row so the delete action is enabled.
     fireEvent.click(screen.getByTestId("mock-select-rows"));
 
-    // Trigger the delete action -> executes confirmAndRun({...}) (line 115).
     fireEvent.click(screen.getByTestId("Delete selected variables"));
 
     expect(mockConfirmAndRun).toHaveBeenCalledTimes(1);
@@ -192,15 +209,11 @@ describe("CommonVariables", () => {
       }),
     );
 
-    // confirmAndRun runs onOk immediately -> onDeleteSelected. Wait for the
-    // whole async chain (delete -> success toast -> variables reload) to settle
-    // inside act(): the toast and the reload run AFTER the awaited delete, so
-    // asserting them outside waitFor would race and leave setState unguarded.
     await waitFor(() =>
       expect(mockApi.deleteCommonVariables).toHaveBeenCalledWith(["ALPHA"]),
     );
     await waitFor(() =>
-      expect(mockMessage.success).toHaveBeenCalledWith(
+      expect(mockNotificationService.info).toHaveBeenCalledWith(
         "Deleted selected variables",
       ),
     );
@@ -210,7 +223,7 @@ describe("CommonVariables", () => {
   });
 
   it("should report success when the export succeeds", async () => {
-    render(<CommonVariables />);
+    render(<CommonVariables />, { wrapper: Modals });
     await waitFor(() =>
       expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
     );
@@ -219,14 +232,14 @@ describe("CommonVariables", () => {
     fireEvent.click(screen.getByTestId("Export selected variables"));
 
     await waitFor(() =>
-      expect(mockMessage.success).toHaveBeenCalledWith("Exported"),
+      expect(mockNotificationService.info).toHaveBeenCalledWith("Exported"),
     );
     expect(mockNotificationService.requestFailed).not.toHaveBeenCalled();
   });
 
   it("should report only the failure when the export fails", async () => {
     mockApi.exportVariables.mockRejectedValue(new Error("404"));
-    render(<CommonVariables />);
+    render(<CommonVariables />, { wrapper: Modals });
     await waitFor(() =>
       expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
     );
@@ -240,6 +253,6 @@ describe("CommonVariables", () => {
         expect.any(Error),
       ),
     );
-    expect(mockMessage.success).not.toHaveBeenCalled();
+    expect(mockNotificationService.info).not.toHaveBeenCalled();
   });
 });
