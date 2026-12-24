@@ -99,10 +99,9 @@ test.describe("async-api", { tag: ["@engine", "@sessions"] }, () => {
         expect(failedElements(session)).toEqual([]);
       });
 
-      // Before #1082 the payload of an inline message was stored with its `$ref` into `components`, which
-      // the operation does not carry, so the engine rejected every message, valid or not, with "Reference
-      // /components/schemas/OrderShipped cannot be resolved".
-      test("validates against an inline payload with a component $ref", { tag: ["@catalog", "@classic-only"], annotation: { type: "classic-only", description: "the case builds and deploys its own chain on the classic engine's domain" } }, async ({ catalog, sessions, folder, run }) => {
+      // Before #1082, the inline payload ref stayed under `components`, so the engine rejected every message.
+      // Shown failing: before #1093, `patternProperties` kept a `#/components` ref, so both messages failed.
+      test("validates a nested patternProperties reference", { tag: ["@catalog", "@classic-only"], annotation: { type: "classic-only", description: "the case builds and deploys its own chain on the classic engine's domain" } }, async ({ catalog, sessions, folder, run }) => {
         test.setTimeout(ENGINE_CASE_TIMEOUT);
 
         const name = tokenized(run, "async-api-trigger-kafka-inline-ref");
@@ -169,7 +168,11 @@ test.describe("async-api", { tag: ["@engine", "@sessions"] }, () => {
 
             const snapshot = await catalog.createSnapshot(chain.id);
             const valid = callToken("async-api-kafka-inline-ref-valid");
-            await publishKafka(topic, valid, JSON.stringify({ orderId: "1", address: { city: "Rome" } }));
+            await publishKafka(topic, valid, JSON.stringify({
+              orderId: "1",
+              address: { city: "Rome" },
+              metadata: { "item-1": { city: "Rome" } },
+            }));
             await catalog.deploy(chain.id, snapshot.id);
             await waitForDeployed(catalog, [chain]);
             await waitForKafkaConsumers([topic]);
@@ -181,7 +184,11 @@ test.describe("async-api", { tag: ["@engine", "@sessions"] }, () => {
 
             // The other half: the schema the trigger validates against still rejects a wrong type.
             const invalid = callToken("async-api-kafka-inline-ref-invalid");
-            await publishKafka(topic, invalid, JSON.stringify({ orderId: "1", address: { city: 2 } }));
+            await publishKafka(topic, invalid, JSON.stringify({
+              orderId: "1",
+              address: { city: "Rome" },
+              metadata: { "item-1": { city: 2 } },
+            }));
             const rejected = await sessions.byExternalId(invalid);
             const failures = failedElements(rejected).map((each) => [each.elementName, each.exceptionInfo?.message]);
             expect(failures).toEqual([["AsyncAPI Trigger", expect.stringContaining("Errors during message validation")]]);

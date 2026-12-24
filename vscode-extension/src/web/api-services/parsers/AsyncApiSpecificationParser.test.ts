@@ -179,6 +179,70 @@ describe("AsyncApiSpecificationParser — backend parity", () => {
       load("expected/kafka-v2-inline-payload-refs.json"),
     ) as Record<string, unknown>;
 
+    it("serializes a schema/message collision named __proto__", async () => {
+      const components = JSON.parse(
+        '{"schemas":{"__proto__":{"type":"string"}},"messages":{"__proto__":{"payload":{"type":"integer"}}}}',
+      );
+      const content = JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Collision", version: "1.0.0" },
+        servers: { local: { url: "localhost:9092", protocol: "kafka" } },
+        channels: {
+          events: {
+            subscribe: {
+              operationId: "receiveEvent",
+              message: {
+                payload: {
+                  type: "object",
+                  properties: {
+                    messageValue: { $ref: "#/components/messages/__proto__" },
+                    schemaValue: { $ref: "#/components/schemas/__proto__" },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components,
+      });
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(content);
+      const [operation] = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "spec-1");
+      const schema = operation.responseSchemas.payload;
+      const serialized = JSON.parse(JSON.stringify(schema));
+
+      expect(Object.prototype.hasOwnProperty.call(schema.definitions, "__proto__")).toBe(true);
+      expect(schema.definitions["__proto__"].type).toBe("string");
+      expect(serialized.definitions["__proto__"].type).toBe("string");
+    });
+
+    const protoMessageRefs: Array<[string, Record<string, any>]> = [
+      ["a direct reference", { $ref: "#/components/messages/__proto__" }],
+      ["oneOf", { oneOf: [{ $ref: "#/components/messages/__proto__" }] }],
+    ];
+
+    it.each(protoMessageRefs)("keeps a message-only response schema named __proto__ through %s", async (_name, message) => {
+      const components = JSON.parse(
+        '{"messages":{"__proto__":{"payload":{"type":"integer"}}},"schemas":{}}',
+      );
+      const content = JSON.stringify({
+        asyncapi: "2.6.0",
+        info: { title: "Message", version: "1.0.0" },
+        servers: { local: { url: "localhost:9092", protocol: "kafka" } },
+        channels: {
+          events: {
+            subscribe: { operationId: "receiveEvent", message },
+          },
+        },
+        components,
+      });
+      const data = await AsyncApiSpecificationParser.parseAsyncApiContent(content);
+      const [operation] = AsyncApiSpecificationParser.createOperationsFromAsyncApi(data, "spec-1");
+      const serialized = JSON.parse(JSON.stringify(operation.responseSchemas));
+
+      expect(Object.prototype.hasOwnProperty.call(operation.responseSchemas, "__proto__")).toBe(true);
+      expect(serialized["__proto__"].type).toBe("integer");
+    });
+
     it.each(Object.keys(expected))(
       "%s matches the expected response schemas",
       async (channel) => {

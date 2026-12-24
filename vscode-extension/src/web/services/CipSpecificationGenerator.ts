@@ -353,7 +353,7 @@ export class CipSpecificationGenerator {
     openApiSpec: any,
     schemaName?: string,
     visited: Set<string> = new Set(),
-    definitions: Record<string, any> = {},
+    definitions: Record<string, any> = Object.create(null),
   ): any {
     if (!schema) {
       return {};
@@ -382,8 +382,9 @@ export class CipSpecificationGenerator {
       true,
     );
 
-    expandedSchema.definitions =
-      Object.keys(definitions).length > 0 ? definitions : {};
+    expandedSchema.definitions = Object.keys(definitions).length > 0
+      ? Object.fromEntries(Object.entries(definitions))
+      : {};
 
     return expandedSchema;
   }
@@ -423,15 +424,12 @@ export class CipSpecificationGenerator {
     }
 
     if (schema.properties) {
-      expanded.properties = {};
-      for (const [key, prop] of Object.entries(schema.properties)) {
-        expanded.properties[key] = this.expandProperty(
-          prop,
-          openApiSpec,
-          visited,
-          definitions,
-        );
-      }
+      expanded.properties = Object.fromEntries(
+        Object.entries(schema.properties).map(([key, prop]) => [
+          key,
+          this.expandProperty(prop, openApiSpec, visited, definitions),
+        ]),
+      );
     }
 
     if (schema.items) {
@@ -495,15 +493,12 @@ export class CipSpecificationGenerator {
     const expanded: any = { ...prop };
 
     if (prop.properties) {
-      expanded.properties = {};
-      for (const [key, value] of Object.entries(prop.properties)) {
-        expanded.properties[key] = this.expandProperty(
-          value,
-          openApiSpec,
-          visited,
-          definitions,
-        );
-      }
+      expanded.properties = Object.fromEntries(
+        Object.entries(prop.properties).map(([key, value]) => [
+          key,
+          this.expandProperty(value, openApiSpec, visited, definitions),
+        ]),
+      );
     }
 
     if (prop.items) {
@@ -556,7 +551,7 @@ export class CipSpecificationGenerator {
       return { $ref: ref };
     }
 
-    if (!definitions[schemaName]) {
+    if (!Object.prototype.hasOwnProperty.call(definitions, schemaName)) {
       if (visited.has(ref)) {
         return { $ref: `#/definitions/${schemaName}` };
       }
@@ -833,7 +828,7 @@ export class CipSpecificationGenerator {
   ): void {
     const formSchema = {
       type: "object",
-      properties: {},
+      properties: Object.create(null),
       required: [],
     };
 
@@ -880,6 +875,7 @@ export class CipSpecificationGenerator {
         (formSchema.required as any[]).push(param.name);
       }
     });
+    formSchema.properties = Object.fromEntries(Object.entries(formSchema.properties));
 
     // Determine content type based on file parameters presence
     const hasFileParams = formParams.some(

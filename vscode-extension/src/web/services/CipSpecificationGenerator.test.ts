@@ -217,6 +217,30 @@ describe("CipSpecificationGenerator", () => {
     expect(form.properties.count.minimum).toBe(1);
   });
 
+  it("preserves a form-data parameter named __proto__", () => {
+    const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
+      {
+        swagger: "2.0",
+        info: { title: "Form", version: "1.0.0" },
+        paths: {
+          "/forms": {
+            post: {
+              consumes: ["application/x-www-form-urlencoded"],
+              parameters: [{ in: "formData", name: "__proto__", type: "string" }],
+              responses: { "200": { description: "OK" } },
+            },
+          },
+        },
+      },
+      "form",
+      "spec-form-proto",
+    );
+    const form = spec.content.operations[0].requestSchema["application/x-www-form-urlencoded"];
+
+    expect(Object.prototype.hasOwnProperty.call(form.properties, "__proto__")).toBe(true);
+    expect(form.properties["__proto__"].type).toBe("string");
+  });
+
   it("expands root-level allOf and additionalProperties and a typed parameter without a schema", () => {
     const spec = CipSpecificationGenerator.createCipSpecificationFromOpenApi(
       {

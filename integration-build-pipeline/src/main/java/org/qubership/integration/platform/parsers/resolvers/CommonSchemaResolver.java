@@ -40,13 +40,14 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
 
     protected static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final String REF_FIELD_NAME = "$ref";
-    private static final String ITEMS_FIELD_NAME = "items";
     private static final String PAYLOAD_FIELD_NAME = "payload";
     private static final String HEADERS_FIELD_NAME = "headers";
     private static final String EMPTY_STRING_REPLACEMENT = "";
-    private static final String EMPTY_REF = "#/";
-    private static final String ADDITIONAL_PROPERTIES_FIELD_NAME = "additionalProperties";
-    private static final String DEPENDENCIES_FIELD_NAME = "dependencies";
+    private static final Set<String> DATA_FIELD_NAMES = Set.of("const", "enum", "default", "example", "examples");
+    private static final Set<String> SCHEMA_MAP_FIELD_NAMES = Set.of("properties", "patternProperties", "definitions", "$defs", "dependentSchemas", "dependencies");
+
+    private record SchemaWalkNode(JsonNode node, boolean schemaMap) {
+    }
 
 
     @Override
@@ -56,8 +57,8 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
         ObjectNode resolvedSchema = OBJECT_MAPPER.createObjectNode();
 
         JsonNode componentNode = componentsJsonNode.at(schemaRef.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT));
-        if (!componentNode.isMissingNode()) {
-            resolvedSchema = (ObjectNode) componentNode;
+        if (componentNode.isObject()) {
+            resolvedSchema = (ObjectNode) componentNode.deepCopy();
         }
         return resolvedSchema;
     }
@@ -96,143 +97,68 @@ public abstract class CommonSchemaResolver implements SchemaResolver {
     }
 
     protected Map<String, JsonNode> getNestedRefs(ObjectNode schemaNode, JsonNode componentsNode, String modelType, List<String> refList) {
-        Map<String, JsonNode> result = new TreeMap<>();
-        if (refList.isEmpty()) {
-            refList = new LinkedList<>();
-        }
+        Map<String, JsonNode> result = new LinkedHashMap<>();
+        Set<String> visited = new HashSet<>(refList);
+        Deque<SchemaWalkNode> pending = new ArrayDeque<>();
+        pending.push(new SchemaWalkNode(schemaNode, false));
 
-        // OpenAPI 3.1 allows omitting `type` when the shape is implied by other keywords
-        // (e.g. a schema with `properties` is an object). Recurse by structure rather than
-        // gating on the explicit `type` field so those schemas still get their refs inlined.
-        boolean hasObjectShape = schemaNode.has(PROPERTIES_FIELD_NAME)
-                || schemaNode.has(ADDITIONAL_PROPERTIES_FIELD_NAME)
-                || schemaNode.has(ALL_OF)
-                || schemaNode.has(ANY_OF)
-                || schemaNode.has(ONE_OF);
-
-        if (hasObjectShape) {
-            getSchemaNodeProperties(componentsNode, result, schemaNode.get(PROPERTIES_FIELD_NAME), modelType, refList);
-            getSchemaNodeProperties(componentsNode, result, schemaNode.get(ADDITIONAL_PROPERTIES_FIELD_NAME), modelType, refList);
-            // Resolves a $ref that is the map's value schema itself.
-            if (schemaNode.get(ADDITIONAL_PROPERTIES_FIELD_NAME) instanceof ObjectNode additionalProperties) {
-                getSchemaNodeProperties(componentsNode, result, OBJECT_MAPPER.createArrayNode().add(additionalProperties), modelType, refList);
+        while (!pending.isEmpty()) {
+            SchemaWalkNode current = pending.pop();
+            JsonNode node = current.node();
+            if (node.isArray()) {
+                for (int index = node.size() - 1; index >= 0; index--) {
+                    pending.push(new SchemaWalkNode(node.get(index), false));
+                }
+                continue;
             }
-            getSchemaNodeProperties(componentsNode, result, schemaNode.get(ALL_OF), modelType, refList);
-            getSchemaNodeProperties(componentsNode, result, schemaNode.get(ANY_OF), modelType, refList);
-            getSchemaNodeProperties(componentsNode, result, schemaNode.get(ONE_OF), modelType, refList);
-        } else if (schemaNode.has(ITEMS_FIELD_NAME)) {
-            // Top-level array: resolve refs under `items`, inlining each referenced component and
-            // rewriting its $ref to #/definitions/... while the array node stays a plain array.
-            getSchemaNodeProperties(componentsNode, result, schemaNode, modelType, refList);
-        } else if (schemaNode.has(REF_FIELD_NAME)) {
-            // Resolve the component the reference names, the same way a property's reference is resolved.
-            getSchemaNodeProperties(componentsNode, result, OBJECT_MAPPER.createArrayNode().add(schemaNode), modelType, refList);
-        }
-        // Property dependencies apply next to any shape above, so they are walked whichever branch ran.
-        getSchemaNodeProperties(componentsNode, result, schemaNode.get(DEPENDENCIES_FIELD_NAME), modelType, refList);
-        return result;
-    }
+            if (!node.isObject()) {
+                continue;
+            }
 
-    private void getSchemaNodeProperties(JsonNode componentsNode, Map<String, JsonNode> result, JsonNode additionalPropertiesNode, String modelType, List<String> refList) {
-        if (additionalPropertiesNode != null) {
-            if (additionalPropertiesNode.elements() != null) {
-                additionalPropertiesNode.elements().forEachRemaining(property -> {
-                    if (property.isObject()) {
-                        Map<String, ObjectNode> refValues = getRefs((ObjectNode) property, componentsNode, modelType);
-
-                        refValues.keySet().forEach(schemaRef -> {
-                            if (!refList.contains(schemaRef)) {
-                                refList.add(schemaRef);
-                                result.put(schemaRef, refValues.get(schemaRef));
-                                result.putAll(getNestedRefs(refValues.get(schemaRef), componentsNode, modelType, refList));
-                            }
-                        });
+            ObjectNode objectNode = (ObjectNode) node;
+            ObjectNode definition = null;
+            JsonNode refNode = objectNode.get(REF_FIELD_NAME);
+            if (isComponentRef(refNode)) {
+                String originalRef = refNode.asText();
+                String rewrittenRef = getNewRef(originalRef);
+                objectNode.set(REF_FIELD_NAME, new TextNode(rewrittenRef));
+                if (visited.add(originalRef)) {
+                    JsonNode referencedNode = componentsNode.at(originalRef.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT));
+                    definition = referencedNode.isObject()
+                            ? ((ObjectNode) referencedNode).deepCopy()
+                            : OBJECT_MAPPER.createObjectNode();
+                    if ("asyncapi".equals(modelType)) {
+                        convertPayloadToSchemaNode(definition);
+                        definition.remove(SCHEMA_ID_NODE_NAME);
                     }
-                });
-            }
-        }
-    }
-
-    private Map<String, ObjectNode> getRefs(ObjectNode property, JsonNode componentsNode, String modelType) {
-        // JSON Schema 2020-12 (OpenAPI 3.1) allows boolean schemas such as `items: false`;
-        // they carry no $ref, so treat non-object positions as having nothing to resolve.
-        ObjectNode iterableProperties = property.has(ITEMS_FIELD_NAME) && property.get(ITEMS_FIELD_NAME).isObject()
-                ? (ObjectNode) property.get(ITEMS_FIELD_NAME) : property;
-        // A map's value schema can reference components too.
-        Map<String, ObjectNode> mapValueRefs = iterableProperties.get(ADDITIONAL_PROPERTIES_FIELD_NAME) instanceof ObjectNode mapValue
-                ? getRefs(mapValue, componentsNode, modelType) : Map.of();
-        Map<String, ObjectNode> iterablePropertiesRefs = getIterablePropertyRefs(iterableProperties, componentsNode, modelType);
-        if (iterablePropertiesRefs != null) {
-            iterablePropertiesRefs.putAll(mapValueRefs);
-            return iterablePropertiesRefs;
-        }
-
-        Map<String, ObjectNode> result = new TreeMap<>(mapValueRefs);
-        String refKey = EMPTY_REF;
-        String refKeyNew = EMPTY_REF;
-        if (isComponentRef(property.get(REF_FIELD_NAME))) {
-            refKey = property.get(REF_FIELD_NAME).asText();
-            refKey = refKey.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT);
-            refKeyNew = getNewRef(property.get(REF_FIELD_NAME).asText());
-            JsonNode newRefNode = new TextNode(refKeyNew);
-            property.replace(REF_FIELD_NAME, newRefNode);
-        }
-        if (property.has(ITEMS_FIELD_NAME) && property.get(ITEMS_FIELD_NAME).isObject()) {
-            ObjectNode items = (ObjectNode) property.get(ITEMS_FIELD_NAME);
-            if (isComponentRef(items.get(REF_FIELD_NAME))) {
-                refKey = items.get(REF_FIELD_NAME).asText();
-                refKey = refKey.replace(COMPONENTS_PREFIX, EMPTY_STRING_REPLACEMENT);
-                refKeyNew = getNewRef(items.get(REF_FIELD_NAME).asText());
-                JsonNode newRefNode = new TextNode(refKeyNew);
-                items.replace(REF_FIELD_NAME, newRefNode);
-                property.replace(ITEMS_FIELD_NAME, items);
-            }
-        }
-        if (!refKey.equals(refKeyNew)) {
-            JsonNode componentJsonNode = componentsNode.at(refKey);
-            if (!componentJsonNode.isObject()) {
-                componentJsonNode = OBJECT_MAPPER.createObjectNode();
-            }
-            ObjectNode componentNode = (ObjectNode) componentJsonNode;
-
-            if ("asyncapi".equals(modelType)) {
-                convertPayloadToSchemaNode(componentNode);
-                // An $id would make the references inside the component resolve against it instead of the root.
-                componentNode.remove(SCHEMA_ID_NODE_NAME);
-            }
-
-            result.put(refKeyNew.replace(DEFINITIONS_PREFIX, EMPTY_STRING_REPLACEMENT), componentNode);
-        }
-        return result;
-    }
-
-    private Map<String, ObjectNode> getIterablePropertyRefs(ObjectNode property, JsonNode componentsNode, String modelType) {
-        Map<String, ObjectNode> result = new TreeMap<>();
-        String fieldName = "";
-        if (property.has(PROPERTIES_FIELD_NAME)) {
-            fieldName = PROPERTIES_FIELD_NAME;
-        }
-        if (property.has(ALL_OF)) {
-            fieldName = ALL_OF;
-        }
-        if (property.has(ANY_OF)) {
-            fieldName = ANY_OF;
-        }
-        if (property.has(ONE_OF)) {
-            fieldName = ONE_OF;
-        }
-        if (!fieldName.isEmpty()) {
-            JsonNode nestedProperties = property.get(fieldName);
-            Iterator<JsonNode> propertiesIterator = nestedProperties.elements();
-            while (propertiesIterator.hasNext()) {
-                JsonNode nestedProperty = propertiesIterator.next();
-                if (nestedProperty.isObject()) {
-                    result.putAll(getRefs((ObjectNode) nestedProperty, componentsNode, modelType));
+                    String definitionKey = rewrittenRef.replace(DEFINITIONS_PREFIX, EMPTY_STRING_REPLACEMENT);
+                    if (originalRef.startsWith(SCHEMAS_PREFIX)) {
+                        result.put(definitionKey, definition);
+                    } else {
+                        result.putIfAbsent(definitionKey, definition);
+                    }
                 }
             }
-            return result;
+
+            List<SchemaWalkNode> children = new ArrayList<>();
+            Iterator<Map.Entry<String, JsonNode>> fields = objectNode.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                String fieldName = field.getKey();
+                if (!current.schemaMap() && (DATA_FIELD_NAMES.contains(fieldName) || fieldName.startsWith("x-"))) {
+                    continue;
+                }
+                children.add(new SchemaWalkNode(field.getValue(),
+                        !current.schemaMap() && SCHEMA_MAP_FIELD_NAMES.contains(fieldName)));
+            }
+            for (int index = children.size() - 1; index >= 0; index--) {
+                pending.push(children.get(index));
+            }
+            if (definition != null) {
+                pending.push(new SchemaWalkNode(definition, false));
+            }
         }
-        return null;
+        return result;
     }
 
     // A reference to an external document, a URL, or a local definition stays as written.
