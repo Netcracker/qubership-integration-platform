@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from http import HTTPStatus
 from pathlib import Path
 
 ACTIONS = {
@@ -112,8 +113,12 @@ def write_snapshot(root, source_sha256):
 
 
 def manual_assessment():
-    decision = os.environ["ENGINEER_DECISION"]
-    snapshot = os.environ["ASSESSMENT_SNAPSHOT"]
+    decision = os.environ.get("ENGINEER_DECISION") or "skip"
+    snapshot = os.environ.get("ASSESSMENT_SNAPSHOT", "")
+    if decision == "skip" and not snapshot:
+        return None, None
+    if decision == "skip":
+        raise ValueError("Select an engineer decision for the assessment snapshot.")
     if decision not in ACTIONS:
         raise ValueError("Unknown engineer decision")
     if not re.fullmatch(r"[0-9a-f]{64}", snapshot):
@@ -124,14 +129,17 @@ def manual_assessment():
 def write_summary(root, issue, repo, number, skip, source_sha256):
     manual = os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch"
     human, assessed_snapshot = manual_assessment() if manual else (None, None)
+    compare = human is not None
     snapshot_file = root / "snapshot.json"
     snapshot = snapshot_file.read_bytes() if snapshot_file.exists() else None
     snapshot_sha256 = hashlib.sha256(snapshot).hexdigest() if snapshot else None
     choice = None
     lines = [f"## Pre-ready triage for issue #{number}", ""]
-    if manual:
+    if compare:
         lines.append(f"Engineer assessment before this run: **{ACTIONS[human]}**.")
         lines.append(f"Assessed snapshot SHA-256: `{assessed_snapshot}`.")
+    elif manual:
+        lines.append("Manual triage requested by an operator.")
     else:
         lines.append("Automatic triage for a newly opened issue.")
     if skip:
@@ -148,12 +156,12 @@ def write_summary(root, issue, repo, number, skip, source_sha256):
         ]
         if snapshot_sha256:
             lines.append(f"Captured snapshot SHA-256: `{snapshot_sha256}`.")
-        if manual and not snapshot:
+        if compare and not snapshot:
             status = "snapshot_unavailable"
             lines.append(
                 "The workflow could not prepare the issue snapshot. Check the snapshot step."
             )
-        elif manual and assessed_snapshot != snapshot_sha256:
+        elif compare and assessed_snapshot != snapshot_sha256:
             status = "snapshot_mismatch"
             lines.append(
                 "The assessment and the current issue snapshot differ. Capture and assess a new snapshot."
@@ -162,7 +170,7 @@ def write_summary(root, issue, repo, number, skip, source_sha256):
             status, choice = append_recommendation(
                 root, issue, repo, number, source_sha256, lines
             )
-            if manual:
+            if compare:
                 (root / "reviewed-snapshot.json").write_bytes(snapshot)
                 if status == "classified":
                     if "uncertain" in (human, choice):
@@ -170,7 +178,7 @@ def write_summary(root, issue, repo, number, skip, source_sha256):
                     else:
                         status = "agree" if human == choice else "disagree"
         lines += ["", "Review any comments or attachments before assigning work."]
-    if manual:
+    if compare:
         lines += ["", f"Agreement status: `{status}`."]
         agreement = {
             "repository": repo,
@@ -234,6 +242,23 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
         lines.append(
             "The classification failed. An engineer can still triage this issue."
         )
+        status = data.get("http_status")
+        if isinstance(status, int) and 400 <= status <= 599:
+            reason = {
+                (
+                    403,
+                    "workspace_budget_exceeded",
+                ): "Workspace lifetime budget exceeded",
+                (402, "credits_in_flight"): "Credits reserved by in-flight requests",
+            }.get((status, data.get("provider_reason")))
+            if not reason:
+                try:
+                    reason = HTTPStatus(status).phrase
+                except ValueError:
+                    reason = "Request failed"
+            lines.append(
+                f"OpenRouter Decisions request failed (HTTP {status} {reason})."
+            )
         return "classification_failed", None
     comment_start = len(lines)
     choice = data["selection"]["pre_ready_action"]
@@ -290,8 +315,10 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     packet, skip = prepare(issue, number, repo)
     if mode == "prepare":
+        compare = False
         if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-            manual_assessment()
+            decision, _ = manual_assessment()
+            compare = decision is not None
         if packet:
             facts = repository_facts(packet["task"])
             if facts:
@@ -299,6 +326,8 @@ def main():
             (root / "packet.json").write_bytes(json_bytes(packet))
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as f:
+                if compare:
+                    print("compare=true", file=f)
                 print(f"eligible={'true' if packet else 'false'}", file=f)
         elif skip:
             raise SystemExit(skip)

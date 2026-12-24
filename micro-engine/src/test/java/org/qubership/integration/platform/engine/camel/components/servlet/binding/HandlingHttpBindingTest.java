@@ -16,12 +16,15 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.zip.GZIPInputStream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -89,6 +92,26 @@ class HandlingHttpBindingTest {
         assertSame(exception, binding.capturedException);
         assertSame(exchange, binding.capturedExchange);
         assertSame(response, binding.capturedHttpServletResponse);
+    }
+
+    @Test
+    void shouldPreserveUtf8JsonTextInGzipResponse() throws Exception {
+        HandlingHttpBinding binding = new HandlingHttpBinding(servletCustomFilterStrategy);
+        Exchange exchange = MockExchanges.defaultExchange();
+        String contentType = "text/plain; charset=ISO-8859-1";
+        String body = "{\"message\":\"café\"}";
+        exchange.getMessage().setHeader(Exchange.CONTENT_TYPE, contentType);
+        exchange.getMessage().setHeader(Exchange.CONTENT_ENCODING, "gzip");
+        exchange.getMessage().setBody(body);
+        ResponseCapture responseCapture = new ResponseCapture();
+
+        binding.writeResponse(exchange, responseCapture.response);
+
+        verify(responseCapture.response).setContentType(contentType);
+        verify(responseCapture.response).addHeader(Exchange.CONTENT_ENCODING, "gzip");
+        try (GZIPInputStream gzip = new GZIPInputStream(new ByteArrayInputStream(responseCapture.body.toByteArray()))) {
+            assertArrayEquals(body.getBytes(StandardCharsets.UTF_8), gzip.readAllBytes());
+        }
     }
 
     @Test

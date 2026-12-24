@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -13,28 +14,42 @@ var fullCommitSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 // ExplicitIssueReference reports whether a commit subject or trailer names the issue as work covered by the commit.
 func ExplicitIssueReference(message, repository string, issue int) bool {
+	return slices.Contains(ExplicitIssueNumbers(message, repository), issue)
+}
+
+func ExplicitIssueNumbers(message, repository string) []int {
 	message = strings.TrimSpace(strings.ReplaceAll(message, "\r\n", "\n"))
 	subject, _, _ := strings.Cut(message, "\n")
 	trailers := []string{subject}
 	if i := strings.LastIndex(message, "\n\n"); i >= 0 {
 		trailers = append(trailers, strings.Split(message[i+2:], "\n")...)
 	}
-	local := fmt.Sprintf("#%d", issue)
-	url := fmt.Sprintf("https://github.com/%s/issues/%d", repository, issue)
+	var numbers []int
 	for _, line := range trailers {
 		match := issueReferenceLine.FindStringSubmatch(strings.TrimSpace(line))
 		if len(match) == 0 {
 			continue
 		}
 		refs := strings.Fields(strings.ReplaceAll(strings.TrimSuffix(match[1], "."), ",", " "))
-		if !slices.ContainsFunc(refs, func(ref string) bool { return !issueReferenceToken.MatchString(ref) }) &&
-			slices.ContainsFunc(refs, func(ref string) bool {
-				return ref == local || strings.EqualFold(ref, repository+local) || strings.EqualFold(ref, url)
-			}) {
-			return true
+		if slices.ContainsFunc(refs, func(ref string) bool { return !issueReferenceToken.MatchString(ref) }) {
+			continue
+		}
+		for _, ref := range refs {
+			prefix, raw, ok := strings.Cut(ref, "#")
+			if !ok {
+				prefix, raw, _ = strings.Cut(strings.ToLower(ref), "/issues/")
+				if !strings.EqualFold(prefix, "https://github.com/"+repository) {
+					continue
+				}
+			} else if prefix != "" && !strings.EqualFold(prefix, repository) {
+				continue
+			}
+			if number, err := strconv.Atoi(raw); err == nil {
+				numbers = append(numbers, number)
+			}
 		}
 	}
-	return false
+	return numbers
 }
 
 func scopedRanges(git func(...string) ([]byte, error), commits []string, repository string, issue int, base, head string) ([]commitRange, error) {

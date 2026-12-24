@@ -1,13 +1,13 @@
 module github.com/Netcracker/qubership-integration-platform/testing-service
 
-go 1.23.0
+go 1.27.5
 
 require (
 	github.com/PaesslerAG/jsonpath v0.1.1
 	github.com/google/uuid v1.6.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.1
 	github.com/stretchr/testify v1.10.0
-	github.com/uptrace/bun v1.2.11 // held back: v1.2.18 declares go 1.24
+	github.com/uptrace/bun v1.2.11
 	github.com/wI2L/jsondiff v0.6.0
 )
 

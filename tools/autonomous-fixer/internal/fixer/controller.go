@@ -89,6 +89,11 @@ func (c *Controller) settle(ctx context.Context, state *State, executable map[st
 		if effect.Status != "pending" || (!continuesAfterGeneration(effect.Kind) && effect.Generation != state.Generation) {
 			continue
 		}
+		// A previous run's comment can wait. Only this transition can send the new dispatch.
+		earlierReport := effect.Kind == "report-hosted" && effect.Generation < state.Generation
+		if earlierReport && len(executable) > 0 {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return c.recovery(state, "effect-observation-unavailable"), err
 		}
@@ -99,7 +104,7 @@ func (c *Controller) settle(ctx context.Context, state *State, executable map[st
 		if err != nil {
 			observation = Observation{Status: "unknown"}
 		}
-		if observation.Status == "pending" {
+		if observation.Status == "pending" || (earlierReport && observation.Status != "found") {
 			continue
 		}
 		if observation.Status != "found" {

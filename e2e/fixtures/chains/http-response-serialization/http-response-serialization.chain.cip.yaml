@@ -1,0 +1,46 @@
+---
+id: "e2e00132-0000-4000-8000-000000000001"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain"
+name: "e2e-{{RUN}}-http-response-serialization"
+description: "Returns structured and character-array bodies for response charset, compression and chunking checks."
+content:
+  labels: []
+  elements:
+  - id: "e2e00132-0000-4000-8000-000000000002"
+    name: "HTTP Trigger"
+    type: "http-trigger"
+    properties:
+      contextPath: "e2e-{{RUN}}-http-response-serialization"
+      httpMethodRestrict: "POST"
+      accessControlType: "NONE"
+      externalRoute: false
+      validateRequest: false
+      handleValidationAction: "default"
+      handleChainFailureAction: "default"
+      correlationId: false
+      isExternalContextPath: false
+  - id: "e2e00132-0000-4000-8000-000000000003"
+    name: "Prepare HTTP Response"
+    type: "script"
+    properties:
+      script: >-
+        def mode = exchange.getIn().getHeader('e2e-response-mode');
+        if (mode == 'chars') {
+          exchange.getMessage().setBody('café'.toCharArray());
+        } else if (mode == 'explicit' || mode == 'explicit-gzip') {
+          def response = exchange.getMessage().copy();
+          response.setHeader('Content-Type', new String(exchange.getIn().getHeader('Content-Type')));
+          response.setBody('{"message":"café"}');
+          exchange.setMessage(response);
+          if (mode == 'explicit-gzip') response.setHeader('Content-Encoding', 'gzip');
+        } else {
+          def response = exchange.getMessage();
+          response.setBody('{"message":"café"}');
+          if (mode == 'gzip') response.setHeader('Content-Encoding', 'gzip');
+          if (mode == 'chunked') response.setHeader('CamelHttpChunked', true);
+        }
+  dependencies:
+  - from: "e2e00132-0000-4000-8000-000000000002"
+    to: "e2e00132-0000-4000-8000-000000000003"
+  deployAction: "NONE"
+  migrations: "[100, 101, 102, 103, 104, 105, 106, 107, 108]"

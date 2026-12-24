@@ -1,17 +1,19 @@
 name: QIP documentation queue
 
 on:
-  schedule:
-    - cron: '17 3 * * *'
-  # Both merge jobs check out the base-context SHA and verify the PR through GitHub.
+  # Merge jobs check out the base-context SHA and verify the PR through GitHub.
   pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [closed]
   workflow_dispatch:
     inputs:
       apply:
-        description: Process eligible issues if scheduled application is enabled
+        description: Process the selected batch of eligible issues
         type: boolean
         default: false
+      batch_size:
+        description: Number of issues to process (1 to 10)
+        type: number
+        default: 2
   workflow_call:
     secrets:
       AGENT_DOCS_APP_PRIVATE_KEY:
@@ -89,7 +91,10 @@ jobs:
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch || 'main') &&
           ((github.workflow_ref == format('{0}/.github/workflows/agent-docs-schedule.yaml@{1}', github.repository, github.ref) &&
             (github.event_name == 'workflow_dispatch' ||
-             (github.event_name == 'schedule' && vars.AGENT_DOCS_SCHEDULE_ENABLED == 'true'))) ||
+             (github.event_name == 'pull_request_target' && github.event.pull_request.merged == true &&
+              github.event.pull_request.base.ref == github.event.repository.default_branch &&
+              github.event.pull_request.base.repo.full_name == github.repository &&
+              !startsWith(github.event.pull_request.head.ref, 'agent/docs/')))) ||
            (github.event_name == 'issue_comment' && needs.authorize_command.outputs.authorized == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -160,24 +165,30 @@ jobs:
           AGENT_PROJECT_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.AGENT_DOCS_GITHUB_TOKEN || '' }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
           PROJECT_NUMBER: ${{ vars.AGENT_DOCS_PROJECT_NUMBER || '12' }}
-          BATCH_SIZE: ${{ vars.AGENT_DOCS_SCHEDULE_BATCH_SIZE || '2' }}
+          BATCH_SIZE: ${{ inputs.batch_size || '2' }}
           ACTOR: ${{ github.actor }}
           ISSUE: ${{ needs.authorize_command.outputs.issue || '0' }}
           IS_COMMAND: ${{ github.event_name == 'issue_comment' }}
-          REQUEST_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
-          SCHEDULE_ENABLED: ${{ vars.AGENT_DOCS_SCHEDULE_ENABLED }}
-          SCHEDULE_APPLY: ${{ vars.AGENT_DOCS_SCHEDULE_APPLY }}
+          APPLY: ${{ github.event_name != 'workflow_dispatch' || inputs.apply }}
+          MERGED: ${{ github.event_name == 'pull_request_target' }}
+          AGENT_ALLOWED_ACTORS: ${{ vars.AGENT_ALLOWED_ACTORS }}
         run: |
           [[ "$PROJECT_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid documentation project number'; exit 1; }
           [[ "$BATCH_SIZE" =~ ^([1-9]|10)$ ]] || { echo 'Set the documentation batch size to an integer between 1 and 10'; exit 1; }
           report="$RUNNER_TEMP/docs-discovery.json"
-          "$RUNNER_TEMP/docs-agent" discover --repository "$GITHUB_REPOSITORY" --project "$PROJECT_NUMBER" --actor "$ACTOR" --issue "$ISSUE" > "$report"
-          apply=false
-          if [[ "$IS_COMMAND" == true || ( "$REQUEST_APPLY" == true && "$SCHEDULE_ENABLED" == true && "$SCHEDULE_APPLY" == true ) ]]; then
-            apply=true
+          discover() {
+            "$RUNNER_TEMP/docs-agent" discover --repository "$GITHUB_REPOSITORY" --project "$PROJECT_NUMBER" --actor "$ACTOR" --issue "$ISSUE" > "$report"
+          }
+          discover
+          if [[ "$MERGED" == true ]] && jq -e 'any(.skipped[]; .reason == "outside-doc-review" or .reason == "not-in-configured-project")' "$report" > /dev/null; then
+            sleep 15
+            discover
+          fi
+          if [[ "$MERGED" == true ]]; then
+            BATCH_SIZE=$(jq '.eligible | length' "$report")
           fi
           {
-            printf 'apply=%s\n' "$apply"
+            printf 'apply=%s\n' "$APPLY"
             jq -cr --argjson limit "$BATCH_SIZE" '"issues=\(.eligible[:$limit])", "has_issues=\(.eligible | length > 0)"' "$report"
             if [[ "$IS_COMMAND" == true ]]; then
               jq -r '"skip_reason=\(.skipped[0].reason // "")", "related=\(.skipped[0].related|tojson)"' "$report"
@@ -185,7 +196,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           {
             printf '## Documentation queue\n\n'
-            if [[ "$apply" == true ]]; then printf 'Apply mode. Batch size %s.\n\n' "$BATCH_SIZE"; else printf 'Preview mode.\n\n'; fi
+            if [[ "$APPLY" == true ]]; then printf 'Apply mode. Batch size %s.\n\n' "$BATCH_SIZE"; else printf 'Preview mode.\n\n'; fi
             jq -r '"Eligible issues (\(.eligible | length))\n", (.eligible[] | "- #\(.issue)"), "\nSkipped items (\(.skipped | length))\n", (.skipped | group_by(.reason)[] | "- \(.[0].reason) (\(length))"), "\nDownload the discovery artifact for per-item reasons."' "$report"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save the documentation agent
@@ -207,7 +218,9 @@ jobs:
   process:
     name: "Process documentation issue #${{ matrix.candidate.issue }}"
     needs: discover
-    if: needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true'
+    if: >-
+      ${{ !cancelled() && needs.discover.result == 'success' &&
+          needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 1

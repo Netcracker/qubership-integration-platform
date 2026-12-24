@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doctriage"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/jev"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
@@ -253,7 +255,7 @@ func TestTriageRejectsUnboundInputsBeforeRuntime(t *testing.T) {
 			case "attachment":
 				cfg.Context.Attachments = []string{"policy.md", "packet.json"}
 			case "modified-after-prepare":
-				d, e := Prepare(context.Background(), cfg)
+				d, e := PrepareDocumentation(context.Background(), cfg)
 				if e != nil {
 					t.Fatal(e)
 				}
@@ -308,5 +310,31 @@ func TestTriageUsesRawAnswersInsteadOfStoredRecommendation(t *testing.T) {
 		if e != nil || r.Status != want || len(r.Observations) != stages {
 			t.Fatalf("%s %d %v", r.Status, len(r.Observations), e)
 		}
+	}
+}
+
+func TestOnlyAutomaticNoChangeCanOmitTheDocumentationRuntime(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		classifier triageClassifier
+		automatic  bool
+	}{
+		{"no change", triageClassifier{"no_change", "internal_only", "unchanged", 1}, true},
+		{"writer", triageClassifier{"needed", "missing_guidance", "change_related", 1}, false},
+		{"assessment", triageClassifier{"needed", "missing_guidance", "change_related", .6}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := triageFixture(t, tc.classifier)
+			cfg.RuntimeBinary, cfg.RuntimeVersion, cfg.LoginFile = "", "", ""
+			cfg.Profile = experimentruntime.Profile{}
+			report, err := Execute(t.Context(), cfg)
+			if tc.automatic {
+				if err != nil || report.Status != "docs-no-change" || len(report.Observations) != 0 {
+					t.Fatalf("docs-no-change without a runtime: status %q, %d observations, error %v", report.Status, len(report.Observations), err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "runtime") {
+				t.Fatalf("missing runtime: got %v, want a configuration error", err)
+			}
+		})
 	}
 }

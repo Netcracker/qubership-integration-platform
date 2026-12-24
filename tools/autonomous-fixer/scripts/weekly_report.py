@@ -10,7 +10,14 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zipfile import BadZipFile, ZipFile
 
-from weekly_email import render_email
+from weekly_email import (
+    Documentation,
+    Engineering,
+    Operations,
+    ReportLinks,
+    Workflow,
+    render_email,
+)
 
 WORKFLOWS = {
     "agent-work.yaml": "Engineering work",
@@ -62,10 +69,14 @@ def named_step(job, name):
     return next((step for step in job.get("steps", []) if step["name"] == name), {})
 
 
-def hosted_jobs(jobs):
-    return [
-        job for job in jobs if did_run(named_step(job, "Run the author and reviewer"))
-    ]
+def hosted_attempts(jobs, metrics):
+    attempts = set(metrics)
+    attempts.update(
+        job["run_attempt"]
+        for job in jobs
+        if did_run(named_step(job, "Run the author and reviewer"))
+    )
+    return sorted(attempts)
 
 
 class GitHub:
@@ -125,25 +136,46 @@ class GitHub:
             and not job["name"].startswith("weekly-report / ")
         ]
 
-    def pull_requests(self, start, end):
+    def legacy_issue(self, run):
+        # Before the job name included the issue, the runner logged it in the step environment.
+        try:
+            stored = self.get(f"actions/runs/{run['id']}/logs")
+            with ZipFile(BytesIO(stored)) as archive:
+                for name in archive.namelist():
+                    if re.fullmatch(r"[0-9]+_triage[.]txt", name):
+                        with archive.open(name) as log:
+                            for line in log:
+                                match = re.fullmatch(
+                                    rb"\S+ +ISSUE_NUMBER: ([1-9]\d*)", line.rstrip()
+                                )
+                                if match:
+                                    return int(match[1])
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, BadZipFile):
+            return None
+        return None
+
+    def fixer_prs(self, state, since=None):
         for _, items in self.pages(
-            "pulls", None, state="all", sort="updated", direction="desc"
+            "pulls", None, state=state, sort="updated", direction="desc"
         ):
             for pr in items:
-                if utc_date(pr["updated_at"]) < start:
+                if since and utc_date(pr["updated_at"]) < since:
                     return
                 branch = pr["head"]["ref"]
                 if (
-                    not PR_BRANCH.fullmatch(branch)
-                    or (pr["head"].get("repo") or {}).get("full_name")
-                    != self.repository
-                ):
-                    continue
-                if in_week(pr["created_at"], start, end) or in_week(
-                    pr["merged_at"], start, end
+                    PR_BRANCH.fullmatch(branch)
+                    and (pr["head"].get("repo") or {}).get("full_name")
+                    == self.repository
                 ):
                     _, kind, issue, _ = branch.split("/")
                     yield kind, int(issue), pr
+
+    def pull_requests(self, start, end):
+        for kind, issue, pr in self.fixer_prs("all", start):
+            if in_week(pr["created_at"], start, end) or in_week(
+                pr["merged_at"], start, end
+            ):
+                yield kind, issue, pr
 
     def artifact_json(self, artifact_id, member):
         try:
@@ -182,9 +214,9 @@ class GitHub:
     def documentation_publications(self, run):
         prefix = f"docs-publish-{run['id']}-"
         return [
-            item
+            dict(item, publication_attempt=int(match[1]))
             for name, artifact in self.artifacts(run).items()
-            if name.startswith(prefix)
+            if (match := re.fullmatch(re.escape(prefix) + r"([1-9]\d*)(?:-\d+)?", name))
             and (item := self.artifact_json(artifact, "publish.log"))
         ]
 
@@ -215,27 +247,164 @@ def pr_events(prs, kind, start, end):
         )
 
 
+def workflow_runs(api, start, end, pool):
+    return dict(zip(WORKFLOWS, pool.map(lambda w: api.runs(w, start, end), WORKFLOWS)))
+
+
+def previous_metrics(api, start, end):
+    start, end = start - timedelta(days=7), end - timedelta(days=7)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        runs = workflow_runs(api, start, end, pool)
+    counts = Counter(run["conclusion"] for group in runs.values() for run in group)
+    return {
+        "merged": sum(
+            in_week(pr["merged_at"], start, end)
+            for _, _, pr in api.pull_requests(start, end)
+        ),
+        "active": counts.total() - counts["skipped"],
+        "passed": counts["success"],
+        "manual": sum(r["conclusion"] != "skipped" for r in runs["agent-docs.yaml"]),
+    }
+
+
+def manual_docs_issue(run):
+    match = re.fullmatch(r"qip-docs\|([1-9]\d*)\|run", run["display_title"])
+    return int(match[1]) if match else None
+
+
+def prior_failures(runs, jobs):
+    failures = []
+    for group in runs.values():
+        for run in group:
+            attempts = {
+                job["run_attempt"]
+                for job in jobs.get(run["id"], [])
+                if job.get("conclusion") in RUN_FAILURES
+                and job["run_attempt"] < run.get("run_attempt", 1)
+            }
+            for attempt in sorted(attempts):
+                failures.append(
+                    dict(
+                        run,
+                        html_url=attempt_url(run, attempt),
+                        run_number=f"{run['run_number']}.{attempt}",
+                        failed_attempt=attempt,
+                    )
+                )
+    return failures
+
+
+def recovered_docs(manual, publishing, receipts, earlier=()):
+    # A successful preview or preparation cannot settle a failed publication.
+    results = defaultdict(list)
+    for run in manual + publishing:
+        if run["conclusion"] != "success":
+            continue
+        for item in receipts.get(run["id"], []):
+            issue = item.get("plan", {}).get("issue_number")
+            if not issue or item.get("applied") is not True:
+                continue
+            if (
+                item.get("status") == "completed"
+                and item.get("decision") == "no_change"
+            ):
+                pr = None
+            elif item.get("status") == "awaiting-merge" and item.get("pr_number"):
+                pr = item["pr_number"]
+            else:
+                continue
+            attempt = item.get("publication_attempt", run.get("run_attempt", 1))
+            result = run
+            if attempt > 1:
+                result = dict(run, html_url=attempt_url(run, attempt))
+            results[issue].append((result, pr, attempt))
+
+    recovered = {}
+    failed_runs = [r for r in manual if r["conclusion"] in RUN_FAILURES]
+    for run in [*earlier, *failed_runs]:
+        issue = manual_docs_issue(run)
+        if not issue:
+            continue
+        for later, pr, attempt in results[issue]:
+            if later["id"] == run["id"]:
+                if attempt <= run.get("failed_attempt", 0):
+                    continue
+            elif run["updated_at"] > later["created_at"]:
+                continue
+            recovered.setdefault(issue, ([], later, pr))[0].append(run)
+            break
+    return recovered
+
+
+def triage_activity(runs, jobs):
+    rows = {
+        label: ([], [])
+        for label in (
+            "Issue reads",
+            "Classification attempts",
+            "Classified",
+            "Comments updated",
+            "Skipped after reading",
+            "Failed or interrupted",
+        )
+    }
+    for run in runs:
+        if run["event"] not in ("issues", "workflow_dispatch"):
+            continue
+        column = 0 if run["event"] == "issues" else 1
+        for job in jobs.get(run["id"], []):
+            match = re.fullmatch(r"Triage issue #([1-9]\d*)", job["name"])
+            issue = int(match[1]) if match else run.get("triage_issue")
+            read = named_step(job, "Read the issue").get("conclusion") == "success"
+            classify = named_step(job, "Classify the issue")
+            outcome = classify.get("conclusion")
+            if read:
+                rows["Issue reads"][column].append(issue)
+            if did_run(classify) or outcome in ("success", "failure"):
+                rows["Classification attempts"][column].append(issue)
+                if outcome == "success":
+                    rows["Classified"][column].append(issue)
+                elif outcome in RUN_FAILURES:
+                    rows["Failed or interrupted"][column].append(issue)
+            elif read:
+                rows["Skipped after reading"][column].append(issue)
+            if (
+                named_step(job, "Update the issue triage comment").get("conclusion")
+                == "success"
+            ):
+                rows["Comments updated"][column].append(issue)
+    return rows
+
+
 def collect(api, start, end):
     with ThreadPoolExecutor(max_workers=8) as pool:
-        runs = dict(
-            zip(
-                WORKFLOWS,
-                pool.map(lambda workflow: api.runs(workflow, start, end), WORKFLOWS),
-            )
-        )
+        runs = workflow_runs(api, start, end, pool)
         prs = list(api.pull_requests(start, end))
         active = [
             run
-            for workflow, group in runs.items()
-            if workflow != "agent-docs.yaml"
+            for group in runs.values()
             for run in group
             if run["conclusion"] != "skipped"
         ]
         jobs = dict(zip((run["id"] for run in active), pool.map(api.jobs, active)))
+        historical = [
+            run
+            for run in runs["agent-pre-ready.yaml"]
+            if run["event"] in ("issues", "workflow_dispatch")
+            and any(job["name"] == "triage" for job in jobs.get(run["id"], []))
+        ]
+        for run, issue in zip(historical, pool.map(api.legacy_issue, historical)):
+            run["triage_issue"] = issue
         workers = [
             run
             for run in runs["agent-work.yaml"] + runs["agent-control.yaml"]
-            if hosted_jobs(jobs.get(run["id"], []))
+            if run["conclusion"] != "skipped"
+            and (
+                WORK_TITLE.fullmatch(run["display_title"])
+                or run["display_title"].startswith(
+                    ("qip-agent-auto-revise|", "qip-agent-revise|")
+                )
+            )
         ]
         metrics = dict(
             zip(
@@ -266,7 +435,7 @@ def collect(api, start, end):
     return runs, prs, jobs, metrics, publishing, receipts
 
 
-def render(api, start, end, collected, summary_url=None):
+def render(api, start, end, collected, summary_url=None, *, previous=None, pending=()):
     runs, prs, jobs, metrics, publishing, receipts = collected
     lines = [
         "# Autonomous fixer weekly report",
@@ -279,9 +448,9 @@ def render(api, start, end, collected, summary_url=None):
     tasks = defaultdict(list)
     revisions = defaultdict(list)
     for run in runs["agent-work.yaml"] + runs["agent-control.yaml"]:
-        for job in hosted_jobs(jobs.get(run["id"], [])):
-            attempt = job["run_attempt"]
-            metric = metrics.get(run["id"], {}).get(attempt, {})
+        by_attempt = metrics.get(run["id"], {})
+        for attempt in hosted_attempts(jobs.get(run["id"], []), by_attempt):
+            metric = by_attempt.get(attempt, {})
             title = run["display_title"]
             match = WORK_TITLE.fullmatch(title)
             if match:
@@ -364,89 +533,118 @@ def render(api, start, end, collected, summary_url=None):
         for item in group
         if item.get("applied") is True
     ]
-    completed = sum(
-        item.get("decision") == "no_change" and item.get("status") == "completed"
+    completed = [
+        item["plan"]["issue_number"]
         for item in applied
-    )
-    awaiting = sum(item.get("status") == "awaiting-merge" for item in applied)
+        if item.get("decision") == "no_change" and item.get("status") == "completed"
+    ]
+    awaiting = [
+        item["pr_number"] for item in applied if item.get("status") == "awaiting-merge"
+    ]
     lines.append(
-        f"- Applied receipts. No-change decisions completed ({completed}). "
-        f"Awaiting a PR merge at publication time ({awaiting})."
+        f"- Applied receipts. No-change decisions completed ({len(completed)}). "
+        f"Awaiting a PR merge at publication time ({len(awaiting)})."
     )
     manual = runs["agent-docs.yaml"]
     prepares = sum(run["display_title"].endswith("|prepare") for run in manual)
-    manual_receipts = [item for run in manual for item in receipts.get(run["id"], [])]
-    previews = sum(
-        item.get("status") == "planned" and item.get("applied") is False
-        for item in manual_receipts
-    )
-    applied_manual = sum(item.get("applied") is True for item in manual_receipts)
+    previews = []
+    applied_manual = 0
+    for run in manual:
+        for item in receipts.get(run["id"], []):
+            if item.get("applied") is True:
+                applied_manual += 1
+            elif item.get("status") == "planned" and item.get("applied") is False:
+                previews.append(manual_docs_issue(run))
     lines.append(
         f"- Standalone documentation dispatches ({len(manual)}). Preparation only ({prepares}), "
-        f"dry-run publication receipts ({previews}), and applied publication receipts ({applied_manual}). "
+        f"dry-run publication receipts ({len(previews)}), and applied publication receipts ({applied_manual}). "
         "The run title does not record apply mode."
     )
 
-    lines.extend(["", "## Issue triage", ""])
-    triage_steps = Counter(
-        step["name"]
-        for run in runs["agent-pre-ready.yaml"]
-        if run["event"] == "issues"
-        for job in jobs.get(run["id"], [])
-        for step in job["steps"]
-        if step["conclusion"] == "success"
+    earlier = prior_failures(runs, jobs)
+    if earlier:
+        lines.extend(["", "### Earlier failed attempts", ""])
+        lines.extend(
+            f"- [Run {r['id']}, attempt {r['failed_attempt']}]({r['html_url']})"
+            for r in earlier
+        )
+    manual_ids = {r["id"] for r in manual}
+    recovered = recovered_docs(
+        manual, publishing, receipts, [r for r in earlier if r["id"] in manual_ids]
     )
-    lines.append(
-        f"- {triage_steps['Read the issue']} issue reads, "
-        f"{triage_steps['Classify the issue']} successful classifications, "
-        f"and {triage_steps['Update the issue triage comment']} successful comment steps after issue-open events."
+    if recovered:
+        lines.extend(["", "### Manual documentation runs with a later publication", ""])
+        for issue, (failed, later, pr) in sorted(recovered.items()):
+            failures = ", ".join(
+                f"[{r['run_number']}]({r['html_url']})" for r in failed
+            )
+            outcome = f"[PR #{pr}]({api.url}/pull/{pr})" if pr else "No edits"
+            lines.append(
+                f"- [Issue #{issue}]({api.url}/issues/{issue}). Failed attempts {failures}. "
+                f"[Later run]({later['html_url']}) · {outcome}."
+            )
+
+    triage_steps = triage_activity(runs["agent-pre-ready.yaml"], jobs)
+    lines.extend(
+        [
+            "",
+            "## Issue triage",
+            "",
+            "| Step | Automatic | Manual |",
+            "| --- | ---: | ---: |",
+        ]
     )
+    for label, (automatic_issues, manual_issues) in triage_steps.items():
+        lines.append(f"| {label} | {len(automatic_issues)} | {len(manual_issues)} |")
 
     lines.extend(
         [
             "",
             "## Operations",
             "",
-            "| Workflow | Runs | Skipped | Succeeded | Failed or interrupted | Other | Runner job minutes |",
+            "| Workflow | Active runs | Skipped | Succeeded | Failed or interrupted | Other | Runner job minutes |",
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
     )
     operations = []
+    runner_seconds = 0
     for workflow, label in WORKFLOWS.items():
         group = runs[workflow]
         counts = Counter(run["conclusion"] for run in group)
-        failed = sum(counts[status] for status in RUN_FAILURES)
-        other = len(group) - counts["skipped"] - counts["success"] - failed
-        operations.append(
-            (workflow, label, (counts["success"], counts["skipped"], failed, other))
+        failures = [run for run in group if run["conclusion"] in RUN_FAILURES]
+        active = len(group) - counts["skipped"]
+        other = active - counts["success"] - len(failures)
+        operations.append(Workflow(label, active, failures))
+        seconds = sum(
+            job_seconds(job) for run in group for job in jobs.get(run["id"], [])
         )
-        minutes = (
-            sum(job_seconds(job) for run in group for job in jobs.get(run["id"], []))
-            / 60
-        )
-        duration = "—" if workflow == "agent-docs.yaml" else f"{minutes:.1f}"
+        runner_seconds += seconds
         link = f"[{label}]({api.url}/actions/workflows/{workflow})"
         lines.append(
-            f"| {link} | {len(group)} | {counts['skipped']} | {counts['success']} | {failed} | {other} | {duration} |"
+            f"| {link} | {active} | {counts['skipped']} | {counts['success']} | "
+            f"{len(failures)} | {other} | {seconds / 60:.1f} |"
         )
+    totals = Counter(run["conclusion"] for group in runs.values() for run in group)
     lines.extend(
         [
             "",
+            f"Total runner job minutes: {runner_seconds / 60:.1f}.",
+            "",
             (
+                "Active runs exclude skipped workflows. "
                 "Run counts use the latest workflow conclusion for runs created in the week. "
                 "Runner job minutes sum completed job elapsed time across available attempts for those runs. "
-                "Standalone documentation dispatches have run counts only. "
                 "Times can include overlapping jobs."
             ),
             "",
         ]
     )
-    for workflow, label in WORKFLOWS.items():
-        failures = [run for run in runs[workflow] if run["conclusion"] in RUN_FAILURES]
+    for workflow in operations:
+        label, failures = workflow.name, workflow.failures
         if failures:
             links = ", ".join(
                 f"[{run['conclusion']} {run['id']}]({attempt_url(run)})"
-                for run in failures[:5]
+                for run in failures
             )
             lines.append(
                 f"- {label} failures and interruptions ({len(failures)}). {links}."
@@ -483,22 +681,28 @@ def render(api, start, end, collected, summary_url=None):
         lines.append(
             "- OpenRouter usage receipts are unavailable for the hosted work attempts in this report."
         )
+    links = ReportLinks(api.url, summary_url)
     email = render_email(
-        url=api.url,
+        links=links,
         start=start,
         end=end,
-        tasks=tasks,
-        attempts=len(attempts),
+        engineering=Engineering(tasks, len(attempts), usage, len(measured_attempts)),
         merged=[row for row in prs if in_week(row[2]["merged_at"], start, end)],
+        previous=previous,
+        pending=pending,
         triage=triage_steps,
-        completed=completed,
-        awaiting=awaiting,
-        previews=previews,
-        operations=operations,
-        usage=usage,
-        measured=len(measured_attempts),
-        summary_url=summary_url,
+        docs=Documentation(completed, awaiting, previews, recovered),
+        operations=Operations(
+            operations,
+            totals["success"],
+            totals["skipped"],
+            runner_seconds / 60,
+            sum(r["conclusion"] != "skipped" for r in manual),
+            earlier,
+        ),
     )
+    if links.groups:
+        lines[4:4] = ["## Report links", "", *links.markdown(), ""]
     return "\n".join(lines) + "\n", email
 
 
@@ -518,7 +722,13 @@ def main():
     start, end = previous_week(args.reference_date)
     api = GitHub(args.repository)
     markdown, email = render(
-        api, start, end, collect(api, start, end), args.summary_url
+        api,
+        start,
+        end,
+        collect(api, start, end),
+        args.summary_url,
+        previous=previous_metrics(api, start, end) if args.html else None,
+        pending=list(api.fixer_prs("open")) if args.html else (),
     )
     args.output.write_text(markdown, encoding="utf-8")
     if args.html:

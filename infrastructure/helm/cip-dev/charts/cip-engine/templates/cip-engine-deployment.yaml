@@ -54,7 +54,7 @@ spec:
               echo "OpenSearch answers at $OPENSEARCH_HOST:$OPENSEARCH_PORT"
       containers:
         - args:
-            - /usr/lib/jvm/java-21-openjdk/bin/java
+            - java
             - -Xmx{{ .Values.jvm.maxHeap }}
             - -XX:MetaspaceSize={{ .Values.jvm.metaspaceSize }}
             - -XX:MaxMetaspaceSize={{ .Values.jvm.maxMetaspaceSize }}

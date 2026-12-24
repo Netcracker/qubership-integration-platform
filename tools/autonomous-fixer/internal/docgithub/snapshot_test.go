@@ -12,7 +12,7 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/localwork"
 )
 
-func prepareSnapshotFixture(t *testing.T) (*localwork.Driver, string, string) {
+func prepareSnapshotFixture(t *testing.T) (*localwork.DocumentationRun, string, string) {
 	t.Helper()
 	plan, run, source := publicationFixture(t, false)
 	cfg := localwork.Config{
@@ -24,7 +24,7 @@ func prepareSnapshotFixture(t *testing.T) (*localwork.Driver, string, string) {
 		RuntimeVersion:  "fixture runtime",
 		Profile:         experimentruntime.Profile{Runtime: "codex", Model: "fixture", Effort: "low"},
 	}
-	driver, err := localwork.Prepare(context.Background(), cfg)
+	driver, err := localwork.PrepareDocumentation(context.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,5 +89,30 @@ func TestSnapshotRejectsTrackedFileUnderEscapingParentLink(t *testing.T) {
 	}
 	if _, err := localwork.SnapshotWorkspace(ctx, source, base); err == nil {
 		t.Fatal("publisher snapshot followed a link outside the checkout")
+	}
+}
+
+func TestPublicationIgnoresCheckoutPermissionsButChecksExecutability(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		patch bool
+	}{{"no-change", false}, {"patch", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, run, source := publicationFixture(t, tc.patch)
+			page := filepath.Join(source, "help/docs/readme.md")
+			for _, mode := range []os.FileMode{0600, 0644, 0664, 0755} {
+				if err := os.Chmod(page, mode); err != nil {
+					t.Fatal(err)
+				}
+				_, err := ValidateCandidate(t.Context(), plan, run, source)
+				if mode == 0755 {
+					if err == nil {
+						t.Error("publication accepted a newly executable page")
+					}
+				} else if err != nil {
+					t.Errorf("page mode %04o: %v, want the verified candidate", mode, err)
+				}
+			}
+		})
 	}
 }

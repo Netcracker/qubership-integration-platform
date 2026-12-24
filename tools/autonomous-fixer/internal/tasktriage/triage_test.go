@@ -221,3 +221,11 @@ func TestReviewReportRoundTripPreservesRawContractBinding(t *testing.T) {
 		t.Fatal("changed serialized request accepted")
 	}
 }
+
+func TestProviderErrorFieldsReachTriageReport(t *testing.T) {
+	f := &fake{err: &jev.APIError{StatusCode: 403, Reason: "workspace_budget_exceeded"}}
+	report, err := Evaluate(t.Context(), Packet{TaskID: "t", Task: "fix", Phase: "intake"}, f)
+	if err != nil || report.HTTPStatus != 403 || report.ProviderReason != "workspace_budget_exceeded" || Validate(report) != nil {
+		t.Fatal(report, err)
+	}
+}
