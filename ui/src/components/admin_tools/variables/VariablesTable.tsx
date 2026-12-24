@@ -163,7 +163,9 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
               <VariableValue hidden={isValueHidden} value={record.value} />
             }
             onSubmit={({ value }) => {
-              onConfirmEdit(record.key, value);
+              if (value !== record.value) {
+                onConfirmEdit(record.key, value);
+              }
             }}
           />
         ) : (
