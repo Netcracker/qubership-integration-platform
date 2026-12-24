@@ -41,11 +41,11 @@ public class EnvironmentPropertiesHelperTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
 
-    @DisplayName("Extracting environment properties")
     @Test
-    public void environmentPropertiesJsonTest() throws IOException, JSONException {
+    public void httpServiceCallAddsTheDefaultStatusRangeToEnvironmentProperties() throws IOException, JSONException {
         String expected = """
                    {
+                      "okStatusCodeRange": "200-399",
                       "namespace": "a05",
                       "dbSystemName": "d711bef5-14fd-4295-a665-92b99936649e",
                       "microserviceName": "qubership-integration-platform-engine"
@@ -67,14 +67,13 @@ public class EnvironmentPropertiesHelperTest {
             .serviceEnvironment(objectMapper.readValue(environmentJson, ServiceEnvironmentImpl.class))
             .build();
 
-        String actual = String.valueOf(helper.environmentPropertiesJson(testData));
+        String actual = String.valueOf(helper.httpServiceCallPropertiesJson(testData));
 
         JSONAssert.assertEquals(expected, actual, JSONCompareMode.NON_EXTENSIBLE);
     }
 
-    @DisplayName("Extracting empty environment properties")
     @Test
-    public void emptyEnvironmentPropertiesJsonTest() throws JsonProcessingException {
+    public void httpServiceCallUsesTheDefaultStatusRangeWithoutEnvironmentProperties() throws JsonProcessingException {
         String environmentJson = """
                    {
                       "id": "d711bef5-14fd-4295-a665-92b99936649e",
@@ -85,9 +84,9 @@ public class EnvironmentPropertiesHelperTest {
             .serviceEnvironment(objectMapper.readValue(environmentJson, ServiceEnvironmentImpl.class))
             .build();
 
-        String actual = String.valueOf(helper.environmentPropertiesJson(testData));
+        String actual = String.valueOf(helper.httpServiceCallPropertiesJson(testData));
 
-        assertThat(actual, equalTo(StringUtils.EMPTY));
+        assertThat(actual, equalTo("{\"okStatusCodeRange\":\"200-399\"}"));
     }
 
     @DisplayName("Extracting properties from null environment")
@@ -95,7 +94,7 @@ public class EnvironmentPropertiesHelperTest {
     public void nullEnvironmentPropertiesJsonTest() {
         Element testData = ElementBuilder.createNew().build();
 
-        assertThrows(TemplateInstantiationException.class, () -> helper.environmentPropertiesJson(testData));
+        assertThrows(TemplateInstantiationException.class, () -> helper.httpServiceCallPropertiesJson(testData));
     }
 
     @DisplayName("Extracting async environment properties")

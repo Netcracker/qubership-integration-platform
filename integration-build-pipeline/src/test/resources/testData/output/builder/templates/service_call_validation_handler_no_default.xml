@@ -45,7 +45,7 @@
             <doTry id="Request--a6d2e9b4-1c37-4f85-b0a2-58e4c7d3f912">
                     <process ref="queryParameterFilterProcessor"/>
                     <process ref="httpSenderProcessor"/>
-                    <toD uri="http:stub?httpClientConfigurer=#a6d2e9b4-1c37-4f85-b0a2-58e4c7d3f912&amp;followRedirects=true" allowOptimisedComponents="false"/>
+                    <toD uri="http:stub?okStatusCodeRange=200-399&amp;httpClientConfigurer=#a6d2e9b4-1c37-4f85-b0a2-58e4c7d3f912&amp;followRedirects=true" allowOptimisedComponents="false"/>
                 <removeProperty name ="internalProperty_enableAuthRestore"/>
                 <doCatch>
                     <exception>java.lang.Exception</exception>
