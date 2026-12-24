@@ -453,6 +453,8 @@ describe("SecuredVariables", () => {
       const input = within(screen.getByText("TOKEN").closest("tr")!).getByRole(
         "textbox",
       );
+      expect(input).toHaveValue("");
+      fireEvent.change(input, { target: { value: "temporary" } });
       fireEvent.change(input, { target: { value: "" } });
       fireEvent.blur(input);
       await screen.findByText("*****");

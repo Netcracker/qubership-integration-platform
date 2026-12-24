@@ -150,9 +150,10 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
         ? (a: Variable, b: Variable) => a.value.localeCompare(b.value)
         : undefined,
       render: (_: string, record: Variable) => {
+        const initialValue = isValueHidden ? "" : record.value;
         return enableEdit ? (
           <InlineEdit<{ value: string }>
-            values={{ value: record.value }}
+            values={{ value: initialValue }}
             editor={
               <TextAreaValueEdit
                 name="value"
@@ -163,7 +164,7 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
               <VariableValue hidden={isValueHidden} value={record.value} />
             }
             onSubmit={({ value }) => {
-              if (value !== record.value) {
+              if (value !== initialValue) {
                 onConfirmEdit(record.key, value);
               }
             }}
