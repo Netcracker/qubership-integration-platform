@@ -44,12 +44,16 @@ import org.springframework.util.PropertyPlaceholderHelper;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -69,6 +73,7 @@ class ChainModelMapperTest {
                 new PropertyPlaceholderHelper("${", "}"),
                 new ElementDescriptorProperties(new Properties()));
         libraryService.registerElement(descriptor("http-trigger", ElementType.TRIGGER, false));
+        libraryService.registerElement(descriptor("async-api-trigger", ElementType.TRIGGER, false));
         libraryService.registerElement(descriptor("http-sender", ElementType.MODULE, false));
         libraryService.registerElement(descriptor("service-call", ElementType.MODULE, false));
         libraryService.registerElement(descriptor("swimlane", ElementType.SWIMLANE, false));
@@ -363,6 +368,264 @@ class ChainModelMapperTest {
         assertEquals(5432, properties.get("port"));
         assertFalse(properties.containsKey("propertiesFilename"),
                 "the file-name marker must not leak into the restored properties");
+    }
+
+    @DisplayName("Import serializes inline object and boolean validation schemas to JSON strings even without a file source")
+    @Test
+    void normalizesInlineStructuredValidationSchemasWithoutFileSource() {
+        Map<String, Object> nullableField = new LinkedHashMap<>();
+        nullableField.put("const", null);
+        Map<String, Object> httpSchema = new LinkedHashMap<>();
+        httpSchema.put("type", "object");
+        httpSchema.put("properties", Map.of("nullableField", nullableField));
+
+        ChainElementExternalEntity httpObjectTrigger = ChainElementExternalEntity.builder()
+                .id("ht-obj")
+                .type("http-trigger")
+                .properties(Map.of("validationSchema", httpSchema))
+                .build();
+        ChainElementExternalEntity httpBooleanTrigger = ChainElementExternalEntity.builder()
+                .id("ht-bool")
+                .type("http-trigger")
+                .properties(Map.of("validationSchema", Boolean.TRUE))
+                .build();
+
+        Map<String, Object> asyncExistingStringEntry = Map.of(
+                "code", "AlreadyString",
+                "label", "AlreadyString",
+                "schema", "{\"type\":\"string\"}");
+        Map<String, Object> asyncObjectEntry = Map.of(
+                "code", "OrderCreated",
+                "label", "OrderCreated",
+                "schema", Map.of("type", "object"));
+        Map<String, Object> asyncEmptyObjectEntry = Map.of(
+                "code", "EmptySchema",
+                "label", "EmptySchema",
+                "schema", Map.of());
+        Map<String, Object> asyncBooleanEntry = Map.of(
+                "code", "AllowAll",
+                "label", "AllowAll",
+                "schema", Boolean.TRUE);
+        ChainElementExternalEntity asyncTrigger = ChainElementExternalEntity.builder()
+                .id("at-1")
+                .type("async-api-trigger")
+                .properties(Map.of(
+                        "after",
+                        List.of(asyncExistingStringEntry, asyncObjectEntry, asyncEmptyObjectEntry, asyncBooleanEntry)))
+                .build();
+
+        Map<String, Object> serviceObjectEntry = Map.of(
+                "id", "200-application/json",
+                "code", "200",
+                "label", "200-application/json",
+                "contentType", "application/json",
+                "type", "responseValidation",
+                "schema", Map.of("type", "object"));
+        Map<String, Object> serviceBooleanEntry = Map.of(
+                "id", "201-application/json",
+                "code", "201",
+                "label", "201-application/json",
+                "contentType", "application/json",
+                "type", "responseValidation",
+                "schema", Boolean.FALSE);
+        ChainElementExternalEntity serviceCall = ChainElementExternalEntity.builder()
+                .id("sc-1")
+                .type("service-call")
+                .properties(Map.of("afterValidation", List.of(serviceObjectEntry, serviceBooleanEntry)))
+                .build();
+
+        ImportChain result = mapper.map(
+                chain(ChainExternalContentEntity.builder()
+                        .elements(List.of(httpObjectTrigger, httpBooleanTrigger, asyncTrigger, serviceCall))
+                        .build()),
+                null);
+
+        Map<String, Element> byId = result.getElements().stream()
+                .collect(Collectors.toMap(Element::getId, element -> element));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedAsyncAfter =
+                (List<Map<String, Object>>) byId.get("at-1").getProperties().get("after");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedServiceValidations =
+                (List<Map<String, Object>>) byId.get("sc-1").getProperties().get("afterValidation");
+
+        Map<String, Object> expectedOriginalHttpSchema = new LinkedHashMap<>();
+        expectedOriginalHttpSchema.put("type", "object");
+        expectedOriginalHttpSchema.put("properties", Map.of("nullableField", nullableField));
+
+        assertAll(
+                () -> assertEquals(
+                        "{\"type\":\"object\",\"properties\":{\"nullableField\":{\"const\":null}}}",
+                        byId.get("ht-obj").getProperties().get("validationSchema"),
+                        "http-trigger object schema"),
+                () -> assertEquals(
+                        expectedOriginalHttpSchema,
+                        httpObjectTrigger.getProperties().get("validationSchema"),
+                        "normalization must not mutate input external entity"),
+                () -> assertEquals(
+                        "true",
+                        byId.get("ht-bool").getProperties().get("validationSchema"),
+                        "http-trigger boolean schema"),
+                () -> assertEquals("{\"type\":\"string\"}", mappedAsyncAfter.get(0).get("schema"), "async existing string"),
+                () -> assertEquals("{\"type\":\"object\"}", mappedAsyncAfter.get(1).get("schema"), "async object"),
+                () -> assertEquals("{}", mappedAsyncAfter.get(2).get("schema"), "async empty object"),
+                () -> assertEquals("true", mappedAsyncAfter.get(3).get("schema"), "async boolean"),
+                () -> assertEquals("{\"type\":\"object\"}", mappedServiceValidations.get(0).get("schema"), "service-call object"),
+                () -> assertEquals("false", mappedServiceValidations.get(1).get("schema"), "service-call boolean"));
+    }
+
+    @DisplayName("Import leaves strings, nulls, non-schema types, and unrelated element paths unchanged")
+    @Test
+    void leavesStringsNullsNonSchemaValuesAndUnrelatedPathsUntouched() {
+        Map<String, Object> nullEntry = new HashMap<>();
+        nullEntry.put("code", "NullSchema");
+        nullEntry.put("label", "NullSchema");
+        nullEntry.put("schema", null);
+
+        Map<String, Object> asyncEntriesString = Map.of("code", "Keep", "label", "Keep", "schema", "  {not-json ");
+        Map<String, Object> asyncEntriesEmpty = Map.of("code", "Empty", "label", "Empty", "schema", "");
+        Map<String, Object> asyncEntriesArray = Map.of("code", "Array", "label", "Array", "schema", List.of("a"));
+        Map<String, Object> asyncEntriesNumber = Map.of("code", "Num", "label", "Num", "schema", 42);
+        ChainElementExternalEntity asyncTrigger = ChainElementExternalEntity.builder()
+                .id("at-1")
+                .type("async-api-trigger")
+                .properties(Map.of(
+                        "after", List.of(nullEntry, asyncEntriesString, asyncEntriesEmpty, asyncEntriesArray, asyncEntriesNumber),
+                        "validationSchema", Map.of("untouched", true)))
+                .build();
+
+        Map<String, Object> serviceHandler = Map.of("code", "200", "type", "script", "schema", Map.of("kept", true));
+        ChainElementExternalEntity serviceCall = ChainElementExternalEntity.builder()
+                .id("sc-1")
+                .type("service-call")
+                .properties(Map.of("after", List.of(serviceHandler)))
+                .build();
+
+        Map<String, Object> httpAfter = Map.of("code", "200", "schema", Map.of("kept", true));
+        ChainElementExternalEntity httpTrigger = ChainElementExternalEntity.builder()
+                .id("ht-1")
+                .type("http-trigger")
+                .properties(Map.of("after", List.of(httpAfter), "validationSchema", List.of("not-a-schema")))
+                .build();
+
+        ChainElementExternalEntity sender = ChainElementExternalEntity.builder()
+                .id("hs-1")
+                .type("http-sender")
+                .properties(Map.of("validationSchema", Map.of("kept", true)))
+                .build();
+
+        ImportChain result = mapper.map(
+                chain(ChainExternalContentEntity.builder()
+                        .elements(List.of(asyncTrigger, serviceCall, httpTrigger, sender))
+                        .build()),
+                null);
+
+        Map<String, Element> byId = result.getElements().stream()
+                .collect(Collectors.toMap(Element::getId, element -> element));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedAsyncAfter =
+                (List<Map<String, Object>>) byId.get("at-1").getProperties().get("after");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedServiceAfter =
+                (List<Map<String, Object>>) byId.get("sc-1").getProperties().get("after");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedHttpAfter =
+                (List<Map<String, Object>>) byId.get("ht-1").getProperties().get("after");
+
+        assertAll(
+                () -> assertNull(mappedAsyncAfter.get(0).get("schema"), "async null schema"),
+                () -> assertEquals("  {not-json ", mappedAsyncAfter.get(1).get("schema"), "async raw string"),
+                () -> assertEquals("", mappedAsyncAfter.get(2).get("schema"), "async empty string"),
+                () -> assertEquals(List.of("a"), mappedAsyncAfter.get(3).get("schema"), "async array value"),
+                () -> assertEquals(42, mappedAsyncAfter.get(4).get("schema"), "async numeric value"),
+                () -> assertEquals(Map.of("untouched", true), byId.get("at-1").getProperties().get("validationSchema"),
+                        "unrelated validationSchema on async-api-trigger"),
+                () -> assertEquals(Map.of("kept", true), mappedServiceAfter.get(0).get("schema"),
+                        "service-call after handler schema"),
+                () -> assertEquals(Map.of("kept", true), mappedHttpAfter.get(0).get("schema"),
+                        "http-trigger after entry schema"),
+                () -> assertEquals(List.of("not-a-schema"), byId.get("ht-1").getProperties().get("validationSchema"),
+                        "http-trigger array validationSchema"),
+                () -> assertEquals(Map.of("kept", true), byId.get("hs-1").getProperties().get("validationSchema"),
+                        "unrelated element type validationSchema"));
+    }
+
+    @DisplayName("Import gives validation schema file references precedence over inline object schemas")
+    @Test
+    void validationSchemaFileTakesPrecedenceOverInlineObject() {
+        Map<String, Object> httpProperties = new HashMap<>();
+        httpProperties.put("validationSchema", Map.of("type", "object"));
+        httpProperties.put("validationSchemaFilename", "http.schema.json");
+        ChainElementExternalEntity httpTrigger = ChainElementExternalEntity.builder()
+                .id("ht-file")
+                .type("http-trigger")
+                .properties(httpProperties)
+                .build();
+
+        Map<String, Object> asyncEntry = new HashMap<>();
+        asyncEntry.put("code", "OrderCreated");
+        asyncEntry.put("label", "OrderCreated");
+        asyncEntry.put("schema", Map.of("type", "object"));
+        asyncEntry.put("validationSchemaFilename", "order.schema.json");
+        Map<String, Object> asyncProperties = new HashMap<>();
+        asyncProperties.put("after", new ArrayList<>(List.of(asyncEntry)));
+        ChainElementExternalEntity asyncTrigger = ChainElementExternalEntity.builder()
+                .id("at-file")
+                .type("async-api-trigger")
+                .properties(asyncProperties)
+                .build();
+
+        Map<String, Object> serviceEntry = new HashMap<>();
+        serviceEntry.put("id", "200-application/json");
+        serviceEntry.put("code", "200");
+        serviceEntry.put("label", "200-application/json");
+        serviceEntry.put("contentType", "application/json");
+        serviceEntry.put("type", "responseValidation");
+        serviceEntry.put("schema", Map.of("type", "object"));
+        serviceEntry.put("validationSchemaFilename", "service.schema.json");
+        Map<String, Object> serviceProperties = new HashMap<>();
+        serviceProperties.put("afterValidation", new ArrayList<>(List.of(serviceEntry)));
+        ChainElementExternalEntity serviceCall = ChainElementExternalEntity.builder()
+                .id("sc-file")
+                .type("service-call")
+                .properties(serviceProperties)
+                .build();
+
+        Map<String, String> schemaFiles = Map.of(
+                "http.schema.json", "{\"type\":\"number\"}",
+                "order.schema.json", "{\"type\":\"string\"}",
+                "service.schema.json", "{\"type\":\"boolean\"}");
+
+        ImportChain result = mapper.map(
+                chain(ChainExternalContentEntity.builder()
+                        .elements(List.of(httpTrigger, asyncTrigger, serviceCall))
+                        .build()),
+                schemaFiles::get);
+
+        Map<String, Element> byId = result.getElements().stream()
+                .collect(Collectors.toMap(Element::getId, element -> element));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedAsyncAfter =
+                (List<Map<String, Object>>) byId.get("at-file").getProperties().get("after");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> mappedServiceValidations =
+                (List<Map<String, Object>>) byId.get("sc-file").getProperties().get("afterValidation");
+
+        assertAll(
+                () -> assertEquals("{\"type\":\"number\"}", byId.get("ht-file").getProperties().get("validationSchema"),
+                        "http-trigger file schema"),
+                () -> assertFalse(byId.get("ht-file").getProperties().containsKey("validationSchemaFilename"),
+                        "http-trigger file marker stripped"),
+                () -> assertEquals("{\"type\":\"string\"}", mappedAsyncAfter.get(0).get("schema"),
+                        "async-api-trigger file schema"),
+                () -> assertFalse(mappedAsyncAfter.get(0).containsKey("validationSchemaFilename"),
+                        "async-api-trigger file marker stripped"),
+                () -> assertEquals("{\"type\":\"boolean\"}", mappedServiceValidations.get(0).get("schema"),
+                        "service-call file schema"),
+                () -> assertFalse(mappedServiceValidations.get(0).containsKey("validationSchemaFilename"),
+                        "service-call file marker stripped"));
     }
 
     private static ElementDescriptor descriptor(String name, ElementType type, boolean container) {

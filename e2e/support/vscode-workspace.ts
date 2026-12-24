@@ -36,6 +36,12 @@ export const EMPTY_CHAIN_ID = "e2e20006-0000-4000-8000-000000000001";
 export const CHECKPOINT_CHAIN_ID = "e2e20008-0000-4000-8000-000000000001";
 export const CHECKPOINT = "e2e20008-0000-4000-8000-000000000002";
 
+/** Triggers and a service call carrying compact string and inline object/boolean validation schemas (#1425). */
+export const INLINE_SCHEMAS_CHAIN_ID = "e2e2000b-0000-4000-8000-000000000001";
+export const INLINE_HTTP_TRIGGER = "e2e2000b-0000-4000-8000-000000000002";
+export const INLINE_ASYNC_TRIGGER = "e2e2000b-0000-4000-8000-000000000003";
+export const INLINE_SERVICE_CALL = "e2e2000b-0000-4000-8000-000000000004";
+
 /** The path of a chain file in `fixtures/vscode/workspace/`, relative to the workspace. */
 export const chainFile = (chainId: string) => `chains/${chainId}/${chainId}.chain.cip.yaml`;
 
