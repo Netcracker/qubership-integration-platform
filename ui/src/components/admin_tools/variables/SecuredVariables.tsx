@@ -531,7 +531,7 @@ export const SecuredVariables: React.FC = () => {
             search={{
               value: searchTerm,
               onChange: setSearchTerm,
-              placeholder: "Search secrets...",
+              placeholder: "Search secrets",
             }}
             filterButton={filterButton}
             actions={

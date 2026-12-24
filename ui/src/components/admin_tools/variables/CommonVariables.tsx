@@ -106,7 +106,7 @@ export const CommonVariables = () => {
             search={{
               value: searchTerm,
               onChange: setSearchTerm,
-              placeholder: "Search variables...",
+              placeholder: "Search variables",
             }}
             filterButton={filterButton}
             actions={
