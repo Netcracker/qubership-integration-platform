@@ -8,12 +8,14 @@
 - **Headers**
    - Headers from **Main** Split Element are aggregated as-is, without any prefixes.
    - Headers from **every** Split Element with the selected **Propagate headers** checkbox are aggregated with the branch's name as a prefix, separated with a dot.
-   - Header changes made in a Split Element with the cleared checkbox are discarded.
+   - Headers that a Split Element with the cleared checkbox adds or changes are discarded.
    - If at least one branch completes successfully, the `CamelHttpResponseCode` header is set to `200` after the Split element, even if a branch set another value.
 - **Properties**
    - Properties from **Main** Split Element are aggregated as-is, without any prefixes.
    - Properties from **every** Split Element with the selected **Propagate properties** checkbox are aggregated with the branch's name as a prefix, separated with a dot.
-   - Property changes made in a Split Element with the cleared checkbox are discarded.
+   - Properties that a Split Element with the cleared checkbox adds or changes are discarded.
+
+> ⚠️ Removals do not depend on the checkboxes. A header or property is missing after the Split element only if the first merged branch removed it. **Main Split Element** is merged first, then the Split Elements in an order you cannot choose, regardless of which branch finishes first. A branch that fails or exceeds the **Timeout** is not merged.
 
 ## User Interface
 
