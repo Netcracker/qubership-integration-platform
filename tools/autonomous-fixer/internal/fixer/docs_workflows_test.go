@@ -158,3 +158,18 @@ func TestDocsWorkSharesOneQueueAcrossIssues(t *testing.T) {
 		t.Fatal("documentation requests must queue across issues without canceling active work")
 	}
 }
+
+func TestDocsQueueProcessesEligibleIssuesWhenCommandAuthorizationIsSkipped(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs-schedule.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, process, _ := strings.Cut(string(data), "\n  process:\n")
+	process, _, _ = strings.Cut(process, "\n    strategy:")
+	_, condition, _ := strings.Cut(process, "\n    if:")
+	got := strings.TrimPrefix(strings.Join(strings.Fields(condition), " "), ">- ")
+	want := "${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true' }}"
+	if got != want {
+		t.Errorf("process condition = %q, want %q", got, want)
+	}
+}

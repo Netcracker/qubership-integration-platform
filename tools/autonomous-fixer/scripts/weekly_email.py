@@ -170,34 +170,32 @@ def attention(url, pending):
     )
 
 
-def triage_funnel(links, steps):
-    read = steps["Read the issue"]
-    if not read:
-        return section("Issue triage", "No issue reads were recorded this week.")
-    rows = ""
-    for name, numbers, color in [
-        ("Issues read", read, "#274f92"),
-        ("Classification attempts", steps["attempted"], "#527cce"),
-        ("Classified", steps["Classify the issue"], "#168b82"),
-        ("Comments updated", steps["Update the issue triage comment"], "#168b82"),
-    ]:
-        width = min(100, 100 * len(numbers) / len(read))
-        fill = (
-            f'<td width="{width:.2f}%" bgcolor="{color}" height="11"></td>'
-            if width
-            else ""
-        )
-        rest = '<td bgcolor="#eff3f8" height="11"></td>' if width < 100 else ""
-        rows += f"""<tr><td width="37%" style="padding:6px 6px 6px 0;font-size:14px">{name}</td>
-        <td>{table("<tr>"+fill+rest+"</tr>")}</td>
-        <td align="right" width="16%" style="font-size:16px">{links.count(name, numbers)}</td></tr>"""
-    failed = links.count("Failed or interrupted classifications", steps["failed"])
-    skipped = links.count("Without a classification attempt", steps["skipped"])
+def triage_funnel(links, rows):
+    def cell(label, source, numbers, total):
+        count = links.count(f"{label} ({source})", numbers)
+        width = min(100, 100 * len(numbers) / total) if total else 0
+        color = "#b5353f" if label == "Failed or interrupted" else "#2758c5"
+        progress = ""
+        if width:
+            progress = table(
+                f'<tr><td bgcolor="{color}" height="4" width="{width:.2f}%"></td><td></td></tr>'
+            )
+        return f'<td align="right" width="27%" style="padding:6px 0 6px 12px">{count}{progress}</td>'
+
+    automatic, manual = rows["Issue reads"]
+    header = '<tr><td></td><th align="right">Automatic</th><th align="right">Manual</th></tr>'
+    body = "".join(
+        f'<tr><td style="padding:6px 0;font-size:14px">{label}</td>'
+        + cell(label, "automatic", opened, len(automatic))
+        + cell(label, "manual", dispatched, len(manual))
+        + "</tr>"
+        for label, (opened, dispatched) in rows.items()
+    )
     return section(
         "Issue triage",
-        table(rows)
+        table(header + body)
         + note(
-            f"Without a classification attempt · {skipped} &nbsp; Failed or interrupted · {failed}"
+            "Automatic triage runs when an issue opens. Manual runs include repeat checks."
         ),
     )
 

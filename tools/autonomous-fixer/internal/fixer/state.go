@@ -206,7 +206,7 @@ func ValidateState(s *State) error {
 	for _, execution := range s.Executions {
 		if c := execution.Command; c != nil {
 			key := EventKey(c.event())
-			if (c.Type != "fix" && c.Type != "retry") || !validLogin(c.Actor) || !ids[key] || commandReceipts[key] {
+			if !contains([]string{"fix", "retry", "answer"}, c.Type) || !validLogin(c.Actor) || !ids[key] || commandReceipts[key] {
 				return bad("execution.command")
 			}
 			commandReceipts[key] = true

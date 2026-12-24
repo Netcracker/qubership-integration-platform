@@ -120,8 +120,8 @@ func TestLabelAssignmentDoesNotPostCommandReply(t *testing.T) {
 	api.Events = []json.RawMessage{json.RawMessage(`{"id":50,"event":"labeled","actor":{"id":12},"label":{"name":"ready-for-agent"},"created_at":"2026-11-06T10:00:00Z"}`)}
 	actionCall(t, "control", cfg)
 	actionCall(t, "control", cfg)
-	if len(api.Comments) != 1 || len(api.Runs) != 1 {
-		t.Errorf("label assignment: comments = %d, runs = %d, want one state comment and one worker", len(api.Comments), len(api.Runs))
+	if len(api.Comments) != 1 || len(api.Runs) != 1 || !strings.Contains(api.Comments[0].Body, "/actions/runs/500/attempts/1") {
+		t.Errorf("label assignment: comments = %d, runs = %d, want one state comment linking to worker 500", len(api.Comments), len(api.Runs))
 	}
 }
 
@@ -172,4 +172,42 @@ func checkDispatchReply(t *testing.T, api *testAPI, cfg ActionConfig, want ...st
 		}
 	}
 	return replies[0]
+}
+
+func TestAnswerLinksOnlyTheWorkerItStarted(t *testing.T) {
+	for _, delayed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("delayed=%t", delayed), func(t *testing.T) {
+			api := testGitHubServer(t)
+			cfg, checkpoint := actionStartHosted(t, api)
+			question, _ := sealFixture(t, *checkpoint, "needs-human", "Which folder should open?")
+			actionCall(t, "control", actionHostedComplete(api, cfg, question))
+			setCanonicalCommentTime(t, api, "2026-11-06T09:59:59Z")
+			answer := actionComment(api, cfg, 31, "bob", "/agent answer\nThe original folder.")
+			if delayed {
+				api.DispatchWithoutID, api.DispatchReadMisses = true, 20
+			}
+			actionCall(t, "control", answer)
+			reply := checkDispatchReply(t, api, answer, "Answer recorded for question 1")
+			const link = "/actions/runs/501/attempts/1"
+			if strings.Contains(reply.Body, "/runs/500/") || strings.Contains(reply.Body, link) == delayed {
+				t.Errorf("initial answer reply = %q, want the new run only once visible", reply.Body)
+			}
+			api.DispatchReadMisses = 0
+			cfg, checkpoint = actionHostedWorker(t, api, answer)
+			updated := checkDispatchReply(t, api, answer, link, "Answer recorded for question 1")
+			if updated.ID != reply.ID || strings.Count(updated.Body, link) != 1 {
+				t.Errorf("updated reply = %+v, want one link in comment %d", updated, reply.ID)
+			}
+			next, _ := sealFixture(t, *checkpoint, "needs-human", "Which view should open?")
+			actionCall(t, "control", actionHostedComplete(api, cfg, next))
+			setCanonicalCommentTime(t, api, "2026-11-06T09:59:59Z")
+			another := actionComment(api, cfg, 32, "bob", "/agent answer The list.")
+			actionCall(t, "control", another)
+			checkDispatchReply(t, api, another, "/actions/runs/502/attempts/1")
+			actionCall(t, "control", answer)
+			if got := checkDispatchReply(t, api, answer, link); got != updated || len(api.Runs) != 3 {
+				t.Errorf("replayed answer = %+v, runs = %d, want unchanged reply and three runs", got, len(api.Runs))
+			}
+		})
+	}
 }
