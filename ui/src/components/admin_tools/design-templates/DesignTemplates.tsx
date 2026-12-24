@@ -1,6 +1,6 @@
 import { Table } from "antd";
 import { Flex, Tag } from "antd";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import { useNotificationService } from "../../../hooks/useNotificationService";
 import commonStyles from "../CommonStyle.module.css";
 import React, { useCallback, useEffect, useMemo, useState } from "react";

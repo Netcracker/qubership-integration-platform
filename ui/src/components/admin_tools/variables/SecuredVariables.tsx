@@ -12,7 +12,7 @@ import {
   type TableProps,
 } from "antd";
 import { message } from "../../../misc/antd-app.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import commonStyles from "../CommonStyle.module.css";
 import styles from "./SecuredVariables.module.css";
 import VariablesTable from "./VariablesTable";

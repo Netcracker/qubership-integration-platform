@@ -2,7 +2,7 @@ import { Table } from "antd";
 import React, { useCallback, useEffect, useState } from "react";
 import { Button } from "antd";
 import { message } from "../../../misc/antd-app.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../../api/api";
 import { IntegrationSystemType } from "../../../api/apiTypes";

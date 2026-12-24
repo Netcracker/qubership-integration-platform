@@ -12,6 +12,7 @@ import {
   createActionsSizing,
   DEFAULT_ACTIONS_COLUMN_WIDTH,
 } from "../../table/actionsColumn.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 
 interface VariablesTableProps {
   variables: Variable[];
