@@ -44,7 +44,7 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 			continue
 		}
 		relatedPRs = append(relatedPRs, number)
-		if !onlyHelp || len(ref.ClosingIssuesReferences.Nodes) > 1 || ref.ClosingIssuesReferences.PageInfo.HasNextPage {
+		if !onlyHelp || ref.shared {
 			continue
 		}
 		var pr pullRequest

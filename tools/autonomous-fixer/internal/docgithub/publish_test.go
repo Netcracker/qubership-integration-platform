@@ -20,6 +20,7 @@ import (
 )
 
 type publicationAPI struct {
+	mainFiles                                        []map[string]string
 	expectedProjectOption                            string
 	reviewRequests, reviewFailure                    int
 	labelRequests, labelFailure                      int
@@ -359,7 +360,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/pulls/3":
 		write(a.pr)
 	case strings.HasPrefix(path, "/compare/"+strings.Repeat("d", 40)+"..."), strings.HasPrefix(path, "/compare/"+a.plan.BaseSHA+"..."):
-		write(map[string]string{"status": a.headComparison})
+		write(map[string]any{"status": a.headComparison, "files": a.mainFiles})
 	case strings.HasPrefix(path, "/compare/"):
 		write(map[string]string{"status": "ahead"})
 	default:

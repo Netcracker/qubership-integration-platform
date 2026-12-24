@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os/exec"
 	pathpkg "path"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -81,6 +83,7 @@ type DocMapping struct {
 	CurrentPath string `json:"current_path"`
 }
 type BuildReport struct {
+	IssueCommitSubjects   []string      `json:"issue_commit_subjects,omitempty"`
 	SearchEvidence        []string      `json:"search_evidence,omitempty"`
 	DocumentationMappings []DocMapping  `json:"documentation_mappings"`
 	DocsSHA               string        `json:"docs_sha"`
@@ -187,6 +190,59 @@ func (c Config) git(ctx context.Context) func(...string) ([]byte, error) {
 	}
 }
 
+type filePatch struct {
+	path string
+	body []byte
+}
+
+// Commit messages can rank evidence but cannot narrow the verified scope of a PR.
+func prioritizePatches(git func(...string) ([]byte, error), change commitRange, issue Issue, patches []filePatch, priority map[string]int) ([]string, error) {
+	pattern := fmt.Sprintf(`^[[:alpha:]]+(\([^)]*\))?!?: #%d([[:space:]]|$)`, issue.Number)
+	log, err := git("log", "--no-merges", "--format=%x00%s", "--name-only", "--no-renames", "-z", "--extended-regexp", "--grep="+pattern, change.base+".."+change.tip, "--")
+	if err != nil {
+		return nil, err
+	}
+	// Git also matches --grep against the body. Only a matching subject ties its files to this issue.
+	subjectPattern := regexp.MustCompile(pattern)
+	referenced := map[string]bool{}
+	var subjects []string
+	for record := range strings.SplitSeq(strings.TrimPrefix(string(log), "\x00"), "\x00\x00") {
+		subject, files, _ := strings.Cut(record, "\x00")
+		if !subjectPattern.MatchString(subject) {
+			continue
+		}
+		subjects = append(subjects, subject)
+		for name := range strings.SplitSeq(strings.TrimPrefix(files, "\n"), "\x00") {
+			referenced[name] = true
+		}
+	}
+	title := terms(issue.Title)
+	for _, patch := range patches {
+		name := pathpkg.Base(patch.path)
+		stem := strings.TrimSuffix(name, pathpkg.Ext(name))
+		score := 0
+		words := terms(stem)
+		for _, term := range title {
+			if slices.Contains(words, term) {
+				score += 2
+			} else if len(term) >= 5 && slices.ContainsFunc(words, func(word string) bool { return strings.HasPrefix(word, term[:5]) }) {
+				score++
+			}
+		}
+		// Plain words such as "prompt" also occur as filenames in unrelated modules.
+		boost := 2*len(title) + 1
+		if strings.Contains(issue.Body, name) || strings.Contains(issue.Body, "`"+stem+"`") {
+			score += boost
+		}
+		if referenced[patch.path] {
+			score += 2 * boost
+		}
+		priority[patch.path] = max(priority[patch.path], score)
+	}
+	sort.SliceStable(patches, func(i, j int) bool { return priority[patches[i].path] > priority[patches[j].path] })
+	return subjects, nil
+}
+
 func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error) {
 	p := doctriage.Packet{Repository: c.Repository, Complete: true}
 	r := BuildReport{}
@@ -242,8 +298,8 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 	type verifiedChange struct {
 		commitRange
-		prNumber        int
-		merge, evidence string
+		prNumber                    int
+		merge, evidence, historyTip string
 	}
 	var verified []verifiedChange
 	for _, pr := range c.Issue.PRs {
@@ -276,19 +332,25 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 					p.Limitations = append(p.Limitations, fmt.Sprintf("The diff for PR #%d describes its original branch. Merge %s changed or reverted part of it. Assess the merged behavior.", pr.Number, merge))
 				}
 			}
-			verified = append(verified, verifiedChange{change, pr.Number, merge, evidence})
+			historyTip := landing.head
+			if scoped {
+				historyTip = change.tip
+			}
+			verified = append(verified, verifiedChange{
+				commitRange: change, prNumber: pr.Number, merge: merge, evidence: evidence, historyTip: historyTip,
+			})
 		}
 	}
 	paths := map[string]bool{}
 	autoDocs := map[string]bool{}
 	for _, related := range c.Issue.RelatedDocumentation {
 		for _, path := range related.HelpPaths {
-			switch strings.ToLower(pathpkg.Ext(path)) {
-			case ".md", ".mdx":
+			if IsHelpPage(path) {
 				autoDocs[path] = true
 			}
 		}
 	}
+	priority := map[string]int{}
 	var patch strings.Builder
 	var uninspectedAssets bool
 	for _, change := range verified {
@@ -309,7 +371,8 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		}
 		compressedCount, compressedBytes := 0, 0
 		historicalCount, assetCount := 0, 0
-		headerIncluded := false
+		var patches []filePatch
+		patchBytes := 0
 		for _, path := range strings.Split(string(names), "\x00") {
 			if path == "" {
 				continue
@@ -327,7 +390,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 
 			reason := ""
 			helpPath := strings.HasPrefix(path, "help/docs/")
-			historicalDoc := helpPath && (strings.HasSuffix(strings.ToLower(path), ".md") || strings.HasSuffix(strings.ToLower(path), ".mdx"))
+			historicalDoc := IsHelpPage(path)
 			helpAsset := false
 			if helpPath {
 				switch strings.ToLower(pathpkg.Ext(path)) {
@@ -360,13 +423,26 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 				r.OmittedBodies = append(r.OmittedBodies, OmittedBody{change.prNumber, path, reason, len(body), digest(body)})
 				continue
 			}
-			header := ""
-			if !headerIncluded {
-				header = fmt.Sprintf("\nPR #%d: %s..%s\n", change.prNumber, base, tip)
-				headerIncluded = true
+			patches = append(patches, filePatch{path, body})
+			patchBytes += len(body)
+		}
+		header := fmt.Sprintf("\nPR #%d: %s..%s\n", change.prNumber, base, tip)
+		if c.AutoRetrieve && len(patches) > 1 && patchBytes+len(header) > c.MaxDiffBytes-patch.Len() {
+			subjects, err := prioritizePatches(git, commitRange{base, change.historyTip}, c.Issue, patches, priority)
+			if err != nil {
+				return fail(err)
 			}
+			r.IssueCommitSubjects = append(r.IssueCommitSubjects, subjects...)
+			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("PR #%d exceeds the diff budget. Files named in issue commits, the issue description or the title take priority. All changed paths remain in scope.", change.prNumber))
+		}
+		for _, file := range patches {
+			path, body := file.path, file.body
 			available := c.MaxDiffBytes - patch.Len()
-			combined := []byte(header + string(body))
+			combined := body
+			if header != "" {
+				combined = append([]byte(header), body...)
+				header = ""
+			}
 			if len(combined) > available {
 				p.Complete = false
 				p.Limitations = append(p.Limitations, fmt.Sprintf("Diff budget omitted part or all of %s in PR #%d; increase MaxDiffBytes and rebuild.", path, change.prNumber))
@@ -414,13 +490,15 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		}
 	}
 	sourcePaths := append([]string{}, c.SourcePaths...)
+	var extraSources []string
 	if c.AutoRetrieve {
-		retrieved, e := retrieve(git, p.DocsSHA, p.ChangedPaths, c.Issue, p.Diff)
+		retrieved, e := retrieve(git, p.DocsSHA, p.ChangedPaths, c.Issue, p.Diff, priority)
 		if e != nil {
 			return fail(e)
 		}
 		docPaths = append(docPaths, retrieved.docs...)
 		sourcePaths = append(sourcePaths, retrieved.sources...)
+		extraSources = retrieved.extraSources
 		p.SearchEvidence = append(p.SearchEvidence, retrieved.evidence...)
 		p.SearchEvidence = append(p.SearchEvidence, "Automatic lexical retrieval is heuristic and does not prove semantic coverage.")
 		if len(retrieved.limitations) > 0 {
@@ -518,7 +596,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 
 	sourceRemaining := c.MaxSourceBytes
 	seenSources := map[string]bool{}
-	for _, source := range sourcePaths {
+	for i, source := range append(sourcePaths, extraSources...) {
 		if source == "" || strings.HasPrefix(source, "/") || strings.Contains(source, ":") || strings.Contains(source, "..") {
 			return fail(fmt.Errorf("invalid source path %q", source))
 		}
@@ -536,6 +614,10 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if !utf8.Valid(b) || strings.Contains(string(b), "\x00") {
 			p.Complete = false
 			p.Limitations = append(p.Limitations, "Inspect binary source separately: "+source)
+			continue
+		}
+		if i >= len(sourcePaths) && len(b) > sourceRemaining {
+			p.SearchEvidence = append(p.SearchEvidence, fmt.Sprintf("Additional consumer %s does not fit in the remaining source budget. Only the reference is included.", source))
 			continue
 		}
 		if len(b) > c.MaxSourceBytes {

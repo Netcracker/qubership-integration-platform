@@ -82,7 +82,18 @@ func AsReviewHold(err error) *ReviewHold {
 
 // PrepareReview applies the same eligibility checks to manual and queued documentation runs.
 func PrepareReview(ctx context.Context, c *Client, issue, project int) (Prepared, error) {
-	return prepareReview(ctx, c, issue, project, nil, 0, "")
+	p, err := prepareReview(ctx, c, issue, project, nil, 0, "")
+	if err != nil || len(p.Plan.ImplementingPRs) == 0 {
+		return p, err
+	}
+	pending, err := c.pendingDocumentation(ctx)
+	if err != nil {
+		return p, err
+	}
+	if hold := sharedImplementationHold(p.Plan, pending); hold != nil {
+		return p, hold
+	}
+	return p, nil
 }
 
 func (c *Client) documentationPublisherID(ctx context.Context) (int64, error) {

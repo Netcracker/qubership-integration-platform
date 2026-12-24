@@ -18,6 +18,8 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
+var errProjectAlreadyDone = errors.New("project already left documentation review without this completion")
+
 type PublishOptions struct {
 	Actor      string           `json:"actor"`
 	Apply      bool             `json:"apply"`
@@ -49,14 +51,16 @@ type Publication struct {
 	Applied                 bool   `json:"applied"`
 }
 type publisher struct {
-	client       *Client
-	plan         Plan
-	state        Publication
-	author       int64
-	runDir       string
-	attempt      ScheduledAttempt
-	claim        issueComment
-	stateComment issueComment
+	reviewCandidate *Candidate
+	reviewHead      string
+	client          *Client
+	plan            Plan
+	state           Publication
+	author          int64
+	runDir          string
+	attempt         ScheduledAttempt
+	claim           issueComment
+	stateComment    issueComment
 }
 type issueComment struct {
 	ID   int64            `json:"id"`
@@ -387,6 +391,16 @@ func samePublicationState(a, b Publication) bool {
 
 func notFound(err error) bool { var h *fixer.HTTPError; return errors.As(err, &h) && h.Status == 404 }
 
+func (p *publisher) checkProjectStatus(current Current) error {
+	if current.ProjectStatus != p.plan.Project.DoneOptionID {
+		return nil
+	}
+	if p.state.ProjectDoneAttempted || p.state.CloseAttempted && current.IssueState == "closed" {
+		return nil
+	}
+	return errProjectAlreadyDone
+}
+
 func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options PublishOptions) (Publication, error) {
 	p := &publisher{client: c, plan: plan, runDir: runDir, attempt: options.Attempt}
 	p.state = Publication{PlanID: plan.ID, Status: "planned"}
@@ -407,13 +421,19 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 		if e != nil {
 			return p.state, publicationFailed(PublicationFailedCandidate, e)
 		}
+		if candidate.canReviewAdvance(plan) {
+			p.reviewCandidate = &candidate
+		}
 		p.state.CandidateDigest = candidate.Digest
 		p.state.Decision = candidate.Report.Documentation.Decision
 		p.state.IssueComment = agentsignature.Strip(candidate.Report.Documentation.IssueComment)
 	}
 	candidateDigest, decision := p.state.CandidateDigest, p.state.Decision
 	if !options.Apply {
-		current, e := Revalidate(ctx, c, plan)
+		current, e := p.publicationBase(ctx)
+		if e == nil {
+			e = p.checkProjectStatus(current)
+		}
 		if e == nil {
 			e = p.checkOverlappingDocumentationPRs(ctx, current, candidate.Files)
 		}
@@ -439,16 +459,14 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 	if e != nil {
 		return p.state, e
 	}
-	if current.ProjectStatus == plan.Project.DoneOptionID {
-		if found && p.state.Status == "completed" && current.IssueState == "closed" {
+	if found && p.state.Status == "completed" {
+		if current.ProjectStatus == plan.Project.DoneOptionID && current.IssueState == "closed" {
 			return p.state, nil
 		}
-		if !found || !p.state.ProjectDoneAttempted && !(p.state.CloseAttempted && current.IssueState == "closed") {
-			return p.state, fmt.Errorf("project already left documentation review without this completion")
-		}
-	}
-	if found && p.state.Status == "completed" {
 		return p.state, fmt.Errorf("completed documentation task was reopened or moved back; prepare a new plan")
+	}
+	if e = p.checkProjectStatus(current); e != nil {
+		return p.state, e
 	}
 	if found && p.state.PRAttempted && p.state.PRNumber == 0 {
 		return p.recoverInterruptedPR(ctx, true)
@@ -784,7 +802,7 @@ func (p *publisher) createDocumentationPR(ctx context.Context, title, body strin
 }
 
 func (p *publisher) revalidateBeforePublicationWrite(ctx context.Context) error {
-	current, err := Revalidate(ctx, p.client, p.plan)
+	current, err := p.publicationBase(ctx)
 	if err != nil {
 		return err
 	}
@@ -794,7 +812,9 @@ func (p *publisher) revalidateBeforePublicationWrite(ctx context.Context) error 
 	return p.checkCompetingDocumentationPR(ctx, p.state.PRNumber)
 }
 
-var closingKeyword = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)(?:#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^\s]+/issues/[0-9]+)`)
+const closingPrefix = `(?i)\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)(?:\s*:\s*|\s+)`
+
+var closingKeyword = regexp.MustCompile(closingPrefix + `(?:#[0-9]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+|https://github\.com/[^\s]+/issues/[0-9]+)`)
 
 func documentationLink(plan Plan) string {
 	return fmt.Sprintf("Closes #%d\n\n%s", plan.IssueNumber, marker(plan))

@@ -36,18 +36,22 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 	git("config", "user.name", "Test")
 	git("config", "user.email", "test@example.com")
 	write("ui/src/WidgetPanel.tsx", "export const WidgetPanel = 'old'\n")
-	write("ui/src/Consumer.tsx", "WidgetPanel consumer\n")
+	write("ui/src/Consumer.tsx", "WidgetPanel consumer\nWidgetPanel repeated\n")
 	write("help/docs/widget.md", "WidgetPanel historical\n")
 	write("help/docs/linked.md", "linked detail\n")
 	git("add", ".")
 	git("commit", "-m", "initial")
 	write("ui/src/WidgetPanel.tsx", "export const WidgetPanel = 'new'\n")
+	write("ai-service/src/main/java/ApprovalCard.java", "class ApprovalCard {}\n")
 	write("help/docs/widget.md", "WidgetPanel intermediate\n")
 	git("add", ".")
 	git("commit", "-m", "change")
 	merge := git("rev-parse", "HEAD")
 	write("help/docs/widget.md", "WidgetPanel current [details](linked.md)\n")
 	write("runtime-catalog/src/main/WidgetConsumer.java", "WidgetPanel consumer\n")
+	write("ai-service/src/main/java/Consumer.java", "ApprovalCard consumer\n")
+	write("ai-service/src/main/java/Unrelated.java", "WidgetPanel example\n")
+	write("ai-service/src/test/java/Fixture.java", "ApprovalCard test\n")
 	git("add", ".")
 	git("commit", "-m", "current")
 	ref := git("rev-parse", "HEAD")
@@ -72,7 +76,10 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 	if strings.Contains(docs, "intermediate") || strings.Contains(docs, "dirty documentation") {
 		t.Fatal("used historical or dirty documentation")
 	}
-	for _, want := range []string{"ui/src/Consumer.tsx", "runtime-catalog/src/main/WidgetConsumer.java"} {
+	if strings.Contains(sources, "Fixture.java") || strings.Contains(sources, "Unrelated.java") {
+		t.Error("selected an unrelated AI service file")
+	}
+	for _, want := range []string{"ui/src/Consumer.tsx", "runtime-catalog/src/main/WidgetConsumer.java", "ai-service/src/main/java/Consumer.java"} {
 		if !strings.Contains(sources, want) {
 			t.Fatalf("missing consumer %s: %s", want, sources)
 		}
@@ -84,6 +91,106 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 	if e != nil || joined(p) != joined(p2) || joined(r) != joined(r2) {
 		t.Fatal("retrieval is not deterministic")
 	}
+	t.Run("an extra consumer only fills spare source space", func(t *testing.T) {
+		cfg := c
+		for _, src := range p.Sources {
+			if src.Path != "ai-service/src/main/java/Consumer.java" {
+				cfg.MaxSourceBytes += len(src.Content)
+			}
+		}
+		cfg.MaxSourceBytes++
+		got, report, err := Build(t.Context(), cfg)
+		if err != nil || !got.OnlyMissingMappings || strings.Contains(joined(got.Sources), "ai-service/src/main/java/Consumer.java") || !strings.Contains(joined(report.SearchEvidence), "ai-service/src/main/java/Consumer.java") {
+			t.Fatalf("unexpected sources %v or gaps %v: %v", got.Sources, got.Limitations, err)
+		}
+		cfg.SourcePaths = []string{"ai-service/src/main/java/Consumer.java"}
+		got, _, err = Build(t.Context(), cfg)
+		if err != nil || got.OnlyMissingMappings || !strings.Contains(joined(got.Limitations), "Source budget truncated") {
+			t.Fatalf("an explicit source must count against the budget: %v, %v", got.Limitations, err)
+		}
+	})
+	t.Run("batch preserves repeated and overlapping matches", func(t *testing.T) {
+		run := c.git(t.Context())
+		var names []string
+		for i := range 64 {
+			names = append(names, fmt.Sprintf("Other%02d", i))
+		}
+		names = append(names, "Widget", "WidgetPanel")
+		var result retrievalResult
+		calls := 0
+		got := result.findConsumers(func(args ...string) ([]byte, error) {
+			calls++
+			return run(args...)
+		}, ref, map[string]bool{}, names, "UI", "ui/src")
+		if calls != 2 || len(result.limitations) > 0 || !slices.Equal(got, []string{"ui/src/Consumer.tsx", "ui/src/WidgetPanel.tsx"}) {
+			t.Fatalf("got %d calls, paths %v, and gaps %v", calls, got, result.limitations)
+		}
+		for _, name := range []string{"Widget", "WidgetPanel"} {
+			if strings.Contains(strings.Join(result.evidence, "\n"), fmt.Sprintf("for %q returned no results", name)) {
+				t.Errorf("missing matches for %s", name)
+			}
+		}
+	})
+	t.Run("oversized PR retains the issue change and the full path list", func(t *testing.T) {
+		git("switch", "-c", "shared")
+		t.Cleanup(func() { git("switch", "main") })
+		write("ui/src/Alpha.tsx", strings.Repeat("padding", 500))
+		write("ui/src/DeploymentLog.tsx", "show deployment status\n")
+		write("ui/src/ReviewCard.tsx", "render approval request\n")
+		git("add", "ui")
+		git("commit", "-m", "feat: #12 add a deployment log and approval card", "-m", "fix(ui): #2 body text is not a subject")
+		write("ui/src/ReviewCard.tsx", "show a decision card\n")
+		git("add", "ui")
+		git("commit", "-m", "fix(ui): #1 replace the form")
+		head := git("rev-parse", "HEAD")
+		git("switch", "-c", "shared-merge", ref)
+		git("merge", "--no-ff", head, "-m", "Merge the shared feature")
+		merged := git("rev-parse", "HEAD")
+		git("switch", "-c", "shared-squash", ref)
+		git("merge", "--squash", head)
+		git("commit", "-m", "feat(ui): ship the shared feature (#33)")
+		squashed := git("rev-parse", "HEAD")
+		for _, landing := range []struct{ name, sha string }{{"merge", merged}, {"squash", squashed}} {
+			t.Run(landing.name, func(t *testing.T) {
+				cfg := c
+				cfg.DocsRef = landing.sha
+				cfg.Issue.PRs = []PR{{Number: 33, MergeSHA: cfg.DocsRef, Target: "main"}}
+				cfg.ResolvePRHead = func(context.Context, PR) (PRHead, error) { return PRHead{SHA: head, CommitCount: 2}, nil }
+				all, report, err := Build(t.Context(), cfg)
+				if err != nil || len(report.OmittedBodies) != 0 || !strings.Contains(all.Diff, "diff --git a/ui/src/Alpha.tsx") || !strings.Contains(all.Diff, "show a decision card") {
+					t.Fatalf("full PR lost a change: %v, omissions %v", err, report.OmittedBodies)
+				}
+				cfg.MaxDiffBytes = 350
+				for _, tc := range []struct {
+					number            int
+					title, body, want string
+				}{
+					{1, "Deployment log", "", "ui/src/ReviewCard.tsx"},
+					{2, "Deployment log", "Alpha is unrelated.", "ui/src/DeploymentLog.tsx"},
+					{3, "Deployment log", "Update ReviewCard.tsx", "ui/src/ReviewCard.tsx"},
+				} {
+					cfg.Issue.Number, cfg.Issue.Title, cfg.Issue.Body = tc.number, tc.title, tc.body
+					got, report, err := Build(t.Context(), cfg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					var wantSubjects []string
+					if tc.number == 1 {
+						wantSubjects = []string{"fix(ui): #1 replace the form"}
+					}
+					if !slices.Equal(report.IssueCommitSubjects, wantSubjects) {
+						t.Errorf("issue #%d: got commit subjects %q, want %q", tc.number, report.IssueCommitSubjects, wantSubjects)
+					}
+					if got.CanClassify() || !slices.Equal(got.ChangedPaths, all.ChangedPaths) || len(report.OmittedBodies) != 2 || len(got.Diff) > cfg.MaxDiffBytes {
+						t.Errorf("issue #%d: classifiable %t, paths %v, omissions %v, diff size %d", tc.number, got.CanClassify(), got.ChangedPaths, report.OmittedBodies, len(got.Diff))
+					}
+					if !strings.Contains(got.Diff, tc.want) || len(got.Sources) == 0 || got.Sources[0].Path != tc.want {
+						t.Errorf("issue #%d: paths %v, omitted %d, want %s first, got diff %s", tc.number, got.ChangedPaths, len(report.OmittedBodies), tc.want, got.Diff)
+					}
+				}
+			})
+		}
+	})
 	t.Run("excerpt from oversized pages", func(t *testing.T) {
 		git("switch", "-c", "large-help")
 		t.Cleanup(func() { git("switch", "main") })

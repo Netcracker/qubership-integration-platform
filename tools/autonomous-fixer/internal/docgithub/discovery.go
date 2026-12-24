@@ -416,6 +416,7 @@ func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 		return report, err
 	}
 	var sha string
+	var pending []Publication
 	for _, issue := range issues {
 		var reason string
 		var related *ReviewHold
@@ -427,6 +428,10 @@ func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 		default:
 			if sha == "" {
 				sha, err = c.defaultBranchHead(ctx)
+				if err != nil {
+					return report, err
+				}
+				pending, err = c.pendingDocumentation(ctx)
 				if err != nil {
 					return report, err
 				}
@@ -447,8 +452,12 @@ func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 			case mergedPR != 0 && !slices.ContainsFunc(prepared.Plan.ImplementingPRs, func(pr docpacket.PR) bool { return pr.Number == mergedPR }):
 				reason = "missing-implementation"
 			default:
-				report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
-				continue
+				related = sharedImplementationHold(prepared.Plan, pending)
+				if related == nil {
+					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
+					continue
+				}
+				reason = related.Reason
 			}
 		}
 		report.Skipped = append(report.Skipped, ScheduleSkip{Issue: issue, Reason: reason, Related: related})

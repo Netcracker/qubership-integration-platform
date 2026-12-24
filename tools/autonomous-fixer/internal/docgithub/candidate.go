@@ -27,9 +27,11 @@ type CandidateFile struct {
 	Deleted bool   `json:"deleted,omitempty"`
 }
 type Candidate struct {
-	Report workcycle.Report `json:"report"`
-	Files  []CandidateFile  `json:"files,omitempty"`
-	Digest string           `json:"digest"`
+	reviewInputs []byte
+	fixerOnly    bool
+	Report       workcycle.Report `json:"report"`
+	Files        []CandidateFile  `json:"files,omitempty"`
+	Digest       string           `json:"digest"`
 }
 
 func bytesHash(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -163,6 +165,7 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 	if author && len(receipt.Prior) != 0 {
 		return c, fmt.Errorf("hosted documentation publication requires evidence from the author run")
 	}
+	proofPath := filepath.Join(runDir, "evidence", "documentation-routing.json")
 	hashes := map[string]string{}
 	for _, group := range []struct {
 		root   string
@@ -179,6 +182,11 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 			b, e := regularFile(actualRoot, actual)
 			if e != nil || len(b) == 0 || bytesHash(b) != want {
 				return c, fmt.Errorf("evidence changed or disappeared: %s", name)
+			}
+			// The routing log also names files excluded from the packet.
+			if actual != proofPath {
+				c.reviewInputs = append(c.reviewInputs, b...)
+				c.reviewInputs = append(c.reviewInputs, '\n')
 			}
 			hashes[name] = want
 		}
@@ -215,7 +223,6 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 		Report        doctriage.Report  `json:"report"`
 		Routing       doctriage.Routing `json:"routing"`
 	}
-	proofPath := filepath.Join(runDir, "evidence", "documentation-routing.json")
 	proofBytes, err := regularFile(filepath.Join(runDir, "evidence"), proofPath)
 	if err != nil || hashes[filepath.Join(cfg.OutputDirectory, "evidence", "documentation-routing.json")] != bytesHash(proofBytes) {
 		return c, fmt.Errorf("routing proof is not bound to completion receipt")
@@ -325,6 +332,30 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 			}
 		}
 	}
+	c.reviewInputs = append(c.reviewInputs, packet.Issue...)
+	c.reviewInputs = append(c.reviewInputs, packet.Diff...)
+	c.reviewInputs = append(c.reviewInputs, '\n')
+	c.fixerOnly = len(packet.ChangedPaths) > 0
+	for _, name := range packet.ChangedPaths {
+		c.fixerOnly = c.fixerOnly && fixerPath(name)
+		c.reviewInputs = append(c.reviewInputs, name+"\n"...)
+	}
+	for _, pages := range [][]doctriage.Document{packet.Documentation, packet.HelpExcerpts} {
+		for _, page := range pages {
+			c.reviewInputs = append(c.reviewInputs, page.Path+"\n"...)
+		}
+	}
+	for _, source := range packet.Sources {
+		c.fixerOnly = c.fixerOnly && fixerPath(source.Path)
+		c.reviewInputs = append(c.reviewInputs, source.Path+"\n"...)
+		c.reviewInputs = append(c.reviewInputs, source.Content...)
+		c.reviewInputs = append(c.reviewInputs, '\n')
+	}
+	for _, file := range contextPacket.Files {
+		if file.Root == "workspace" {
+			c.reviewInputs = append(c.reviewInputs, file.Path+"\n"...)
+		}
+	}
 	if c.Report.Status == "docs-no-change" {
 		if err := doccycle.ValidateIssueComment(doc.IssueComment); err != nil {
 			return c, err
@@ -409,20 +440,34 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 		if !strings.HasPrefix(name, "help/docs/") || filepath.Clean(name) != name || strings.ContainsAny(name, "\\\x00") {
 			return c, fmt.Errorf("out-of-scope candidate path")
 		}
+		c.reviewInputs = append(c.reviewInputs, name+"\n"...)
 		p := filepath.Join(sourcePath, name)
 		b, e := regularFile(sourcePath, p)
-		if os.IsNotExist(e) {
-			c.Files = append(c.Files, CandidateFile{Path: name, Deleted: true})
-			continue
-		}
-		if e != nil {
+		deleted := os.IsNotExist(e)
+		if e != nil && !deleted {
 			return c, e
 		}
-		saved, e := regularFile(filepath.Join(runDir, "candidate-files"), filepath.Join(runDir, "candidate-files", name))
-		if e != nil || !reflect.DeepEqual(b, saved) {
-			return c, fmt.Errorf("candidate copy differs for %s", name)
+		if !deleted {
+			saved, err := regularFile(filepath.Join(runDir, "candidate-files"), filepath.Join(runDir, "candidate-files", name))
+			if err != nil || !reflect.DeepEqual(b, saved) {
+				return c, fmt.Errorf("candidate copy differs for %s", name)
+			}
 		}
-		c.Files = append(c.Files, CandidateFile{Path: name, Content: b})
+		if docpacket.IsHelpPage(name) {
+			patch, err := gitRead(ctx, sourcePath, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=0", plan.BaseSHA, "--", name)
+			if err != nil {
+				return c, err
+			}
+			targets := docpacket.ChangedHelpLinks(name, string(patch))
+			if len(patch) == 0 {
+				// Older handoffs can contain untracked pages with no Git diff.
+				targets = docpacket.LocalHelpLinks(name, string(b))
+			}
+			for _, target := range targets {
+				c.reviewInputs = append(c.reviewInputs, target+"\n"...)
+			}
+		}
+		c.Files = append(c.Files, CandidateFile{Path: name, Content: b, Deleted: deleted})
 	}
 	c.Digest = Digest(struct {
 		Candidate string

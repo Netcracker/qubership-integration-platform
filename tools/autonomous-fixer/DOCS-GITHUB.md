@@ -49,8 +49,11 @@ The publisher rereads the enable switch, actor allowlist, and publisher identity
 
 When an operator merges an implementation PR into the default branch, **QIP documentation queue**
 checks the issues that GitHub links to that PR for closure and the issues its commits explicitly
-name in a subject or trailer such as `Refs #688`. It considers only issues in this
-repository where the merged PR appears in the verified implementation history. This check uses
+name in a subject or trailer such as `Refs #688`. It also reads closing references in the final
+merge message. When you squash a PR, you can put each reference on its own line or write
+`Fixes #688, fixes #689` on one line.
+The queue checks that the issue belongs to this repository and the merged PR appears in its
+verified implementation history. This check uses
 the default branch workflow and never checks out the contributor's branch. Both the actor and
 the user who starts a rerun must be in `AGENT_ALLOWED_ACTORS`.
 
@@ -67,7 +70,12 @@ Leave **Apply** clear. The job lists eligible issues and records each skip reaso
 
 Manual runs, commands, and the queue check implementation links before starting model work. An issue mention in a PR
 that changes only agent instructions, skills, or their configuration does not establish a product implementation.
-A closing link or a verified issue-specific commit establishes the implementation. If another merged PR
+A closing link or a verified issue-specific commit establishes the implementation. If GitHub records
+a commit as the closer, the queue checks its associated PRs. Exactly one merged PR in this repository
+must have that commit as its merge SHA on `main`. A PR that also closes another issue can still have
+a narrower scope when individual commits name the issue under review.
+
+If another merged PR
 changes product files and mentions the issue, the author can inspect it in the same session. This requires a confirmed implementation,
 an explicit issue reference in each additional PR's title or description, and a complete list of changed files.
 The author receives the text around the mention in the description or, if it appears only in the title, the title excerpt.
@@ -89,11 +97,19 @@ The progress comment links to the run. The publisher edits that comment when it 
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
 
+Before calling a model, the queue checks for an open agent documentation PR on another issue
+with the same implementing PR, merge commit, and commit scope. It checks again during preparation
+so a PR opened earlier in the batch can hold the next issue. Once the publisher records the PR
+number, the hold applies even if the review request fails. The queue skips unverified records.
+If GitHub fails to return the PR or its comments, the check stops. Retry after access recovers.
+Separate sets of commits in a shared PR remain eligible. The hold links to the blocking PR. After it merges or closes, run the queue again
+or post `/agent docs` on the issue. The hold does not schedule another run.
+
 When an open documentation PR shares an implementing PR and changes a page in the candidate, publication waits.
 The run summary links to the blocking PRs, including in preview mode. After those PRs merge or close, the queue can
 assess the issue again against the current default branch. For a manual run, start a fresh assessment with
 `operation=run`. If publication already has a saved record, use **Re-run failed jobs** after the blocking PRs close.
-If the default branch changed, reconcile the saved publication before starting a fresh assessment.
+If the publisher reports a stale assessment, reconcile any saved publication before starting a fresh assessment.
 
 If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
 step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
@@ -131,7 +147,29 @@ The command checks the named issue directly, including parents and duplicates. I
 
 Keep Codex subscription authentication on your local machine. Hosted work uses the separately billed OpenRouter key. The work job uses a read-only workflow token for checkout and artifact download. The work job receives no publication credentials. The queue, publisher, reconciler, and stop notification use the configured GitHub credentials for their own operations.
 
-The hosted runner installs the locked version of `marked` for the help index outside the candidate checkout.
+The hosted runner installs the locked version of `marked` for the help index and a pinned version of
+`markdownlint-cli` outside the candidate checkout. The author runs
+`markdownlint --config .github/linters/.markdownlint.json` with the paths of the edited Markdown files.
+
+When a PR exceeds the diff budget, the author sees matching commit subjects such as
+`fix(ui): #123 handle a stale approval` in the task. The queue reads the original commits even after a squash merge.
+These clues help locate the issue in a shared PR. They do not change the scope or the input to Jev.
+The author checks the main scenario against the current code and identifies the passage that covers it.
+If the same status can lead to different actions, the author checks which condition takes precedence
+before describing the result.
+
+Before returning `already_covered`, the author checks choices, defaults, and exceptions that
+affect the reader's next step. For each scenario, the author quotes the existing help passage
+and cites its path and line in the claim. An example with an explicit choice does not explain
+what happens if the reader omits it. The author can still use `no_explanation_needed` for a
+self-explanatory control.
+
+The author edits existing help pages. If a hosted run adds a Markdown page, it stops with
+`needs-human` before handing off a patch. Decide where the guidance belongs before retrying.
+The author checks the shipped workflow, finishes the wording, and runs all required checks on the final text.
+After a correction, it repeats the affected checks. Direct API instructions belong in the change only
+when callers need different inputs, interpretation, or recovery steps.
+
 When a change affects stored data, the author checks new and existing records separately, including migration and recovery steps.
 For each new claim and UI label, the author must cite the source or test that supports it. Review these details in the PR.
 A successful index build only confirms that the help can be indexed.
@@ -155,7 +193,7 @@ A queue run builds `docs-agent` once from the trusted workflow commit. Later job
 
 If publication stops, the issue comment identifies the failed operation and links to the attempt that failed. For an issue close, check the issue state and repository permissions. For a move to **Done**, check the project item and project permissions. Reconciliation reads both states before repeating a write.
 
-Keep the workflow artifacts until publication finishes. For a transient publication error, use **Re-run failed jobs** in the same run to reuse the verified result. If the default branch or the verified issue relationships have changed, follow the recovery instructions in the issue comment. When GitHub confirms that the old plan has no outstanding writes, the publisher can mark it **superseded**. A fresh assessment then uses the current default branch.
+Keep the workflow artifacts until publication finishes. For a transient publication error, use **Re-run failed jobs** in the same run to reuse the verified result. If the publisher reports a stale assessment or changed issue relationships, follow the recovery instructions in the issue comment. When GitHub confirms that the old plan has no outstanding writes, the publisher can mark it **superseded**. A fresh assessment then uses the current default branch.
 
 ## Local operation and feedback
 
@@ -177,6 +215,38 @@ For other supplementary gaps, automatic closure requires every changed path to b
 `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Completed output includes an immutable feedback
 record. A result that still needs an owner decision is preserved as an unresolved run and cannot publish
 completion.
+
+### When main advances during a run
+
+The publisher compares the original revision with the new head. It stops if the history diverged
+or the comparison has 300 or more files. It also checks the issue, project status, and implementation
+links again. If someone has already moved the card to **Done**, both preview and publication
+stop for a new assessment. You can still reconcile an earlier publication.
+
+Before creating the branch or opening the PR, the publisher checks that main still points to the
+head it just reviewed. If main advances again, the publisher stops at that check. It may already
+have updated the progress comment and created Git objects for the proposed commit.
+
+A verified patch can go to human review on its original commit parent after independent changes to
+the fixer, its workflows, an existing UI component or another Markdown page under `help/docs`.
+The publisher also accepts new or modified Java tests under `src/test/java` that end in `Test.java`
+and UI component tests that end in `.test.tsx`. A reference to the file, the tested class or the UI
+component in the review inputs blocks publication. Class and component names must match a whole
+identifier. For example, `DeploymentStatusTag` alone does not count as a reference to `StatusTag`.
+Changes within a cited UI component directory also require a fresh assessment.
+
+For help pages, the publisher checks relative links on added and removed lines in both diffs,
+including links on a page the candidate deletes. A link between the two pages on one of those
+lines requires a fresh assessment. Links on unchanged lines do not count. A missing page diff,
+a new or removed page on main, or an asset change on main also requires a fresh assessment.
+The publisher cannot track every file the author read in the shell. Review the patch against
+the current product before merging.
+
+A no-change decision normally requires the original revision. The publisher can move an already
+closed issue to **Done** after independent UI component or test changes if the decision was
+`outside_help_scope` and the implementation and selected sources cover only the fixer and its workflows.
+Changes to help or the fixer still stop that completion. Parent assessments and reviews with
+supplemental PRs always require the original revision.
 
 For a local publication with the organization account, load both credentials into your shell
 from your secret store. The CLI reads the repository token from `GITHUB_TOKEN` and the project

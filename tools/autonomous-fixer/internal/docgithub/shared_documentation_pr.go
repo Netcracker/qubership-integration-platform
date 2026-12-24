@@ -201,3 +201,61 @@ func (c *Client) openPRsForDocumentation(ctx context.Context, base string) ([]op
 		cursor = page.PageInfo.EndCursor
 	}
 }
+
+// A queue preview shares this snapshot. Preparation reads it again after earlier jobs may have opened PRs.
+func (c *Client) pendingDocumentation(ctx context.Context) ([]Publication, error) {
+	rows, err := c.openPRsForDocumentation(ctx, "main")
+	if err != nil {
+		return nil, err
+	}
+	var pending []Publication
+	var login string
+	for _, row := range rows {
+		if row.HeadRepository.NameWithOwner != c.Repository || !documentationBranch.MatchString(row.HeadRefName) || len(row.Files.Nodes) == 0 || !strings.HasPrefix(row.Files.Nodes[0].Path, "help/docs/") {
+			continue
+		}
+		if login == "" {
+			login, _, err = c.configuredPublisherLogin(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		pr, state, err := readDocumentationPR(ctx, c, row.Number, login)
+		if errors.Is(err, errUnverifiedDocumentationPR) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read documentation PR #%d: %w", row.Number, err)
+		}
+		if pr.State != "open" || pr.Base.Ref != "main" || pr.Head.Ref != row.HeadRefName {
+			continue
+		}
+		// The publisher records the PR number before it requests a review.
+		if !state.Applied || state.Decision != "needed" || state.PRNumber != pr.Number || (state.Status != "awaiting-merge" && state.Status != "publishing") {
+			continue
+		}
+		pending = append(pending, state)
+	}
+	return pending, nil
+}
+
+func sharedImplementationHold(plan Plan, pending []Publication) *ReviewHold {
+	var blocking []int
+	for _, review := range pending {
+		if review.Plan.IssueNumber == plan.IssueNumber {
+			continue
+		}
+		if slices.ContainsFunc(plan.ImplementingPRs, func(pr docpacket.PR) bool {
+			return slices.ContainsFunc(review.Plan.ImplementingPRs, func(other docpacket.PR) bool {
+				return pr.Number == other.Number && pr.MergeSHA == other.MergeSHA && slices.Equal(pr.Commits, other.Commits)
+			})
+		}) {
+			blocking = append(blocking, review.PRNumber)
+		}
+	}
+	if len(blocking) == 0 {
+		return nil
+	}
+	slices.Sort(blocking)
+	return &ReviewHold{Reason: "shared-implementation-pr", PullRequests: slices.Compact(blocking)}
+}
