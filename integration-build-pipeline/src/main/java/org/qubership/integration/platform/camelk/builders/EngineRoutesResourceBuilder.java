@@ -61,6 +61,8 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
     // literal (and actually unreachable) to==from.
     private static final String LIVE_EXCHANGES_PATH = "/live-exchanges";
 
+    private static final String SDS_PATH = "/sds";
+
     @Value("${cip.control-plane.routes.public.v1-prefix:/api/v1/cip/engine}")
     String publicRoutePrefixV1;
 
@@ -82,9 +84,13 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
     @Value("${spring.application.deployment_version}")
     String bgVersion;
 
+    @Value("${cip.sds.enabled:false}")
+    boolean sdsEnabled;
+
     private final Handlebars templates;
     private final NamingStrategy<ResourceBuildContext<List<Snapshot>>> engineRoutesNamingStrategy;
     private final NamingStrategy<ResourceBuildContext<List<Snapshot>>> serviceNamingStrategy;
+    private final NamingStrategy<ResourceBuildContext<List<Snapshot>>> cloudServiceNamingStrategy;
     private final K8sNameValidator k8sNameValidator;
 
     @Autowired
@@ -97,11 +103,15 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
             @Qualifier("serviceNamingStrategy")
             NamingStrategy<ResourceBuildContext<List<Snapshot>>> serviceNamingStrategy,
 
+            @Qualifier("cloudServiceNamingStrategy")
+            NamingStrategy<ResourceBuildContext<List<Snapshot>>> cloudServiceNamingStrategy,
+
             K8sNameValidator k8sNameValidator
     ) {
         this.templates = templates;
         this.engineRoutesNamingStrategy = engineRoutesNamingStrategy;
         this.serviceNamingStrategy = serviceNamingStrategy;
+        this.cloudServiceNamingStrategy = cloudServiceNamingStrategy;
         this.k8sNameValidator = k8sNameValidator;
     }
 
@@ -131,6 +141,11 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
         private String bgVersion;
         private List<ParentRefData> parentRefs;
         private List<RuleData> rules;
+        private boolean sdsEnabled;
+        private String sdsRouteName;
+        private String sdsPath;
+        private String internalGatewayName;
+        private String backendServiceName;
     }
 
     @Override
@@ -156,14 +171,20 @@ public class EngineRoutesResourceBuilder implements ResourceBuilder<List<Snapsho
                 parentRef(GATEWAY_API_GROUP, "Gateway", privateGatewayName),
                 parentRef("", "Service", internalGatewayName));
 
+        String routeName = engineRoutesNamingStrategy.getName(context);
         TemplateData templateData = TemplateData.builder()
-                .name(engineRoutesNamingStrategy.getName(context))
+                .name(routeName)
                 .domainLabel(domainLabel)
                 .domainName(k8sNameValidator.validate(domain))
                 .bgVersionLabel(bgVersionLabel)
                 .bgVersion(bgVersion)
                 .parentRefs(parentRefs)
                 .rules(rules)
+                .sdsEnabled(sdsEnabled)
+                .sdsRouteName(routeName + "-sds")
+                .sdsPath("/" + cloudServiceNamingStrategy.getName(context) + SDS_PATH)
+                .internalGatewayName(internalGatewayName)
+                .backendServiceName(backendServiceName)
                 .build();
         Context templateContext = Context.newContext(templateData);
         Template template = templates.compile(TEMPLATE_NAME);

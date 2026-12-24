@@ -41,9 +41,11 @@ class EngineRoutesResourceBuilderTest {
 
         NamingStrategy<ResourceBuildContext<List<Snapshot>>> engineRoutesNamingStrategy = ctx -> "my-domain-v1-routes";
         NamingStrategy<ResourceBuildContext<List<Snapshot>>> serviceNamingStrategy = ctx -> "my-domain-v1";
+        NamingStrategy<ResourceBuildContext<List<Snapshot>>> cloudServiceNamingStrategy =
+                ctx -> "cip-engine-" + ctx.getBuildInfo().getOptions().getName();
 
         builder = new EngineRoutesResourceBuilder(
-                handlebars, engineRoutesNamingStrategy, serviceNamingStrategy, new K8sNameValidator());
+                handlebars, engineRoutesNamingStrategy, serviceNamingStrategy, cloudServiceNamingStrategy, new K8sNameValidator());
         ReflectionTestUtils.setField(builder, "publicRoutePrefixV1", "/api/v1/cip/engine");
         ReflectionTestUtils.setField(builder, "publicGatewayName", "public-gateway");
         ReflectionTestUtils.setField(builder, "privateGatewayName", "private-gateway");
@@ -98,6 +100,30 @@ class EngineRoutesResourceBuilderTest {
         String result = builder.build(contextFor("my-domain"));
 
         assertTrue(result.contains("replacePrefixMatch: /v1/engine/live-exchanges"));
+    }
+
+    @Test
+    void sdsRouteIsNotEmittedWhenSdsDisabled() throws Exception {
+        ReflectionTestUtils.setField(builder, "sdsEnabled", false);
+
+        String result = builder.build(contextFor("my-domain"));
+
+        assertFalse(result.contains("-sds"));
+        assertFalse(result.contains("/cip-engine-my-domain/sds"));
+    }
+
+    @Test
+    void sdsRouteIsEmittedInternalOnlyWhenSdsEnabled() throws Exception {
+        ReflectionTestUtils.setField(builder, "sdsEnabled", true);
+
+        String result = builder.build(contextFor("my-domain"));
+
+        assertTrue(result.contains("name: my-domain-v1-routes-sds"));
+        assertTrue(result.contains("value: /cip-engine-my-domain/sds"));
+        assertTrue(result.contains("replacePrefixMatch: /sds"));
+        // Second document attaches only to the internal gateway service.
+        assertEquals(2, result.split("name: internal-gateway-service").length - 1);
+        assertEquals(1, result.split("name: public-gateway").length - 1);
     }
 
     @Test
