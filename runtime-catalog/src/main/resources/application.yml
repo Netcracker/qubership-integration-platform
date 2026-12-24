@@ -15,15 +15,15 @@ cloud:
 spring:
   autoconfigure:
     exclude:
-      - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration
-      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.elasticsearch.ElasticsearchDataAutoConfiguration
-      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
-      - org.springframework.boot.autoconfigure.jooq.JooqAutoConfiguration
-      - org.springframework.boot.actuate.autoconfigure.jdbc.DataSourceHealthContributorAutoConfiguration
-      - org.springframework.boot.actuate.autoconfigure.metrics.jdbc.DataSourcePoolMetricsAutoConfiguration
-      - org.springframework.boot.actuate.autoconfigure.observation.graphql.GraphQlObservationAutoConfiguration
+      - org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration
+      - org.springframework.boot.data.mongodb.autoconfigure.DataMongoAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+      - org.springframework.boot.data.elasticsearch.autoconfigure.DataElasticsearchAutoConfiguration
+      - org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+      - org.springframework.boot.jooq.autoconfigure.JooqAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.health.DataSourceHealthContributorAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.metrics.DataSourcePoolMetricsAutoConfiguration
+      - org.springframework.boot.graphql.autoconfigure.observation.GraphQlObservationAutoConfiguration
   main:
     allow-bean-definition-overriding: true
   profiles:
@@ -38,6 +38,8 @@ spring:
     database: postgresql
     properties:
       hibernate:
+        type:
+          json_format_mapper: jackson3
         physical_naming_strategy: io.hypersistence.utils.hibernate.naming.CamelCaseToSnakeCaseNamingStrategy
         temp:
           use_jdbc_metadata_defaults: false # disable connection during init
@@ -141,15 +143,18 @@ management:
   opentelemetry:
     resource-attributes:
       "service.name": ${spring.application.name}-${NAMESPACE:local}
+    tracing:
+      export:
+        otlp:
+          endpoint: http://${TRACING_HOST:diagnostic-agent}:4318/v1/traces
   tracing:
-    enabled: ${TRACING_ENABLED:false}
+    export:
+      enabled: ${TRACING_ENABLED:false}
     propagation:
       type: B3_MULTI
     sampling:
       probability: ${TRACING_SAMPLER_PROBABILISTIC:0.01}
   otlp:
-    tracing:
-      endpoint: http://${TRACING_HOST:diagnostic-agent}:4318/v1/traces
     metrics:
       export:
         enabled: false

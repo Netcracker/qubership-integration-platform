@@ -1,6 +1,5 @@
 package org.qubership.integration.platform.runtime.catalog.db.migration.postgresql.configs;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.flywaydb.core.api.migration.Context;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +16,7 @@ import org.qubership.integration.platform.runtime.catalog.consul.ConsulClient.Ca
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService.VersionedValue;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Connection;
 import java.sql.ResultSet;

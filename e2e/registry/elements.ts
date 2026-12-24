@@ -451,6 +451,7 @@ export const elementRegistry: RegistryEntry[] = [
   { family: "http-trigger", kind: "behavior", behavior: "concurrent-calls", status: "covered", tags: ENGINE },
   { family: "http-trigger", kind: "behavior", behavior: "redeploy-under-traffic", status: "covered", tags: ENGINE },
   { family: "http-trigger", kind: "behavior", behavior: "large-body", status: "covered", tags: ENGINE },
+  { family: "http-trigger", kind: "behavior", behavior: "response-serialization", status: "covered", tags: ENGINE },
   { family: "http-trigger", kind: "behavior", behavior: "redeploy-under-traffic-micro", status: "covered", tags: ENGINE, target: "k8s" },
   { family: "if", kind: "element", status: "covered", tags: ENGINE },
   { family: "jms-sender", kind: "element", status: NOT_COVERED, scope: "out-of-scope", reason: R_JMS, tags: ENGINE },

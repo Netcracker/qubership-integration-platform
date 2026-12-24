@@ -177,23 +177,23 @@ func documentationCandidates(paths []string) []DocMapping {
 	return autoDocumentationCandidates(original)
 }
 
-func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error) {
-	p := doctriage.Packet{Repository: c.Repository, Complete: true}
-	r := BuildReport{}
-	git := func(args ...string) ([]byte, error) {
+func (c Config) git(ctx context.Context) func(...string) ([]byte, error) {
+	return func(args ...string) ([]byte, error) {
 		out, err := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C", c.RepositoryPath}, args...)...).CombinedOutput()
 		if err != nil {
 			return nil, fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, out)
 		}
 		return out, nil
 	}
+}
+
+func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error) {
+	p := doctriage.Packet{Repository: c.Repository, Complete: true}
+	r := BuildReport{}
+	git := c.git(ctx)
 	fail := func(err error) (doctriage.Packet, BuildReport, error) {
 		p.Complete = false
 		return p, r, err
-	}
-	resolve := func(ref string) (string, error) {
-		b, e := git("rev-parse", "--verify", ref+"^{commit}")
-		return strings.TrimSpace(string(b)), e
 	}
 	if strings.TrimSpace(c.RepositoryPath) == "" || strings.TrimSpace(c.Repository) == "" || strings.TrimSpace(c.DocsRef) == "" || c.Issue.Number <= 0 || strings.TrimSpace(c.Issue.Title) == "" {
 		return fail(fmt.Errorf("packet requires repository path, repository, documentation ref, positive issue number, and issue title"))
@@ -218,7 +218,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		c.MaxSourceBytes = 64000
 	}
 	var err error
-	p.DocsSHA, err = resolve(c.DocsRef)
+	p.DocsSHA, err = resolveCommit(git, c.DocsRef)
 	if err != nil {
 		return fail(err)
 	}
@@ -247,31 +247,15 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 	var verified []verifiedChange
 	for _, pr := range c.Issue.PRs {
-		if pr.Target != "main" {
-			return fail(fmt.Errorf("PR #%d targets %q; supply only linked main pull requests", pr.Number, pr.Target))
-		}
-		merge, e := resolve(pr.MergeSHA)
+		landing, e := c.verifyLanding(ctx, git, pr, p.DocsSHA)
 		if e != nil {
 			return fail(e)
 		}
-		if _, e = git("merge-base", "--is-ancestor", merge, p.DocsSHA); e != nil {
-			return fail(fmt.Errorf("documentation revision %s does not contain PR #%d merge %s: %w", p.DocsSHA, pr.Number, merge, e))
-		}
-		if c.ResolvePRHead == nil {
-			return fail(fmt.Errorf("resolve landed changes for PR #%d: provide the original PR head SHA and commit count to verify the landed changes", pr.Number))
-		}
-		head, e := c.ResolvePRHead(ctx, pr)
-		if e != nil {
-			return fail(fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e))
-		}
-		change, evidence, e := landedRange(git, head, merge)
-		if e != nil {
-			return fail(fmt.Errorf("resolve landed changes for PR #%d: %w", pr.Number, e))
-		}
+		change, merge, evidence := landing.commitRange, landing.merge, landing.evidence
 		changes := []commitRange{change}
 		scoped := len(pr.Commits) > 0
 		if scoped {
-			changes, e = scopedRanges(git, pr.Commits, c.Repository, c.Issue.Number, change.base, head.SHA)
+			changes, e = scopedRanges(git, pr.Commits, c.Repository, c.Issue.Number, change.base, landing.head)
 			if e != nil {
 				return fail(fmt.Errorf("verify implementation commits for PR #%d: %w", pr.Number, e))
 			}

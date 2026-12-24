@@ -1,11 +1,11 @@
 package org.qubership.integration.platform.chain.impl.runtimecfg;
 
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.qubership.integration.platform.chain.model.runtimecfg.*;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
 import java.util.Collection;
 import java.util.Set;

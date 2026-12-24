@@ -1,7 +1,5 @@
 package org.qubership.integration.platform.runtime.catalog.db.migration.postgresql.configs;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
@@ -20,6 +18,8 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;

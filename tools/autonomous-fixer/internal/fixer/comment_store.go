@@ -46,6 +46,8 @@ func EncodeStateComment(state *State) (string, error) {
 	if candidate := state.HostedCandidate; candidate != nil && state.Phase == "awaiting-publication" {
 		lines = append(lines, "", fmt.Sprintf("The author reported a fix. Review [worker run %d, attempt %d](https://github.com/%s/actions/runs/%d/attempts/%d) before publication.",
 			candidate.Run.RunID, candidate.Run.RunAttempt, state.Repository, candidate.Run.RunID, candidate.Run.RunAttempt))
+	} else if link := state.latestWorkerLink(); link != "" {
+		lines = append(lines, "", strings.TrimSpace(link))
 	}
 	if publication := state.HostedPublication; publication != nil {
 		lines = append(lines, "", fmt.Sprintf("Pull request #%d was published. It awaits checks and human review.", publication.Number))

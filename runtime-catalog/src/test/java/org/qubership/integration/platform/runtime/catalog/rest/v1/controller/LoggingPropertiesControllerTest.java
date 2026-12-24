@@ -9,6 +9,7 @@ import org.qubership.integration.platform.chain.model.runtimecfg.LogLoggingLevel
 import org.qubership.integration.platform.chain.model.runtimecfg.LogPayload;
 import org.qubership.integration.platform.chain.model.runtimecfg.SessionLogDetails;
 import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
+import org.qubership.integration.platform.runtime.catalog.configuration.MapperAutoConfiguration;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulCasConflictException;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.ConsulException;
 import org.qubership.integration.platform.runtime.catalog.exception.GlobalExceptionHandler;
@@ -19,6 +20,7 @@ import org.qubership.integration.platform.runtime.catalog.model.mapper.mapping.r
 import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.test.web.servlet.MockMvc;
@@ -52,6 +54,7 @@ class LoggingPropertiesControllerTest {
     @BeforeEach
     void setUp(@Autowired LoggingPropertiesController controller) {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+            .setMessageConverters(new JacksonJsonHttpMessageConverter(new MapperAutoConfiguration().primaryObjectMapper()))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 

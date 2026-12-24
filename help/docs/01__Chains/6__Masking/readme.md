@@ -22,6 +22,7 @@ The engine masks matching values in headers, exchange properties, and the messag
 
 - Masking supports primitive values and arrays of primitive values at any nesting level. If a field name occurs more than once, the engine masks all matching values.
 - For message bodies, the `Content-Type` header must specify `application/json`, `application/xml`, `text/xml`, `application/soap+xml`, `application/json-patch+json`, or `application/x-www-form-urlencoded`.
+- When the *Content-Type* header holds several values, such as `application/json` and `application/json;charset=UTF-8`, body masking uses the first value. If that value is not a valid content type, the session and the log record the body without masking, and the engine logs the warning `Failed to parse content type for sessions logging`.
 - Masking also applies to session data sent to Graylog.
 - Restoring a chain snapshot retains the chain's current masked fields.
 - A sub-chain invoked through [Chain Call](../1__Graph/1__Elements_Library/1__Routing/6__Chain_Call/readme.md) combines its own masked fields with those inherited from the parent chain.

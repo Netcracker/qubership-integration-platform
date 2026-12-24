@@ -15,7 +15,7 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-func (d *Driver) triageAttachment(name string) ([]byte, error) {
+func (d *DocumentationRun) triageAttachment(name string) ([]byte, error) {
 	path := name
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(d.Config.TaskDirectory, path)
@@ -55,7 +55,7 @@ func (d *Driver) triageAttachment(name string) ([]byte, error) {
 	return nil, fmt.Errorf("documentation triage input must be a selected task attachment: %s", name)
 }
 
-func (d *Driver) prepareDocumentationTriage() error {
+func (d *DocumentationRun) prepareDocumentationTriage() error {
 	cfg := d.Config.DocumentationTriage
 	if cfg == nil {
 		return nil
@@ -91,9 +91,6 @@ func (d *Driver) prepareDocumentationTriage() error {
 	}
 	if packet.DocsSHA != d.base {
 		return fmt.Errorf("documentation packet snapshot differs from workspace HEAD")
-	}
-	if err := doctriage.ValidateReport(packet, report); err != nil {
-		return err
 	}
 	policy := doctriage.DefaultRoutingPolicy()
 	if cfg.Policy != nil {

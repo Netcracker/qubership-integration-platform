@@ -1,0 +1,35 @@
+[
+  {
+    "id": 10,
+    "body": "/agent fix",
+    "user": {
+      "id": 12,
+      "login": "alice",
+      "type": "User"
+    },
+    "created_at": "2026-11-06T10:00:00Z",
+    "updated_at": "2026-11-06T10:00:00Z"
+  },
+  {
+    "id": 201,
+    "body": "## Agent task\n\nPhase: awaiting\\-publication\nRevision: 4\n\nCommands: `/agent status`, `/agent stop`, `/agent resume`, `/agent retry`.\n\nThe author reported a fix. Review [worker run 500, attempt 1](https://github.com/org/repo/actions/runs/500/attempts/1) before publication.\n\n<!-- qip-agent-state:v1 eyJzY2hlbWFWZXJzaW9uIjoxLCJ0YXNrSWQiOiJxaXAtMSIsInJlcG9zaXRvcnkiOiJvcmcvcmVwbyIsImlzc3VlTnVtYmVyIjoxLCJyZXZpc2lvbiI6NCwicGhhc2UiOiJhd2FpdGluZy1wdWJsaWNhdGlvbiIsImRlc2lyZWQiOiJydW5uaW5nIiwiZ2VuZXJhdGlvbiI6MSwiaW5pdGlhdG9yIjoiYWxpY2UiLCJtb2RlIjoiaG9zdGVkIiwiY29udHJvbGxlclNoYSI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJjb250cmFjdCI6eyJ2ZXJzaW9uIjoxLCJiYXNlU2hhIjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsInRydXN0ZWRTaGEiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwicmVxdWlyZW1lbnRzU2hhMjU2IjoiNDVmZWMyNjkyMTNkOTYxNWMzZmJiOWFmMjk4YmZiMzg4MmM5ZDJmY2U4YmI1MDVhMTE3ZjJiOWEyZmE2MDZiMyIsInNjb3BlUGF0aHMiOlsiZW5naW5lIl0sImFsbG93Q2lDaGFuZ2VzIjpmYWxzZSwiY3JpdGVyaWEiOltdfSwiYXR0ZW1wdCI6eyJpZCI6InFpcC0xL2F0dGVtcHQvMSIsIm51bWJlciI6MSwiYmFzZVNoYSI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEifSwiZXhlY3V0aW9ucyI6W3siaWQiOiJxaXAtMS9leGVjdXRpb24vMSIsIm1vZGUiOiJob3N0ZWQiLCJhdHRlbXB0SWQiOiJxaXAtMS9hdHRlbXB0LzEiLCJnZW5lcmF0aW9uIjoxLCJjb250cmFjdFZlcnNpb24iOjEsInRydXN0ZWRTaGEiOiJhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwic3RhZ2UiOiJ3b3JrIiwic3RhdHVzIjoicnVubmluZyIsInJ1biI6eyJydW5JZCI6NTAwLCJydW5BdHRlbXB0IjoxfSwiY29tbWFuZCI6eyJ0eXBlIjoiZml4IiwiYWN0b3IiOiJhbGljZSIsImNvbW1lbnRJZCI6MTB9fV0sIndvcmtJdGVtcyI6W10sImRlY2lzaW9ucyI6W10sInN0b3BFcGlzb2RlcyI6W10sImVmZmVjdHMiOlt7ImlkIjoicWlwLTEvZXhlY3V0aW9uLzEvZGlzcGF0Y2gvMSIsImtpbmQiOiJkaXNwYXRjaCIsImV4ZWN1dGlvbklkIjoicWlwLTEvZXhlY3V0aW9uLzEiLCJnZW5lcmF0aW9uIjoxLCJzdGF0dXMiOiJjb25maXJtZWQiLCJwYXlsb2FkIjp7ImNvbnRyYWN0VmVyc2lvbiI6MSwidHJ1c3RlZFNoYSI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEifSwicmVzdWx0Ijp7InJ1bklkIjo1MDAsInJ1bkF0dGVtcHQiOjF9fV0sInJlY2VpcHRzIjpbIltcImNvbW1lbnRcIixcIjEwXCJdIiwiW1wid29ya2Zsb3dcIixcIjUwMFwiLFwiMVwiLFwiMVwiLFwicnVuLXN0YXJ0ZWRcIl0iLCJbXCJ3b3JrZmxvd1wiLFwiNTAwXCIsXCIxXCIsXCI0XCIsXCJob3N0ZWQtY2FuZGlkYXRlXCJdIl0sImNhbmRpZGF0ZSI6bnVsbCwiaG9zdGVkQ2FuZGlkYXRlIjp7ImV4ZWN1dGlvbklkIjoicWlwLTEvZXhlY3V0aW9uLzEiLCJnZW5lcmF0aW9uIjoxLCJjb250cmFjdFZlcnNpb24iOjEsInJ1biI6eyJydW5JZCI6NTAwLCJydW5BdHRlbXB0IjoxfSwiYXJ0aWZhY3RJZCI6ODAwLCJjYW5kaWRhdGVTaGEyNTYiOiI4NTQ0ZDY1OTlkZjcwZGEzYjAzMjM3OTIwZjlhMGI0MzNkNTQ3YWZjNGFiYjIwYmFlOWZlMzc0ZGYzYTlkYTMzIiwicmVwb3J0U2hhMjU2IjoiZGZmNDlhODMzYTVmOWFhMTk1MmExY2E4YmJmNjVmODlhZmIzNTgzNzdhYjU4MjE0ZjIxOTI2MmRmYjJjNzE3ZSJ9LCJyZXBsYW4iOmZhbHNlLCJub0NoYW5nZUNvbmZpcm1lZCI6ZmFsc2V9 -->",
+    "user": {
+      "id": 99,
+      "login": "github-actions[bot]",
+      "type": "Bot"
+    },
+    "created_at": "",
+    "updated_at": ""
+  },
+  {
+    "id": 202,
+    "body": "@alice, in reply to [your `/agent fix` command](#issuecomment-10): The agent queued a worker. [View worker run](https://github.com/org/repo/actions/runs/500/attempts/1).\n\n<!-- qip-agent-fix:v1 10 -->",
+    "user": {
+      "id": 99,
+      "login": "github-actions[bot]",
+      "type": "Bot"
+    },
+    "created_at": "",
+    "updated_at": ""
+  }
+]

@@ -29,6 +29,7 @@ import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.io.ByteArrayInputStream;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -86,6 +87,14 @@ class SftpConsumerLifecycleStrategyTest {
     @AfterEach
     void tearDown() throws Exception {
         context.close();
+    }
+
+    @Test
+    void shouldAcceptCronWithPlusSeparators() {
+        endpoint.setScheduler("quartz");
+        endpoint.setSchedulerProperties(Map.of("cron", "0+0+0+1+1+?+2099"));
+
+        strategy.onServiceAdd(context, consumer, null);
     }
 
     @Test

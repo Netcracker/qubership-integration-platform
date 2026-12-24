@@ -27,6 +27,7 @@ import org.junit.jupiter.api.parallel.Resources;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalContentEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
+import org.qubership.integration.platform.io.model.exportimport.system.ServiceEnvironment;
 import org.qubership.integration.platform.runtime.catalog.consul.CompiledLibrarySpringEventListener;
 import org.qubership.integration.platform.runtime.catalog.cr.BulkDeploymentService;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
@@ -47,6 +48,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.Ordered;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.TestExecutionListeners;
@@ -122,6 +124,10 @@ class ChainImportUpdateRollbackIntegrationTest {
     @Autowired
     @Qualifier("configsTransactionManager")
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    @Qualifier("configsJdbcTemplate")
+    private JdbcTemplate jdbcTemplate;
 
     @MockitoSpyBean
     private ChainExternalEntityMapper chainExternalEntityMapper;
@@ -242,6 +248,37 @@ class ChainImportUpdateRollbackIntegrationTest {
         chainService.invalidateImportHash(CHAIN_ID, "older");
 
         assertThat(chainRepository.getChainLastImportHash(CHAIN_ID)).isEqualTo("newer");
+    }
+
+    @Test
+    void shouldUpdateElementOnlyWhenEnvironmentChanges() {
+        transactionTemplate.executeWithoutResult(status -> {
+            ChainElement element = elementRepository.findById(ELEMENT_ID).orElseThrow();
+            ServiceEnvironment environment = new ServiceEnvironment();
+            environment.setId("environment-1");
+            element.setEnvironment(environment);
+        });
+        String initialVersion = elementVersion();
+
+        transactionTemplate.executeWithoutResult(status -> {
+            ChainElement element = elementRepository.findById(ELEMENT_ID).orElseThrow();
+            assertThat(element.getEnvironment().getId()).isEqualTo("environment-1");
+            elementRepository.flush();
+        });
+        assertThat(elementVersion()).isEqualTo(initialVersion);
+
+        transactionTemplate.executeWithoutResult(status -> {
+            ChainElement element = elementRepository.findById(ELEMENT_ID).orElseThrow();
+            element.getEnvironment().setId("environment-2");
+            elementRepository.flush();
+        });
+        assertThat(elementVersion()).isNotEqualTo(initialVersion);
+        transactionTemplate.executeWithoutResult(status -> assertThat(elementRepository.findById(ELEMENT_ID)
+                .orElseThrow().getEnvironment().getId()).isEqualTo("environment-2"));
+    }
+
+    private String elementVersion() {
+        return jdbcTemplate.queryForObject("select xmin::text from elements where id = ?", String.class, ELEMENT_ID);
     }
 
     static final class ConsulStubLifecycle extends AbstractTestExecutionListener {

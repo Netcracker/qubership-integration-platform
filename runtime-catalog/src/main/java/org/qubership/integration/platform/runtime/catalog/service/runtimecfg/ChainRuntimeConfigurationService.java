@@ -1,9 +1,5 @@
 package org.qubership.integration.platform.runtime.catalog.service.runtimecfg;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectReader;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
@@ -28,6 +24,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionalEventListener;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.cfg.EnumFeature;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -73,13 +73,11 @@ public class ChainRuntimeConfigurationService {
     ) {
         this.chainFinderService = chainFinderService;
         this.consulClient = consulClient;
-        // Enum deserializers cache the mapper's case-sensitivity setting.
-        ObjectMapper runtimeConfigurationMapper = objectMapper.copy();
-        this.runtimeConfigurationReader = runtimeConfigurationMapper.reader()
-            .with(runtimeConfigurationMapper.getDeserializationConfig()
-                .without(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
-                .without(DeserializationFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL))
-            .forType(ChainRuntimeConfigurationImpl.class);
+        this.runtimeConfigurationReader = objectMapper.rebuild()
+            .disable(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS)
+            .disable(EnumFeature.READ_UNKNOWN_ENUM_VALUES_AS_NULL)
+            .build()
+            .readerFor(ChainRuntimeConfigurationImpl.class);
         this.actionLogger = actionLogger;
         this.consulKeysProperties = consulKeysProperties;
     }

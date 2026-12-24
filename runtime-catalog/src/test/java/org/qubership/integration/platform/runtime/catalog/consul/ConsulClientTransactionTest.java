@@ -1,7 +1,5 @@
 package org.qubership.integration.platform.runtime.catalog.consul;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,6 +14,8 @@ import org.springframework.mock.http.client.MockClientHttpRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -131,10 +131,10 @@ class ConsulClientTransactionTest {
                     for (int offset = 0; offset < size; offset++) {
                         int index = firstIndex + offset;
                         JsonNode kv = operations.get(offset).get("KV");
-                        assertThat(kv.get("Verb").asText()).isEqualTo("cas");
-                        assertThat(kv.get("Key").asText()).isEqualTo("config/test/chain-" + index);
+                        assertThat(kv.get("Verb").asString()).isEqualTo("cas");
+                        assertThat(kv.get("Key").asString()).isEqualTo("config/test/chain-" + index);
                         assertThat(kv.get("Index").asLong()).isEqualTo(index);
-                        assertThat(new String(Base64.getDecoder().decode(kv.get("Value").asText()), StandardCharsets.UTF_8))
+                        assertThat(new String(Base64.getDecoder().decode(kv.get("Value").asString()), StandardCharsets.UTF_8))
                                 .isEqualTo(json);
                     }
                 })

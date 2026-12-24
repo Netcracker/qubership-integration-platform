@@ -1,6 +1,5 @@
 package org.qubership.integration.platform.runtime.catalog.db.migration.postgresql.configs;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.lang3.StringUtils;
 import org.flywaydb.core.api.migration.Context;
 import org.qubership.integration.platform.chain.impl.runtimecfg.ChainRuntimeConfigurationImpl;
@@ -14,6 +13,7 @@ import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.Cha
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Connection;
 import java.sql.SQLException;

@@ -49,6 +49,16 @@ class ChainRuntimeConfigurationReaderTest {
     }
 
     @Test
+    void readsMaskedFieldNamesFromConsul() {
+        KeyResponse entry = key("chain", "{\"maskedFields\":[{\"name\":\"password\"}]}", 7);
+        when(consulClient.waitForKVChanges(PREFIX, false, 0, "0")).thenReturn(Pair.of(10L, List.of(entry)));
+
+        var configuration = service.readRuntimeConfigurations().value().get("chain").value();
+
+        assertThat(configuration.getMaskedFields()).extracting(field -> field.getName()).containsExactly("password");
+    }
+
+    @Test
     void cacheRefreshParsesOnlyWhenTheVersionChanges() {
         KeyResponse previous = key("chain", "{\"sessionsLoggingLevel\":\"INFO\"}", 7);
         KeyResponse unchanged = mock(KeyResponse.class);

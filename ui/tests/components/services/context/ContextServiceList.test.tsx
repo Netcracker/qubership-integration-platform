@@ -222,7 +222,7 @@ jest.mock(
   () => ({
     GenericServiceListPage: ({
       title,
-      icon: _icon,
+      icon,
       extraActions,
       children,
       onSearch,
@@ -231,7 +231,7 @@ jest.mock(
       onCreate,
     }: {
       title: string;
-      icon: React.ReactNode;
+      icon?: React.ReactNode;
       extraActions: React.ReactNode[];
       children: React.ReactNode;
       onSearch: (v: string) => void;
@@ -240,7 +240,10 @@ jest.mock(
       onCreate: (name: string, description: string) => Promise<void>;
     }) => (
       <div data-testid="generic-service-list-page">
-        <h1 data-testid="page-title">{title}</h1>
+        <h1 data-testid="page-title">
+          {icon}
+          {title}
+        </h1>
         <div data-testid="extra-actions">
           {extraActions.map((a, i) => (
             <span key={i}>{a}</span>
@@ -307,6 +310,16 @@ describe("ContextServiceList", () => {
   it("should render page title when loaded", async () => {
     await renderAndWaitForLoad([makeContextSystem()]);
     expect(screen.getByText("Context Services"));
+  });
+
+  it("renders the Context Services heading without a title icon", async () => {
+    await renderAndWaitForLoad([makeContextSystem()]);
+
+    const heading = screen.getByTestId("page-title");
+    expect(heading).toHaveTextContent("Context Services");
+    expect(
+      heading.querySelector('[data-testid^="icon-"]'),
+    ).not.toBeInTheDocument();
   });
 
   it("should render extra actions (filter, column settings) when loaded", async () => {

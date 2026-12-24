@@ -42,6 +42,9 @@ public class ContextCustomizer implements CamelContextCustomizer {
         // Lets chains with an empty step element deploy, as they do in engine.
         ProcessorReifier.registerReifier(StepDefinition.class, CustomStepReifier::new);
 
+        CustomCircuitBreakerProcessorFactory.install(camelContext);
+        camelContext.addLifecycleStrategy(new CustomCircuitBreakerProcessorFactoryLifecycleStrategy());
+
         // Camel Quarkus binds these and the stock components under the same names, in an order that varies by build.
         camelContext.addComponent("grpc", new GrpcCustomComponent());
         camelContext.addComponent("google-pubsub", new CustomGooglePubSubComponent());

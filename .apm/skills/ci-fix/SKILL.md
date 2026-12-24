@@ -51,10 +51,10 @@ which file owns a linter is not obvious from the error text:
   - `vscode-extension`: `npx --no-install eslint src`, `npm run check-types`,
     `npm run test:unit`.
 - **Go lint and vet** come from the `lint` job in `testing-service-build.yaml`,
-  which runs `golangci-lint` at the version `testing-service-build.yaml` pins,
-  against `testing-service/.golangci.yml`; super-linter's Go validators are off.
-  A v2 binary reads that file differently, so reproduce with the pinned version
-  from `testing-service/`.
+  which runs the pinned `golangci-lint` version against
+  `testing-service/.golangci.yml`; super-linter's Go validators are off. Read
+  the config schema and Go version from those files, then reproduce with the
+  pinned binary from `testing-service/`.
 - **YAML, shell, Markdown, Dockerfile, JSON, GitHub Actions, secrets, Groovy,
   Python** come from `super-linter.yaml`. Its behaviour is set by
   `.github/super-linter.env` and the per-linter configs in `.github/linters/`

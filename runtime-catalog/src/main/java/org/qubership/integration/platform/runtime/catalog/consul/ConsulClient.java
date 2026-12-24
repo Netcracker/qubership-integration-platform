@@ -17,10 +17,6 @@
 package org.qubership.integration.platform.runtime.catalog.consul;
 
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.ObjectWriter;
-import com.fasterxml.jackson.databind.SerializationFeature;
 import com.google.common.collect.Lists;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -43,6 +39,10 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestTemplate;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.SerializationFeature;
 
 import java.util.Collections;
 import java.util.List;
@@ -133,7 +133,11 @@ public class ConsulClient {
     }
 
     public void createOrUpdateKV(String key, Object value) {
-        HttpEntity<Object> entity = new HttpEntity<>(value, buildCommonHeaders());
+        HttpHeaders headers = buildCommonHeaders();
+        if (value instanceof String) {
+            headers.setContentType(MediaType.TEXT_PLAIN);
+        }
+        HttpEntity<Object> entity = new HttpEntity<>(value, headers);
         ResponseEntity<String> response = restTemplate.exchange(consulUrl + CONSUL_KV_PATH + key,
                 HttpMethod.PUT, entity, String.class);
 
@@ -210,7 +214,7 @@ public class ConsulClient {
         byte[] body;
         try {
             body = transactionWriter.writeValueAsBytes(batch);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new ConsulException("Failed to serialize Consul transaction", e);
         }
         if (body.length <= DEFAULT_TXN_BODY_LIMIT) {

@@ -1,9 +1,9 @@
 package org.qubership.integration.platform.runtime.catalog.consul;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.configuration.ConsulAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
