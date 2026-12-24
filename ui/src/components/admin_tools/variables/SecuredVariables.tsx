@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { Alert, Table, Tag, Flex, Tooltip, type TableProps } from "antd";
-import { message } from "../../../misc/antd-app.ts";
 import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import commonStyles from "../CommonStyle.module.css";
 import styles from "./SecuredVariables.module.css";
@@ -170,7 +169,7 @@ export const SecuredVariables: React.FC = () => {
       if (!name) return;
       const response = await api.createSecret(name);
       if (response.success) {
-        message.success(`Secret "${name}" created`);
+        notificationService.info(`Secret "${name}" created`);
         await loadSecrets();
       } else {
         console.error("Failed to create secret:", response.error);
@@ -197,7 +196,7 @@ export const SecuredVariables: React.FC = () => {
         const refreshed = await refreshSecretVariables(secret);
         if (refreshed) {
           setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
-          message.success("Variable added");
+          notificationService.info("Variable added");
         }
       } else {
         notificationService.requestFailed(
@@ -224,7 +223,7 @@ export const SecuredVariables: React.FC = () => {
         if (refreshed) {
           setEditing(null);
           setEditingValue("");
-          message.success("Value updated");
+          notificationService.info("Value updated");
         }
       } else {
         notificationService.requestFailed(
@@ -243,7 +242,7 @@ export const SecuredVariables: React.FC = () => {
       if (response.success) {
         const refreshed = await refreshSecretVariables(secret);
         if (refreshed) {
-          message.success("Variable deleted");
+          notificationService.info("Variable deleted");
         }
       } else {
         console.error("Failed to delete variable:", response.error);

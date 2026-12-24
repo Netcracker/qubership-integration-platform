@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { message } from "../../../misc/antd-app.ts";
 import { useNotificationService } from "../../../hooks/useNotificationService";
 import { ApiResponse, Variable } from "../../../api/apiTypes.ts";
 
@@ -70,7 +69,7 @@ export const useVariablesState = ({
         const variableToUpdate = { key, value: newValue };
         const response = await updateVariable(variableToUpdate);
         if (response.success) {
-          message.success("Variable updated");
+          notificationService.info("Variable updated");
           cancelEditing();
           await fetchVariables();
         } else {
@@ -91,7 +90,7 @@ export const useVariablesState = ({
       try {
         const success = await deleteVariables([key]);
         if (success) {
-          message.success(`Deleted ${key}`);
+          notificationService.info(`Deleted ${key}`);
           await fetchVariables();
         } else {
           notificationService.requestFailed(`Failed to delete ${key}`, {
@@ -117,7 +116,7 @@ export const useVariablesState = ({
       try {
         const response = await createVariable({ key, value: value });
         if (response.success) {
-          message.success("Variable added");
+          notificationService.info("Variable added");
           setIsAddingNew(false);
           await fetchVariables();
         } else {
@@ -138,7 +137,7 @@ export const useVariablesState = ({
       if (!exportVariables) return;
       try {
         if (await exportVariables(keys)) {
-          message.success("Exported");
+          notificationService.info("Exported");
         }
       } catch (error) {
         notificationService.requestFailed("Failed to export", error);

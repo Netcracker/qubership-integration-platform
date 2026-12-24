@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Flex } from "antd";
-import { message } from "../../../misc/antd-app.ts";
 import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import styles from "../CommonStyle.module.css";
 import ImportVariablesModal from "./ImportVariablesModal.tsx";
@@ -79,15 +78,15 @@ export const CommonVariables = () => {
     try {
       const success = await api.deleteCommonVariables(selectedRowKeys);
       if (success) {
-        message.success("Deleted selected variables");
+        notificationService.info("Deleted selected variables");
         setSelectedRowKeys([]);
         await fetchVariables();
       } else {
-        message.error("Failed to delete selected variables");
+        notificationService.error("Failed to delete selected variables");
       }
     } catch (error) {
       console.error("Error deleting selected variables:", error);
-      message.error("Failed to delete selected variables");
+      notificationService.error("Failed to delete selected variables");
     }
   };
 
