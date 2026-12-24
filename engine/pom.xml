@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.qubership.integration.platform</groupId>
     <artifactId>qip-parent-spring</artifactId>
-    <version>1.9.3-1-camel-up-SNAPSHOT</version>
+    <version>1.9.3-2-camel-up-SNAPSHOT</version>
     <relativePath>../parents/spring/pom.xml</relativePath>
   </parent>
 
@@ -20,13 +20,13 @@
 
   <properties>
     <revision>1.9.3</revision>
-    <changelist>-1-camel-up-SNAPSHOT</changelist>
+    <changelist>-2-camel-up-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
 
     <context-propagation.version>8.0.12</context-propagation.version>
-    <netty-bom.version>4.1.138.Final</netty-bom.version>
+    <netty-bom.version>4.2.18.Final</netty-bom.version>
   </properties>
 
   <dependencyManagement>

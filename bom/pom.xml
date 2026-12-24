@@ -10,7 +10,7 @@
   </parent>
 
   <artifactId>qip-bom</artifactId>
-  <version>${revision}-1-camel-up-SNAPSHOT</version>
+  <version>${revision}-2-camel-up-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>QIP BOM</name>
@@ -44,7 +44,7 @@
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-integration-build-pipeline</artifactId>
-        <version>1.9.3-1-camel-up-SNAPSHOT</version>
+        <version>1.9.3-2-camel-up-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
@@ -54,17 +54,17 @@
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-engine</artifactId>
-        <version>1.9.3-1-camel-up-SNAPSHOT</version>
+        <version>1.9.3-2-camel-up-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-runtime-catalog</artifactId>
-        <version>1.9.3-1-camel-up-SNAPSHOT</version>
+        <version>1.9.3-2-camel-up-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>
         <artifactId>qip-sessions-management</artifactId>
-        <version>1.9.3-1-camel-up-SNAPSHOT</version>
+        <version>1.9.3-2-camel-up-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>org.qubership.integration.platform</groupId>

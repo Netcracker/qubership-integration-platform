@@ -14,7 +14,7 @@
   <groupId>org.qubership.integration.platform</groupId>
   <artifactId>qip-parent-spring</artifactId>
   <!-- Literal, not ${revision}: children pin this version; ${revision} breaks parent resolution on a clean repo. -->
-  <version>1.9.3-1-camel-up-SNAPSHOT</version>
+  <version>1.9.3-2-camel-up-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>QIP Parent POM - Spring Boot</name>
@@ -88,7 +88,7 @@
     <okio.version>3.16.4</okio.version>
     <opensearch.version>2.14.0</opensearch.version>
     <plexus-utils.version>3.6.1</plexus-utils.version>
-    <postgresql.version>42.7.11</postgresql.version>
+    <postgresql.version>42.7.15</postgresql.version>
     <protobuf-java.version>4.33.2</protobuf-java.version>
     <protobuf-engine.version>4.33.6</protobuf-engine.version>
     <reflections.version>0.10.2</reflections.version>
@@ -104,7 +104,7 @@
     <woden-core.version>1.0M10</woden-core.version>
 
     <!--  Overridden due to vulnerabilities  -->
-    <tomcat-embed.version>11.0.24</tomcat-embed.version>
+    <tomcat-embed.version>11.0.29</tomcat-embed.version>
     <bouncycastle.version>1.86</bouncycastle.version>
     <httpclient5.version>5.6.4</httpclient5.version>
     <httpcore5.version>5.4.3</httpcore5.version>
@@ -112,6 +112,7 @@
     <jackson-bom.version>3.1.8</jackson-bom.version>
     <zstd-jni.version>1.5.7-14</zstd-jni.version>
     <commons-codec.version>1.23.0</commons-codec.version>
+    <jetty.version>12.1.13</jetty.version>
 
     <!-- Cloud-Core -->
     <qubership-core.version>12.2.9</qubership-core.version>
