@@ -19,7 +19,7 @@ There is a list of modules where you can use Groovy:
 
 ### Groovy 5 compatibility
 
-> ⚠️ **Warning:** The Spring engine runs scripts with Groovy 5.0.8. By default, a `File` or `Path` value is truthy only when its target exists. Use `file != null` to check whether a reference is set, `file.exists()` to check whether a `File` exists, or `java.nio.file.Files.exists(path)` to check whether a `Path` exists.
+> ⚠️ **Warning:** The Spring and Micro engines run scripts with Groovy 5.0.8. Groovy 4 treated any non-null `File` or `Path` as truthy, even when its target did not exist. Groovy 5 checks whether the target exists by default. Review existing scripts that use these values as conditions. Use `file != null` to check whether a reference is set, `file.exists()` to check whether a `File` exists, or `java.nio.file.Files.exists(path)` to check whether a `Path` exists.
 
 ### Common Cases
 #### 1. Library import
