@@ -24,20 +24,10 @@
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
-
-    <context-propagation.version>8.0.12</context-propagation.version>
-    <netty-bom.version>4.1.138.Final</netty-bom.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
-      <dependency>
-        <groupId>io.netty</groupId>
-        <artifactId>netty-bom</artifactId>
-        <version>${netty-bom.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
       <dependency>
         <groupId>io.grpc</groupId>
         <artifactId>grpc-bom</artifactId>
@@ -192,17 +182,14 @@
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>context-propagation-core</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>framework-contexts</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>context-propagation-spring-common</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
 
     <!--   DBaaS dependencies    -->
