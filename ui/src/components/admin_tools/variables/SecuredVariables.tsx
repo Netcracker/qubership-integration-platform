@@ -32,6 +32,7 @@ import { useTableConfiguration } from "../../table/useTableConfiguration.tsx";
 import { AdminToolsHeader } from "../AdminToolsHeader.tsx";
 import { TableToolbar } from "../../table/TableToolbar.tsx";
 import { useVariableFilter } from "../../../hooks/filter/useVariableFilter.ts";
+import { createActionsColumnBase } from "../../table/actionsColumn.ts";
 
 type SecretRow = { key: string; secret: string };
 
@@ -351,6 +352,8 @@ export const SecuredVariables: React.FC = () => {
         variables={filteredVariables[secret] || []}
         selectedKeys={selectedKeys[secret] || []}
         isAddingNew={newVariableKeys[secret]}
+        enableCreate={canAddVariableToSecret(secret)}
+        onCreate={() => openNewVariableEditor(secret)}
         editingKey={editing?.secret === secret ? editing.key : null}
         editingValue={editing?.secret === secret ? editingValue : ""}
         onStartEditing={(key) => {
@@ -451,37 +454,22 @@ export const SecuredVariables: React.FC = () => {
                 </Tag>
               )}
             </div>
-            <div>
-              <Require permissions={{ secret: ["export"] }}>
-                <Tooltip
-                  placement="topRight"
-                  title="Export secret as Helm Chart"
-                >
-                  <LongActionButton
-                    size="small"
-                    type="text"
-                    icon={<OverridableIcon name="cloudDownload" />}
-                    onSubmit={async () => exportHelmChart(secret)}
-                  />
-                </Tooltip>
-              </Require>
-              <ProtectedButton
-                require={{ securedVariable: ["create"] }}
-                tooltipProps={{
-                  placement: "topRight",
-                  title: getAddVariableTooltipTitle(secret),
-                }}
-                buttonProps={{
-                  iconName: "plus",
-                  "data-testid": "secured-variables-add",
-                  size: "small",
-                  type: "text",
-                  disabled: !canAddVariableToSecret(secret),
-                  onClick: () => openNewVariableEditor(secret),
-                }}
-              />
-            </div>
           </div>
+        ),
+      },
+      {
+        ...createActionsColumnBase<SecretRow>(),
+        render: (secret: string) => (
+          <Require permissions={{ secret: ["export"] }}>
+            <Tooltip placement="topRight" title="Export secret as Helm Chart">
+              <LongActionButton
+                size="small"
+                type="text"
+                icon={<OverridableIcon name="cloudDownload" />}
+                onSubmit={async () => exportHelmChart(secret)}
+              />
+            </Tooltip>
+          </Require>
         ),
       },
     ],

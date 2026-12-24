@@ -13,6 +13,7 @@ import {
   DEFAULT_ACTIONS_COLUMN_WIDTH,
 } from "../../table/actionsColumn.ts";
 import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
+import { ProtectedButton } from "../../../permissions/ProtectedButton.tsx";
 
 interface VariablesTableProps {
   variables: Variable[];
@@ -20,6 +21,8 @@ interface VariablesTableProps {
   onSelectedChange: (keys: string[]) => void;
   isValueHidden: boolean;
   isAddingNew: boolean;
+  enableCreate?: boolean;
+  onCreate?: () => void;
   onAdd: (key: string, value: string) => void;
   onDelete: (key: string) => void;
   onStartEditing: (key: string, value: string) => void;
@@ -44,6 +47,8 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
   onSelectedChange,
   isValueHidden,
   isAddingNew,
+  enableCreate,
+  onCreate,
   onAdd,
   onDelete,
   onStartEditing,
@@ -241,7 +246,22 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
       },
     },
     {
-      title: "",
+      title: ( enableCreate &&
+        <ProtectedButton
+          require={{ securedVariable: ["create"] }}
+          tooltipProps={{
+            placement: "topRight",
+            title: "Add variable",
+          }}
+          buttonProps={{
+            iconName: "plus",
+            "data-testid": "variable-create",
+            size: "small",
+            type: "text",
+            onClick: () => onCreate?.(),
+          }}
+        />
+      ),
       key: "actions",
       align: "right" as const,
       ...createActionsSizing<Variable>(),
