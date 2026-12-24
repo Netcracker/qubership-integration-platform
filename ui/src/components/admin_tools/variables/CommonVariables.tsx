@@ -17,6 +17,7 @@ import { usePermissions } from "../../../permissions/usePermissions.tsx";
 import { AdminToolsHeader } from "../AdminToolsHeader.tsx";
 import { TableToolbar } from "../../table/TableToolbar.tsx";
 import { useVariableFilter } from "../../../hooks/filter/useVariableFilter.ts";
+import { AddVariableDialog } from "./AddVariableDialog.tsx";
 
 async function getVariables(): Promise<ApiResponse<Variable[]>> {
   return api.getCommonVariables();
@@ -42,7 +43,6 @@ export const CommonVariables = () => {
     isLoading,
     editingKey,
     editingValue,
-    setIsAddingNew,
     onStartEditing,
     onChangeEditingValue,
     onCancelEditing,
@@ -171,7 +171,14 @@ export const CommonVariables = () => {
                     type: "primary",
                     children: "Add Variable",
                     "data-testid": "common-variables-add",
-                    onClick: () => setIsAddingNew(true),
+                    onClick: () =>
+                      showModal({
+                        component: (
+                          <AddVariableDialog
+                            onSubmit={(kv) => onAdd(kv.key, kv.value)}
+                          />
+                        ),
+                      }),
                   }}
                 />
               </>

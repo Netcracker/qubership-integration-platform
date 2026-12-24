@@ -1,16 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import {
-  Alert,
-  Button,
-  Input,
-  Form,
-  Modal,
-  Table,
-  Tag,
-  Flex,
-  Tooltip,
-  type TableProps,
-} from "antd";
+import { Alert, Table, Tag, Flex, Tooltip, type TableProps } from "antd";
 import { message } from "../../../misc/antd-app.ts";
 import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import commonStyles from "../CommonStyle.module.css";
@@ -33,6 +22,9 @@ import { AdminToolsHeader } from "../AdminToolsHeader.tsx";
 import { TableToolbar } from "../../table/TableToolbar.tsx";
 import { useVariableFilter } from "../../../hooks/filter/useVariableFilter.ts";
 import { createActionsColumnBase } from "../../table/actionsColumn.ts";
+import { useModalsContext } from "../../../Modals.tsx";
+import { AddSecretDialog } from "./AddSecretDialog.tsx";
+import { AddVariableDialog } from "./AddVariableDialog.tsx";
 
 type SecretRow = { key: string; secret: string };
 
@@ -43,6 +35,7 @@ function secretNameMatchesSearch(secretName: string, term: string): boolean {
 }
 
 export const SecuredVariables: React.FC = () => {
+  const { showModal } = useModalsContext();
   const [searchTerm, setSearchTerm] = useState("");
   const [secrets, setSecrets] = useState<string[]>([]);
   const [defaultSecret, setDefaultSecret] = useState<string>("");
@@ -62,8 +55,6 @@ export const SecuredVariables: React.FC = () => {
   const [selectedKeys, setSelectedKeys] = useState<Record<string, string[]>>(
     {},
   );
-  const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [createForm] = Form.useForm();
   const notificationService = useNotificationService();
   const permissions = usePermissions();
   const [expandedRowKeys, setExpandedRowKeys] = useState<React.Key[]>([]);
@@ -175,14 +166,11 @@ export const SecuredVariables: React.FC = () => {
   }, [loadSecrets]);
 
   const handleCreateSecret = useCallback(
-    async (values: { secretName: string }) => {
-      const name = values.secretName.trim();
+    async (name: string) => {
       if (!name) return;
       const response = await api.createSecret(name);
       if (response.success) {
         message.success(`Secret "${name}" created`);
-        setCreateModalVisible(false);
-        createForm.resetFields();
         await loadSecrets();
       } else {
         console.error("Failed to create secret:", response.error);
@@ -193,7 +181,7 @@ export const SecuredVariables: React.FC = () => {
         );
       }
     },
-    [createForm, loadSecrets, notificationService],
+    [loadSecrets, notificationService],
   );
 
   const handleAddVariable = useCallback(
@@ -353,7 +341,15 @@ export const SecuredVariables: React.FC = () => {
         selectedKeys={selectedKeys[secret] || []}
         isAddingNew={newVariableKeys[secret]}
         enableCreate={canAddVariableToSecret(secret)}
-        onCreate={() => openNewVariableEditor(secret)}
+        onCreate={() =>
+          showModal({
+            component: (
+              <AddVariableDialog
+                onSubmit={(kv) => handleAddVariable(secret, kv.key, kv.value)}
+              />
+            ),
+          })
+        }
         editingKey={editing?.secret === secret ? editing.key : null}
         editingValue={editing?.secret === secret ? editingValue : ""}
         onStartEditing={(key) => {
@@ -543,7 +539,14 @@ export const SecuredVariables: React.FC = () => {
                   buttonProps={{
                     type: "primary",
                     children: "Add Secret",
-                    onClick: () => setCreateModalVisible(true),
+                    onClick: () =>
+                      showModal({
+                        component: (
+                          <AddSecretDialog
+                            onSubmit={(name) => handleCreateSecret(name)}
+                          />
+                        ),
+                      }),
                   }}
                 />
               </>
@@ -560,59 +563,6 @@ export const SecuredVariables: React.FC = () => {
           title={defaultSecretDeprecationBannerMessage}
         />
       )}
-
-      <Modal
-        title="Create Secret"
-        centered
-        open={createModalVisible}
-        onCancel={() => {
-          createForm.resetFields();
-          setCreateModalVisible(false);
-        }}
-        footer={[
-          <Button
-            key={"cancel"}
-            size="middle"
-            onClick={() => {
-              createForm.resetFields();
-              setCreateModalVisible(false);
-            }}
-          >
-            Cancel
-          </Button>,
-          <Button
-            key={"create"}
-            type="primary"
-            size="middle"
-            htmlType="submit"
-            form="createSecretForm"
-          >
-            Save
-          </Button>,
-        ]}
-      >
-        <Form<{ secretName: string }>
-          id="createSecretForm"
-          layout="vertical"
-          form={createForm}
-          onFinish={(values) => void handleCreateSecret(values)}
-        >
-          <Form.Item
-            name="secretName"
-            label="Name"
-            rules={[
-              {
-                required: true,
-                pattern: /^[a-z][-a-z0-9]*$/,
-                message:
-                  'Please use lower case without special characters. If necessary, use "-" as a separator.',
-              },
-            ]}
-          >
-            <Input placeholder="e.g., my-secret" />
-          </Form.Item>
-        </Form>
-      </Modal>
 
       <Table<SecretRow>
         className="flex-table"
