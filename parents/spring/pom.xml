@@ -14,7 +14,7 @@
   <groupId>org.qubership.integration.platform</groupId>
   <artifactId>qip-parent-spring</artifactId>
   <!-- Literal, not ${revision}: children pin this version; ${revision} breaks parent resolution on a clean repo. -->
-  <version>1.9.3-2-camel-up-SNAPSHOT</version>
+  <version>1.9.3-3-camel-up-SNAPSHOT</version>
   <packaging>pom</packaging>
 
   <name>QIP Parent POM - Spring Boot</name>
@@ -113,6 +113,7 @@
     <zstd-jni.version>1.5.7-14</zstd-jni.version>
     <commons-codec.version>1.23.0</commons-codec.version>
     <jetty.version>12.1.13</jetty.version>
+    <netty-bom.version>4.2.18.Final</netty-bom.version>
 
     <!-- Cloud-Core -->
     <qubership-core.version>12.2.9</qubership-core.version>
@@ -121,6 +122,7 @@
     <maas-client-spring.version>9.2.9</maas-client-spring.version>
     <maas-kafka-declarative-client.version>7.2.9</maas-kafka-declarative-client.version>
     <security-core-utils.version>3.2.9</security-core-utils.version>
+    <context-propagation.version>8.0.12</context-propagation.version>
 
     <!-- Newest versions requires commons-io 2.15! -->
     <!-- TODO update io.kubernetes.client-java before update this library -->
@@ -150,6 +152,13 @@
         <groupId>org.springframework.cloud</groupId>
         <artifactId>spring-cloud-dependencies</artifactId>
         <version>${spring-cloud.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>io.netty</groupId>
+        <artifactId>netty-bom</artifactId>
+        <version>${netty-bom.version}</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>
@@ -184,6 +193,23 @@
         <groupId>com.netcracker.cloud.security.core.utils</groupId>
         <artifactId>k8s-utils</artifactId>
         <version>${security-core-utils.version}</version>
+      </dependency>
+
+      <!-- The 8.x RestTemplate adapter uses Spring 7 APIs. -->
+      <dependency>
+        <groupId>com.netcracker.cloud</groupId>
+        <artifactId>context-propagation-core</artifactId>
+        <version>${context-propagation.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.netcracker.cloud</groupId>
+        <artifactId>framework-contexts</artifactId>
+        <version>${context-propagation.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.netcracker.cloud</groupId>
+        <artifactId>context-propagation-spring-common</artifactId>
+        <version>${context-propagation.version}</version>
       </dependency>
 
       <!-- Third party dependencies -->
