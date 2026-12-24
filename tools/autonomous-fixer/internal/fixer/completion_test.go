@@ -103,6 +103,16 @@ func editBeforeAdmission(t *testing.T, api *testAPI) (ActionConfig, ActionConfig
 	return cfg, notify
 }
 
+func retryAfterEdit(t *testing.T, api *testAPI, edit ActionConfig, id int64) ActionConfig {
+	t.Helper()
+	setCanonicalCommentTime(t, api, "2026-11-06T10:01:01Z")
+	retry := actionComment(api, edit, id, "bob", "/agent retry")
+	retry.Payload.Comment.CreatedAt = "2026-11-06T10:01:02Z"
+	retry.Payload.Comment.UpdatedAt = retry.Payload.Comment.CreatedAt
+	api.Comments[len(api.Comments)-1] = retry.Payload.Comment
+	return retry
+}
+
 func TestEditBeforeAdmissionDispatchesTheUpdatedIssueOnce(t *testing.T) {
 	for _, order := range []string{"edit first", "completion first", "retry before delayed completion"} {
 		t.Run(order, func(t *testing.T) {
@@ -116,7 +126,7 @@ func TestEditBeforeAdmissionDispatchesTheUpdatedIssueOnce(t *testing.T) {
 			}
 			actionCall(t, "control", edit)
 			if order == "retry before delayed completion" {
-				retry := actionComment(api, edit, 11, "bob", "/agent retry")
+				retry := retryAfterEdit(t, api, edit, 11)
 				actionCall(t, "control", retry)
 				actionCall(t, "control", retry)
 				checkDispatchReply(t, api, retry, "/actions/runs/501/attempts/1")
@@ -158,7 +168,7 @@ func TestRetryDoesNotReplaceAnUnverifiedWorker(t *testing.T) {
 	edit, _ := editBeforeAdmission(t, api)
 	actionCall(t, "control", edit)
 	api.Runs[0].DisplayTitle = "Another issue"
-	retry := actionComment(api, edit, 11, "bob", "/agent retry")
+	retry := retryAfterEdit(t, api, edit, 11)
 	actionCall(t, "control", retry)
 	checkDispatchReply(t, api, retry, "could not verify")
 	if len(api.Runs) != 1 {
@@ -171,7 +181,7 @@ func TestRetryWaitsForTheEditedIssueWorkerToFinish(t *testing.T) {
 	edit, _ := editBeforeAdmission(t, api)
 	actionCall(t, "control", edit)
 	api.Runs[0].Status, api.Runs[0].Conclusion = "in_progress", ""
-	retry := actionComment(api, edit, 11, "bob", "/agent retry")
+	retry := retryAfterEdit(t, api, edit, 11)
 	actionCall(t, "control", retry)
 	checkDispatchReply(t, api, retry, "already active", "/actions/runs/500/attempts/1")
 	api.Runs[0].Status, api.Runs[0].Conclusion = "completed", "cancelled"
@@ -179,7 +189,7 @@ func TestRetryWaitsForTheEditedIssueWorkerToFinish(t *testing.T) {
 	if len(api.Runs) != 1 {
 		t.Fatalf("runs after replaying the rejected retry = %d, want 1", len(api.Runs))
 	}
-	fresh := actionComment(api, edit, 12, "bob", "/agent retry")
+	fresh := retryAfterEdit(t, api, edit, 12)
 	actionCall(t, "control", fresh)
 	checkDispatchReply(t, api, fresh, "/actions/runs/501/attempts/1")
 	if got := actionReadState(t, api).Executions[0].Status; got != "cancelled" {
@@ -192,7 +202,7 @@ func TestRetryCannotStartWorkForARevokedInitiator(t *testing.T) {
 	edit, _ := editBeforeAdmission(t, api)
 	actionCall(t, "control", edit)
 	api.Variables["AGENT_ALLOWED_ACTORS"] = "bob"
-	retry := actionComment(api, edit, 11, "bob", "/agent retry")
+	retry := retryAfterEdit(t, api, edit, 11)
 	actionCall(t, "control", retry)
 	checkDispatchReply(t, api, retry, "finished")
 	if len(api.Runs) != 1 {
