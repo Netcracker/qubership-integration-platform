@@ -508,14 +508,7 @@ export const SecuredVariables: React.FC = () => {
   );
 
   return (
-    <Flex vertical gap={16} className={commonStyles["container"]}>
-      {showDefaultSecretDeprecationBanner && (
-        <Alert
-          type="warning"
-          showIcon
-          message={defaultSecretDeprecationBannerMessage}
-        />
-      )}
+    <Flex vertical className={commonStyles["container"]}>
       <AdminToolsHeader
         title="Secured Variables"
         toolbar={
@@ -568,6 +561,15 @@ export const SecuredVariables: React.FC = () => {
           />
         }
       />
+
+      {showDefaultSecretDeprecationBanner && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="warning"
+          showIcon
+          title={defaultSecretDeprecationBannerMessage}
+        />
+      )}
 
       <Modal
         title="Create Secret"
