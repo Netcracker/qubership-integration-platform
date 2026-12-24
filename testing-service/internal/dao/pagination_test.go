@@ -16,7 +16,7 @@ func renderPaginated(t *testing.T, options model.PaginationOptions, maxLimit int
 	t.Helper()
 	db := bun.NewDB(nil, pgdialect.New())
 	query := AddPagination(db.NewSelect().Table("t"), options, maxLimit)
-	sql, err := query.AppendQuery(db.Formatter(), nil)
+	sql, err := query.AppendQuery(db.QueryGen(), nil)
 	require.NoError(t, err)
 	return string(sql)
 }

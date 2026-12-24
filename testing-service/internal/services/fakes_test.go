@@ -192,7 +192,7 @@ func (r *fakeTestCaseRunsRepository) UpdateStatus(
 	db := bun.NewDB(nil, pgdialect.New())
 	testCaseRun := dao.TestCaseRun{Status: &status}
 	query := db.NewUpdate().Model(&testCaseRun).Column("status").ApplyQueryBuilder(selector)
-	sql, err := query.AppendQuery(db.Formatter(), nil)
+	sql, err := query.AppendQuery(db.QueryGen(), nil)
 	if err != nil {
 		return err
 	}

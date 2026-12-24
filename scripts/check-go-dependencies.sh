@@ -24,12 +24,14 @@ allowed_prefixes=(
     github.com/AdaLogics
     github.com/Azure
     github.com/KyleBanks
+    github.com/MicahParks
     github.com/Microsoft
     github.com/Netcracker
     github.com/PaesslerAG
     github.com/PuerkitoBio
     github.com/andybalholm
     github.com/beorn7
+    github.com/bits-and-blooms
     github.com/cenkalti
     github.com/cespare
     github.com/containerd
@@ -40,17 +42,21 @@ allowed_prefixes=(
     github.com/dlclark
     github.com/docker
     github.com/ebitengine
+    github.com/failsafe-go
     github.com/felixge
     github.com/fsnotify
     github.com/go-logr
     github.com/go-ole
     github.com/go-openapi
+    github.com/go-pkgz
     github.com/go-viper
     github.com/gofiber
     github.com/gogo
     github.com/golang-jwt
     github.com/google
     github.com/grpc-ecosystem
+    github.com/hashicorp
+    github.com/influxdata
     github.com/jackc
     github.com/jinzhu
     github.com/josharian
@@ -92,14 +98,17 @@ allowed_prefixes=(
     github.com/viney-shih
     github.com/vmihailenco
     github.com/wI2L
+    github.com/xyproto
     github.com/yuin
     github.com/yusufpapurcu
     go.opentelemetry.io
+    go.yaml.in
     golang.org/x
     google.golang.org
     gopkg.in
     gotest.tools
     mellium.im
+    pgregory.net
 )
 
 bail() {
