@@ -247,7 +247,7 @@ func TestHostedOpenCodeRequiresExplicitProviderProfiles(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := hostedOpenCodeFixture(t)
 			damage(&cfg)
-			if _, err := Prepare(context.Background(), cfg); err == nil {
+			if _, err := prepareEngineering(context.Background(), cfg); err == nil {
 				t.Fatal("invalid hosted configuration was accepted")
 			}
 		})

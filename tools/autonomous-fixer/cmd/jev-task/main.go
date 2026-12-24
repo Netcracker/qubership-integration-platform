@@ -92,7 +92,7 @@ func run(ctx context.Context, args []string) error {
 		return e
 	}
 	if report.Error != "" {
-		return fmt.Errorf("classification failed; see report.json")
+		return fmt.Errorf("classification failed: %s", report.Error)
 	}
 	return nil
 }

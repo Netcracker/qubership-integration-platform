@@ -280,7 +280,6 @@ export const ContextServiceList: React.FC = () => {
     <GenericServiceListPage
       refresh={{ onRefresh: loadServices, loading }}
       title={`Context Services`}
-      icon={<OverridableIcon name={"database"} />}
       extraActions={[
         <span key="filter" data-testid="services-filter">
           {filterButton}

@@ -366,7 +366,7 @@ func (c *Client) readRelatedDocumentation(ctx context.Context, ref relatedIssue,
 	if err != nil {
 		return nil, 0, err
 	}
-	if p.Resolution == nil && len(relationships.Ambiguous) > 0 {
+	if p.Resolution == nil && !p.matchesSupplemental(relationships) {
 		var docsPRs []int
 		if latest.PRNumber > 0 {
 			docsPRs = []int{latest.PRNumber}

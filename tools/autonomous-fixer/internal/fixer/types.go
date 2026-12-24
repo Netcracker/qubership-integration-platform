@@ -203,11 +203,13 @@ type TransitionContext struct {
 	EvidenceVerified    bool
 	ExpectedCandidate   *ManifestExpected
 	stateUpdatedAt      string
+	worker              *workerObservation
 }
 type Result struct {
 	State       *State `json:"state"`
 	Disposition string `json:"disposition"`
 	Reason      string `json:"reason"`
+	workerRun   *RunIdentity
 }
 type StateRead struct {
 	State     *State

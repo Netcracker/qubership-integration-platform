@@ -80,7 +80,9 @@ func HostedOpenCodeConfig(author, reviewer Profile, workspace, relayURL, reviewD
 		},
 	}
 	config["default_agent"] = HostedOpenCodeAuthor
+	config["websearch"] = map[string]string{"provider": "tinyfish"}
 	config["permissions"] = []map[string]string{
+		rule("question", "*", "deny"),
 		rule("shell", "gh *", "deny"),
 		rule("shell", "git push *", "deny"),
 		rule("shell", "git commit *", "deny"),
@@ -98,6 +100,8 @@ func HostedDocumentationOpenCodeConfig(profile Profile, workspace, relayURL stri
 		return "", err
 	}
 	config["permissions"] = append(config["permissions"].([]map[string]string),
+		map[string]string{"action": "websearch", "resource": "*", "effect": "deny"},
+		map[string]string{"action": "question", "resource": "*", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "gh *", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "git push *", "effect": "deny"},
 		map[string]string{"action": "shell", "resource": "git commit *", "effect": "deny"},

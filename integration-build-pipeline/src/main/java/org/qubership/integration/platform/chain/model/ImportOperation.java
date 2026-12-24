@@ -16,7 +16,7 @@
 
 package org.qubership.integration.platform.chain.model;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.util.Map;
 

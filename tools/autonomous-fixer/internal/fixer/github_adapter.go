@@ -83,22 +83,67 @@ func (a *GitHubAdapter) Context(ctx context.Context, event *Event) (TransitionCo
 			return result, err
 		}
 	}
+	if event != nil && event.dispatchCommand() != nil && a.state != nil && Allowed(actors, event.Actor) {
+		result.worker = a.observeActiveWorker(ctx)
+	}
 	if event != nil && event.Source.Kind == "workflow" {
 		execution, err := a.execution(event.ExecutionID)
 		if err != nil || event.Source.RunID <= 0 || event.Source.RunAttempt <= 0 {
 			return result, nil
 		}
-		var run WorkflowRun
-		if err := a.Client.Request(ctx, "GET", fmt.Sprintf("/actions/runs/%d/attempts/%d", event.Source.RunID, event.Source.RunAttempt), nil, &run); err != nil {
+		run, err := a.workerAttempt(ctx, *execution, RunIdentity{RunID: event.Source.RunID, RunAttempt: event.Source.RunAttempt})
+		if err != nil {
 			return result, err
 		}
-		expected := a.expected(*execution)
-		expected.RunID = event.Source.RunID
-		expected.RunAttempt = event.Source.RunAttempt
-		result.TrustedWorkflow = MatchWorkerRun(run, expected)
+		result.TrustedWorkflow = run != nil
 	}
 	return result, nil
 }
+
+func (a *GitHubAdapter) observeActiveWorker(ctx context.Context) *workerObservation {
+	workers := active(a.state)
+	if len(workers) != 1 {
+		return nil
+	}
+	e := a.state.Executions[workers[0]]
+	id := a.state.executionRun(e)
+	if id == nil {
+		return nil
+	}
+	run, err := a.workerAttempt(ctx, e, *id)
+	if err != nil || run == nil {
+		return nil
+	}
+	observation := &workerObservation{executionID: e.ID, run: *id}
+	switch run.Status {
+	case "completed":
+		if run.Conclusion == "cancelled" {
+			observation.status = workerCancelled
+		} else {
+			observation.status = workerCompleted
+		}
+	case "queued", "in_progress", "pending", "requested", "waiting":
+		observation.status = workerActive
+	default:
+		return nil
+	}
+	return observation
+}
+
+func (a *GitHubAdapter) workerAttempt(ctx context.Context, e Execution, id RunIdentity) (*WorkflowRun, error) {
+	var run WorkflowRun
+	path := fmt.Sprintf("/actions/runs/%d/attempts/%d", id.RunID, id.RunAttempt)
+	if err := a.Client.Request(ctx, "GET", path, nil, &run); err != nil {
+		return nil, err
+	}
+	expected := a.expected(e)
+	expected.RunID, expected.RunAttempt = id.RunID, id.RunAttempt
+	if !MatchWorkerRun(run, expected) {
+		return nil, nil
+	}
+	return &run, nil
+}
+
 func (a *GitHubAdapter) runFor(ctx context.Context, execution Execution) (*WorkflowRun, error) {
 	var hint int64
 	if execution.Run != nil {
