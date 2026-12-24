@@ -112,25 +112,6 @@ export const CommonVariables = () => {
             actions={
               <>
                 <ProtectedButton
-                  require={{ commonVariable: ["delete"] }}
-                  tooltipProps={{
-                    title: "Delete selected variables",
-                    placement: "bottom",
-                  }}
-                  buttonProps={{
-                    iconName: "delete",
-                    onClick: () => {
-                      if (!selectedRowKeys.length) return;
-                      confirmAndRun({
-                        title: `Delete ${selectedRowKeys.length} selected variable(s)?`,
-                        content: `Are you sure you want to delete ${selectedRowKeys.length} variables(s)?`,
-                        onOk: onDeleteSelected,
-                      });
-                    },
-                    disabled: !selectedRowKeys.length,
-                  }}
-                />
-                <ProtectedButton
                   require={{ commonVariable: ["export"] }}
                   tooltipProps={{
                     title: "Export selected variables",
@@ -164,11 +145,31 @@ export const CommonVariables = () => {
                   }}
                 />
                 <ProtectedButton
+                  require={{ commonVariable: ["delete"] }}
+                  tooltipProps={{
+                    title: "Delete selected variables",
+                    placement: "bottom",
+                  }}
+                  buttonProps={{
+                    iconName: "delete",
+                    onClick: () => {
+                      if (!selectedRowKeys.length) return;
+                      confirmAndRun({
+                        title: `Delete ${selectedRowKeys.length} selected variable(s)?`,
+                        content: `Are you sure you want to delete ${selectedRowKeys.length} variables(s)?`,
+                        onOk: onDeleteSelected,
+                        okText: "Delete",
+                      });
+                    },
+                    disabled: !selectedRowKeys.length,
+                  }}
+                />
+                <ProtectedButton
                   require={{ commonVariable: ["create"] }}
-                  tooltipProps={{ title: "Add variable", placement: "bottom" }}
+                  tooltipProps={{}}
                   buttonProps={{
                     type: "primary",
-                    iconName: "plus",
+                    children: "Add Variable",
                     "data-testid": "common-variables-add",
                     onClick: () => setIsAddingNew(true),
                   }}

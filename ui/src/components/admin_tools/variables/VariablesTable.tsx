@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from "react";
-import { Input, Button, Popconfirm, Table, TableProps } from "antd";
+import { Input, Button, Table, TableProps } from "antd";
 import type { GetRef, InputRef } from "antd";
 import "./Resizable.css";
 import { NEW_VARIABLE_KEY } from "./useVariablesState";
@@ -248,18 +248,20 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
       render: (_: unknown, record: Variable) =>
         record.key !== NEW_VARIABLE_KEY &&
         enableDelete && (
-          <Popconfirm
-            title="Delete variable?"
-            placement="topLeft"
-            onConfirm={() => onDelete(record.key)}
-          >
-            <Button
-              icon={<OverridableIcon name="delete" />}
-              size="small"
-              type="text"
-              className={styles["delete-button"]}
-            />
-          </Popconfirm>
+          <Button
+            icon={<OverridableIcon name="delete" />}
+            size="small"
+            type="text"
+            className={styles["delete-button"]}
+            onClick={() =>
+              confirmAndRun({
+                title: "Delete key",
+                content: "Are you sure to delete a key?",
+                onOk: () => onDelete(record.key),
+                okText: "Delete",
+              })
+            }
+          />
         ),
     },
   ];

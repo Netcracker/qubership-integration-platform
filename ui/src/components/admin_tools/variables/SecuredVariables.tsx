@@ -543,6 +543,7 @@ export const SecuredVariables: React.FC = () => {
                         title: `Delete selected variable(s)?`,
                         content: `Are you sure you want to delete variables(s)?`,
                         onOk: handleDeleteSelected,
+                        okText: "Delete",
                       });
                     },
                     disabled: !hasSelected,
@@ -550,9 +551,10 @@ export const SecuredVariables: React.FC = () => {
                 />
                 <ProtectedButton
                   require={{ secret: ["create"] }}
-                  tooltipProps={{ title: "Add secret", placement: "bottom" }}
+                  tooltipProps={{}}
                   buttonProps={{
-                    iconName: "plus",
+                    type: "primary",
+                    children: "Add Secret",
                     onClick: () => setCreateModalVisible(true),
                   }}
                 />
