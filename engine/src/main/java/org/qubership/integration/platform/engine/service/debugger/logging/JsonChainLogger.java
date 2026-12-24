@@ -1,16 +1,18 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
 import net.logstash.logback.marker.LogstashMarker;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static net.logstash.logback.marker.Markers.append;
@@ -33,15 +35,15 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     @Override
-    public void logExchange(String message, String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging) {
+    public void logExchange(String message, String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging, exchangePropertiesForLogging);
         chainLogger.info(markers, message);
     }
 
     @Override
-    public void logError(String message, Exception exception, String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging) {
+    public void logError(String message, Exception exception, String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
         enrichWithErrorCode(markers, exception);
@@ -50,7 +52,7 @@ public class JsonChainLogger extends AbstractChainLogger {
 
     @Override
     public void logErrorWithHttpParams(String message, ErrorCode errorCode, HttpLogParameters params,
-            String bodyForLogging, Object headersForLogging, Object exchangePropertiesForLogging) {
+            String bodyForLogging, Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
         enrichWithHttpMarkers(markers, params);
@@ -61,7 +63,7 @@ public class JsonChainLogger extends AbstractChainLogger {
 
     @Override
     public void logHttpParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging, Object exchangePropertiesForLogging) {
+            Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
         enrichWithHttpMarkers(markers, params);
@@ -70,8 +72,8 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     @Override
-    public void logFailedHttpOperation(String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration) {
+    public void logFailedHttpOperation(String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
         enrichWithHttpMarkers(markers, HttpLogParameters.createErrorResponse(httpException, duration));
@@ -81,7 +83,7 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     @Override
-    public void logFailedOperation(String bodyForLogging, Object headersForLogging, Object exchangePropertiesForLogging,
+    public void logFailedOperation(String bodyForLogging, Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging,
             Exception exception, long duration) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
@@ -93,8 +95,8 @@ public class JsonChainLogger extends AbstractChainLogger {
 
     @Override
     public void logExternalServiceParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             String externalServiceEnvName,
             String externalServiceAddress) {
         LogstashMarker markers = buildExchangeMarkers(bodyForLogging, headersForLogging,
@@ -127,16 +129,14 @@ public class JsonChainLogger extends AbstractChainLogger {
                 .and(append("external_service_address", externalServiceAddress));
     }
 
-    private LogstashMarker buildExchangeMarkers(String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging) {
-        return logExchangeMarkers.buildExchangeMarkers(bodyForLogging, formatField(headersForLogging),
-                formatField(exchangePropertiesForLogging));
+    private LogstashMarker buildExchangeMarkers(String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging) {
+        return logExchangeMarkers.buildExchangeMarkers(bodyForLogging,
+                formatHeaders(headersForLogging), formatProperties(exchangePropertiesForLogging));
     }
 
-    private String formatField(Object value) {
-        if (!(value instanceof java.util.Map<?, ?>)) {
-            return value.toString();
-        }
+    @Override
+    protected String formatMap(Map<?, ?> value) {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (JacksonException e) {

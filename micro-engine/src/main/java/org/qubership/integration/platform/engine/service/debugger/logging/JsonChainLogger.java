@@ -139,8 +139,8 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     private List<StructuredArgument> buildExchangeArguments(LoggedPayloadValues loggedPayloadValues) {
-        String headers = formatField(loggedPayloadValues.getHeaders());
-        String properties = formatField(loggedPayloadValues.getProperties());
+        String headers = formatHeaders(loggedPayloadValues.getHeaders());
+        String properties = formatProperties(loggedPayloadValues.getProperties());
         if (logExchangeMarkers != null) {
             return logExchangeMarkers.buildExchangeMarkers(loggedPayloadValues.getBody(), headers, properties);
         }
@@ -151,12 +151,10 @@ public class JsonChainLogger extends AbstractChainLogger {
         return result;
     }
 
-    private String formatField(Object value) {
-        if (!(value instanceof Map<?, ?> map)) {
-            return value.toString();
-        }
-        String json = payloadExtractor.convertToJson(map);
-        return json == null ? map.toString() : json;
+    @Override
+    protected String formatMap(Map<?, ?> value) {
+        String json = payloadExtractor.convertToJson(value);
+        return json == null ? value.toString() : json;
     }
 
     private Optional<ErrorCode> getErrorCode(Exception exception) {

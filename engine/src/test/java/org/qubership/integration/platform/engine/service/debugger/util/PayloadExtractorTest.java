@@ -61,8 +61,8 @@ class PayloadExtractorTest {
         var result = extractor.extractLoggingPayload(exchange, runtime, debugger);
 
         assertEquals("body", result.body());
-        assertEquals("<headers not logged>", result.headers());
-        assertEquals("<properties not logged>", result.properties());
+        assertNull(result.headers());
+        assertNull(result.properties());
     }
 
     @Test

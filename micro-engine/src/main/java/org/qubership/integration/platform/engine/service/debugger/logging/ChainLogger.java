@@ -28,6 +28,7 @@ import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePr
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 
+
 @ApplicationScoped
 @IfBuildProperty(name = "cip.logging.format", stringValue = "text")
 public class ChainLogger extends AbstractChainLogger {
@@ -53,9 +54,9 @@ public class ChainLogger extends AbstractChainLogger {
             chainLogger.info(
                     "{} " + LOG_EXCHANGE_FORMAT,
                     message,
-                    truncateValue(loggedPayloadValues.getHeaders().toString()),
+                    truncateValue(formatHeaders(loggedPayloadValues.getHeaders())),
                     truncateValue(loggedPayloadValues.getBody()),
-                    truncateValue(loggedPayloadValues.getProperties().toString()));
+                    truncateValue(formatProperties(loggedPayloadValues.getProperties())));
         }
     }
 
@@ -65,9 +66,9 @@ public class ChainLogger extends AbstractChainLogger {
                 "{} {} " + LOG_EXCHANGE_FORMAT,
                 message,
                 exception.getMessage(),
-                loggedPayloadValues.getHeaders(),
+                formatHeaders(loggedPayloadValues.getHeaders()),
                 loggedPayloadValues.getBody(),
-                loggedPayloadValues.getProperties());
+                formatProperties(loggedPayloadValues.getProperties()));
     }
 
     @Override
@@ -76,9 +77,9 @@ public class ChainLogger extends AbstractChainLogger {
         chainLogger.error(errorCode, "{} {} " + LOG_EXCHANGE_FORMAT,
                 params.toString(),
                 message,
-                loggedPayloadValues.getHeaders(),
+                formatHeaders(loggedPayloadValues.getHeaders()),
                 loggedPayloadValues.getBody(),
-                loggedPayloadValues.getProperties());
+                formatProperties(loggedPayloadValues.getProperties()));
     }
 
     @Override
@@ -92,9 +93,9 @@ public class ChainLogger extends AbstractChainLogger {
         chainLogger.error(ErrorCode.match(httpException),
                 "{} HTTP request failed. " + LOG_EXCHANGE_FORMAT,
                 HttpLogParameters.createErrorResponse(httpException, duration).toString(),
-                loggedPayloadValues.getHeaders(),
+                formatHeaders(loggedPayloadValues.getHeaders()),
                 loggedPayloadValues.getBody(),
-                loggedPayloadValues.getProperties());
+                formatProperties(loggedPayloadValues.getProperties()));
     }
 
     @Override
@@ -103,9 +104,9 @@ public class ChainLogger extends AbstractChainLogger {
         chainLogger.error(ErrorCode.match(exception),
                 "{} HTTP request failed. " + LOG_EXCHANGE_FORMAT,
                 HttpLogParameters.createResponse(duration).toString(),
-                loggedPayloadValues.getHeaders(),
+                formatHeaders(loggedPayloadValues.getHeaders()),
                 loggedPayloadValues.getBody(),
-                loggedPayloadValues.getProperties());
+                formatProperties(loggedPayloadValues.getProperties()));
     }
 
     @Override
@@ -116,10 +117,11 @@ public class ChainLogger extends AbstractChainLogger {
                 "{}{} " + LOG_EXCHANGE_FORMAT + ", external service environment name: {}, external service address: {}",
                 params == null ? "" : params.toString() + " ",
                 message,
-                loggedPayloadValues.getHeaders(),
+                formatHeaders(loggedPayloadValues.getHeaders()),
                 loggedPayloadValues.getBody(),
-                loggedPayloadValues.getProperties(),
+                formatProperties(loggedPayloadValues.getProperties()),
                 externalServiceEnvName,
                 externalServiceAddress);
     }
+
 }

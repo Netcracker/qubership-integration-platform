@@ -11,6 +11,7 @@ import org.apache.camel.tracing.SpanAdapter;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.model.ChainElementType;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
@@ -38,6 +39,20 @@ import javax.annotation.Nullable;
 public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public static final String MDC_TRACE_ID = "trace_id";
     public static final String MDC_SNAP_ID = "span_id";
+    protected static final String HEADERS_NOT_LOGGED = "<headers not logged>";
+    protected static final String PROPERTIES_NOT_LOGGED = "<properties not logged>";
+
+    protected String formatHeaders(Map<String, String> headers) {
+        return headers == null ? HEADERS_NOT_LOGGED : formatMap(headers);
+    }
+
+    protected String formatProperties(Map<String, SessionElementProperty> properties) {
+        return properties == null ? PROPERTIES_NOT_LOGGED : formatMap(properties);
+    }
+
+    protected String formatMap(Map<?, ?> values) {
+        return values.toString();
+    }
 
     @SuppressWarnings("checkstyle:ConstantName")
     protected final ExtendedErrorLogger chainLogger = ExtendedErrorLoggerFactory.getLogger(this.getClass());
@@ -71,8 +86,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logExchangeFinished(
             CamelDebuggerProperties dbgProperties,
             String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             ExecutionStatus executionStatus,
             long duration) {
         if (dbgProperties.containsElementProperty(ChainProperties.EXECUTION_STATUS)) {
@@ -91,8 +106,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
         Exchange exchange,
         CamelDebuggerProperties dbgProperties,
         String bodyForLogging,
-        Object headersForLogging,
-        Object exchangePropertiesForLogging,
+        Map<String, String> headersForLogging,
+        Map<String, SessionElementProperty> exchangePropertiesForLogging,
         String nodeId,
         long timeTaken,
         Exception exception) {
@@ -173,8 +188,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             Exchange exchange,
             CamelDebuggerProperties dbgProperties,
             String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             String nodeId) {
         bodyForLogging = DebuggerUtils.chooseLogPayload(exchange, bodyForLogging, dbgProperties);
         if (dbgProperties.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel()) {
@@ -186,11 +201,9 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
             if (runtimeProperties.getLogPayload() != null) {
                 Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
-                headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging
-                        : "<headers not logged>";
+                headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging : null;
                 exchangePropertiesForLogging = logPayloadSettings.contains(LogPayload.PROPERTIES)
-                        ? exchangePropertiesForLogging
-                        : "<properties not logged>";
+                        ? exchangePropertiesForLogging : null;
                 bodyForLogging = logPayloadSettings.contains(LogPayload.BODY) ? bodyForLogging : "<body not logged>";
             }
 
@@ -225,8 +238,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             Exchange exchange,
             CamelDebuggerProperties dbgProperties,
             String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             String nodeId,
             long timeTaken) {
         boolean failedOperation = DebuggerUtils.isFailedOperation(exchange);
@@ -242,11 +255,9 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
             if (runtimeProperties.getLogPayload() != null) {
                 Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
-                headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging
-                        : "<headers not logged>";
+                headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging : null;
                 exchangePropertiesForLogging = logPayloadSettings.contains(LogPayload.PROPERTIES)
-                        ? exchangePropertiesForLogging
-                        : "<properties not logged>";
+                        ? exchangePropertiesForLogging : null;
                 bodyForLogging = logPayloadSettings.contains(LogPayload.BODY) ? bodyForLogging : "<body not logged>";
             }
 
@@ -325,8 +336,8 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public void logRequest(
         Exchange exchange,
         String bodyForLogging,
-        Object headersForLogging,
-        Object exchangePropertiesForLogging,
+        Map<String, String> headersForLogging,
+        Map<String, SessionElementProperty> exchangePropertiesForLogging,
         String externalServiceAddress,
         String externalServiceEnvName
     ) {
@@ -394,33 +405,33 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     }
 
     public abstract void logExchange(String message, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging);
 
     public abstract void logError(String message, Exception exception, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging);
 
     public abstract void logErrorWithHttpParams(String message, ErrorCode errorCode, HttpLogParameters params,
             String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging);
 
     public abstract void logFailedHttpOperation(String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration);
 
     public abstract void logFailedOperation(String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging, Exception exception, long duration);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging, Exception exception, long duration);
 
     public abstract void logHttpParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging);
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging);
 
     public abstract void logExternalServiceParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             String externalServiceEnvName,
             String externalServiceAddress);
 }

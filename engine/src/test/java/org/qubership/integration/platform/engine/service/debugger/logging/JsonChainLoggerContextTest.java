@@ -38,9 +38,7 @@ class JsonChainLoggerContextTest {
         if (format != null) {
             context.getEnvironment().getSystemProperties().put("cip.logging.format", format);
         }
-        context.registerBean(TracingService.class, () -> (TracingService) java.lang.reflect.Proxy.newProxyInstance(
-                TracingService.class.getClassLoader(), new Class<?>[] {TracingService.class},
-                (proxy, method, args) -> null));
+        context.registerBean(TracingService.class, () -> org.mockito.Mockito.mock(TracingService.class));
         context.register(MapperConfiguration.class, LogExchangeMarkers.class, JsonChainLogger.class);
         context.refresh();
         return context;

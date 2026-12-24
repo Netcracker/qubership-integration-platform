@@ -64,7 +64,8 @@ public class PayloadExtractor {
         this.exchangeContextPropagation = exchangeContextPropagation;
     }
 
-    public record LoggingPayload(String body, Object headers, Object properties) {
+    public record LoggingPayload(String body, Map<String, String> headers,
+            Map<String, SessionElementProperty> properties) {
     }
 
     public LoggingPayload extractLoggingPayload(Exchange exchange,
@@ -72,8 +73,8 @@ public class PayloadExtractor {
             CamelDebuggerProperties debuggerProperties) {
         Set<String> maskedFields = MaskedFieldUtils.getMaskedFields(
                 exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY));
-        Object headers = extractHeadersForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
-        Object properties = extractExchangePropertiesForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
+        Map<String, String> headers = extractHeadersForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
+        Map<String, SessionElementProperty> properties = extractExchangePropertiesForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
         String body = "<body not logged>";
         if (runtimeProperties.isLogPayloadEnabled()) {
             body = extractBodyForLogging(exchange, maskedFields, runtimeProperties.isMaskingEnabled());
@@ -81,9 +82,9 @@ public class PayloadExtractor {
         if (runtimeProperties.getLogPayload() != null) {
             Set<LogPayload> selected = runtimeProperties.getLogPayload();
             headers = selected.contains(LogPayload.HEADERS)
-                    ? headers : "<headers not logged>";
+                    ? headers : null;
             properties = selected.contains(LogPayload.PROPERTIES)
-                    ? properties : "<properties not logged>";
+                    ? properties : null;
             body = selected.contains(LogPayload.BODY)
                     ? extractBodyForLogging(exchange, maskedFields, debuggerProperties.getRuntimeProperties(exchange).isMaskingEnabled())
                     : "<body not logged>";

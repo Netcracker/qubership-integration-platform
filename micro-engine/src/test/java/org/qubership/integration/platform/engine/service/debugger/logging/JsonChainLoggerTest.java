@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.engine.service.debugger.logging;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import io.quarkiverse.loggingjson.JsonGenerator;
 import io.quarkiverse.loggingjson.StringBuilderWriter;
 import io.quarkiverse.loggingjson.jackson.JacksonJsonFactory;
@@ -31,6 +32,7 @@ import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePr
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
+import org.qubership.integration.platform.engine.testutils.ObjectMappers;
 
 import java.lang.reflect.Field;
 import java.util.Collections;
@@ -42,6 +44,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -78,6 +81,8 @@ class JsonChainLoggerTest {
         chainLogger = mock(ExtendedErrorLogger.class);
         doReturn(true).when(chainLogger).isErrorEnabled();
         payloadExtractor = mock(PayloadExtractor.class);
+        doAnswer(invocation -> jsonField(invocation.getArgument(0)))
+                .when(payloadExtractor).convertToJson(Mockito.any(Map.class));
         factoryMock = Mockito.mockStatic(ExtendedErrorLoggerFactory.class);
         factoryMock.when(() -> ExtendedErrorLoggerFactory.getLogger(Mockito.any(Class.class)))
                 .thenReturn(chainLogger);
@@ -94,8 +99,8 @@ class JsonChainLoggerTest {
     @Test
     void shouldLogExchangeWithCorrectStructuredArguments() {
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"header1\":\"value1\"}")
-                .properties("{\"prop1\":\"value1\"}")
+                .headers(Map.of("header1", "value1"))
+                .properties(Map.of("prop1", new SessionElementProperty("java.lang.String", "value1")))
                 .body("test-body-content")
                 .build();
 
@@ -140,7 +145,7 @@ class JsonChainLoggerTest {
     @Test
     void shouldUseMapStringWhenJsonSerializationFails() {
         Map<String, String> headers = Map.of("key", "value");
-        Map<String, String> properties = Map.of();
+        Map<String, SessionElementProperty> properties = Map.of();
         doReturn(null).when(payloadExtractor).convertToJson(headers);
         doReturn(null).when(payloadExtractor).convertToJson(properties);
         LoggedPayloadValues values = LoggedPayloadValues.builder()
@@ -165,8 +170,8 @@ class JsonChainLoggerTest {
                 : new JsonChainLogger(tracingService, originatingBusinessIdProvider, payloadExtractor,
                         chainRuntimePropertiesService, variablesService);
         LoggedPayloadValues values = LoggedPayloadValues.builder()
-                .properties("properties")
-                .headers("headers")
+                .properties(Map.of("properties", new SessionElementProperty("java.lang.String", "properties")))
+                .headers(Map.of("headers", "headers"))
                 .body("body")
                 .build();
 
@@ -183,8 +188,10 @@ class JsonChainLoggerTest {
             generator.writeEndObject();
         }
 
-        assertTrue(writer.toString().contains("\"exchange_properties\":\"properties\","
-                + "\"exchange_headers\":\"headers\",\"exchange_body\":\"body\""), writer::toString);
+        String logMessage = writer.toString();
+        assertTrue(logMessage.contains("\"exchange_properties\":\"{"), logMessage);
+        assertTrue(logMessage.contains("\"exchange_headers\":\"{"), logMessage);
+        assertTrue(logMessage.contains("\"exchange_body\":\"body\""), logMessage);
     }
 
     @Test
@@ -192,8 +199,8 @@ class JsonChainLoggerTest {
         jsonChainLogger.fieldValueMaxSize = 6;
         logExchangeMarkers.fieldValueMaxSize = 6;
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"header1\":\"value1\"}")
-                .properties("{\"prop1\":\"value1\"}")
+                .headers(Map.of("header1", "value1"))
+                .properties(Map.of("prop1", new SessionElementProperty("java.lang.String", "value1")))
                 .body("test-body-content")
                 .build();
 
@@ -207,8 +214,8 @@ class JsonChainLoggerTest {
         Map<String, String> actualArguments = getActualArguments(capturedArgs);
 
         assertEquals(actualArguments, Map.of(
-                "exchange_headers", "{\"head...",
-                "exchange_properties", "{\"prop...",
+                "exchange_headers", "{\n  \"h...",
+                "exchange_properties", "{\n  \"p...",
                 "exchange_body", "test-b..."));
     }
 
@@ -217,9 +224,9 @@ class JsonChainLoggerTest {
         jsonChainLogger.fieldValueMaxSize = 6;
         logExchangeMarkers.fieldValueMaxSize = 6;
         Map<String, String> headers = Map.of("header1", "value1");
-        Map<String, String> properties = Map.of("prop1", "value1");
+        Map<String, SessionElementProperty> properties = Map.of("prop1", new SessionElementProperty("java.lang.String", "value1"));
         doReturn("{\"header1\":\"value1\"}").when(payloadExtractor).convertToJson(headers);
-        doReturn("{\"prop1\":\"value1\"}").when(payloadExtractor).convertToJson(properties);
+        doReturn("{\"prop1\":{\"type\":\"java.lang.String\",\"value\":\"value1\"}}").when(payloadExtractor).convertToJson(properties);
         LoggedPayloadValues values = LoggedPayloadValues.builder()
                 .headers(headers)
                 .properties(properties)
@@ -240,8 +247,8 @@ class JsonChainLoggerTest {
     void shouldLogErrorWithExceptionAndErrorCode() {
         Exception exception = new RuntimeException("Test error message");
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"error-header\":\"headerValue\"}")
-                .properties("{\"prop\":\"val\"}")
+                .headers(Map.of("error-header", "headerValue"))
+                .properties(Map.of("prop", new SessionElementProperty("java.lang.String", "val")))
                 .body("error-body-content")
                 .build();
         try (MockedStatic<ErrorCode> mockedStatic = Mockito.mockStatic(ErrorCode.class)) {
@@ -266,8 +273,8 @@ class JsonChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://example.com/validate", 400, 150L, "REQUEST");
 
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"content-type\":\"application/json\"}")
-                .properties("{\"validation\":\"failed\"}")
+                .headers(Map.of("content-type", "application/json"))
+                .properties(Map.of("validation", new SessionElementProperty("java.lang.String", "failed")))
                 .body("{\"field\":\"invalid\"}")
                 .build();
 
@@ -286,8 +293,8 @@ class JsonChainLoggerTest {
     void shouldLogHttpParamsWithCorrectValues() {
         HttpLogParameters params = new HttpLogParameters("http://api.example.com/data", 200, 50L, "RESPONSE");
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"accept\":\"application/json\"}")
-                .properties("{\"request-id\":\"123\"}")
+                .headers(Map.of("accept", "application/json"))
+                .properties(Map.of("request-id", new SessionElementProperty("java.lang.String", "123")))
                 .body("{\"data\":\"response\"}")
                 .build();
 
@@ -307,8 +314,8 @@ class JsonChainLoggerTest {
         doReturn("Connection timeout").when(httpException).getMessage();
         doReturn(504).when(httpException).getStatusCode();
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"retry\":\"attempt\"}")
-                .properties("{\"timeout\":\"30s\"}")
+                .headers(Map.of("retry", "attempt"))
+                .properties(Map.of("timeout", new SessionElementProperty("java.lang.String", "30s")))
                 .body("request-payload")
                 .build();
         try (MockedStatic<ErrorCode> mockedStatic = Mockito.mockStatic(ErrorCode.class)) {
@@ -331,8 +338,8 @@ class JsonChainLoggerTest {
     void shouldLogFailedOperationWithError() {
         Exception exception = new RuntimeException("Processing failed");
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"trace-id\":\"abc123\"}")
-                .properties("{\"step\":\"validation\"}")
+                .headers(Map.of("trace-id", "abc123"))
+                .properties(Map.of("step", new SessionElementProperty("java.lang.String", "validation")))
                 .body("failure-details")
                 .build();
         try (MockedStatic<ErrorCode> mockedStatic = Mockito.mockStatic(ErrorCode.class)) {
@@ -356,8 +363,8 @@ class JsonChainLoggerTest {
     void shouldLogExternalServiceParamsWithServiceInfo() {
         HttpLogParameters params = new HttpLogParameters("http://external-service.com/api", 200, 200L, "OUTBOUND");
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
-                .headers("{\"external-call\":\"true\"}")
-                .properties("{\"env\":\"production\"}")
+                .headers(Map.of("external-call", "true"))
+                .properties(Map.of("env", new SessionElementProperty("java.lang.String", "production")))
                 .body("{\"request\":\"data\"}")
                 .build();
 
@@ -374,11 +381,19 @@ class JsonChainLoggerTest {
                         "http://external-service.com/api"));
     }
 
+    private String jsonField(Object value) {
+        try {
+            return ObjectMappers.getObjectMapper().writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
     private Map<String, String> buildExpectedExchangeArgs(LoggedPayloadValues values) {
         return new HashMap<>(Map.of(
-                "exchange_headers", String.valueOf(values.getHeaders()),
+                "exchange_headers", jsonField(values.getHeaders()),
                 "exchange_body", values.getBody(),
-                "exchange_properties", String.valueOf(values.getProperties())));
+                "exchange_properties", jsonField(values.getProperties())));
     }
 
     private Map<String, String> buildExpectedErrorArgs(LoggedPayloadValues values, ErrorCode errorCode) {

@@ -12,6 +12,7 @@ import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCodePrefix;
 import org.qubership.integration.platform.engine.model.ChainElementType;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
@@ -77,14 +78,14 @@ class ChainLoggerTest {
     void shouldLogExchangeWhenCorrectExchangeParamsPassed() {
         String message = "Test exchange message";
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
 
         chainLogger.logExchange(message, body, headers, properties);
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
-                message, headers, body, properties);
+                message, headers.toString(), body, properties.toString());
     }
 
     @Test
@@ -92,14 +93,14 @@ class ChainLoggerTest {
         chainLogger.fieldValueMaxSize = 6;
         String message = "Test exchange message";
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
 
         chainLogger.logExchange(message, body, headers, properties);
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
-                message, "test-h...", "test-body", "test-p...");
+                message, "{heade...", "test-body", "{prope...");
     }
 
     @Test
@@ -107,8 +108,8 @@ class ChainLoggerTest {
         Exception exception = new RuntimeException("Test error");
         String message = "Error occurred";
         String body = "error-body";
-        String headers = "error-headers";
-        String properties = "error-properties";
+        Map<String, String> headers = Map.of("headers", "error-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "error-properties"));
 
         errorCodePrefixMock = mockStatic(ErrorCodePrefix.class);
         errorCodePrefixMock.when(ErrorCodePrefix::getCodePrefix).thenReturn("cip");
@@ -119,7 +120,7 @@ class ChainLoggerTest {
         verify(extendedErrorLogger).error(
                 errorCodeCaptor.capture(),
                 eq("{} {} Headers: {}, body: {}, exchange properties: {}"),
-                eq(message), eq(exception.getMessage()), eq(headers), eq(body), eq(properties)
+                eq(message), eq(exception.getMessage()), eq(headers.toString()), eq(body), eq(properties.toString())
         );
         assertEquals(ErrorCode.UNEXPECTED_BUSINESS_ERROR, errorCodeCaptor.getValue());
     }
@@ -130,15 +131,15 @@ class ChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://example.com", 400, 150L, "REQUEST");
         String message = "Validation error";
         String body = "error-body";
-        String headers = "error-headers";
-        String properties = "error-properties";
+        Map<String, String> headers = Map.of("headers", "error-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "error-properties"));
 
         chainLogger.logErrorWithHttpParams(message, errorCode, params, body, headers, properties);
 
         verify(extendedErrorLogger).error(
                 errorCode,
                 "{} {} Headers: {}, body: {}, exchange properties: {}",
-                params.toString(), message, headers, body, properties);
+                params.toString(), message, headers.toString(), body, properties.toString());
     }
 
     @Test
@@ -146,14 +147,14 @@ class ChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://api.example.com", 200, 50L, "RESPONSE");
         String message = "HTTP operation completed";
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
 
         chainLogger.logHttpParams(message, params, body, headers, properties);
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
-                String.format("%s %s", params.toString(), message), headers, body, properties);
+                String.format("%s %s", params.toString(), message), headers.toString(), body, properties.toString());
     }
 
     @Test
@@ -163,8 +164,8 @@ class ChainLoggerTest {
         when(httpException.getStatusCode()).thenReturn(504);
 
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
         long duration = 30000L;
 
         errorCodePrefixMock = mockStatic(ErrorCodePrefix.class);
@@ -178,7 +179,7 @@ class ChainLoggerTest {
                 errorCodeCaptor.capture(),
                 eq("{} HTTP request failed. Headers: {}, body: {}, exchange properties: {}"),
                 eq(expectedParamString),
-                eq(headers), eq(body), eq(properties));
+                eq(headers.toString()), eq(body), eq(properties.toString()));
         assertEquals(ErrorCode.SERVICE_RETURNED_ERROR, errorCodeCaptor.getValue());
     }
 
@@ -186,8 +187,8 @@ class ChainLoggerTest {
     void shouldLogFailedOperation() {
         Exception exception = new RuntimeException("Processing failed");
         String body = "error-body";
-        String headers = "error-headers";
-        String properties = "error-properties";
+        Map<String, String> headers = Map.of("headers", "error-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "error-properties"));
         long duration = 100L;
 
         errorCodePrefixMock = mockStatic(ErrorCodePrefix.class);
@@ -199,7 +200,7 @@ class ChainLoggerTest {
         verify(extendedErrorLogger).error(
                 errorCodeCaptor.capture(),
                 eq("{} HTTP request failed. Headers: {}, body: {}, exchange properties: {}"),
-                eq(HttpLogParameters.createResponse(duration).toString()), eq(headers), eq(body), eq(properties));
+                eq(HttpLogParameters.createResponse(duration).toString()), eq(headers.toString()), eq(body), eq(properties.toString()));
 
         assertEquals(ErrorCode.UNEXPECTED_BUSINESS_ERROR, errorCodeCaptor.getValue());
     }
@@ -209,8 +210,8 @@ class ChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://external-service.com/api", 200, 200L, "OUTBOUND");
         String message = "External service call";
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
         String envName = "PROD_ENV";
         String address = "http://external-service.com/api";
 
@@ -218,15 +219,15 @@ class ChainLoggerTest {
 
         verify(extendedErrorLogger).info(
                 "{}{} Headers: {}, body: {}, exchange properties: {}, external service environment name: {}, external service address: {}",
-                params.toString() + " ", message, headers, body, properties, envName, address);
+                params.toString() + " ", message, headers.toString(), body, properties.toString(), envName, address);
     }
 
     @Test
     void shouldLogExternalServiceParamsWithNullParams() {
         String message = "External service call";
         String body = "test-body";
-        String headers = "test-headers";
-        String properties = "test-properties";
+        Map<String, String> headers = Map.of("headers", "test-headers");
+        Map<String, SessionElementProperty> properties = Map.of("properties", new SessionElementProperty("java.lang.String", "test-properties"));
         String envName = "PROD_ENV";
         String address = "http://external-service.com/api";
 
@@ -234,7 +235,7 @@ class ChainLoggerTest {
 
         verify(extendedErrorLogger).info(
                 "{}{} Headers: {}, body: {}, exchange properties: {}, external service environment name: {}, external service address: {}",
-                "", message, headers, body, properties, envName, address);
+                "", message, headers.toString(), body, properties.toString(), envName, address);
     }
 
     // ========== Tests for AbstractChainLogger's concrete methods ==========
@@ -246,13 +247,13 @@ class ChainLoggerTest {
         when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
-        chainLogger.logExchangeFinished(dbgProperties, "body", "headers", "properties",
+        chainLogger.logExchangeFinished(dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")),
                 ExecutionStatus.COMPLETED_NORMALLY, 100L);
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
                 "Session COMPLETED NORMALLY. Duration 100ms.",
-                "headers", "body", "properties");
+                "{headers=headers}", "body", "{properties={java.lang.String, properties}}");
     }
 
     @Test
@@ -268,14 +269,14 @@ class ChainLoggerTest {
         when(dbgProperties.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.INFO);
 
-        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, "body", "headers", "properties", null, 150L, null);
+        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), null, 150L, null);
 
         String expectedMessage = HttpLogParameters.createResponse("http://req", 200, 150L).toString() + " "
                 + "HTTP request completed.";
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
                 expectedMessage,
-                "headers", "body", "properties");
+                "{headers=headers}", "body", "{properties={java.lang.String, properties}}");
     }
 
     @Test
@@ -294,7 +295,7 @@ class ChainLoggerTest {
         errorCodePrefixMock = mockStatic(ErrorCodePrefix.class);
         errorCodePrefixMock.when(ErrorCodePrefix::getCodePrefix).thenReturn("cip");
 
-        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, "body", "headers", "properties", null, 150L,
+        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), null, 150L,
                 mock(HttpOperationFailedException.class));
 
         HttpLogParameters expectedHttpParams = HttpLogParameters.createResponse("http://req", 500, 150L);
@@ -302,8 +303,8 @@ class ChainLoggerTest {
         verify(extendedErrorLogger).error(
                 errorCodeCaptor.capture(),
                 eq("{} {} Headers: {}, body: {}, exchange properties: {}"),
-                eq(expectedHttpParams.toString()), eq("HTTP request failed."), eq("headers"), eq("body"),
-                eq("properties"));
+                eq(expectedHttpParams.toString()), eq("HTTP request failed."), eq("{headers=headers}"), eq("body"),
+                eq("{properties={java.lang.String, properties}}"));
         assertEquals(ErrorCode.SERVICE_RETURNED_ERROR, errorCodeCaptor.getValue());
     }
 
@@ -342,7 +343,7 @@ class ChainLoggerTest {
                 ChainProperties.ELEMENT_TYPE, ChainElementType.SCHEDULER.getText()
         ));
 
-        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", "headers", "properties", "node-1");
+        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), "node-1");
 
         verify(extendedErrorLogger).info("Scheduled chain trigger started");
     }
@@ -359,11 +360,11 @@ class ChainLoggerTest {
         when(dbgProperties.getElementProperty("node-1")).thenReturn(Map.of(
                 "elementType", ChainElementType.HTTP_TRIGGER.getText()));
 
-        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", "headers", "properties", "node-1");
+        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), "node-1");
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
-                "Get request from trigger.", "headers", "body", "properties");
+                "Get request from trigger.", "{headers=headers}", "body", "{properties={java.lang.String, properties}}");
     }
 
     @Test
@@ -381,14 +382,14 @@ class ChainLoggerTest {
         when(dbgProperties.getElementProperty("node-1")).thenReturn(Map.of(
                 "elementType", ChainElementType.HTTP_SENDER.getText()));
 
-        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", "headers", "properties", "node-1");
+        chainLogger.logBeforeProcess(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), "node-1");
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
                 String.format("%s %s",
                         new HttpLogParameters("http://example.com", null, null, CamelNames.REQUEST).toString(),
                         "Send HTTP request."),
-                "headers", "body", "properties");
+                "{headers=headers}", "body", "{properties={java.lang.String, properties}}");
     }
 
     @Test
@@ -408,14 +409,14 @@ class ChainLoggerTest {
         when(dbgProperties.getElementProperty("node-1")).thenReturn(Map.of(
                 "elementType", ChainElementType.HTTP_SENDER.getText()));
 
-        chainLogger.logAfterProcess(exchange, dbgProperties, "body", "headers", "properties", "node-1", 100L);
+        chainLogger.logAfterProcess(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), "node-1", 100L);
 
         verify(extendedErrorLogger).info(
                 "{} Headers: {}, body: {}, exchange properties: {}",
                 String.format("%s %s",
                         HttpLogParameters.createResponse("http://example.com", 200, 100L).toString(),
                         "HTTP request completed."),
-                "headers", "body", "properties");
+                "{headers=headers}", "body", "{properties={java.lang.String, properties}}");
     }
 
     @Test
@@ -438,14 +439,14 @@ class ChainLoggerTest {
         errorCodePrefixMock = mockStatic(ErrorCodePrefix.class);
         errorCodePrefixMock.when(ErrorCodePrefix::getCodePrefix).thenReturn("cip");
 
-        chainLogger.logAfterProcess(exchange, dbgProperties, "body", "headers", "properties", "node-1", 100L);
+        chainLogger.logAfterProcess(exchange, dbgProperties, "body", Map.of("headers", "headers"), Map.of("properties", new SessionElementProperty("java.lang.String", "properties")), "node-1", 100L);
 
         ArgumentCaptor<ErrorCode> errorCodeCaptor = ArgumentCaptor.forClass(ErrorCode.class);
         verify(extendedErrorLogger).error(
                 errorCodeCaptor.capture(),
                 eq("{} {} Headers: {}, body: {}, exchange properties: {}"),
                 eq("Sending message to queue failed."), eq("Kafka error"),
-                eq("headers"), eq("body"), eq("properties"));
+                eq("{headers=headers}"), eq("body"), eq("{properties={java.lang.String, properties}}"));
         assertEquals(ErrorCode.UNEXPECTED_BUSINESS_ERROR, errorCodeCaptor.getValue());
     }
 
