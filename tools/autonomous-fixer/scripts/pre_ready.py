@@ -6,6 +6,7 @@ import os
 import re
 import sys
 from datetime import UTC, datetime
+from http import HTTPStatus
 from pathlib import Path
 
 ACTIONS = {
@@ -234,6 +235,23 @@ def append_recommendation(root, issue, repo, number, source_sha256, lines):
         lines.append(
             "The classification failed. An engineer can still triage this issue."
         )
+        status = data.get("http_status")
+        if isinstance(status, int) and 400 <= status <= 599:
+            reason = {
+                (
+                    403,
+                    "workspace_budget_exceeded",
+                ): "Workspace lifetime budget exceeded",
+                (402, "credits_in_flight"): "Credits reserved by in-flight requests",
+            }.get((status, data.get("provider_reason")))
+            if not reason:
+                try:
+                    reason = HTTPStatus(status).phrase
+                except ValueError:
+                    reason = "Request failed"
+            lines.append(
+                f"OpenRouter Decisions request failed (HTTP {status} {reason})."
+            )
         return "classification_failed", None
     comment_start = len(lines)
     choice = data["selection"]["pre_ready_action"]

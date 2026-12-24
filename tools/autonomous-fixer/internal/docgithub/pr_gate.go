@@ -19,14 +19,23 @@ func VerifyDocumentationPR(ctx context.Context, c *Client, number int, publisher
 
 var documentationBranch = regexp.MustCompile(`^agent/docs/([1-9][0-9]*)/([a-f0-9]{12})$`)
 
-func relatedIssueLines(body string, issue int) ([]string, int) {
+type documentationLinks struct {
+	kept      []string
+	prose     []string
+	count     int
+	closing   bool
+	canonical bool
+}
+
+func parseDocumentationLinks(body string, plan Plan) documentationLinks {
+	var links documentationLinks
+	issue := plan.IssueNumber
 	reference := fmt.Sprintf("Related #%d", issue)
 	closing := fmt.Sprintf("Closes #%d", issue)
 	lines := strings.Split(body, "\n")
-	kept := lines[:0]
-	count := 0
+
 	var fence string
-	for _, line := range lines {
+	for i, line := range lines {
 		left := strings.TrimLeft(line, " ")
 		if len(line)-len(left) <= 3 && len(left) >= 3 && (left[0] == '`' || left[0] == '~') {
 			char := left[:1]
@@ -41,12 +50,21 @@ func relatedIssueLines(body string, issue int) ([]string, int) {
 		}
 		trimmed := strings.TrimRight(line, " \t\r")
 		if fence == "" && (trimmed == reference || trimmed == closing) {
-			count++
+			links.count++
+			if trimmed == closing {
+				links.closing = true
+				if i+2 < len(lines) && lines[i+1] == "" && lines[i+2] == marker(plan) {
+					links.canonical = true
+				}
+			}
 			continue
 		}
-		kept = append(kept, line)
+		if fence == "" {
+			links.prose = append(links.prose, line)
+		}
+		links.kept = append(links.kept, line)
 	}
-	return kept, count
+	return links
 }
 
 func readDocumentationPR(ctx context.Context, c *Client, number int, publisherLogin string) (pullRequest, Publication, error) {
@@ -94,8 +112,8 @@ func readDocumentationPRState(ctx context.Context, c *Client, pr pullRequest, pu
 		if p.ID[:12] != m[2] {
 			continue
 		}
-		_, references := relatedIssueLines(pr.Body, issue)
-		if !strings.Contains(pr.Body, marker(*p)) || references == 0 {
+		references := parseDocumentationLinks(pr.Body, *p)
+		if !strings.Contains(pr.Body, marker(*p)) || references.count == 0 {
 			continue
 		}
 		if state.Branch != pr.Head.Ref || state.CandidateDigest == "" || p.DefaultBranch != pr.Base.Ref || (state.PRNumber != pr.Number && !(state.PRNumber == 0 && state.Status == "publishing")) {

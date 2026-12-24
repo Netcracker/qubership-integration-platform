@@ -1,7 +1,19 @@
 import unittest
 from datetime import date
+from io import BytesIO
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
-from weekly_report import WORKFLOWS, GitHub, job_seconds, previous_week, render
+from weekly_report import (
+    WORKFLOWS,
+    GitHub,
+    collect,
+    job_seconds,
+    previous_metrics,
+    previous_week,
+    recovered_docs,
+    render,
+)
 
 
 class WeeklyReportTest(unittest.TestCase):
@@ -58,8 +70,16 @@ class WeeklyReportTest(unittest.TestCase):
             }
         }
         receipts = {
-            7: [{"status": "planned", "applied": False}],
-            8: [{"status": "completed", "applied": True, "decision": "no_change"}],
+            7: [{"plan_id": "abc", "status": "planned", "applied": False}],
+            8: [
+                {
+                    "plan": {"issue_number": 26},
+                    "status": "completed",
+                    "applied": True,
+                    "decision": "no_change",
+                },
+                {"pr_number": 75, "status": "awaiting-merge", "applied": True},
+            ],
         }
         api = GitHub("example/repository")
         start, end = previous_week(date(2026, 12, 14))
@@ -79,6 +99,9 @@ class WeeklyReportTest(unittest.TestCase):
         report, email = render(
             api, start, end, (runs, prs, jobs, metrics, [], receipts)
         )
+        self.assertIn('/issues/25">1</a>', email)
+        self.assertIn('/issues/26">1</a>', email)
+        self.assertIn('/pull/75">1</a>', email)
         self.assertIn("A &lt; B &amp; C", email)
         self.assertIn("$1.25", email)
         self.assertIn("https://github.com/actions/runs/2/attempts/1", email)
@@ -94,6 +117,147 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertIn("dry-run publication receipts (1)", report)
         self.assertNotIn("Issue #43", report)
 
+    def test_manual_previews_use_the_run_title_when_publish_log_omits_plan(self):
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-docs.yaml"] = [
+            {"id": n, "display_title": title, "conclusion": "success"}
+            for n, title in enumerate(
+                ["qip-docs|811|run", "qip-docs|782|run", "qip-docs|1226|run"]
+            )
+        ]
+        preview = {
+            "updated_after_publication": False,
+            "decision": "no_change",
+            "plan_id": "a" * 64,
+            "candidate_digest": "b" * 64,
+            "status": "planned",
+            "issue_comment": "The existing help covers this behavior.",
+            "applied": False,
+        }
+        receipts = {0: [preview], 1: [dict(preview, decision="needed")]}
+        report, email = render(
+            GitHub("example/repository"),
+            date(2026, 12, 7),
+            date(2026, 12, 13),
+            (runs, [], {}, {}, [], receipts),
+        )
+        self.assertIn("dry-run publication receipts (2)", report)
+        self.assertIn('/issues/782"', email)
+        self.assertIn('/issues/811"', email)
+        self.assertNotIn("?q=", email)
+        self.assertNotIn("1226", email)
+        self.assertNotIn("Documentation recoveries", email)
+
+    def test_triage_links_only_include_issues_that_reached_each_step(self):
+        api = GitHub("example/repository")
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-pre-ready.yaml"] = [
+            {"id": n, "event": "issues", "conclusion": "success"} for n in (1, 2)
+        ]
+        read = {"name": "Read the issue", "conclusion": "success"}
+        classify = {"name": "Classify the issue", "conclusion": "success"}
+        update = {"name": "Update the issue triage comment", "conclusion": "success"}
+        jobs = {
+            1: [{"name": "Triage issue #13", "steps": [read, classify, update]}],
+            2: [
+                {
+                    "name": "Triage issue #17",
+                    "steps": [read, dict(classify, conclusion="skipped")],
+                }
+            ],
+        }
+        start, end = previous_week(date(2026, 12, 14))
+        data = (runs, [], jobs, {}, [], {})
+        report, email = render(api, start, end, data, api.url + "/actions/runs/99")
+        self.assertIn('/actions/runs/99">2</a>', email)
+        self.assertIn("[#13](https://github.com/example/repository/issues/13)", report)
+        self.assertIn("[#17](https://github.com/example/repository/issues/17)", report)
+        self.assertIn('/issues/17">1</a>', email)
+        self.assertEqual(email.count('/issues/13">1</a>'), 3)
+        jobs[2][0]["name"] = "triage"
+        _, email = render(api, start, end, data)
+        self.assertIn("2 (<a", email)
+        self.assertIn(">1</a> linked)", email)
+
+    def test_rerun_retains_failed_attempt_and_links_confirmed_publication(self):
+        runs = {w: [] for w in WORKFLOWS}
+        url = "https://github.com/org/repo/actions/runs/99"
+        runs["agent-docs.yaml"] = [
+            dict(
+                id=99,
+                run_number=12,
+                run_attempt=2,
+                display_title="qip-docs|592|run",
+                conclusion="success",
+                html_url=url,
+            )
+        ]
+        jobs = {
+            99: [
+                dict(run_attempt=1, conclusion="failure"),
+                dict(run_attempt=1, conclusion="failure"),
+                dict(run_attempt=2, conclusion="success"),
+            ]
+        }
+        receipt = dict(
+            applied=True,
+            plan={"issue_number": 592},
+            status="awaiting-merge",
+            pr_number=1497,
+        )
+        data = (runs, [], jobs, {}, [], {99: [receipt]})
+        md, email = render(
+            GitHub("org/repo"), date(2026, 12, 14), date(2026, 12, 20), data
+        )
+        for text in [md, email]:
+            self.assertIn(url + "/attempts/1", text)
+            self.assertIn(url + "/attempts/2", text)
+        self.assertEqual(email.count(url + "/attempts/1"), 1)
+        self.assertIn("100.0%", email)
+        receipt["applied"] = False
+        _, email = render(
+            GitHub("org/repo"), date(2026, 12, 14), date(2026, 12, 20), data
+        )
+        self.assertNotIn("Documentation recoveries", email)
+        self.assertIn(url + "/attempts/1", email)
+
+    def test_old_job_uses_runner_environment_and_never_guesses_from_the_title(self):
+        api = GitHub("org/repo")
+        raw = BytesIO()
+        with ZipFile(raw, "w") as archive:
+            archive.writestr(
+                "0_triage.txt", "2026-12-19T13:22:39Z   ISSUE_NUMBER: 1543\n"
+            )
+        with patch.object(api, "get", return_value=raw.getvalue()):
+            self.assertEqual(api.legacy_issue({"id": 123}), 1543)
+        with patch.object(api, "get", return_value=b"unavailable"):
+            self.assertIsNone(api.legacy_issue({"id": 123}))
+
+    def test_preview_does_not_make_an_earlier_publication_a_recovery(self):
+        api = GitHub("org/repo")
+        with patch.object(
+            api, "artifacts", return_value={"docs-publish-123-1-42": 7}
+        ), patch.object(
+            api,
+            "artifact_json",
+            return_value={
+                "applied": True,
+                "plan": {"issue_number": 42},
+                "status": "completed",
+                "decision": "no_change",
+            },
+        ):
+            run = dict(
+                id=123,
+                display_title="qip-docs|42|run",
+                run_attempt=2,
+                conclusion="success",
+            )
+            items = api.documentation_publications(run)
+        self.assertFalse(
+            recovered_docs([run], [], {123: items}, [dict(run, failed_attempt=1)])
+        )
+
     def test_empty_week_has_no_cost_estimate_and_links_to_summary(self):
         api = GitHub("example/repository")
         runs = {workflow: [] for workflow in WORKFLOWS}
@@ -103,6 +267,128 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertIn("No fixer PRs merged this week.", email)
         self.assertIn(url, email)
         self.assertNotIn("$0.00", email)
+        self.assertNotIn("0 of 0", email)
+
+    def test_active_runs_include_manual_docs_and_link_every_failure(self):
+        api = Mock(spec=GitHub)
+        api.url = "https://github.com/example/repository"
+        runs = [
+            {
+                "id": n,
+                "run_number": n + 100,
+                "display_title": f"qip-docs|{n}|run",
+                "html_url": f"{api.url}/actions/runs/{n}",
+                "conclusion": "failure" if n <= 7 else "skipped",
+            }
+            for n in range(1, 9)
+        ]
+        api.runs.side_effect = lambda name, *_: (
+            runs if name == "agent-docs.yaml" else []
+        )
+        api.pull_requests.return_value = []
+        api.jobs.return_value = [
+            {
+                "runner_id": 1,
+                "started_at": "2026-12-07T08:00:00Z",
+                "completed_at": "2026-12-07T08:01:00Z",
+            }
+        ]
+        start, end = previous_week(date(2026, 12, 14))
+        report, email = render(api, start, end, collect(api, start, end))
+        self.assertEqual(api.jobs.call_count, 7)
+        self.assertIn("7.0 runner job minutes", email)
+        self.assertIn("7 of 7 failed", email)
+        self.assertIn("1 skipped", email)
+        for run in runs[:7]:
+            self.assertIn(run["html_url"], email)
+            self.assertIn(run["html_url"], report)
+        self.assertNotIn(runs[-1]["html_url"], email)
+
+    def test_recovery_requires_a_later_applied_decision_for_the_same_issue(self):
+        failed = dict(
+            id=1,
+            display_title="qip-docs|12|run",
+            conclusion="failure",
+            updated_at="2026-12-09",
+        )
+        later = dict(id=2, conclusion="success", created_at="2026-12-10")
+        receipt = dict(
+            plan={"issue_number": 12},
+            applied=True,
+            status="awaiting-merge",
+            pr_number=33,
+        )
+        for change in [
+            {"applied": False},
+            {"status": "held"},
+            {"plan": {"issue_number": 13}},
+            {"pr_number": None},
+        ]:
+            self.assertFalse(
+                recovered_docs([failed], [later], {2: [dict(receipt, **change)]})
+            )
+        self.assertFalse(
+            recovered_docs(
+                [failed], [dict(later, created_at="2026-12-08")], {2: [receipt]}
+            )
+        )
+        self.assertEqual(
+            recovered_docs([failed], [later], {2: [receipt]}),
+            {12: ([failed], later, 33)},
+        )
+        no_change = dict(receipt, status="completed", decision="no_change")
+        self.assertEqual(
+            recovered_docs([failed, later], [], {2: [no_change]}),
+            {12: ([failed], later, None)},
+        )
+
+    def test_comparison_uses_prior_week_without_collecting_job_details(self):
+        api = Mock(spec=GitHub)
+        api.runs.side_effect = lambda name, *_: (
+            [{"conclusion": s} for s in ["skipped", "success", "failure"]]
+            if name == "agent-docs.yaml"
+            else []
+        )
+        api.pull_requests.return_value = [
+            ("docs", 1, {"merged_at": "2026-12-03"}),
+            ("fix", 2, {"merged_at": None}),
+        ]
+        result = previous_metrics(api, date(2026, 12, 7), date(2026, 12, 13))
+        self.assertEqual(result, dict(active=2, passed=1, manual=2, merged=1))
+        api.pull_requests.assert_called_once_with(date(2026, 11, 30), date(2026, 12, 6))
+        api.jobs.assert_not_called()
+
+    def test_attention_lists_open_fixer_prs_only_and_escapes_titles(self):
+        api = GitHub("example/repository")
+        pr = dict(
+            number=99,
+            html_url=api.url + "/pull/99",
+            draft=True,
+            title="<draft>",
+            head={
+                "ref": "agent/docs/42/abcdef123456",
+                "repo": {"full_name": api.repository},
+            },
+        )
+        foreign = dict(
+            pr, head=dict(pr["head"], repo={"full_name": "another/repository"})
+        )
+        with patch.object(api, "pages", return_value=[({}, [pr, foreign])]):
+            pending = list(api.fixer_prs("open"))
+        self.assertEqual(len(pending), 1)
+        data = ({name: [] for name in WORKFLOWS}, [], {}, {}, [], {})
+        _, email = render(
+            api,
+            date(2026, 12, 7),
+            date(2026, 12, 13),
+            data,
+            previous=dict(merged=0, active=0, passed=0, manual=0),
+            pending=pending,
+        )
+        self.assertIn("DRAFT", email)
+        self.assertIn("&lt;draft&gt;", email)
+        self.assertNotIn("<draft>", email)
+        self.assertIn("— last week", email)
 
     def test_job_duration_needs_an_assigned_runner_and_timestamps(self):
         job = {

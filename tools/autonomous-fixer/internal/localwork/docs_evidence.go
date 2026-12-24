@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,17 +14,40 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
+func repairableDocumentationEvidence(err error) bool {
+	code := doccycle.RejectionCodeOf(err)
+	return code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)
+}
+
 func (d *Driver) repairDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error) (workcycle.Response, error) {
-	repaired, err := d.withImmutableDeclarationInputs(ctx, evidence, func(_ workcycle.Snapshot, inventory map[string]string) (workcycle.Response, map[string]string, error) {
-		response, err := correctDocumentationEvidence(ctx, cfg, stageDir, evidence, env, stdout, original, initialErr, inventory)
-		return response, nil, err
-	})
+	repaired, _, err := correctEvidencePrefixes(original, evidence)
 	if err != nil {
-		return original, errors.Join(initialErr, err)
+		return original, err
+	}
+	missing, err := bindDocumentationPaths(&repaired, evidence)
+	if err != nil {
+		return original, errors.Join(err, initialErr)
+	}
+	if len(missing) > 0 {
+		repaired, err = d.withImmutableDeclarationInputs(ctx, evidence, func(_ workcycle.Snapshot, inventory map[string]string) (workcycle.Response, map[string]string, error) {
+			options, err := documentationEvidenceOptions(evidence, missing, inventory)
+			if err != nil {
+				return repaired, nil, err
+			}
+			replacements, err := selectDocumentationEvidence(ctx, cfg, stageDir, env, stdout, options)
+			if err != nil {
+				return repaired, nil, err
+			}
+			replaceDocumentationPaths(&repaired, replacements)
+			return repaired, nil, nil
+		})
+		if err != nil {
+			return original, errors.Join(initialErr, err)
+		}
 	}
 	repaired = normalizeDocumentationResponse(repaired, original.CandidateID)
 	if err := d.verifyArtifacts(repaired, evidence); err != nil {
-		return original, errors.Join(initialErr, err)
+		return original, errors.Join(err, initialErr)
 	}
 	if err := writeJSON(filepath.Join(stageDir, "response-bound.json"), repaired); err != nil {
 		return original, err
@@ -31,103 +55,115 @@ func (d *Driver) repairDocumentationEvidence(ctx context.Context, cfg Config, st
 	return repaired, nil
 }
 
-func correctDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error, inventory map[string]string) (workcycle.Response, error) {
+func bindDocumentationPaths(response *workcycle.Response, evidence string) (map[string]bool, error) {
 	missing := map[string]bool{}
-	for _, list := range evidenceLists(&original) {
-		for _, ref := range *list {
-			_, err := resolveEvidenceFile(ref, evidence)
-			if err == nil {
-				continue
-			}
-			switch doccycle.RejectionCodeOf(err) {
-			case string(doccycle.RejectedEvidenceMissing):
-			case string(doccycle.RejectedEvidenceRelative):
+	bare := map[string][]string{}
+	for _, list := range evidenceLists(response) {
+		for i, ref := range *list {
+			if !filepath.IsAbs(ref) {
 				if !filepath.IsLocal(ref) || filepath.Clean(ref) != ref {
-					return original, err
+					return nil, fmt.Errorf("invalid relative evidence path %q", ref)
 				}
-			default:
-				return original, err
-			}
-			missing[ref] = true
-		}
-	}
-	choices := map[string][]string{}
-	for ref := range missing {
-		choices[filepath.Base(ref)] = nil
-	}
-	for ref := range inventory {
-		name := filepath.Base(ref)
-		if _, matches := choices[name]; matches {
-			if _, err := resolveEvidenceFile(ref, evidence); err == nil {
-				choices[name] = append(choices[name], ref)
-			}
-		}
-	}
-	options := map[string][]string{}
-	marker := stageEvidenceMarker(evidence)
-	for ref := range missing {
-		paths := choices[filepath.Base(ref)]
-		if !filepath.IsAbs(ref) {
-			if filepath.Base(ref) != ref {
-				exact := filepath.Join(evidence, ref)
-				if !slices.Contains(paths, exact) {
-					return original, fmt.Errorf("no existing stage evidence matches %q", ref)
+				if filepath.Base(ref) == ref {
+					bare[ref] = nil
+					continue
 				}
-				paths = []string{exact}
+				(*list)[i] = filepath.Join(evidence, ref)
 			}
-			if len(paths) != 1 {
-				return original, fmt.Errorf("relative reference %q matches %d stage evidence files", ref, len(paths))
+			if _, err := resolveEvidenceFile((*list)[i], evidence); err != nil {
+				if doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceMissing) {
+					return nil, err
+				}
+				if !filepath.IsAbs(ref) {
+					return nil, fmt.Errorf("no existing stage evidence matches %q", ref)
+				}
+				missing[ref] = true
 			}
-		} else if exact := existingEvidenceWithCorrectPrefix(ref, evidence, marker); slices.Contains(paths, exact) {
-			paths = []string{exact}
-		}
-		if len(paths) == 0 {
-			return original, fmt.Errorf("no existing stage evidence matches %q", ref)
-		}
-		slices.Sort(paths)
-		options[ref] = paths
-	}
-	if len(options) == 0 {
-		return original, errors.New("no missing evidence references remain")
-	}
-	optionJSON, err := json.MarshalIndent(options, "", "  ")
-	if err != nil {
-		return original, err
-	}
-	prompt := fmt.Sprintf(`The controller rejected your documentation evidence reference.
-%s
-Return one JSON object mapping each missing path to one of the listed paths for that reference.
-Omit any reference whose intended file you cannot identify.
-Keep the decision, claims, check results, and publication drafts intact.
-Do not use tools, edit files, or repeat checks.
-Choose from these existing evidence paths, grouped by the missing reference.
-%s`, initialErr, optionJSON)
-	text, err := continueDocumentationAuthor(ctx, cfg, stageDir, env, stdout, "evidence-repair", prompt)
-	if err != nil {
-		return original, err
-	}
-	var replacements map[string]string
-	if err := Decode(strings.NewReader(text), &replacements); err != nil {
-		return original, fmt.Errorf("decode evidence replacements: %w", err)
-	}
-	if len(replacements) != len(options) {
-		return original, errors.New("evidence replacements must cover every missing reference")
-	}
-	for before, after := range replacements {
-		if !slices.Contains(options[before], after) {
-			return original, fmt.Errorf("invalid evidence replacement %q to %q", before, after)
 		}
 	}
-	repaired, err := cloneDeclaration(original)
-	if err != nil {
-		return original, err
+	if len(bare) == 0 {
+		return missing, nil
 	}
-	for _, list := range evidenceLists(&repaired) {
+	err := filepath.WalkDir(evidence, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if _, wanted := bare[entry.Name()]; wanted && !entry.IsDir() {
+			if _, err := resolveEvidenceFile(path, evidence); err != nil {
+				return err
+			}
+			bare[entry.Name()] = append(bare[entry.Name()], path)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	replacements := map[string]string{}
+	for ref, matches := range bare {
+		if len(matches) != 1 {
+			return nil, fmt.Errorf("relative reference %q matches %d stage evidence files", ref, len(matches))
+		}
+		replacements[ref] = matches[0]
+	}
+	replaceDocumentationPaths(response, replacements)
+	return missing, nil
+}
+
+func replaceDocumentationPaths(response *workcycle.Response, replacements map[string]string) {
+	for _, list := range evidenceLists(response) {
 		for i, ref := range *list {
 			if replacement, ok := replacements[ref]; ok {
 				(*list)[i] = replacement
 			}
 		}
 	}
-	return repaired, nil
+}
+
+func documentationEvidenceOptions(evidence string, missing map[string]bool, inventory map[string]string) (map[string][]string, error) {
+	options := map[string][]string{}
+	for ref := range missing {
+		for path := range inventory {
+			if filepath.Base(path) == filepath.Base(ref) {
+				if _, err := resolveEvidenceFile(path, evidence); err == nil {
+					options[ref] = append(options[ref], path)
+				}
+			}
+		}
+		if len(options[ref]) == 0 {
+			return nil, fmt.Errorf("no existing stage evidence matches %q", ref)
+		}
+		slices.Sort(options[ref])
+	}
+	return options, nil
+}
+
+func selectDocumentationEvidence(ctx context.Context, cfg Config, stageDir string, env []string, stdout string, options map[string][]string) (map[string]string, error) {
+	optionJSON, err := json.MarshalIndent(options, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	prompt := fmt.Sprintf(`Return one JSON object mapping each missing path to one of the listed paths for that reference.
+Omit any reference whose intended file you cannot identify.
+Keep the decision, claims, check results, and publication drafts intact.
+Do not use tools, edit files, or repeat checks.
+Choose from these existing evidence paths, grouped by the missing reference.
+%s`, optionJSON)
+	text, err := continueDocumentationAuthor(ctx, cfg, stageDir, env, stdout, "evidence-repair", prompt)
+	if err != nil {
+		return nil, err
+	}
+	var replacements map[string]string
+	if err := Decode(strings.NewReader(text), &replacements); err != nil {
+		return nil, fmt.Errorf("decode evidence replacements: %w", err)
+	}
+	if len(replacements) != len(options) {
+		return nil, errors.New("evidence replacements must cover every missing reference")
+	}
+	for before, after := range replacements {
+		if !slices.Contains(options[before], after) {
+			return nil, fmt.Errorf("invalid evidence replacement %q to %q", before, after)
+		}
+	}
+	return replacements, nil
 }

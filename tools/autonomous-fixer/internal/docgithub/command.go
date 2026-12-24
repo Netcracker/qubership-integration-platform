@@ -72,8 +72,6 @@ func documentationSkipMessage(reason string) string {
 		return "The issue or implementing pull requests changed after discovery."
 	case "intake-unavailable", "prior-work-unavailable":
 		return "The documentation queue could not verify eligibility."
-	case "schedule-apply-disabled":
-		return "Documentation application is disabled."
 	default:
 		return relationSkipMessage(reason)
 	}

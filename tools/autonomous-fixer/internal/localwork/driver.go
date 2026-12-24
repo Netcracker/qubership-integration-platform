@@ -102,6 +102,13 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 	if err != nil {
 		return response, err
 	}
+	if inv.Stage == doccycle.AuthorStage {
+		docsEnv, err := prepareDocumentationEnvironment(dir, d.Config.Workspace, stepEvidence)
+		if err != nil {
+			return response, err
+		}
+		env = append(env, docsEnv...)
+	}
 	version := exec.CommandContext(ctx, command.Program, "--version")
 	version.Env = env
 	output, err := version.Output()
@@ -249,8 +256,7 @@ func (d *Driver) Run(ctx context.Context, inv workcycle.Invocation) (response wo
 
 	if inv.Request.Kind == "documentation" {
 		err = d.verifyArtifacts(response, stepEvidence)
-		code := doccycle.RejectionCodeOf(err)
-		if canRepairDocumentation && (code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)) {
+		if canRepairDocumentation && repairableDocumentationEvidence(err) {
 			response, err = d.repairDocumentationEvidence(ctx, runtimeConfig, dir, stepEvidence, env, process.StdoutPath, response, err)
 		}
 	} else {
@@ -297,7 +303,7 @@ func decodeDocumentationResponse(raw string) (workcycle.Response, error) {
 	if err := dec.Decode(&wire); err != nil {
 		return workcycle.Response{}, err
 	}
-	if tail := strings.TrimSpace(raw[dec.InputOffset():]); tail != "" && tail != raw[:dec.InputOffset()] {
+	if tail := strings.TrimSpace(raw[dec.InputOffset():]); tail != "" && tail != "}" && tail != raw[:dec.InputOffset()] {
 		return workcycle.Response{}, errors.New("expected one JSON value")
 	}
 	if wire.RootComment == nil {

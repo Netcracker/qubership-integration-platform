@@ -24,6 +24,8 @@ func (d *Driver) nativeAuthorPrompt(evidence string) string {
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
+Search the web only when the checkout lacks a public technical fact you need. Include the relevant version and official documentation domain when known. Check that the source covers the version in use. Never send issue text, source code, logs, or credentials in a search query. If search fails, use the checkout and direct documentation links.
+
 This runner has no interactive operator. Monitor running checks until they finish. If you need a decision, submit the question and explain what you checked in your report. The controller supplies the reply command. Do not open an interactive input form.
 
 For visible UI or VS Code webview changes, capture the affected control before and after the change in light and dark themes. Frame the control and the nearby label or state a reviewer needs to recognize it. Capture the element or its container with the same framing before and after. Use the whole viewport when the change affects the page layout. Check that the difference is legible with both images side by side at PR width. Save the PNGs directly in the suggested evidence directory as before-light.png, after-light.png, before-dark.png, and after-dark.png. Use synthetic data suitable for a public PR. Describe what each comparison shows.
@@ -86,6 +88,10 @@ Keep the patch in this worktree and save useful evidence under %q. This local ru
 Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed when the applicable verification and review are complete.
 %s`, workcontext.EngineeringGuide, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
 }
+
+var errUnansweredForm = errors.New("OpenCode requested interactive input on an unattended runner")
+
+const nativeFormRecoveryPrompt = "An interactive form interrupted the previous turn. The controller discarded any earlier submission. Check the status of any pending verification and finish any missing checks and review in this checkout. Use the original evidence directory. Submit a fresh result through the new socket below. If a maintainer decision is still pending, resubmit the question with needs-human. If you cannot complete verification, submit blocked with the reason. Do not open another form."
 
 const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."
 
@@ -165,13 +171,13 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		}
 		return snapshot
 	}
-	authorTurn := func(before workcycle.Snapshot) (workcycle.Snapshot, error) {
+	authorTurn := func(before workcycle.Snapshot, continuation string) (workcycle.Snapshot, error) {
 		input := workcycle.AgentAuthorRequest{Request: d.Request, Candidate: before}
 		var submission *hostedSubmission
 		if d.Config.Hosted {
 			submission = &hostedSubmission{}
 		}
-		result, err := d.author(ctx, input, submission)
+		result, err := d.author(ctx, input, submission, continuation)
 		after := recordSource()
 		if d.Config.Hosted {
 			report.Status, report.Summary = submission.report(result.Text)
@@ -185,35 +191,54 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 		})
 		return after, err
 	}
-	after, err := authorTurn(recordSource())
-	if err != nil || !d.Config.Hosted || report.Status != "author-reported" {
+	after, err := authorTurn(recordSource(), "")
+	recoverForm := err == errUnansweredForm
+	block := func(reason string) (workcycle.Report, error) {
+		report.Status = "blocked"
+		if recoverForm {
+			reason = errUnansweredForm.Error() + ". " + reason
+		}
+		report.Summary = reason
+		return report, nil
+	}
+	if !recoverForm && (err != nil || !d.Config.Hosted || report.Status != "author-reported") {
 		return report, err
 	}
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
 	if d.authorSessionID == "" {
-		report.Status = "blocked"
-		report.Summary = "The worker could not resume after a preliminary author response because OpenCode returned no session ID. Inspect the author evidence and any recovery patch before retrying."
-		return report, nil
+		return block("OpenCode returned no session ID. Inspect the author evidence and any recovery patch before retrying.")
 	}
 	available, checkErr := d.hostedAuthorSessionAvailable(ctx)
 	if err := ctx.Err(); err != nil {
 		return report, err
 	}
 	if checkErr != nil || !available {
+		return block("The worker could not confirm the original OpenCode session in the session list. Inspect the author evidence and any recovery patch before retrying.")
+	}
+	prompt := nativeAuthorContinuationPrompt
+	if recoverForm {
+		prompt = nativeFormRecoveryPrompt
+	}
+	final, err := authorTurn(after, prompt)
+	if err == errUnansweredForm {
 		report.Status = "blocked"
-		report.Summary = "The worker could not confirm the original OpenCode session in the session list. Inspect the author evidence and any recovery patch before retrying."
+		report.Summary = "OpenCode requested interactive input during the final turn. Inspect the recovery patch before retrying."
 		return report, nil
 	}
-	final, err := authorTurn(after)
-	if err == nil && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {
-		report.Status = "blocked"
-		report.Summary = "The reporting turn could not confirm the verified candidate was unchanged. Inspect the author evidence and recovery patch before retrying."
+	if err != nil {
+		var failure resumedOpenCodeFailure
+		if recoverForm && ctx.Err() == nil && errors.As(err, &failure) {
+			return block(failure.Error() + " See runtime-failure.json in the author evidence.")
+		}
+		return report, err
 	}
-	if err == nil && report.Status == "author-reported" {
-		report.Status = "blocked"
-		report.Summary = "The worker stopped after the resumed author response also lacked a valid final outcome. Inspect both author responses and any recovery patch before retrying."
+	if !recoverForm && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {
+		return block("The reporting turn could not confirm the verified candidate was unchanged. Inspect the author evidence and recovery patch before retrying.")
 	}
-	return report, err
+	if report.Status == "author-reported" {
+		return block("The resumed author response also lacked a valid final outcome. Inspect both author responses and any recovery patch before retrying.")
+	}
+	return report, nil
 }

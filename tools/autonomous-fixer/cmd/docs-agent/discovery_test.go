@@ -17,12 +17,12 @@ func TestSchedulerAttemptRequiresTrustedWorkflowEvent(t *testing.T) {
 		name, event, workflowRef string
 		want                     docgithub.ScheduledAttempt
 	}{
-		{"scheduled queue", "schedule", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{RunID: 500, Attempt: 2}},
+		{"removed schedule", "schedule", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{}},
 		{"dispatched queue", "workflow_dispatch", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{RunID: 500, Attempt: 2}},
 		{"documentation command", "issue_comment", "org/repo/.github/workflows/agent-control.yaml@refs/heads/main", docgithub.ScheduledAttempt{RunID: 500, Attempt: 2}},
 		{"controller dispatch", "workflow_dispatch", "org/repo/.github/workflows/agent-control.yaml@refs/heads/main", docgithub.ScheduledAttempt{}},
 		{"legacy command workflow", "issue_comment", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{}},
-		{"merge reconciliation", "pull_request_target", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{}},
+		{"implementation merge", "pull_request_target", "org/repo/.github/workflows/agent-docs-schedule.yaml@refs/heads/main", docgithub.ScheduledAttempt{RunID: 500, Attempt: 2}},
 		{"nondefault workflow ref", "issue_comment", "org/repo/.github/workflows/agent-control.yaml@refs/heads/topic", docgithub.ScheduledAttempt{}},
 		{"foreign workflow", "issue_comment", "other/repo/.github/workflows/agent-control.yaml@refs/heads/main", docgithub.ScheduledAttempt{}},
 	} {
