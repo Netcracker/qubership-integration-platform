@@ -72,6 +72,36 @@ class RoutesRegistratorTest {
     }
 
     @Test
+    void shouldRegisterSdsRouteForInternalGatewayWhenSdsEnabled() {
+        routesRegistrator.sdsEnabled = true;
+        routesRegistrator.microserviceName = "cip-engine-sds-test";
+
+        routesRegistrator.registerRoutes();
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        ArgumentCaptor<List<RouteEntry>> routesCaptor = (ArgumentCaptor) ArgumentCaptor.forClass(List.class);
+        verify(routesRestRegistrationProcessor).postRoutes(routesCaptor.capture());
+
+        List<RouteEntry> routes = routesCaptor.getValue();
+        assertEquals(new RouteEntry("/cip-engine-sds-test/sds", "/sds", RouteType.INTERNAL),
+                routes.get(routes.size() - 1));
+    }
+
+    @Test
+    void shouldNotRegisterSdsRouteWhenSdsDisabled() {
+        routesRegistrator.sdsEnabled = false;
+        routesRegistrator.microserviceName = "cip-engine-sds-test";
+
+        routesRegistrator.registerRoutes();
+
+        @SuppressWarnings({"rawtypes", "unchecked"})
+        ArgumentCaptor<List<RouteEntry>> routesCaptor = (ArgumentCaptor) ArgumentCaptor.forClass(List.class);
+        verify(routesRestRegistrationProcessor).postRoutes(routesCaptor.capture());
+
+        assertEquals(7, routesCaptor.getValue().size());
+    }
+
+    @Test
     void shouldBuildRoutePathsUsingEngineDomainFromEngineInfo() {
         engineInfo.setDomain("other-domain");
 

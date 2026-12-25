@@ -25,9 +25,12 @@ public class OptionControlledEngineRoutesResourceBuilder extends EngineRoutesRes
         @Qualifier("serviceNamingStrategy")
         NamingStrategy<ResourceBuildContext<List<Snapshot>>> serviceNamingStrategy,
 
+        @Qualifier("cloudServiceNamingStrategy")
+        NamingStrategy<ResourceBuildContext<List<Snapshot>>> cloudServiceNamingStrategy,
+
         K8sNameValidator k8sNameValidator
     ) {
-        super(templates, engineRoutesNamingStrategy, serviceNamingStrategy, k8sNameValidator);
+        super(templates, engineRoutesNamingStrategy, serviceNamingStrategy, cloudServiceNamingStrategy, k8sNameValidator);
     }
 
     @Override
