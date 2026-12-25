@@ -37,7 +37,7 @@ class OptionControlledRouteBuildersTest {
         new OptionControlledEgressRouteResourceBuilder(null, routesGetterService, null, null);
 
     private final OptionControlledEngineRoutesResourceBuilder engineRoutesBuilder =
-        new OptionControlledEngineRoutesResourceBuilder(null, null, null, null);
+        new OptionControlledEngineRoutesResourceBuilder(null, null, null, null, null);
 
     @Test
     void istioBuildsTheChainTriggerRoutes() {
