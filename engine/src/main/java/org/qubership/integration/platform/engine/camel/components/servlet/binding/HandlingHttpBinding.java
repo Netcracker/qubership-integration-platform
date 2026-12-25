@@ -25,24 +25,39 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.apache.camel.Message;
 import org.apache.camel.http.common.DefaultHttpBinding;
+import org.apache.camel.http.common.HttpConstants;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.camel.components.servlet.ServletCustomFilterStrategy;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Map;
 
 @Component
 @Slf4j
 public class HandlingHttpBinding extends DefaultHttpBinding {
+    private final ObjectMapper objectMapper;
+
     @Autowired
-    public HandlingHttpBinding(ServletCustomFilterStrategy servletCustomFilterStrategy) {
+    public HandlingHttpBinding(ServletCustomFilterStrategy servletCustomFilterStrategy,
+                               HttpResponseObjectMapperConfiguration responseMapperConfiguration) {
         super();
         setHeaderFilterStrategy(servletCustomFilterStrategy);
+        this.objectMapper = responseMapperConfiguration.objectMapper();
+    }
+
+    HandlingHttpBinding(ServletCustomFilterStrategy servletCustomFilterStrategy, ObjectMapper objectMapper) {
+        super();
+        setHeaderFilterStrategy(servletCustomFilterStrategy);
+        this.objectMapper = new HttpResponseObjectMapperConfiguration(objectMapper).objectMapper();
     }
 
     @Override
@@ -81,7 +96,7 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     public void doWriteExceptionResponse(Throwable exception, HttpServletResponse response, Exchange exchange) throws IOException {
         if (exchange != null) {
-            super.doWriteResponse(exchange.getMessage(), response, exchange);
+            doWriteResponse(exchange.getMessage(), response, exchange);
             return;
         }
 
@@ -90,10 +105,38 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
 
     @Override
     public void doWriteResponse(Message message, HttpServletResponse response, Exchange exchange) throws IOException {
+        prepareResponseBody(message, exchange);
+        super.doWriteResponse(message, response, exchange);
+    }
+
+    private void prepareResponseBody(Message message, Exchange exchange) throws IOException {
+        Object body = message.getBody();
+        boolean javaSerialized = HttpConstants.CONTENT_TYPE_JAVA_SERIALIZED_OBJECT.equals(
+                message.getHeader(Exchange.CONTENT_TYPE, String.class));
+        if (body instanceof char[] chars && !javaSerialized) {
+            body = new String(chars);
+        }
+        if (body instanceof ByteBuffer buffer && !javaSerialized) {
+            ByteBuffer remaining = buffer.slice();
+            byte[] bytes = new byte[remaining.remaining()];
+            remaining.get(bytes);
+            body = bytes;
+        }
+        boolean structured = isStructuredBody(body, javaSerialized, exchange);
+        if (structured) {
+            body = objectMapper.writeValueAsString(body);
+        }
+        message.setBody(body);
         if (!exchange.isFailed()) {
             filterFieldsInResponse(message, exchange);
         }
-        super.doWriteResponse(message, response, exchange);
+    }
+
+    private boolean isStructuredBody(Object body, boolean javaSerialized, Exchange exchange) {
+        return body != null && !javaSerialized && (body instanceof Map<?, ?>
+                || (!(body instanceof String) && !(body instanceof InputStream) && !(body instanceof byte[])
+                && !(body instanceof ByteBuffer)
+                && exchange.getContext().getTypeConverterRegistry().lookup(InputStream.class, body.getClass()) == null));
     }
 
     private void sendInternalException(Throwable e, HttpServletResponse response) throws IOException {
@@ -145,4 +188,5 @@ public class HandlingHttpBinding extends DefaultHttpBinding {
     private List<String> parseResponseFilterFields(String filterFields) {
         return List.of(StringUtils.stripAll(filterFields.replace('.', '/').split(",")));
     }
+
 }

@@ -22,7 +22,6 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.TopicPartition;
 import org.qubership.integration.platform.engine.camel.JsonMessageValidator;
 import org.qubership.integration.platform.engine.camel.KafkaHeaderStringDeserializer;
-import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomEndpoint;
 import org.qubership.integration.platform.engine.camel.components.kafka.cloudcore.BGKafkaConsumerExtendedImpl;
 import org.qubership.integration.platform.engine.camel.components.kafka.consumer.KafkaBGConsumer;
@@ -378,9 +377,7 @@ class KafkaTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider {
                 return null;
             }).when(publisher).unsubscribe(any());
             camelContext.getRegistry().bind("kafkaHeaderStringDeserializer", new KafkaHeaderStringDeserializer());
-            if (camelContext.getComponent("kafka-custom", false) == null) {
-                camelContext.addComponent("kafka-custom", new KafkaCustomComponent(camelContext));
-            }
+            KafkaSnapshotComponentSupport.configureComponent(camelContext);
             if (maas != null) {
                 maas.beforeRouteLoad(broker.consumerAddress());
             }

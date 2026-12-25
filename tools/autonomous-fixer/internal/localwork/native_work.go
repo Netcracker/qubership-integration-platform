@@ -13,7 +13,7 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-func (d *Driver) nativeAuthorPrompt(evidence string) string {
+func (d *engineeringRun) nativeAuthorPrompt(evidence string) string {
 	reviewer := d.Config.ReviewProfile
 	reviewAssignment := fmt.Sprintf("Use Codex's native subagents for the review with model %s and %s reasoning effort.", reviewer.Model, reviewer.Effort)
 	hostedVerification := ""
@@ -134,7 +134,7 @@ func authorReportedStatus(text string) string {
 	}
 }
 
-func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err error) {
+func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report, err error) {
 	report = workcycle.Report{Workflow: "fix-issue", Request: d.Request}
 	defer func() {
 		if err != nil {
@@ -148,7 +148,7 @@ func (d *Driver) runNative(ctx context.Context) (report workcycle.Report, err er
 			report.Error = sanitizeDiagnostic(report.Error)
 			report.Request.Task = sanitizeDiagnostic(report.Request.Task)
 		}
-		if saveErr := d.Save(context.WithoutCancel(ctx), report); saveErr != nil {
+		if saveErr := d.saveReport(report); saveErr != nil {
 			err = errors.Join(err, saveErr)
 			report.Status = "execution-failed"
 			report.Error = err.Error()

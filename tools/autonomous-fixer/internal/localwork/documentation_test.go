@@ -72,7 +72,7 @@ func TestDocumentationCommentPlacement(t *testing.T) {
 func TestDocumentationVerificationEvidence(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "check.log")
-	d := Driver{evidence: root}
+	d := DocumentationRun{workspaceRun: &workspaceRun{evidence: root}}
 	response := workcycle.Response{Checks: []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{path}}}}
 	if err := d.verifyArtifacts(response, root); doccycle.RejectionCodeOf(err) != "evidence-file-missing" {
 		t.Errorf("missing evidence: verifyArtifacts() = %v, want evidence-file-missing rejection", err)
@@ -194,7 +194,7 @@ func TestDocumentationNativeFlow(t *testing.T) {
 					t.Fatal(e)
 				}
 				cfg.OutputDirectory = filepath.Join(filepath.Dir(oldOutput), "changed-paths-resume")
-				if _, e := Prepare(context.Background(), cfg); e == nil {
+				if _, e := PrepareDocumentation(context.Background(), cfg); e == nil {
 					t.Fatal("resume accepted changed paths")
 				}
 				r.Candidate.ChangedPaths = originalPaths
@@ -253,7 +253,7 @@ func TestDocumentationAuthorRepairsTrailingOutput(t *testing.T) {
 			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +291,7 @@ func TestDocumentationAuthorRepairsWrongCheckType(t *testing.T) {
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ func TestDocumentationAuthorRejectsInvalidContentWithoutFormatRepair(t *testing.
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -344,7 +344,7 @@ func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "external")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := declarationInventory(root, true); err == nil {
+	if _, err := declarationInventory(root); err == nil {
 		t.Fatal("accepted a link to untracked evidence outside the inventory")
 	}
 }
@@ -441,7 +441,7 @@ func TestDocumentationAuthorRepairsUnambiguousRelativeEvidence(t *testing.T) {
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -480,7 +480,7 @@ func TestDocumentationAuthorSelectsAmongMatchingEvidencePaths(t *testing.T) {
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestDocumentationAuthorRejectsInvalidEvidenceCorrections(t *testing.T) {
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -557,7 +557,7 @@ func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testin
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,7 +591,7 @@ func TestDocumentationSingleDecision(t *testing.T) {
 
 func TestDocumentationLocalRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
 	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

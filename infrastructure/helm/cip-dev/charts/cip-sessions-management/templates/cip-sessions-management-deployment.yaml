@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - args:
-            - /usr/lib/jvm/java-21-openjdk/bin/java
+            - java
             - -Xmx416m
             - -XX:MetaspaceSize=192m
             - -XX:MaxMetaspaceSize=192m

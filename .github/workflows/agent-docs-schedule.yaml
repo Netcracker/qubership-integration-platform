@@ -218,7 +218,9 @@ jobs:
   process:
     name: "Process documentation issue #${{ matrix.candidate.issue }}"
     needs: discover
-    if: needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true'
+    if: >-
+      ${{ !cancelled() && needs.discover.result == 'success' &&
+          needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 1

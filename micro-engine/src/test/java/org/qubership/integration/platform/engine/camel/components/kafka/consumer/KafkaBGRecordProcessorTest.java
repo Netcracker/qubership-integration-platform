@@ -19,11 +19,15 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.camel.components.kafka.cloudcore.BGKafkaConsumerExtended;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
+import org.qubership.integration.platform.engine.camel.processors.RequestFilterProcessor;
+import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 import org.qubership.integration.platform.engine.testutils.MockExchanges;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,6 +59,40 @@ class KafkaBGRecordProcessorTest {
     private KafkaHeaderDeserializer headerDeserializer;
 
     @Test
+    void shouldStopKeylessRecordsForPresenceAndExactKeyFilters() {
+        for (String expected : List.of("", "required-key")) {
+            Exchange exchange = MockExchanges.defaultExchange();
+            exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+                    Map.of("kafka.KEY", expected));
+            configuration.setLegacyHeaderNames(List.of("kafka.KEY"));
+            KafkaBGRecordProcessor filterProcessor = new KafkaBGRecordProcessor(configuration, new RequestFilterProcessor(), consumer);
+
+            filterProcessor.processExchange(exchange, record(TOPIC, 2, 7L, null, "value",
+                    commitMarker(TOPIC_PARTITION, 8L)), KafkaBGRecordProcessor.ProcessResult.newUnprocessed(), exceptionHandler);
+
+            assertFalse(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+            assertNull(exchange.getException());
+            assertTrue(exchange.getExchangeExtension().isInterrupted());
+        }
+    }
+
+    @Test
+    void shouldKeepEmptyKeyPresentForPresenceFilter() {
+        Exchange exchange = MockExchanges.defaultExchange();
+        exchange.setProperty(CamelConstants.INTERNAL_PROPERTY_PREFIX + RequestFilterProcessor.REQUEST_FILTER_HEADER_NAME,
+                Map.of("kafka.KEY", ""));
+        configuration.setLegacyHeaderNames(List.of("kafka.KEY"));
+        KafkaBGRecordProcessor filterProcessor = new KafkaBGRecordProcessor(configuration, new RequestFilterProcessor(), consumer);
+
+        filterProcessor.processExchange(exchange, record(TOPIC, 2, 7L, "", "value",
+                commitMarker(TOPIC_PARTITION, 8L)), KafkaBGRecordProcessor.ProcessResult.newUnprocessed(), exceptionHandler);
+
+        assertTrue(exchange.getMessage().getHeaders().containsKey("kafka.KEY"));
+        assertEquals("", exchange.getMessage().getHeader("kafka.KEY"));
+        assertFalse(exchange.getExchangeExtension().isInterrupted());
+    }
+
+    @Test
     void shouldPopulateExchangeAndPropagateHeadersWhenProcessingSucceeds() throws Exception {
         Headers headers = new RecordHeaders()
                 .add("allowed", bytes("raw-value"))
@@ -65,6 +103,9 @@ class KafkaBGRecordProcessorTest {
         Exchange exchange = MockExchanges.defaultExchange();
         configuration.setHeaderFilterStrategy(headerFilterStrategy);
         configuration.setHeaderDeserializer(headerDeserializer);
+        configuration.setLegacyHeaderNames(List.of(
+                "kafka.KEY", "kafka.TOPIC", "kafka.HEADERS", "kafka.PARTITION_KEY", "kafka.PARTITION",
+                "kafka.OVERRIDE_TOPIC", "kafka.OFFSET", "kafka.TIMESTAMP"));
         when(headerFilterStrategy.applyFilterToExternalHeaders(eq("allowed"), any(), same(exchange)))
                 .thenReturn(false);
         when(headerFilterStrategy.applyFilterToExternalHeaders(eq("blocked"), any(), same(exchange)))
@@ -84,6 +125,12 @@ class KafkaBGRecordProcessorTest {
         assertEquals(1234L, exchange.getMessage().getHeader(KafkaConstants.TIMESTAMP));
         assertEquals(1234L, exchange.getMessage().getHeader(Exchange.MESSAGE_TIMESTAMP));
         assertEquals("key-a", exchange.getMessage().getHeader(KafkaConstants.KEY));
+        assertEquals("key-a", exchange.getMessage().getHeader("kafka.KEY"));
+        assertEquals(TOPIC, exchange.getMessage().getHeader("kafka.TOPIC"));
+        assertSame(headers, exchange.getMessage().getHeader("kafka.HEADERS"));
+        assertEquals(2, exchange.getMessage().getHeader("kafka.PARTITION"));
+        assertEquals(7L, exchange.getMessage().getHeader("kafka.OFFSET"));
+        assertEquals(1234L, exchange.getMessage().getHeader("kafka.TIMESTAMP"));
         assertEquals("decoded-value", exchange.getMessage().getHeader("allowed"));
         assertNull(exchange.getMessage().getHeader("blocked"));
         verify(processor).process(exchange);

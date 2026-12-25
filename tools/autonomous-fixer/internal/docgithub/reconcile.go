@@ -98,67 +98,24 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	if e != nil {
 		return e
 	}
+	return p.completeFrom(ctx, mergeSHA, current)
+}
+
+func (p *publisher) completeFrom(ctx context.Context, mergeSHA string, current Current) error {
+	var err error
 	if current.IssueState != "closed" {
 		if current.ProjectStatus == p.plan.Project.DoneOptionID {
 			return fmt.Errorf("the documentation issue is open on a completed project card")
 		}
-		if p.state.CloseAttempted {
-			return publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue was reopened or a prior close is unresolved"))
-		}
-		if p.state.InitialIssueState == "closed" {
-			return fmt.Errorf("issue was reopened or a prior close is unresolved")
-		}
-		previous := p.state
-		state := previous
-		state.CloseAttempted = true
-		state.Status = "completing"
-		if e = p.saveState(ctx, state); e != nil {
-			return e
-		}
-		if e = p.checkCompletionWrite(ctx, mergeSHA == ""); e != nil {
-			return errors.Join(e, p.saveState(ctx, previous))
-		}
-		requestErr := p.client.Request(ctx, "PATCH", fmt.Sprintf("/issues/%d", p.plan.IssueNumber), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
-		current, e = p.revalidate(ctx, mergeSHA)
-		if current.IssueState != "closed" && fixer.GitHubWriteRejected(requestErr) {
-			state.CloseAttempted = false
-			return publicationFailed(PublicationFailedIssueClose, errors.Join(fmt.Errorf("issue close was rejected: %w", requestErr), e, p.saveState(ctx, state)))
-		}
-		if e != nil {
-			return publicationFailed(PublicationFailedIssueClose, e)
-		}
-		if current.IssueState != "closed" {
-			return publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue close result is unresolved: %v", requestErr))
+		current, err = p.closeIssue(ctx, mergeSHA)
+		if err != nil {
+			return err
 		}
 	}
 	if current.ProjectStatus != p.plan.Project.DoneOptionID {
-		if p.state.ProjectDoneAttempted {
-			return publicationFailed(PublicationFailedProjectDone, fmt.Errorf("prior project completion is unresolved or was moved back"))
-		}
-		state := p.state
-		priorStatus := state.Status
-		state.ProjectDoneAttempted = true
-		state.Status = "completing"
-		if e = p.saveState(ctx, state); e != nil {
-			return e
-		}
-		verifyInitialState := mergeSHA == "" && !state.CloseAttempted && priorStatus == "publishing"
-		if e = p.checkCompletionWrite(ctx, verifyInitialState); e != nil {
-			state.Status = priorStatus
-			state.ProjectDoneAttempted = false
-			return errors.Join(e, p.saveState(ctx, state))
-		}
-		requestErr := p.client.updateProjectStatus(ctx, p.plan.Project.ID, p.plan.Project.ItemID, p.plan.Project.StatusFieldID, p.plan.Project.DoneOptionID)
-		current, e = p.revalidate(ctx, mergeSHA)
-		if current.ProjectStatus != p.plan.Project.DoneOptionID && fixer.GitHubWriteRejected(requestErr) {
-			state.ProjectDoneAttempted = false
-			return publicationFailed(PublicationFailedProjectDone, errors.Join(fmt.Errorf("project completion was rejected: %w", requestErr), e, p.saveState(ctx, state)))
-		}
-		if e != nil {
-			return publicationFailed(PublicationFailedProjectDone, e)
-		}
-		if current.ProjectStatus != p.plan.Project.DoneOptionID {
-			return publicationFailed(PublicationFailedProjectDone, fmt.Errorf("project completion result is unresolved: %v", requestErr))
+		current, err = p.markProjectDone(ctx, mergeSHA)
+		if err != nil {
+			return err
 		}
 	} else if mergeSHA == "" && !p.state.ProjectDoneAttempted && !p.state.CloseAttempted && p.state.Status != "completed" {
 		return fmt.Errorf("project completion was not requested by this task")
@@ -174,6 +131,69 @@ func (p *publisher) complete(ctx context.Context, mergeSHA string) error {
 	state.IssueComment = state.completedComment()
 	return p.saveState(ctx, state)
 }
+
+func (p *publisher) closeIssue(ctx context.Context, mergeSHA string) (Current, error) {
+	if p.state.CloseAttempted {
+		return Current{}, publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue was reopened or a prior close is unresolved"))
+	}
+	if p.state.InitialIssueState == "closed" {
+		return Current{}, fmt.Errorf("issue was reopened or a prior close is unresolved")
+	}
+	previous := p.state
+	state := previous
+	state.CloseAttempted = true
+	state.Status = "completing"
+	if e := p.saveState(ctx, state); e != nil {
+		return Current{}, e
+	}
+	if e := p.checkCompletionWrite(ctx, mergeSHA == ""); e != nil {
+		return Current{}, errors.Join(e, p.saveState(ctx, previous))
+	}
+	requestErr := p.client.Request(ctx, "PATCH", fmt.Sprintf("/issues/%d", p.plan.IssueNumber), map[string]string{"state": "closed", "state_reason": "completed"}, nil)
+	current, e := p.revalidate(ctx, mergeSHA)
+	if current.IssueState != "closed" && fixer.GitHubWriteRejected(requestErr) {
+		state.CloseAttempted = false
+		return Current{}, publicationFailed(PublicationFailedIssueClose, errors.Join(fmt.Errorf("issue close was rejected: %w", requestErr), e, p.saveState(ctx, state)))
+	}
+	if e != nil {
+		return Current{}, publicationFailed(PublicationFailedIssueClose, e)
+	}
+	if current.IssueState != "closed" {
+		return Current{}, publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue close result is unresolved: %v", requestErr))
+	}
+	return current, nil
+}
+
+func (p *publisher) markProjectDone(ctx context.Context, mergeSHA string) (Current, error) {
+	if p.state.ProjectDoneAttempted {
+		return Current{}, publicationFailed(PublicationFailedProjectDone, fmt.Errorf("prior project completion is unresolved or was moved back"))
+	}
+	previous := p.state
+	state := previous
+	state.ProjectDoneAttempted = true
+	state.Status = "completing"
+	if e := p.saveState(ctx, state); e != nil {
+		return Current{}, e
+	}
+	verifyInitialState := mergeSHA == "" && !state.CloseAttempted && previous.Status == "publishing"
+	if e := p.checkCompletionWrite(ctx, verifyInitialState); e != nil {
+		return Current{}, errors.Join(e, p.saveState(ctx, previous))
+	}
+	requestErr := p.client.updateProjectStatus(ctx, p.plan.Project.ID, p.plan.Project.ItemID, p.plan.Project.StatusFieldID, p.plan.Project.DoneOptionID)
+	current, e := p.revalidate(ctx, mergeSHA)
+	if current.ProjectStatus != p.plan.Project.DoneOptionID && fixer.GitHubWriteRejected(requestErr) {
+		state.ProjectDoneAttempted = false
+		return Current{}, publicationFailed(PublicationFailedProjectDone, errors.Join(fmt.Errorf("project completion was rejected: %w", requestErr), e, p.saveState(ctx, state)))
+	}
+	if e != nil {
+		return Current{}, publicationFailed(PublicationFailedProjectDone, e)
+	}
+	if current.ProjectStatus != p.plan.Project.DoneOptionID {
+		return Current{}, publicationFailed(PublicationFailedProjectDone, fmt.Errorf("project completion result is unresolved: %v", requestErr))
+	}
+	return current, nil
+}
+
 func Reconcile(ctx context.Context, c *Client, plan Plan, options PublishOptions) (Publication, error) {
 	if options.Apply {
 		if err := Authorize(ctx, c, options.Actor); err != nil {
@@ -210,8 +230,8 @@ func reconcile(ctx context.Context, c *Client, plan Plan, apply bool, merge *doc
 		if p.state.Decision != "no_change" {
 			return p.recoverInterruptedPR(ctx, apply)
 		}
+		current, err := p.revalidate(ctx, "")
 		if p.state.Status == "completed" {
-			current, err := p.revalidate(ctx, "")
 			if err != nil {
 				return p.state, err
 			}
@@ -220,14 +240,13 @@ func reconcile(ctx context.Context, c *Client, plan Plan, apply bool, merge *doc
 			}
 			return p.state, nil
 		}
-		current, err := p.revalidate(ctx, "")
 		if staleDocumentationPlan(err) {
 			return p.retireStalePublication(ctx, current, apply)
 		}
 		if err != nil || !apply {
 			return p.state, err
 		}
-		err = p.complete(ctx, "")
+		err = p.completeFrom(ctx, "", current)
 		return p.state, err
 	}
 	return p.reconcilePR(ctx, apply, merge)

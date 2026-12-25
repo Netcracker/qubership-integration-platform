@@ -215,7 +215,8 @@ class McpTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider {
                         assertTrue(failures.stream().anyMatch(failure -> hasCause(failure.exception(), JsonProcessingException.class)),
                                 "Malformed schema must fail through native Jackson parsing.");
                     } else if ("duplicate-name".equals(kind)) {
-                        String message = "A tool with name [" + tool.metadata().getName() + "] already exits";
+                        String message = "A tool with name [" + tool.metadata().getName()
+                                + "] already exists for server configuration [" + McpServer.DEFAULT + "]";
                         assertTrue(failures.stream().anyMatch(failure -> hasCause(failure.exception(), IllegalArgumentException.class)
                                         && message.equals(failure.exception().getMessage())),
                                 "Duplicate registration must retain the native name-collision error.");

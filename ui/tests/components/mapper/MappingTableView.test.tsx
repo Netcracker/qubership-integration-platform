@@ -441,14 +441,14 @@ describe("MappingTableView", () => {
     });
   });
 
-  it("dropdown Save as markdown triggers exportMappingAsMarkdown", async () => {
+  it("dropdown Save as Markdown triggers exportMappingAsMarkdown", async () => {
     const downloadUtils: { downloadFile: jest.Mock } = jest.requireMock(
       "../../../src/misc/download-utils.ts",
     );
     renderComponent();
     const moreButton = screen.getByRole("button", { name: /more/i });
     fireEvent.click(moreButton);
-    const markdownItem = await screen.findByText("Save as markdown");
+    const markdownItem = await screen.findByText("Save as Markdown");
     fireEvent.click(markdownItem);
     expect(downloadUtils.downloadFile).toHaveBeenCalled();
   });

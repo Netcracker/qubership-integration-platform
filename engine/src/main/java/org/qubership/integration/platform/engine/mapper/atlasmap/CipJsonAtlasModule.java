@@ -83,7 +83,7 @@ public class CipJsonAtlasModule extends ComplexMappingAtlasModule {
         super.processPreTargetExecution(session);
         JsonFieldWriter writer = session.getFieldWriter(getDocId(), JsonFieldWriter.class);
         ObjectMapper objectMapper = writer.getObjectMapper();
-        objectMapper.enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
+        objectMapper.configure(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN, true);
     }
 
     @Override
