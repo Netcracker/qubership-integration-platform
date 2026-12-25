@@ -123,6 +123,24 @@ To export audit table to Excel file, find and click export ![cloud-download](img
 ### Refresh Logs
 To refresh Audit table, simply click button ![Refresh](img/sync.svg), presented in the menu or refresh the page itself.
 
+## Catalog API
+
+`POST /v2/catalog/actions-log` accepts a `filters` array with `column`, `condition`, and `value` fields. The deprecated `POST /v1/catalog/actions-log` endpoint applies the same filter validation. Use only the supported column and condition pairs below. The catalog returns HTTP 400 for an unsupported pair.
+
+| `column` | Supported `condition` values |
+| --- | --- |
+| `ACTION_TIME` | `IS_AFTER`, `IS_BEFORE`, `IS_WITHIN` |
+| `INITIATOR` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `OPERATION` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `ENTITY_TYPE` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `ENTITY_NAME` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `PARENT_NAME` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `ENTITY_ID` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `PARENT_ID` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+| `REQUEST_ID` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `IN`, `NOT_IN`, `EMPTY`, `NOT_EMPTY` |
+
+For `ACTION_TIME`, provide epoch-millisecond timestamps. `IS_AFTER` and `IS_BEFORE` take one timestamp; `IS_WITHIN` takes two comma-separated timestamps. For `OPERATION` and `ENTITY_TYPE`, use exact enum names as values. With `IN` or `NOT_IN`, separate multiple names with commas. An unsupported name in either condition returns HTTP 400, and the response lists the accepted values.
+
 ## Data Storage
 
 ---

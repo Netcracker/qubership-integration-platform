@@ -77,6 +77,22 @@ marked with icon ![check-square](img/check-square.svg) on top of the table.
 ### Refresh
 To update actual list of all endpoints and related data, use ![Refresh](img/sync.svg) button.
 
+## Catalog API
+
+`POST /v1/catalog/chains/access-control` and `POST /v1/catalog/chains/roles` accept a `filters` array with `column`, `condition`, and `value` fields. Use only the supported column and condition pairs below. The catalog validates filters when `offset` is nonnegative and `limit` is positive. It returns HTTP 400 for an unsupported pair instead of returning results without that filter. A negative `offset` or a `limit` below 1 returns an empty result before filter validation.
+
+| `column` | Supported `condition` values |
+| --- | --- |
+| `ENDPOINT` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH`, `EMPTY` |
+| `TYPE` | `IN`, `NOT_IN` |
+| `ACCESS_CONTROL_TYPE` | `IS`, `IS_NOT` |
+| `ROLES` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `EMPTY`, `NOT_EMPTY` |
+| `CHAIN` | `CONTAINS`, `DOES_NOT_CONTAIN`, `STARTS_WITH`, `ENDS_WITH` |
+| `CHAIN_STATUS` | `IS`, `IS_NOT`, `IN`, `NOT_IN` |
+| `ROLES_RESOURCE` | `IS`, `IS_NOT`, `CONTAINS`, `DOES_NOT_CONTAIN`, `EMPTY`, `NOT_EMPTY` |
+
+For the `TYPE` column, use `Internal`, `External`, or `Private`. Separate multiple values with commas when using `IN` or `NOT_IN`. An unsupported type value returns HTTP 400 when filter validation runs.
+
 ## Configuration
 
 ---
