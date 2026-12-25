@@ -826,6 +826,7 @@ export const ImportChains: React.FC<ImportChainsProps> = ({ onSuccess }) => {
               fileList={fileList}
               beforeUpload={() => false}
               onChange={(info) => setFileList(info.fileList)}
+              maxCount={1}
             >
               <p className="ant-upload-drag-icon">
                 <OverridableIcon name="inbox" />
