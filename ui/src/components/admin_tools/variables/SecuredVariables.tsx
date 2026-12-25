@@ -140,11 +140,11 @@ export const SecuredVariables: React.FC = () => {
         await loadSecrets();
       } else {
         console.error("Failed to create secret:", response.error);
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to create secret.",
-          null,
-        );
+          "Failed to create secret.";
+        notificationService.requestFailed(errorMessage, null);
+        throw new Error(errorMessage);
       }
     },
     [loadSecrets, notificationService],
@@ -170,11 +170,11 @@ export const SecuredVariables: React.FC = () => {
         setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
         notificationService.info("Variable added");
       } else {
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to add variable.",
-          response.error,
-        );
+          "Failed to add variable.";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
       }
     },
     [canAddVariableToSecret, notificationService],

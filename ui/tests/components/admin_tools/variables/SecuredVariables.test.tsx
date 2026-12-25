@@ -302,12 +302,12 @@ describe("SecuredVariables", () => {
       });
     });
 
-    it("handles secret creation failure with notification", async () => {
+    it("keeps the secret name for retry after a failed create", async () => {
       const consoleErrorSpy = jest
         .spyOn(console, "error")
         .mockImplementation(() => {});
 
-      mockApi.createSecret.mockResolvedValue({
+      mockApi.createSecret.mockResolvedValueOnce({
         success: false,
         error: { responseBody: { errorMessage: "Secret already exists" } },
       });
@@ -329,6 +329,18 @@ describe("SecuredVariables", () => {
             "Secret already exists",
             null,
           ),
+        );
+        expect(mockNotificationService.requestFailed).toHaveBeenCalledTimes(1);
+        expect(screen.getByLabelText("Name")).toHaveValue("duplicate-secret");
+
+        fireEvent.change(nameInput, { target: { value: "another-secret" } });
+        fireEvent.click(screen.getByRole("button", { name: "Add" }));
+        await waitFor(() =>
+          expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+        );
+        expect(mockApi.createSecret).toHaveBeenNthCalledWith(
+          2,
+          "another-secret",
         );
       } finally {
         consoleErrorSpy.mockRestore();
@@ -415,7 +427,7 @@ describe("SecuredVariables", () => {
       expect(mockApi.getSecuredVariables).toHaveBeenCalledTimes(1);
     });
 
-    it("reports the server error when adding a variable fails", async () => {
+    it("keeps the secured variable for retry after a failed create", async () => {
       const error = { responseBody: { errorMessage: "Validation failed" } };
       mockApi.createSecuredVariables.mockResolvedValueOnce({
         success: false,
@@ -429,6 +441,18 @@ describe("SecuredVariables", () => {
         ),
       );
       expect(mockNotificationService.info).not.toHaveBeenCalled();
+      expect(mockNotificationService.requestFailed).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("Name")).toHaveValue("api-key");
+      expect(screen.getByLabelText("Value")).toHaveValue("new-value");
+
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      await screen.findByText("api-key");
+      expect(mockApi.createSecuredVariables).toHaveBeenNthCalledWith(
+        2,
+        "app-secret",
+        [{ key: "api-key", value: "new-value" }],
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
 
     it("updates the selected secret when the value changes", async () => {

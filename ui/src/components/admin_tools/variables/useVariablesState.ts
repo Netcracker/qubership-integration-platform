@@ -122,24 +122,25 @@ export const useVariablesState = ({
         );
         return;
       }
+      let response: ApiResponse<string[]>;
       try {
-        const response = await createVariable({ key, value });
-        if (response.success) {
-          notificationService.info("Variable added");
-          setIsAddingNew(false);
-          setVariables((prev) => [
-            { key, value },
-            ...prev.filter((v) => v.key !== key),
-          ]);
-        } else {
-          const errorMessage =
-            response.error?.responseBody.errorMessage ||
-            "Failed to add variable";
-          notificationService.requestFailed(errorMessage, response.error);
-        }
+        response = await createVariable({ key, value });
       } catch (error) {
         notificationService.requestFailed("Failed to add variable", error);
+        throw error;
       }
+      if (!response.success) {
+        const errorMessage =
+          response.error?.responseBody.errorMessage || "Failed to add variable";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
+      }
+      notificationService.info("Variable added");
+      setIsAddingNew(false);
+      setVariables((prev) => [
+        { key, value },
+        ...prev.filter((v) => v.key !== key),
+      ]);
     },
     [createVariable, notificationService],
   );

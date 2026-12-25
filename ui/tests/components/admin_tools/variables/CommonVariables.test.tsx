@@ -144,7 +144,7 @@ describe("CommonVariables", () => {
     expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
-  async function addVariable(key: string, value: string) {
+  function submitVariable(key: string, value: string) {
     fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: key },
@@ -153,9 +153,34 @@ describe("CommonVariables", () => {
       target: { value },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  }
 
+  async function addVariable(key: string, value: string) {
+    submitVariable(key, value);
     await screen.findByText(value);
   }
+
+  it("keeps the common variable for retry after a failed create", async () => {
+    mockApi.createCommonVariable.mockResolvedValueOnce({ success: false });
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    submitVariable("zone", "west");
+
+    await waitFor(() =>
+      expect(mockNotificationService.requestFailed).toHaveBeenCalledTimes(1),
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("zone");
+    expect(screen.getByLabelText("Value")).toHaveValue("west");
+    expect(screen.queryByText("zone")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("zone");
+    expect(mockApi.createCommonVariable).toHaveBeenNthCalledWith(2, {
+      key: "zone",
+      value: "west",
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 
   it("shows new variables first until the user refreshes", async () => {
     render(<CommonVariables />, { wrapper: Modals });
