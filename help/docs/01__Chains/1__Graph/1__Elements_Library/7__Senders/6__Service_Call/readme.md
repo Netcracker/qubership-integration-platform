@@ -218,6 +218,8 @@ For HTTP calls, **Service Call** follows redirects and passes the final status c
 
 By default, a final `3xx` response, such as `304 Not Modified` or `300 Multiple Choices` without a `Location` header, counts as a successful request attempt. **Service Call** preserves the status code and skips retries.
 
+Set `okStatusCodeRange` in the HTTP Service Call's **Additional Parameters** or in the selected service environment's properties to replace this default.
+
 An unmatched `4XX` or `5XX` response (when its status code is not listed in the tab in any way, even with the "None" action) fails the chain with [CIP-0104](../../../../../07__Troubleshooting/1__Error_Reference/readme.md), including when the call has no handlers. To handle every unmatched response instead, add the **Default** code, which is available for HTTP, SOAP, and GraphQL calls.
 
 > ⚠️ A ["Handle Validation Failure" tab](#handle-validation-failure-tab) script or mapping is the exception: its result is kept and nothing is rethrown.
