@@ -20,6 +20,7 @@ import org.qubership.integration.platform.engine.metadata.ServiceCallInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
 import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
@@ -52,12 +53,26 @@ import static org.qubership.integration.platform.engine.model.constants.CamelCon
 public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
     public static final String MDC_TRACE_ID = "trace_id";
     public static final String MDC_SNAP_ID = "span_id";
+    protected static final String HEADERS_NOT_LOGGED = "<headers not logged>";
+    protected static final String PROPERTIES_NOT_LOGGED = "<properties not logged>";
+
+    protected String formatHeaders(Map<String, String> headers) {
+        return headers == null ? HEADERS_NOT_LOGGED : formatMap(headers);
+    }
+
+    protected String formatProperties(Map<String, SessionElementProperty> properties) {
+        return properties == null ? PROPERTIES_NOT_LOGGED : formatMap(properties);
+    }
+
+    protected String formatMap(Map<?, ?> values) {
+        return values.toString();
+    }
 
     @SuppressWarnings("checkstyle:ConstantName")
     protected final ExtendedErrorLogger chainLogger = ExtendedErrorLoggerFactory.getLogger(this.getClass());
     private final TracingService tracingService;
     private final Optional<OriginatingBusinessIdProvider> originatingBusinessIdProvider;
-    private final PayloadExtractor payloadExtractor;
+    protected final PayloadExtractor payloadExtractor;
     private final ChainRuntimePropertiesService chainRuntimePropertiesService;
     private final VariablesService variablesService;
 
@@ -436,12 +451,12 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
         String body = loggedParts.contains(LogPayload.BODY)
                 ? payload.getBody()
                 : "<body not logged>";
-        String headers = loggedParts.contains(LogPayload.HEADERS)
-                ? payload.getHeaders().toString()
-                : "<headers not logged>";
-        String properties = loggedParts.contains(LogPayload.PROPERTIES)
-                ? payload.getProperties().toString()
-                : "<properties not logged>";
+        Map<String, String> headers = loggedParts.contains(LogPayload.HEADERS)
+                ? payload.getHeaders()
+                : null;
+        Map<String, org.qubership.integration.platform.engine.model.SessionElementProperty> properties = loggedParts.contains(LogPayload.PROPERTIES)
+                ? payload.getProperties()
+                : null;
         return LoggedPayloadValues.builder()
                 .body(body)
                 .headers(headers)

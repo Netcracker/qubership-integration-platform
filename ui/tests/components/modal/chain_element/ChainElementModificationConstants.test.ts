@@ -1,9 +1,46 @@
 import {
+  desiredTabOrder,
   getStaleProtocolProperties,
   getTabForPath,
 } from "../../../../src/components/modal/chain_element/ChainElementModificationConstants";
 
 describe("getTabForPath", () => {
+  it.each([
+    "properties.accessControlType",
+    "properties.roles",
+    "properties.abacParameters",
+    "properties.abacParameters.resourceType",
+    "properties.abacParameters.operation",
+    "properties.abacParameters.resourceDataType",
+    "properties.abacParameters.resourceString",
+    "properties.abacParameters.resourceMap",
+  ])("places %s on Access Control for http-trigger", (path) => {
+    expect(getTabForPath(path, "http-trigger")).toBe("Access Control");
+  });
+
+  it("leaves access control paths unmapped for other element types", () => {
+    expect(getTabForPath("properties.accessControlType", "script")).toBe(
+      undefined,
+    );
+  });
+
+  it("keeps contextPath on Endpoint for http-trigger", () => {
+    expect(getTabForPath("properties.contextPath", "http-trigger")).toBe(
+      "Endpoint",
+    );
+  });
+
+  it.each(["properties.chunked", "properties.externalRoute"])(
+    "leaves %s on the Parameters fallback for http-trigger",
+    (path) => {
+      expect(getTabForPath(path, "http-trigger")).toBeUndefined();
+    },
+  );
+
+  it("includes Access Control in the tab order", () => {
+    expect(desiredTabOrder).toContain("Access Control");
+  });
+
   it("returns tab from pathToTabMap for known paths without elementType", () => {
     expect(getTabForPath("properties.contextPath")).toBe("Endpoint");
     expect(getTabForPath("properties.contextServiceId")).toBe("Operation");

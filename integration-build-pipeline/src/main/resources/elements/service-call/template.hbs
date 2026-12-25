@@ -288,7 +288,7 @@
                     <process ref="queryParameterFilterProcessor"/>
                     <process ref="httpSenderProcessor"/>
                     <toD uri="http:stub{{escape (manualQuery
-                                                        jsonQueryParameters=(environmentPropertiesJson)
+                                                        jsonQueryParameters=(httpServiceCallPropertiesJson)
                                                         httpClientConfigurer=(identifier prefix='#'))}}&amp;followRedirects=true" allowOptimisedComponents="false"/>
                 {{/if-property}}
 

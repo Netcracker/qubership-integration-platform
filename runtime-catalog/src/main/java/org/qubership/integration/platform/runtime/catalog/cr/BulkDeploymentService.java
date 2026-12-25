@@ -186,7 +186,7 @@ public class BulkDeploymentService {
      * binding plus customizers, so rebuilding it per attempt is cheap.
      */
     public void deployResource(ResourceDeployRequest request) {
-        ConflictRetry.run("Deploy of micro-domain '" + request.getName() + "'", () -> {
+        ConflictRetry.run("Deployment of micro-domain '" + request.getName() + "'", () -> {
             ResourceBuildRequest buildRequest = ResourceBuildRequest.builder()
                 .options(resourceBuildOptionsProvider.getOptions(request))
                 .snapshotIds(request.getSnapshotIds())

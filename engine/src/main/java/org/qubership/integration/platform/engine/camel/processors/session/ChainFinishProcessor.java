@@ -25,7 +25,6 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
 import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
-import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.SdsService;
@@ -49,7 +48,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -189,35 +187,10 @@ public class ChainFinishProcessor implements Processor {
             DeploymentRuntimeProperties runtimeProperties, ExecutionStatus executionStatus, long duration) {
         if (runtimeProperties.getLogLoggingLevel().isInfoLevel()
                 || runtimeProperties.getSessionLogDetails().isExchangeLogEnabled()) {
-            String bodyForLogging = "<body not logged>";
-            String headersForLogging = payloadExtractor.extractHeadersForLogging(exchange,
-                    MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
-                    runtimeProperties.isMaskingEnabled()).toString();
-            String exchangePropertiesForLogging = payloadExtractor.extractExchangePropertiesForLogging(
-                    exchange, MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
-                    runtimeProperties.isMaskingEnabled()).toString();
+            PayloadExtractor.LoggingPayload payload = payloadExtractor.extractLoggingPayload(exchange, runtimeProperties, dbgProperties);
 
-            if (runtimeProperties.isLogPayloadEnabled()) {
-                bodyForLogging = payloadExtractor.extractBodyForLogging(exchange,
-                        MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
-                        runtimeProperties.isMaskingEnabled());
-            }
-
-            if (runtimeProperties.getLogPayload() != null) {
-                Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
-                headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS)
-                        ? headersForLogging : "<headers not logged>";
-                exchangePropertiesForLogging = logPayloadSettings.contains(LogPayload.PROPERTIES)
-                        ? exchangePropertiesForLogging : "<properties not logged>";
-                bodyForLogging = logPayloadSettings.contains(LogPayload.BODY)
-                        ? payloadExtractor.extractBodyForLogging(exchange,
-                            MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
-                            dbgProperties.getRuntimeProperties(exchange).isMaskingEnabled())
-                        : "<body not logged>";
-            }
-
-            chainLogger.logExchangeFinished(dbgProperties, bodyForLogging, headersForLogging,
-                    exchangePropertiesForLogging, executionStatus, duration);
+            chainLogger.logExchangeFinished(dbgProperties, payload.body(), payload.headers(),
+                    payload.properties(), executionStatus, duration);
         }
     }
 

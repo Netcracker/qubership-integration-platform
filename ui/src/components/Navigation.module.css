@@ -52,7 +52,6 @@
 
 .menu:global(.ant-menu.ant-menu-horizontal) {
   width: 100%;
-  border: none;
   line-height: inherit;
   height: 40px;
   display: flex;
@@ -90,23 +89,34 @@
 }
 
 .menu :global(.ant-menu-item a) {
-  font-weight: 500;
+  font-weight: 400;
+}
+
+.menu :global(.ant-menu-item-selected a) {
+  font-weight: 500 !important;
 }
 
 .menu :global(.ant-menu-item:hover),
-.menu :global(.ant-menu-item-selected),
 .menu :global(.ant-menu-item-active) {
   background: transparent !important;
+}
+
+.menu :global(.ant-menu-item:hover) {
+  background: #0054E5 !important;
+}
+
+.menu :global(.ant-menu-item-selected) {
+  background: #0054E5 !important;
 }
 
 .menu :global(.ant-menu-item::after) {
   content: "" !important;
   position: absolute !important;
-  bottom: 6px !important;
+  bottom: 0 !important;
   left: 50% !important;
   transform: translateX(-50%) !important;
   width: 0 !important;
-  height: 2px !important;
+  height: 3px !important;
   background: transparent !important;
   transition:
     width 0.2s ease,
@@ -115,14 +125,9 @@
   border: none !important;
 }
 
-.menu :global(.ant-menu-item:hover:not(.ant-menu-item-selected)::after) {
-  width: 80% !important;
-  background: #4fc0f8 !important;
-}
-
 .menu :global(.ant-menu-item-selected::after) {
-  width: 80% !important;
-  background: rgb(255 176 46) !important;
+  width: 100% !important;
+  background: #003A8C !important;
 }
 
 .navigation :global(.ant-btn) {

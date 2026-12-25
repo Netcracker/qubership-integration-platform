@@ -112,10 +112,14 @@ class KubeOperatorTest {
                 mock(CustomObjectsApi.APIgetNamespacedCustomObjectRequest.class);
         when(customObjectsApi.getNamespacedCustomObject(GROUP, VERSION, NAMESPACE, PLURAL, NAME))
                 .thenReturn(getRequest);
-        when(getRequest.execute()).thenThrow(new ApiException(500, "Internal Server Error"));
+        when(getRequest.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), """
+                {"kind":"Status","message":"Cannot read routes engine-service-chain-public-routes in namespace cip."}
+                """));
 
-        assertThrows(KubeApiException.class,
+        KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getCustomObject(GROUP, VERSION, PLURAL, NAME));
+
+        assertEquals("Failed to read the Kubernetes resource.", exception.getMessage());
     }
 
     // Finding 1: createOrUpdateResource must be able to apply a parsed HTTPRoute even when
