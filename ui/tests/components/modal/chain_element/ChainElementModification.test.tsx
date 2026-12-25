@@ -1109,4 +1109,201 @@ required: [type]`;
       });
     });
   });
+
+  describe("Inline validation schema normalization", () => {
+    const minimalSchema = (title: string) =>
+      `type: object\ntitle: ${title}\nproperties:\n  type:\n    type: string\n  properties:\n    type: object\nrequired: [type]`;
+
+    it("does not mutate object-valued async-api-trigger schemas on Cancel", async () => {
+      schemaModulesOverride = {
+        "async-api-trigger": minimalSchema("AsyncAPI Trigger"),
+      };
+      const originalEntry = {
+        code: "OrderCreated",
+        label: "OrderCreated",
+        schema: { type: "object", properties: { orderId: { type: "string" } } },
+      };
+      const asyncNode: ChainGraphNode = {
+        ...mockNode,
+        data: {
+          ...mockNode.data,
+          elementType: "async-api-trigger",
+          typeTitle: "AsyncAPI Trigger",
+          properties: {
+            after: [originalEntry],
+          } as unknown as typeof mockNode.data.properties,
+        },
+      };
+
+      render(
+        <UserPermissionsContext.Provider value={{ chain: ["update"] }}>
+          <ChainElementModification {...defaultProps} node={asyncNode} />
+        </UserPermissionsContext.Provider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(originalEntry.schema).toEqual({
+        type: "object",
+        properties: { orderId: { type: "string" } },
+      });
+      expect(mockUpdateElement).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        elementType: "http-trigger",
+        typeTitle: "HTTP Trigger",
+        makeProperties: () => ({
+          validationSchema: {
+            type: "object",
+            properties: { nullable: { const: null } },
+          },
+        }),
+        expectedProperties: {
+          validationSchema:
+            '{\n  "type": "object",\n  "properties": {\n    "nullable": {\n      "const": null\n    }\n  }\n}',
+        },
+        originalSnapshot: {
+          validationSchema: {
+            type: "object",
+            properties: { nullable: { const: null } },
+          },
+        },
+      },
+      {
+        elementType: "async-api-trigger",
+        typeTitle: "AsyncAPI Trigger",
+        makeProperties: () => ({
+          after: [
+            {
+              code: "OrderCreated",
+              label: "OrderCreated",
+              schema: {
+                type: "object",
+                properties: { orderId: { type: "string" } },
+              },
+            },
+          ],
+        }),
+        expectedProperties: {
+          after: [
+            expect.objectContaining({
+              code: "OrderCreated",
+              label: "OrderCreated",
+              schema:
+                '{\n  "type": "object",\n  "properties": {\n    "orderId": {\n      "type": "string"\n    }\n  }\n}',
+            }),
+          ],
+        },
+        originalSnapshot: {
+          after: [
+            {
+              code: "OrderCreated",
+              label: "OrderCreated",
+              schema: {
+                type: "object",
+                properties: { orderId: { type: "string" } },
+              },
+            },
+          ],
+        },
+      },
+      {
+        elementType: "service-call",
+        typeTitle: "Service Call",
+        makeProperties: () => ({
+          integrationOperationProtocolType: "http",
+          afterValidation: [
+            {
+              id: "200-application/json",
+              code: "200",
+              label: "200-application/json",
+              contentType: "application/json",
+              type: "responseValidation",
+              schema: {
+                type: "object",
+                properties: { status: { type: "string" } },
+              },
+            },
+          ],
+        }),
+        expectedProperties: {
+          afterValidation: [
+            expect.objectContaining({
+              id: "200-application/json",
+              schema:
+                '{\n  "type": "object",\n  "properties": {\n    "status": {\n      "type": "string"\n    }\n  }\n}',
+            }),
+          ],
+        },
+        originalSnapshot: {
+          integrationOperationProtocolType: "http",
+          afterValidation: [
+            {
+              id: "200-application/json",
+              code: "200",
+              label: "200-application/json",
+              contentType: "application/json",
+              type: "responseValidation",
+              schema: {
+                type: "object",
+                properties: { status: { type: "string" } },
+              },
+            },
+          ],
+        },
+      },
+    ])(
+      "normalizes object-valued $elementType schemas for Save without mutating node properties",
+      async ({
+        elementType,
+        typeTitle,
+        makeProperties,
+        expectedProperties,
+        originalSnapshot,
+      }) => {
+        schemaModulesOverride = {
+          [elementType]: minimalSchema(typeTitle),
+        };
+        const originalProperties = makeProperties();
+        const node: ChainGraphNode = {
+          ...mockNode,
+          data: {
+            ...mockNode.data,
+            elementType,
+            typeTitle,
+            properties:
+              originalProperties as unknown as typeof mockNode.data.properties,
+          },
+        };
+
+        render(
+          <UserPermissionsContext.Provider value={{ chain: ["update"] }}>
+            <ChainElementModification {...defaultProps} node={node} />
+          </UserPermissionsContext.Provider>,
+        );
+
+        await waitFor(() => {
+          expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+        await waitFor(() => {
+          expect(mockUpdateElement).toHaveBeenCalledWith(
+            "chain-1",
+            "el-1",
+            expect.objectContaining({
+              type: elementType,
+              properties: expect.objectContaining(expectedProperties),
+            }),
+          );
+        });
+        expect(originalProperties).toEqual(originalSnapshot);
+      },
+    );
+  });
 });

@@ -32,6 +32,7 @@ import org.qubership.integration.platform.library.model.ElementType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,6 +40,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.AFTER;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.AFTER_VALIDATION;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.ASYNC_API_TRIGGER;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.HTTP_TRIGGER;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.SCHEMA;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.SERVICE_CALL;
+import static org.qubership.integration.platform.io.readers.chain.ImportConstants.VALIDATION_SCHEMA;
 
 /**
  * Builds an {@link ImportChain} from a deserialized chain export.
@@ -50,6 +59,9 @@ import java.util.Set;
  */
 @Component
 public class ChainModelMapper {
+    // Preserve nested nulls such as {"const": null}, which primaryObjectMapper omits via NON_NULL.
+    private static final JsonMapper SCHEMA_JSON_MAPPER = JsonMapper.builder().build();
+
     private final ElementDescriptorHelper elementDescriptorHelper;
     private final ChainElementPropertiesSubstitutor propertiesSubstitutor;
 
@@ -146,7 +158,8 @@ public class ChainModelMapper {
         element.setDescription(external.getDescription());
         element.setOriginalId(external.getOriginalId());
         element.setServiceEnvironment(mapEnvironment(external.getServiceEnvironment()));
-        element.setProperties(external.getProperties());
+        element.setProperties(
+                normalizeInlineValidationSchemas(external.getType(), external.getProperties()));
 
         ElementImpl swimlane = resultElements.get(external.getSwimlaneId());
         if (swimlane != null && swimlane.isSwimlane()) {
@@ -268,5 +281,68 @@ public class ChainModelMapper {
                 .map(DeploymentExternalEntity::getDomain)
                 .forEach(result::add);
         return result;
+    }
+
+    private static Map<String, Object> normalizeInlineValidationSchemas(
+            String elementType,
+            @Nullable Map<String, Object> properties
+    ) {
+        if (properties == null || properties.isEmpty()) {
+            return properties;
+        }
+        return switch (elementType) {
+            case HTTP_TRIGGER -> normalizeSchemaProperty(properties, VALIDATION_SCHEMA);
+            case ASYNC_API_TRIGGER -> normalizeEntrySchemas(properties, AFTER);
+            case SERVICE_CALL -> normalizeEntrySchemas(properties, AFTER_VALIDATION);
+            default -> properties;
+        };
+    }
+
+    private static Map<String, Object> normalizeSchemaProperty(Map<String, Object> properties, String schemaField) {
+        String serialized = serializeStructuredSchema(properties.get(schemaField));
+        if (serialized == null) {
+            return properties;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(properties);
+        copy.put(schemaField, serialized);
+        return copy;
+    }
+
+    private static Map<String, Object> normalizeEntrySchemas(Map<String, Object> properties, String listField) {
+        Object listObj = properties.get(listField);
+        if (!(listObj instanceof List<?> entries) || entries.isEmpty()) {
+            return properties;
+        }
+
+        boolean changed = false;
+        List<Object> normalizedEntries = new ArrayList<>(entries.size());
+        for (Object item : entries) {
+            if (item instanceof Map<?, ?> entry) {
+                String serialized = serializeStructuredSchema(entry.get(SCHEMA));
+                if (serialized != null) {
+                    Map<Object, Object> entryCopy = new LinkedHashMap<>(entry);
+                    entryCopy.put(SCHEMA, serialized);
+                    normalizedEntries.add(entryCopy);
+                    changed = true;
+                    continue;
+                }
+            }
+            normalizedEntries.add(item);
+        }
+
+        if (!changed) {
+            return properties;
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(properties);
+        copy.put(listField, normalizedEntries);
+        return copy;
+    }
+
+    @Nullable
+    private static String serializeStructuredSchema(@Nullable Object value) {
+        if (!(value instanceof Map<?, ?> || value instanceof Boolean)) {
+            return null;
+        }
+        return SCHEMA_JSON_MAPPER.writeValueAsString(value);
     }
 }

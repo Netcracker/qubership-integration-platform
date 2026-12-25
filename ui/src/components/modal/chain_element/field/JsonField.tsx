@@ -1,7 +1,8 @@
-import React from "react";
+import React, { useRef } from "react";
 import { FieldProps } from "@rjsf/utils";
 import { Script } from "../../../Script.tsx";
 import { DescriptionTooltipIcon } from "../DescriptionTooltipFieldTemplate.tsx";
+import { formatValidationSchemaForDisplay } from "../validationSchemaUtils.ts";
 import styles from "../ChainElementModification.module.css";
 
 const JsonField: React.FC<FieldProps> = ({
@@ -17,12 +18,11 @@ const JsonField: React.FC<FieldProps> = ({
 }) => {
   const title = uiSchema?.["ui:title"] ?? schema?.title ?? "";
   const description = schema?.description;
+  const lastEditedValueRef = useRef<string | undefined>(undefined);
   const value =
-    typeof formData === "string"
+    typeof formData === "string" && formData === lastEditedValueRef.current
       ? formData
-      : formData === undefined || formData === null
-        ? ""
-        : JSON.stringify(formData, null, 2);
+      : formatValidationSchemaForDisplay(formData);
 
   return (
     <div>
@@ -40,7 +40,10 @@ const JsonField: React.FC<FieldProps> = ({
         value={value}
         mode="json"
         readOnly={readonly || disabled}
-        onChange={(value) => onChange(value, fieldPathId.path)}
+        onChange={(nextValue) => {
+          lastEditedValueRef.current = nextValue;
+          onChange(nextValue, fieldPathId.path);
+        }}
       />
     </div>
   );

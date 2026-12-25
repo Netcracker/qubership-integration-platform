@@ -25,6 +25,10 @@
  *   stayed empty.
  *
  * Shown failing: The previous picker in `CustomArrayField.tsx` left the response code field read-only.
+ *
+ * Shown failing: reverting `ChainElementModification.tsx`, `CustomArrayField.tsx`, and `JsonField.tsx`
+ * to `origin/main` left the HTTP trigger's compact JSON schema unformatted on one line (`"const":null`
+ * instead of `"const": null`), failing the inline validation schemas case.
  */
 import { test, expect } from "../../support/vscode-guard.js";
 import { ChainGraphPage } from "../../pages/ChainGraphPage.js";
@@ -39,6 +43,10 @@ import {
   fixture,
   GRAPHQL_CHAIN_ID,
   HTTP_TRIGGER,
+  INLINE_ASYNC_TRIGGER,
+  INLINE_HTTP_TRIGGER,
+  INLINE_SCHEMAS_CHAIN_ID,
+  INLINE_SERVICE_CALL,
   MAPPER,
   MCP_TRIGGER,
   MOCHA_CHAIN_ID,
@@ -55,6 +63,7 @@ const SERVICES_CHAIN = chainFile(SERVICES_CHAIN_ID);
 const GRAPHQL_CHAIN = chainFile(GRAPHQL_CHAIN_ID);
 const MAPPER_RESOURCE = resourceFile(GRAPHQL_CHAIN_ID, MAPPER, "mapper.cip.json");
 const CHECKPOINT_CHAIN = chainFile(CHECKPOINT_CHAIN_ID);
+const INLINE_SCHEMAS_CHAIN = chainFile(INLINE_SCHEMAS_CHAIN_ID);
 
 /** The mapper's resource file, as far as the case reads it. */
 interface MapperResource {
@@ -291,5 +300,81 @@ test.describe("element forms", () => {
     await expect(vscode.monaco(dialog, "load-schema-graphql-query-editor")).toContainText("query Widget");
     await expect(vscode.monaco(dialog, "load-schema-graphql-schema-editor")).toContainText("type Widget");
     expect(messages.answered()).toContain("getSpecificationModelSource");
+  });
+
+  test("inline validation schemas open, switch, and save as strings", async ({ vscode }) => {
+    await vscode.open();
+    await vscode.openFile(INLINE_SCHEMAS_CHAIN);
+    const graph = new ChainGraphPage(vscode.webview);
+
+    await test.step("format compact JSON schema in HTTP trigger without altering stored value on Cancel", async () => {
+      const form = await graph.openElement(INLINE_HTTP_TRIGGER);
+      await form.getByRole("tab", { name: "Validate Request", exact: true }).click();
+      const editor = vscode.monaco(form, "script-editor");
+      await expect(editor).toContainText('"nullable"');
+      await expect(editor).toContainText('"const": null');
+      expect((await vscode.lines(editor).innerText()).split("\n").length).toBeGreaterThan(1);
+      await form.getByRole("button", { name: "Cancel" }).click();
+      await expect(form).toBeHidden();
+    });
+
+    await test.step("open, switch object and boolean schemas, and save AsyncAPI trigger", async () => {
+      const form = await graph.openElement(INLINE_ASYNC_TRIGGER);
+      await form.getByRole("tab", { name: "Validate Request", exact: true }).click();
+      const editor = vscode.monaco(form, "script-editor");
+      await expect(editor).toContainText('"orderId"');
+      expect((await vscode.lines(editor).innerText()).split("\n").length).toBeGreaterThan(1);
+
+      await form.getByText("AllowAll", { exact: true }).click();
+      await expect(editor).toContainText("true");
+
+      await expect(form.getByRole("button", { name: "Save" })).toBeEnabled();
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(form).toBeHidden();
+    });
+
+    await test.step("open and save Service Call inline validation schema", async () => {
+      const form = await graph.openElement(INLINE_SERVICE_CALL);
+      await form.getByRole("tab", { name: "Validations", exact: true }).click();
+      const editor = vscode.monaco(form, "script-editor");
+      await expect(editor).toContainText('"status"');
+      expect((await vscode.lines(editor).innerText()).split("\n").length).toBeGreaterThan(1);
+
+      await expect(form.getByRole("button", { name: "Save" })).toBeEnabled();
+      await form.getByRole("button", { name: "Save" }).click();
+      await expect(form).toBeHidden();
+    });
+
+    await test.step("persist normalized string schemas and reopen cleanly", async () => {
+      const text = await vscode.readAsText((each) => {
+        const parsed = parseChain(each);
+        const asyncAfter = element(parsed, INLINE_ASYNC_TRIGGER)?.properties?.after as { schema?: unknown }[] | undefined;
+        const serviceVal = element(parsed, INLINE_SERVICE_CALL)?.properties?.afterValidation as { schema?: unknown }[] | undefined;
+        return typeof asyncAfter?.[0]?.schema === "string" && typeof serviceVal?.[0]?.schema === "string";
+      });
+      const saved = parseChain(text);
+      expect(element(saved, INLINE_HTTP_TRIGGER)?.properties?.validationSchema).toBe(
+        '{"type":"object","properties":{"nullable":{"const":null}}}',
+      );
+      const savedAsyncAfter = element(saved, INLINE_ASYNC_TRIGGER)?.properties?.after as { schema: unknown }[];
+      expect(savedAsyncAfter.map((entry) => typeof entry.schema)).toEqual(["string", "string"]);
+      expect(JSON.parse(savedAsyncAfter[0].schema as string)).toEqual({
+        type: "object",
+        properties: { orderId: { type: "string" } },
+      });
+      expect(savedAsyncAfter[1].schema).toBe("true");
+
+      const savedServiceVal = element(saved, INLINE_SERVICE_CALL)?.properties?.afterValidation as { schema: unknown }[];
+      expect(typeof savedServiceVal[0].schema).toBe("string");
+      expect(JSON.parse(savedServiceVal[0].schema as string)).toEqual({
+        type: "object",
+        properties: { status: { type: "string" } },
+      });
+
+      await vscode.reopenWith("CIP Chain File Visual Editor");
+      const reopened = await graph.openElement(INLINE_ASYNC_TRIGGER);
+      await reopened.getByRole("tab", { name: "Validate Request", exact: true }).click();
+      await expect(vscode.monaco(reopened, "script-editor")).toContainText('"orderId"');
+    });
   });
 });
