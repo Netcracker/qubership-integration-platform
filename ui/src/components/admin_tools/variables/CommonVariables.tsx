@@ -31,13 +31,15 @@ function variableMatchesSearch(v: Variable, term: string): boolean {
 export const CommonVariables = () => {
   const { showModal } = useModalsContext();
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const notificationService = useNotificationService();
   const permissions = usePermissions();
   const { filterButton, matchFilters } = useVariableFilter();
 
   const {
     variables,
+    selectedRowKeys,
+    setSelectedRowKeys,
+    removeVariables,
     isAddingNew,
     isLoading,
     editingKey,
@@ -79,8 +81,7 @@ export const CommonVariables = () => {
       const success = await api.deleteCommonVariables(selectedRowKeys);
       if (success) {
         notificationService.info("Deleted selected variables");
-        setSelectedRowKeys([]);
-        await fetchVariables();
+        removeVariables(selectedRowKeys);
       } else {
         notificationService.error("Failed to delete selected variables");
       }

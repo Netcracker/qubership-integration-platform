@@ -76,31 +76,6 @@ export const SecuredVariables: React.FC = () => {
     return "Default secret for secured variables is disabled but still present in this environment. Please migrate to named secrets.";
   }, [defaultSecretRowDisabled]);
 
-  const refreshSecretVariables = useCallback(
-    async (secret: string): Promise<boolean> => {
-      const response = await api.getSecuredVariablesForSecret(secret);
-      if (response.success && response.data) {
-        setVariables((prev) => ({
-          ...prev,
-          [secret]: response.data as Variable[],
-        }));
-        return true;
-      } else {
-        console.error(
-          `Failed to refresh variables for secret ${secret}:`,
-          response.error,
-        );
-        notificationService.requestFailed(
-          response.error?.responseBody.errorMessage ||
-            "Failed to refresh list.",
-          null,
-        );
-        return false;
-      }
-    },
-    [notificationService],
-  );
-
   const loadSecrets = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -185,11 +160,15 @@ export const SecuredVariables: React.FC = () => {
         { key, value },
       ]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
-          notificationService.info("Variable added");
-        }
+        setVariables((prev) => ({
+          ...prev,
+          [secret]: [
+            { key, value: "******" },
+            ...prev[secret].filter((v) => v.key !== key),
+          ],
+        }));
+        setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
+        notificationService.info("Variable added");
       } else {
         notificationService.requestFailed(
           response.error?.responseBody.errorMessage ||
@@ -198,7 +177,7 @@ export const SecuredVariables: React.FC = () => {
         );
       }
     },
-    [canAddVariableToSecret, refreshSecretVariables, notificationService],
+    [canAddVariableToSecret, notificationService],
   );
 
   const handleUpdateVariable = useCallback(
@@ -211,12 +190,9 @@ export const SecuredVariables: React.FC = () => {
         { key, value },
       ]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          setEditing(null);
-          setEditingValue("");
-          notificationService.info("Value updated");
-        }
+        setEditing(null);
+        setEditingValue("");
+        notificationService.info("Value updated");
       } else {
         const errorMessage =
           response.error?.responseBody.errorMessage ||
@@ -225,17 +201,26 @@ export const SecuredVariables: React.FC = () => {
         throw new Error(errorMessage);
       }
     },
-    [refreshSecretVariables, notificationService],
+    [notificationService],
   );
+
+  const removeVariables = useCallback((secret: string, keys: string[]) => {
+    setVariables((prev) => ({
+      ...prev,
+      [secret]: prev[secret].filter((v) => !keys.includes(v.key)),
+    }));
+    setSelectedKeys((prev) => ({
+      ...prev,
+      [secret]: (prev[secret] ?? []).filter((key) => !keys.includes(key)),
+    }));
+  }, []);
 
   const handleDeleteVariable = useCallback(
     async (secret: string, key: string) => {
       const response = await api.deleteSecuredVariables(secret, [key]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          notificationService.info("Variable deleted");
-        }
+        removeVariables(secret, [key]);
+        notificationService.info("Variable deleted");
       } else {
         console.error("Failed to delete variable:", response.error);
         notificationService.requestFailed(
@@ -245,7 +230,7 @@ export const SecuredVariables: React.FC = () => {
         );
       }
     },
-    [refreshSecretVariables, notificationService],
+    [removeVariables, notificationService],
   );
 
   const handleDeleteSelected = useCallback(async () => {
@@ -266,7 +251,9 @@ export const SecuredVariables: React.FC = () => {
           secret,
           toDelete[secret],
         );
-        if (!response.success) {
+        if (response.success) {
+          removeVariables(secret, toDelete[secret]);
+        } else {
           allSuccessful = false;
           console.error(
             `Failed to delete variables for secret ${secret}:`,
@@ -275,9 +262,7 @@ export const SecuredVariables: React.FC = () => {
         }
       }
 
-      if (allSuccessful) {
-        await loadSecrets();
-      } else {
+      if (!allSuccessful) {
         notificationService.requestFailed(
           "Some selected variables failed to delete. Check console for details.",
           null,
@@ -293,7 +278,7 @@ export const SecuredVariables: React.FC = () => {
         error,
       );
     }
-  }, [selectedKeys, loadSecrets, notificationService]);
+  }, [selectedKeys, removeVariables, notificationService]);
 
   const hasSelected = Object.values(selectedKeys).some(
     (keys) => keys.length > 0,

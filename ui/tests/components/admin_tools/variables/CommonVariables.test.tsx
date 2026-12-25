@@ -144,26 +144,80 @@ describe("CommonVariables", () => {
     expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
-  it("should create a common variable and reload the list when submitted", async () => {
-    render(<CommonVariables />, { wrapper: Modals });
-    await screen.findByText("ALPHA");
+  async function addVariable(key: string, value: string) {
     fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
     fireEvent.change(screen.getByLabelText("Name"), {
-      target: { value: "api-url" },
+      target: { value: key },
     });
     fireEvent.change(screen.getByLabelText("Value"), {
-      target: { value: "https://example.org" },
+      target: { value },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() =>
-      expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2),
-    );
+    await screen.findByText(value);
+  }
+
+  it("shows new variables first until the user refreshes", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    await addVariable("api-url", "https://example.org");
     expect(mockApi.createCommonVariable).toHaveBeenCalledWith({
       key: "api-url",
       value: "https://example.org",
     });
     expect(mockNotificationService.info).toHaveBeenCalledWith("Variable added");
+    await addVariable("zone", "west");
+    expect(
+      screen
+        .getAllByText(/^(zone|api-url|ALPHA|BETA)$/)
+        .map((node) => node.textContent),
+    ).toEqual(["zone", "api-url", "ALPHA", "BETA"]);
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(screen.queryByText("zone")).not.toBeInTheDocument(),
+    );
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2);
+  });
+
+  it("replaces an existing key when added again", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    await addVariable("zone", "west");
+    await addVariable("zone", "east");
+    expect(screen.getAllByText("zone")).toHaveLength(1);
+    expect(screen.queryByText("west")).not.toBeInTheDocument();
+  });
+
+  it("updates the value without moving the row", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    fireEvent.click(await screen.findByText("two"));
+    const input = within(screen.getByText("BETA").closest("tr")!).getByRole(
+      "textbox",
+    );
+    fireEvent.change(input, { target: { value: "edited" } });
+    fireEvent.blur(input);
+    await screen.findByText("edited");
+    expect(
+      screen.getAllByText(/^(one|edited)$/).map((node) => node.textContent),
+    ).toEqual(["one", "edited"]);
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a deleted row from the table and selection", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await selectAlpha();
+    fireEvent.click(
+      within(screen.getByText("ALPHA").closest("tr")!).getByTestId(
+        "icon-delete",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("ALPHA")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("Delete selected variables")).toBeDisabled();
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the edited value when the update fails", async () => {
@@ -205,9 +259,9 @@ describe("CommonVariables", () => {
         "Deleted selected variables",
       ),
     );
-    await waitFor(() =>
-      expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2),
-    );
+    expect(screen.queryByText("ALPHA")).not.toBeInTheDocument();
+    expect(screen.getByText("BETA")).toBeInTheDocument();
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
   it("should report success when the export succeeds", async () => {

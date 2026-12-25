@@ -143,14 +143,6 @@ describe("SecuredVariables", () => {
       ],
     });
 
-    mockApi.getSecuredVariablesForSecret.mockResolvedValue({
-      success: true,
-      data: [
-        { key: "DB_PASSWORD", value: "secret123" },
-        { key: "API_KEY", value: "key456" },
-      ],
-    });
-
     mockApi.createSecret.mockResolvedValue({ success: true });
     mockApi.createSecuredVariables.mockResolvedValue({ success: true });
     mockApi.updateSecuredVariables.mockResolvedValue({ success: true });
@@ -387,10 +379,10 @@ describe("SecuredVariables", () => {
       await screen.findByText("TOKEN");
     });
 
-    function addVariable() {
+    function addVariable(key = "api-key") {
       fireEvent.click(screen.getByTestId("variable-create"));
       fireEvent.change(screen.getByLabelText("Name"), {
-        target: { value: "api-key" },
+        target: { value: key },
       });
       fireEvent.change(screen.getByLabelText("Value"), {
         target: { value: "new-value" },
@@ -409,9 +401,18 @@ describe("SecuredVariables", () => {
         "app-secret",
         [{ key: "api-key", value: "new-value" }],
       );
-      expect(mockApi.getSecuredVariablesForSecret).toHaveBeenCalledWith(
-        "app-secret",
-      );
+      await screen.findByText("api-key");
+      addVariable("zone");
+      await screen.findByText("zone");
+      expect(
+        screen
+          .getAllByText(/^(zone|api-key|TOKEN)$/)
+          .map((node) => node.textContent),
+      ).toEqual(["zone", "api-key", "TOKEN"]);
+      expect(screen.getAllByText("*****")).toHaveLength(3);
+      expect(screen.queryByText("new-value")).not.toBeInTheDocument();
+      expect(mockApi.getSecuredVariablesForSecret).not.toHaveBeenCalled();
+      expect(mockApi.getSecuredVariables).toHaveBeenCalledTimes(1);
     });
 
     it("reports the server error when adding a variable fails", async () => {
@@ -446,6 +447,8 @@ describe("SecuredVariables", () => {
         "app-secret",
         [{ key: "TOKEN", value: "updated-value" }],
       );
+      await screen.findByText("*****");
+      expect(mockApi.getSecuredVariablesForSecret).not.toHaveBeenCalled();
     });
 
     it("keeps the edited value when the update fails", async () => {
@@ -491,6 +494,24 @@ describe("SecuredVariables", () => {
         "app-secret",
         ["TOKEN"],
       );
+      expect(screen.queryByText("TOKEN")).not.toBeInTheDocument();
+      expect(mockApi.getSecuredVariablesForSecret).not.toHaveBeenCalled();
+    });
+
+    it("deletes selected variables only from their secret", async () => {
+      fireEvent.click(getExpandButton("default-secret"));
+      await screen.findByText("DB_PASSWORD");
+      fireEvent.click(
+        within(screen.getByText("TOKEN").closest("tr")!).getByRole("checkbox"),
+      );
+      const button = screen.getByTestId("Delete selected variables");
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(screen.queryByText("TOKEN")).not.toBeInTheDocument(),
+      );
+      expect(screen.getByText("DB_PASSWORD")).toBeInTheDocument();
+      expect(button).toBeDisabled();
+      expect(mockApi.getSecuredVariables).toHaveBeenCalledTimes(1);
     });
   });
 });
