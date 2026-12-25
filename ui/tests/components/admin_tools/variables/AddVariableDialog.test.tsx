@@ -20,14 +20,26 @@ function renderDialog() {
 }
 
 describe("AddVariableDialog", () => {
-  it.each(["", "1app", "App", "app_key"])(
+  it.each(["1app", "App", "app_key", "app.url"])(
+    "accepts the name %p",
+    async (key) => {
+      const { name, add, onSubmit } = renderDialog();
+      fireEvent.change(name, { target: { value: key } });
+      fireEvent.click(add);
+
+      await waitFor(() => expect(mockClose).toHaveBeenCalledTimes(1));
+      expect(onSubmit).toHaveBeenCalledWith({ key, value: "" });
+    },
+  );
+
+  it.each(["", "app key", "app/key", "app@key"])(
     "rejects the name %p",
     async (value) => {
       const { name, add, onSubmit } = renderDialog();
       fireEvent.change(name, { target: { value } });
       fireEvent.click(add);
 
-      await screen.findByText(/Variable's name must be specified/);
+      await screen.findByText(/Enter a variable name/);
       expect(onSubmit).not.toHaveBeenCalled();
       expect(mockClose).not.toHaveBeenCalled();
     },

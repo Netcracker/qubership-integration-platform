@@ -70,9 +70,9 @@ export const AddVariableDialog: React.FC<AddVariableDialogProps> = ({
           rules={[
             {
               required: true,
-              pattern: /^[a-z][-a-z0-9]*$/,
+              pattern: /^[-._a-zA-Z0-9]+$/,
               message:
-                "Variable's name must be specified in lower case, start with a letter and contain no special symbols besides «-», which could be used as a delimiter.",
+                "Enter a variable name using only letters (A–Z, a–z), digits, hyphens, underscores, and periods.",
             },
           ]}
         >
