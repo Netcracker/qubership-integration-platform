@@ -73,7 +73,7 @@ The following parameters are available on the tab:
 | Chain trigger                 | C         | List      | Dropdown list, that contains all chains with [Chain Trigger](../../6__Triggers/2__Chain_Trigger/readme.md) elements. Select one which has to be triggered in case of idempotency key duplication.<br><br>Visible only if **"Action on duplicate"** is *"Execute subchain"*.                                                                                                                                                                    | Idempotency handling subchain |
 | Chain call timeout (ms)       | C         | String    | Timeout in milliseconds for calling the chain with [Chain Trigger](../../6__Triggers/2__Chain_Trigger/readme.md) element. If timeout is reached, session will fail. When left blank, default value will be applied.<br>**Default value:** 600<br><br>Visible only if **"Action on duplicate"** is *"Execute subchain"*.                                                                                                                        | 30000                         |
 
-### "Parameters" Tab
+### "Access Control" Tab
 This section allows to configure access validation via next "Access Control Type" options:
 
 - **"RBAC"**: role-based access control option, where access is controlled by roles, specified in the list.
@@ -96,6 +96,8 @@ This section allows to configure access validation via next "Access Control Type
 > ℹ️ Switching to a different Access Control type restores default ABAC parameter values.
 
 - **"NONE" (default):** disables access control option. No additional config fields should be visible for this option.
+
+### "Parameters" Tab
 
 The following parameters are common for all cases:
 
