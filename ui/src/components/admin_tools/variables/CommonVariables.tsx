@@ -197,7 +197,7 @@ export const CommonVariables = () => {
         onStartEditing={onStartEditing}
         onChangeEditingValue={onChangeEditingValue}
         onCancelEditing={onCancelEditing}
-        onConfirmEdit={(key, value) => void onConfirmEdit(key, value)}
+        onConfirmEdit={onConfirmEdit}
         onDelete={(key) => void onDelete(key)}
         onAdd={(key, value) => void onAdd(key, value)}
         enableKeySort

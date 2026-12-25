@@ -3,7 +3,13 @@
  */
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import "@testing-library/jest-dom";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
 
 // --- API ---
 const mockApi = {
@@ -41,38 +47,6 @@ jest.mock("antd", () =>
 );
 
 // --- child components ---
-jest.mock(
-  "../../../../src/components/admin_tools/variables/VariablesTable",
-  () => ({
-    __esModule: true,
-    default: ({
-      variables,
-      selectedKeys,
-      onSelectedChange,
-    }: {
-      variables?: { key: string; value: string }[];
-      selectedKeys?: string[];
-      onSelectedChange?: (keys: string[]) => void;
-    }) => (
-      <div data-testid="variables-table">
-        <div data-testid="variables-count">{variables?.length ?? 0}</div>
-        {variables?.map((v) => (
-          <div key={v.key} data-testid={`row-${v.key}`}>
-            {v.key}
-          </div>
-        ))}
-        <button
-          data-testid="mock-select-rows"
-          onClick={() => onSelectedChange?.(["ALPHA"])}
-        >
-          Select rows
-        </button>
-        <div data-testid="selected-keys">{JSON.stringify(selectedKeys)}</div>
-      </div>
-    ),
-  }),
-);
-
 jest.mock(
   "../../../../src/components/admin_tools/variables/ImportVariablesModal",
   () => ({
@@ -140,6 +114,11 @@ jest.mock("../../../../src/misc/download-utils", () => ({
 
 import { CommonVariables } from "../../../../src/components/admin_tools/variables/CommonVariables";
 
+async function selectAlpha() {
+  const key = await screen.findByText("ALPHA");
+  fireEvent.click(within(key.closest("tr")!).getByRole("checkbox"));
+}
+
 describe("CommonVariables", () => {
   beforeEach(() => {
     mockApi.getCommonVariables.mockResolvedValue({
@@ -160,16 +139,14 @@ describe("CommonVariables", () => {
 
     expect(screen.getByText("Common Variables")).toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-    expect(screen.getByTestId("row-ALPHA")).toBeInTheDocument();
+    await screen.findByText("ALPHA");
+    expect(screen.getByText("BETA")).toBeInTheDocument();
     expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
   it("should create a common variable and reload the list when submitted", async () => {
     render(<CommonVariables />, { wrapper: Modals });
-    await screen.findByTestId("row-ALPHA");
+    await screen.findByText("ALPHA");
     fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "api-url" },
@@ -189,15 +166,26 @@ describe("CommonVariables", () => {
     expect(mockNotificationService.info).toHaveBeenCalledWith("Variable added");
   });
 
+  it("keeps the edited value when the update fails", async () => {
+    mockApi.updateCommonVariable.mockResolvedValueOnce({ success: false });
+    render(<CommonVariables />, { wrapper: Modals });
+    fireEvent.click(await screen.findByText("one"));
+    const row = within(screen.getByText("ALPHA").closest("tr")!);
+    const input = row.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "edited" } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(mockNotificationService.requestFailed).toHaveBeenCalled(),
+    );
+    expect(row.getByRole("textbox")).toHaveValue("edited");
+    expect(input).toBeEnabled();
+  });
+
   it("should confirm and delete selected variables when the delete action is triggered", async () => {
     render(<CommonVariables />, { wrapper: Modals });
 
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-
-    // Select a row so the delete action is enabled.
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    await selectAlpha();
 
     fireEvent.click(screen.getByTestId("Delete selected variables"));
 
@@ -224,11 +212,7 @@ describe("CommonVariables", () => {
 
   it("should report success when the export succeeds", async () => {
     render(<CommonVariables />, { wrapper: Modals });
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    await selectAlpha();
     fireEvent.click(screen.getByTestId("Export selected variables"));
 
     await waitFor(() =>
@@ -240,11 +224,7 @@ describe("CommonVariables", () => {
   it("should report only the failure when the export fails", async () => {
     mockApi.exportVariables.mockRejectedValue(new Error("404"));
     render(<CommonVariables />, { wrapper: Modals });
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    await selectAlpha();
     fireEvent.click(screen.getByTestId("Export selected variables"));
 
     await waitFor(() =>

@@ -448,6 +448,21 @@ describe("SecuredVariables", () => {
       );
     });
 
+    it("keeps the edited value when the update fails", async () => {
+      mockApi.updateSecuredVariables.mockResolvedValueOnce({ success: false });
+      fireEvent.click(screen.getByText("*****"));
+      const row = within(screen.getByText("TOKEN").closest("tr")!);
+      const input = row.getByRole("textbox");
+      fireEvent.change(input, { target: { value: "edited" } });
+      fireEvent.blur(input);
+
+      await waitFor(() =>
+        expect(mockNotificationService.requestFailed).toHaveBeenCalled(),
+      );
+      expect(row.getByRole("textbox")).toHaveValue("edited");
+      expect(input).toBeEnabled();
+    });
+
     it("skips the update when the user clears the value", async () => {
       fireEvent.click(screen.getByText("*****"));
       const input = within(screen.getByText("TOKEN").closest("tr")!).getByRole(

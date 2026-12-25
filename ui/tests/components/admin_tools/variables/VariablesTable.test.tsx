@@ -114,8 +114,12 @@ describe("VariablesTable", () => {
     expect(valueHeaders.length).toBeGreaterThan(0);
   });
 
-  it("submits a changed value on Enter", async () => {
-    const onConfirmEdit = jest.fn();
+  it("closes the editor only after the save succeeds", async () => {
+    let finishSave!: () => void;
+    const save = new Promise<void>((resolve) => {
+      finishSave = resolve;
+    });
+    const onConfirmEdit = jest.fn(() => save);
     renderTable({ onConfirmEdit });
     fireEvent.click(screen.getByText("val-1"));
     const input = screen.getByRole("textbox");
@@ -124,6 +128,11 @@ describe("VariablesTable", () => {
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
     await waitFor(() =>
       expect(onConfirmEdit).toHaveBeenCalledWith("var-key-1", "new-value"),
+    );
+    expect(screen.getByRole("textbox")).toBeDisabled();
+    finishSave();
+    await waitFor(() =>
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument(),
     );
   });
 

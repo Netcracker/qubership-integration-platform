@@ -32,7 +32,7 @@ interface VariablesTableProps {
   editingKey: string | null;
   editingValue: string;
   onChangeEditingValue: (value: string) => void;
-  onConfirmEdit: (key: string, newValue: string) => void;
+  onConfirmEdit: (key: string, newValue: string) => Promise<void> | void;
   enableKeySort?: boolean;
   enableValueSort?: boolean;
   calculateScrollHeight?: () => number;
@@ -165,7 +165,7 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
             }
             onSubmit={({ value }) => {
               if (value !== initialValue) {
-                onConfirmEdit(record.key, value);
+                return onConfirmEdit(record.key, value);
               }
             }}
           />

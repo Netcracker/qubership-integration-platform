@@ -65,22 +65,23 @@ export const useVariablesState = ({
 
   const confirmEdit = useCallback(
     async (key: string, newValue: string) => {
+      let response: ApiResponse<Variable>;
       try {
-        const variableToUpdate = { key, value: newValue };
-        const response = await updateVariable(variableToUpdate);
-        if (response.success) {
-          notificationService.info("Variable updated");
-          cancelEditing();
-          await fetchVariables();
-        } else {
-          const errorMessage =
-            response.error?.responseBody.errorMessage ||
-            "Failed to update variable";
-          notificationService.requestFailed(errorMessage, response.error);
-        }
+        response = await updateVariable({ key, value: newValue });
       } catch (error) {
         notificationService.requestFailed("Failed to update variable", error);
+        throw error;
       }
+      if (!response.success) {
+        const errorMessage =
+          response.error?.responseBody.errorMessage ||
+          "Failed to update variable";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
+      }
+      notificationService.info("Variable updated");
+      cancelEditing();
+      await fetchVariables();
     },
     [cancelEditing, fetchVariables, notificationService, updateVariable],
   );

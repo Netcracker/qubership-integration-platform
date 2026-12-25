@@ -218,11 +218,11 @@ export const SecuredVariables: React.FC = () => {
           notificationService.info("Value updated");
         }
       } else {
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to update variable.",
-          null,
-        );
+          "Failed to update variable.";
+        notificationService.requestFailed(errorMessage, null);
+        throw new Error(errorMessage);
       }
     },
     [refreshSecretVariables, notificationService],
@@ -360,9 +360,7 @@ export const SecuredVariables: React.FC = () => {
             });
           }
         }}
-        onConfirmEdit={(key, value) =>
-          void handleUpdateVariable(secret, key, value)
-        }
+        onConfirmEdit={(key, value) => handleUpdateVariable(secret, key, value)}
         onDelete={(key) => void handleDeleteVariable(secret, key)}
         onAdd={(key, value) => void handleAddVariable(secret, key, value)}
         onSelectedChange={(keys) =>
