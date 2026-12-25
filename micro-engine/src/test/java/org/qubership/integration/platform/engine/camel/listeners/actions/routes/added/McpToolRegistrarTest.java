@@ -12,6 +12,7 @@ import org.apache.camel.Message;
 import org.apache.camel.Processor;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.Route;
+import org.apache.camel.impl.DefaultCamelContext;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.DefaultExchange;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,9 +30,12 @@ import org.qubership.integration.platform.engine.metadata.McpTriggerInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Spliterator;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -43,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -175,6 +180,7 @@ class McpToolRegistrarTest {
         verify(toolDefinition).setDescription("tool-description");
         verify(toolDefinition).setTitle("tool-title");
         verify(toolDefinition).setInputSchema(registrar.objectMapper.readTree(INPUT_SCHEMA));
+        verify(toolDefinition).setInputGuardrails(List.of(McpTopLevelNullInputGuardrail.class));
         verify(toolDefinition).setOutputSchema(registrar.objectMapper.readTree(OUTPUT_SCHEMA));
         verify(toolDefinition).setMetadata(Map.of(MetaKey.of(DEPLOYMENT_ID), DEPLOYMENT_INFO_ID));
         verify(toolDefinition).register();
@@ -258,6 +264,7 @@ class McpToolRegistrarTest {
         stubToolDefinition();
 
         Exchange requestExchange = stubHandlerCamelInteraction(arguments);
+        when(resultMessage.getBody()).thenReturn("plain result");
         when(resultMessage.getBody(String.class)).thenReturn("plain result");
 
         registrar.registerMcpTool(route, deploymentInfo, elementInfo, mcpTriggerInfo);
@@ -271,6 +278,35 @@ class McpToolRegistrarTest {
         verify(camelContext).createProducerTemplate();
         verify(producerTemplate).request(eq("direct:" + ELEMENT_ID), any(Processor.class));
         verify(resultMessage).getBody(String.class);
+    }
+
+    @Test
+    void shouldReturnRemainingBufferBytes() throws Exception {
+        stubMcpTriggerInfoWithBlankOutputSchema();
+        stubMcpTriggerElementSnapshotIdOnly();
+        stubToolDefinition();
+        when(camelContext.getTypeConverter()).thenReturn(new DefaultCamelContext().getTypeConverter());
+        AtomicReference<ByteBuffer> body = new AtomicReference<>();
+        when(resultMessage.getBody()).thenAnswer(invocation -> body.get());
+        when(resultExchange.getIn()).thenReturn(resultMessage);
+        when(resultExchange.getContext()).thenReturn(camelContext);
+        lenient().when(resultMessage.getBody(String.class))
+            .thenAnswer(invocation -> camelContext.getTypeConverter().convertTo(String.class, resultExchange, body.get()));
+        stubHandlerCamelInteraction(Map.of("name", "test-name"));
+        registrar.registerMcpTool(route, deploymentInfo, elementInfo, mcpTriggerInfo);
+        Function<ToolManager.ToolArguments, ToolResponse> handler = captureHandler();
+
+        for (boolean direct : List.of(false, true)) {
+            for (int position : List.of(6, 8)) {
+                ByteBuffer buffer = direct ? ByteBuffer.allocateDirect(8) : ByteBuffer.allocate(8);
+                buffer.put("prefixHI".getBytes(StandardCharsets.UTF_8));
+                buffer.flip();
+                buffer.position(position);
+                body.set(buffer);
+                assertEquals(List.of(new TextContent(position == 6 ? "HI" : "")), handler.apply(toolArguments).content());
+                assertEquals(position, buffer.position());
+            }
+        }
     }
 
     @Test

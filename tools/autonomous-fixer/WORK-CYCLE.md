@@ -4,7 +4,7 @@ The default local workflow, `fix-issue`, reads `.agents/skills/fix-issue/enginee
 
 Local work uses Codex. For engineering runs on GitHub Actions, set `AGENT_MODE=hosted` to run OpenCode through OpenRouter and publish the PR from a separate job. See [Engineering on GitHub Actions](GITHUB-ACTIONS.md).
 
-Set `task_kind` to `documentation` for the [documentation cycle](DOCUMENTATION-CYCLE.md). To reproduce an archived engineering run, use its original source revision and see the [staged workflow](WORK-CYCLE-STAGED.md) if the run selected `workflow: "staged"`.
+Set `task_kind` to `documentation` for the [documentation cycle](DOCUMENTATION-CYCLE.md).
 
 ## Run configuration
 
@@ -26,60 +26,11 @@ go -C tools/autonomous-fixer run ./cmd/work /absolute/path/to/config.json
 
 The author saves its outcome and evidence locally. `author-reported-fixed` records the author's assessment.
 
-## Legacy `agent` workflow
+## Archived runs
 
-Select `workflow: "agent"` to reproduce the controller-managed local workflow.
+Engineering runs accept `fix-issue` or an omitted `workflow`. To replay an older `agent` or `staged` run, check out the source revision recorded with that run and use its instructions and runtime. To start a new task, use the configuration above. Changing the workflow does not resume a saved session.
 
-1. The author receives the task, complete selected project instructions, trusted criteria and consumer requirements, and the allocated environment. It chooses how to investigate, reproduce beside a healthy peer, implement, and test. It can reference original issue images, attachments, prior notes, and preflight records. Those sources establish context; they do not establish a new measurement.
-2. The controller runs configured managed static checks. A failed check returns its logs to the author. Successful checks can be reused when their source, toolchain, configuration, and dependency inputs match.
-3. Independent reviewers inspect the resulting candidate. Correctness is mandatory. Consumer count and changed paths select additional review directions. Reviewers run serially in fresh sessions with the configured review profile; they do not resume the author or receive its private reasoning. Their final disposition contains only `decision`, `summary`, and `findings`.
-4. Confirmed findings return to the same author session as a compact follow-up. The task and requirements stay fixed. For each repeated review, the controller supplies its previous findings and the paths changed since that reviewer last assessed the candidate. A clean specialist can be retained for a test or documentation delta. A persistent request to change the same candidate stops for a human decision.
-5. After clean reviews, an independent final verifier reruns each required live case on fresh data B in the same environment. It uses the author profile. The controller supplies the results and evidence for its managed checks. The verifier reports the entry path, observed result, and data or fixture for each case. It cites fresh evidence and uses the summary for supplemental checks outside the required scope. Missing coverage, unavailable required checks, or an undecided requirement block approval. A confirmed failure returns to the author with its evidence, then goes through review again.
-
-Independent reviewers return `decision`, `summary`, and `findings`. The final verifier also returns a `coverage` array. Author work remains ordinary prose. A malformed or incomplete verification disposition sets `verification-blocked` and preserves the completed author work and raw verifier notes. Managed static failures and source changes during independent assessment block approval.
-
-When a blocked verification already contains complete fresh evidence and all managed checks passed, the controller requests one independent review of the blocker. The assessor reads the original verdict, evidence, and managed check receipts. A supplemental failure can be set aside by that new verdict. Missing required evidence still blocks approval. The controller preserves both dispositions and records the second invocation separately.
-
-`verified` records a completed controller cycle and positive independent assessments. It is not a proof that the models detected every possible defect. Selecting adequate scenarios and interpreting real product behavior remain engineering responsibilities.
-
-### Legacy workflow configuration
-
-When reproducing an archived `agent` run, reuse its runtime and model catalog, profiles, `context`, trusted requirements, and environment configuration. Set a new output directory outside the checkout.
-
-The caller allocates the product environment and checks readiness. The controller does not reset the cluster, delete unrelated data, or provision another environment during final verification. Preserve caches and record preparation separately from native model time.
-
-`static_checks` uses the existing scoped recipes and cache. `product_check_binary` is an optional convenience for running Playwright/Jest with actual exit status and reports; the author is free to use other appropriate tools. The agent workflow never requires observation IDs, test-title joins, or a current-invocation path for references in prose.
-
-Set `author_helper_profile` to a Codex profile to let the author ask focused source questions during its first turn or a repair. Use a direct native Codex executable as `runtime_binary` on Linux. Each requested helper gets a fresh read-only copy of the current source and selected task attachments. Helper commands have no network access. The author owns edits and live checks. `work-metrics` counts helper invocations under their author turn.
-
-Set `verification_scenarios` to identify separate required cases within a criterion and consumer pair.
-Give each case an `id`, `criterion_id`, `consumer`, and `description` that names the entry path and expected behavior.
-A pair without explicit cases has one default case.
-Each required check outside `static_checks` also has a verification case.
-The final verifier cites fresh evidence from the checkout or its attempt evidence directory.
-It can copy relevant fresh artifacts from elsewhere into that directory.
-Task attachments and candidate source provide context.
-The controller records a corrected path when a missing absolute citation has the exact same run, stage, and relative file path as an existing fresh artifact.
-A new data token helps distinguish attempts.
-The verifier records the data it used and can adapt the token to fixture constraints.
-
-The [Jev engineering policy](JEV-ENGINEERING.md) describes the standalone pre-ready check and the archived experiments that used engineering triage.
-
-### Native continuity and records
-
-The author has one private native home and an explicit session ID. Repairs use that ID through Codex `exec resume` or OpenCode's explicit session option, not `--last`. Repairs receive feedback and current context changes instead of the full project packet again. Review and final-verification sessions have separate homes. Credentials are copied only for execution and removed afterward.
-
-The frozen instruction packet remains the assignment. Candidate changes to instruction source files are reviewable changes, rather than a reason to discard the author's work. Internal file digests are not shown as product identity requirements.
-
-Each invocation records its prompt, profile, native command/events, completion status, raw final text, and source snapshots. Controller summaries and assessor dispositions live in separate controller-owned evidence directories, preserving similarly named files written by the agent. The human-readable summary is assembled from these records; no model-authored path schema controls the author's next action.
-
-Each author turn archives its cumulative native history. `session.json` links it to the previous author archive. Usage accounting verifies the per-request prefix and counts only new requests; it never charges the entire history again. A missing or inconsistent baseline leaves cost incomplete, while known costs remain visible. API-equivalent estimates remain distinct from subscription charges and operator overhead.
-
-Author continuation works within a running job. Resumption in a new output directory is available for staged verification. Keep the saved checkout, native history, and reports when a job stops.
-
-## Local validation
-
-Unit and subprocess tests cover natural author prose with external source references, same-session repair, independent profiles, dynamic review, real static failures, final verification, interrupted/unusable runtime outcomes, and usage across resumed turns. These controller changes need no product end-to-end case: their module tests reach the actual runtime/driver seam. Product fixes still follow the repository's end-to-end policy.
+The current worker delegates reviews to the native agent. It ignores archived engineering triage and helper settings. You can still read saved results with `work-metrics`. Local documentation runs keep their [verification and assessment options](DOCUMENTATION-CYCLE.md).
 
 ## Keep the UI preview across stages
 

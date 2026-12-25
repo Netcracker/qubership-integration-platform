@@ -1101,9 +1101,9 @@ precedence over the exchange property. The enabled Jackson fallback converts num
 boolean, and object bodies to JSON bytes. Ordinary batch entries bypass these conversions,
 so a String inside a batch fails serialization even though a scalar String succeeds.
 Batch cases check accepted entries, rejected entries, skipped trailing entries, and recovery.
-The buffer scenario captures an existing conversion limitation: a partially consumed
-ByteBuffer fails serialization, while a subsequent byte array succeeds through the same
-producer. Buffers at position zero and input streams are converted successfully.
+The positioned-buffer scenario sends the remaining bytes from a partially consumed ByteBuffer.
+The unit test also checks that conversion preserves the original position. Buffers at position
+zero and input streams are converted successfully.
 
 The test-only `binaryInput` driver accepts `endpointUri` and `bodyType`: `bytes`,
 `byte-buffer`, `input-stream`, or `batch`. Scalar modes decode a hex string and preserve
@@ -1255,8 +1255,10 @@ MCP interaction controls under `response.properties` include:
 Idempotency cases reuse `idempotency-postgres`, its actual repository and isolated
 PostgreSQL database. Two tools with different contexts share one store, so context
 isolation is not inferred from separate databases. The `idempotent` annotation is
-independent of generated idempotency settings. SDK 1.8.0 advertises JSON schemas
-without enforcing their constraints on dynamic arguments or results.
+independent of generated idempotency settings. Dynamic tool arguments pass through to
+the generated chain without validation against the advertised input schema. A top-level
+argument value of `null` is rejected with JSON-RPC error code `-32602`; nested nulls pass
+through.
 
 The fixture supplies real default-allow initialization and visibility policies;
 authentication and authorization are outside this boundary. Its protocol mapper
@@ -1321,7 +1323,8 @@ native routes call one generated business subchain, giving the SQL observer a co
 
 The `rabbitmq-sender.yml` manifest defines four scenarios and 89 invocations across three
 exported chains. Functional scenarios cover bodies, headers, context overrides,
-`propagateContext: false`, and configured routing keys. Broker failure checks cover credentials,
+`propagateContext: false`, and configured routing keys. A `ByteBuffer` with a nonzero position is
+rejected without delivery, and the next valid send succeeds. Broker failure checks cover credentials,
 vhost access, connection loss, broker restart, and channel errors. The MaaS scenario resolves
 a classifier through the production MaaS resolver and publishes with its returned credentials
 and vhost. The fixture supplies only the external MaaS client response.

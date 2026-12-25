@@ -69,10 +69,14 @@ def named_step(job, name):
     return next((step for step in job.get("steps", []) if step["name"] == name), {})
 
 
-def hosted_jobs(jobs):
-    return [
-        job for job in jobs if did_run(named_step(job, "Run the author and reviewer"))
-    ]
+def hosted_attempts(jobs, metrics):
+    attempts = set(metrics)
+    attempts.update(
+        job["run_attempt"]
+        for job in jobs
+        if did_run(named_step(job, "Run the author and reviewer"))
+    )
+    return sorted(attempts)
 
 
 class GitHub:
@@ -332,6 +336,46 @@ def recovered_docs(manual, publishing, receipts, earlier=()):
     return recovered
 
 
+def triage_activity(runs, jobs):
+    rows = {
+        label: ([], [])
+        for label in (
+            "Issue reads",
+            "Classification attempts",
+            "Classified",
+            "Comments updated",
+            "Skipped after reading",
+            "Failed or interrupted",
+        )
+    }
+    for run in runs:
+        if run["event"] not in ("issues", "workflow_dispatch"):
+            continue
+        column = 0 if run["event"] == "issues" else 1
+        for job in jobs.get(run["id"], []):
+            match = re.fullmatch(r"Triage issue #([1-9]\d*)", job["name"])
+            issue = int(match[1]) if match else run.get("triage_issue")
+            read = named_step(job, "Read the issue").get("conclusion") == "success"
+            classify = named_step(job, "Classify the issue")
+            outcome = classify.get("conclusion")
+            if read:
+                rows["Issue reads"][column].append(issue)
+            if did_run(classify) or outcome in ("success", "failure"):
+                rows["Classification attempts"][column].append(issue)
+                if outcome == "success":
+                    rows["Classified"][column].append(issue)
+                elif outcome in RUN_FAILURES:
+                    rows["Failed or interrupted"][column].append(issue)
+            elif read:
+                rows["Skipped after reading"][column].append(issue)
+            if (
+                named_step(job, "Update the issue triage comment").get("conclusion")
+                == "success"
+            ):
+                rows["Comments updated"][column].append(issue)
+    return rows
+
+
 def collect(api, start, end):
     with ThreadPoolExecutor(max_workers=8) as pool:
         runs = workflow_runs(api, start, end, pool)
@@ -346,7 +390,7 @@ def collect(api, start, end):
         historical = [
             run
             for run in runs["agent-pre-ready.yaml"]
-            if run["event"] == "issues"
+            if run["event"] in ("issues", "workflow_dispatch")
             and any(job["name"] == "triage" for job in jobs.get(run["id"], []))
         ]
         for run, issue in zip(historical, pool.map(api.legacy_issue, historical)):
@@ -354,7 +398,13 @@ def collect(api, start, end):
         workers = [
             run
             for run in runs["agent-work.yaml"] + runs["agent-control.yaml"]
-            if hosted_jobs(jobs.get(run["id"], []))
+            if run["conclusion"] != "skipped"
+            and (
+                WORK_TITLE.fullmatch(run["display_title"])
+                or run["display_title"].startswith(
+                    ("qip-agent-auto-revise|", "qip-agent-revise|")
+                )
+            )
         ]
         metrics = dict(
             zip(
@@ -398,9 +448,9 @@ def render(api, start, end, collected, summary_url=None, *, previous=None, pendi
     tasks = defaultdict(list)
     revisions = defaultdict(list)
     for run in runs["agent-work.yaml"] + runs["agent-control.yaml"]:
-        for job in hosted_jobs(jobs.get(run["id"], [])):
-            attempt = job["run_attempt"]
-            metric = metrics.get(run["id"], {}).get(attempt, {})
+        by_attempt = metrics.get(run["id"], {})
+        for attempt in hosted_attempts(jobs.get(run["id"], []), by_attempt):
+            metric = by_attempt.get(attempt, {})
             title = run["display_title"]
             match = WORK_TITLE.fullmatch(title)
             if match:
@@ -534,37 +584,18 @@ def render(api, start, end, collected, summary_url=None, *, previous=None, pendi
                 f"[Later run]({later['html_url']}) · {outcome}."
             )
 
-    lines.extend(["", "## Issue triage", ""])
-    triage_steps = defaultdict(list)
-    for run in runs["agent-pre-ready.yaml"]:
-        if run["event"] != "issues":
-            continue
-        for job in jobs.get(run["id"], []):
-            match = re.fullmatch(r"Triage issue #([1-9]\d*)", job["name"])
-            issue = int(match[1]) if match else run.get("triage_issue")
-            step = named_step(job, "Classify the issue")
-            attempted = did_run(step) or step.get("conclusion") in (
-                "success",
-                "failure",
-            )
-            if (
-                not attempted
-                and named_step(job, "Read the issue").get("conclusion") == "success"
-            ):
-                triage_steps["skipped"].append(issue)
-            for step in job["steps"]:
-                if step["name"] == "Classify the issue" and attempted:
-                    triage_steps["attempted"].append(issue)
-                    if step["conclusion"] in RUN_FAILURES:
-                        triage_steps["failed"].append(issue)
-                if step["conclusion"] == "success":
-                    triage_steps[step["name"]].append(issue)
-    lines.append(
-        f"- {len(triage_steps['Read the issue'])} issue reads, "
-        f"{len(triage_steps['attempted'])} classification attempts, "
-        f"{len(triage_steps['Classify the issue'])} successful classifications, "
-        f"and {len(triage_steps['Update the issue triage comment'])} successful comment steps after issue-open events."
+    triage_steps = triage_activity(runs["agent-pre-ready.yaml"], jobs)
+    lines.extend(
+        [
+            "",
+            "## Issue triage",
+            "",
+            "| Step | Automatic | Manual |",
+            "| --- | ---: | ---: |",
+        ]
     )
+    for label, (automatic_issues, manual_issues) in triage_steps.items():
+        lines.append(f"| {label} | {len(automatic_issues)} | {len(manual_issues)} |")
 
     lines.extend(
         [

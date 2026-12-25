@@ -122,7 +122,7 @@ records an unbuildable rule as a validation error, because a row stored before t
 ```bash
 go test ./...                    # the default suite, no Docker needed
 go test -tags integration ./...  # PostgreSQL through testcontainers
-golangci-lint run                # a v1 binary; .golangci.yml uses the v1 schema
+golangci-lint run                # pinned to v2.16.0; .golangci.yml uses the v2 schema
 ```
 
 Real SQL belongs behind the `integration` tag; unit tests fake the runner and the repository interfaces both. After
@@ -131,7 +131,8 @@ changing a route, a JSON field name, the import and export envelope, or a CSV ex
 
 ### Toolchain and dependencies
 
-The `go` directive stays at 1.22: the downstream build pins `GOTOOLCHAIN=local` to a 1.22 toolchain, and so do CI and
-the Dockerfile. Check the `go` directive of every dependency you add or upgrade, and record a held-back version in a
-`// held back:` comment in `go.mod`. A new dependency source means adding its prefix to the allowlist in
-the repository-root `scripts/check-go-dependencies.sh`.
+Keep the `go` directive at the module's minimum required version. CI reads the Go version from `go.mod`; the builder
+image is pinned in `testing-service/Dockerfile`. Keep those versions aligned. Downstream builds using
+`GOTOOLCHAIN=local` need a local Go version that meets the `go` directive. Check the `go` directive of every dependency
+you add or upgrade, and record a held-back version in a `// held back:` comment in `go.mod`. A new dependency source
+means adding its prefix to the allowlist in the repository-root `scripts/check-go-dependencies.sh`.

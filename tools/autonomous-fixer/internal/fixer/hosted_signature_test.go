@@ -236,3 +236,52 @@ func TestHostedFixedSignatureBindsArtifactAuthorizationAndDraftReceipt(t *testin
 		t.Fatal("could not confirm the signed draft", result)
 	}
 }
+
+func TestLateReportDoesNotBlockTheNextWorker(t *testing.T) {
+	for _, tc := range []struct{ status, command, answer string }{
+		{"needs-human", "/agent answer Use the parent folder", "Use the parent folder"},
+		{"blocked", "/agent retry", ""},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			api := testGitHubServer(t)
+			cfg, checkpoint := actionStartHosted(t, api)
+			sealed := signedHostedFixture(t, *checkpoint, tc.status, "Question: Where should the user return?", agentsignature.Signature{Model: "openai/gpt-6-luna", Effort: "high"})
+			done := actionHostedComplete(api, cfg, sealed)
+			api.HostedReportReadMisses = 100
+			if got := actionCall(t, "control", done).Result.Disposition; got != "recovery-required" {
+				t.Fatalf("completion with an unreadable report = %q, want recovery-required", got)
+			}
+			setCanonicalCommentTime(t, api, "2026-11-06T09:59:59Z")
+			command := actionComment(api, cfg, 31, "bob", tc.command)
+			result := actionCall(t, "control", command)
+			if result.Result.Disposition != "accepted" || len(api.Runs) != 2 {
+				t.Fatalf("%s: disposition = %q, runs = %d, want accepted and 2 runs", tc.command, result.Result.Disposition, len(api.Runs))
+			}
+			_, next := actionHostedWorker(t, api, command)
+			if tc.answer == "" {
+				if len(next.Answers) != 0 {
+					t.Fatalf("retry supplied unexpected answers: %+v", next.Answers)
+				}
+			} else if len(next.Answers) != 1 || next.Answers[0].Answer != tc.answer || next.Answers[0].Actor != "bob" {
+				t.Fatalf("answers = %+v, want %q from bob", next.Answers, tc.answer)
+			}
+
+			api.HostedReportReadMisses = 0
+			actionCall(t, "control", done)
+			actionCall(t, "control", command)
+			state := actionReadState(t, api)
+			if len(api.Runs) != 2 || len(state.Executions) != 2 || len(active(state)) != 1 {
+				t.Fatalf("after replay: runs = %d, executions = %d, active = %d, want 2, 2, 1", len(api.Runs), len(state.Executions), len(active(state)))
+			}
+			var reports []int64
+			for _, effect := range state.Effects {
+				if effect.Kind == "report-hosted" && effect.Status == "confirmed" {
+					reports = append(reports, effect.Result.CommentID)
+				}
+			}
+			if len(reports) != 1 {
+				t.Fatalf("confirmed report IDs = %v, want one after replay", reports)
+			}
+		})
+	}
+}

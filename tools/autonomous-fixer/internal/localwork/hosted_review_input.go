@@ -10,11 +10,11 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/hostedcandidate"
 )
 
-func (d *Driver) hostedReviewDirectory() string {
+func (d *engineeringRun) hostedReviewDirectory() string {
 	return filepath.Join(d.Config.OutputDirectory, ".review-input")
 }
 
-func (d *Driver) startHostedReviewInput(ctx context.Context) (string, func(), error) {
+func (d *engineeringRun) startHostedReviewInput(ctx context.Context) (string, func(), error) {
 	dir := d.hostedReviewDirectory()
 	if err := os.Mkdir(dir, 0700); err != nil {
 		return "", nil, fmt.Errorf("create the hosted review directory: %w", err)

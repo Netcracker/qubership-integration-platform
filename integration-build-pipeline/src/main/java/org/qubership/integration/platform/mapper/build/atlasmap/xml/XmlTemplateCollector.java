@@ -75,7 +75,7 @@ public class XmlTemplateCollector implements org.qubership.integration.platform.
     public Collection<Node> visitObjectType(org.qubership.integration.platform.mapper.model.datatypes.ObjectType type, XmlTemplateCollectorContext ctx) throws Exception {
         List<Node> result = new ArrayList<>();
         for (Attribute attribute : type.getSchema().getAttributes()) {
-            if (isXmlTextNode(attribute) || isXmlAttribute(attribute)) {
+            if (isXmlStringNode(attribute) || isXmlAttribute(attribute)) {
                 continue;
             }
             Node node = buildElementNode(attribute, addDefinitionsToContext(ctx, type.getDefinitions()));
@@ -140,7 +140,7 @@ public class XmlTemplateCollector implements org.qubership.integration.platform.
         return attribute.getName().startsWith("@");
     }
 
-    private static boolean isXmlTextNode(Attribute attribute) {
+    private static boolean isXmlStringNode(Attribute attribute) {
         return attribute.getName().equals("#text");
     }
 

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Flex, Space, Typography } from "antd";
+import { Flex, Typography } from "antd";
 import {
   TableToolbar,
   type TableToolbarRefresh,
@@ -20,7 +20,6 @@ import ImportServicesModal from "./modals/ImportServicesModal.tsx";
 type GenericServiceListPageProps = PropsWithChildren & {
   refresh?: TableToolbarRefresh;
   title: string;
-  icon: ReactNode;
   extraActions: ReactNode[];
   serviceType: IntegrationSystemType;
   onSearch: (searchString: string) => void;
@@ -42,7 +41,6 @@ function getSystemTypeName(systemType: IntegrationSystemType): string {
 export const GenericServiceListPage: React.FC<GenericServiceListPageProps> = ({
   title,
   refresh,
-  icon,
   extraActions,
   serviceType,
   children,
@@ -77,10 +75,7 @@ export const GenericServiceListPage: React.FC<GenericServiceListPageProps> = ({
       <Flex vertical={false} align={"center"} justify={"space-between"}>
         <Flex vertical={false} gap={8} flex={1} align={"center"}>
           <Typography.Title level={4} style={{ marginTop: 0 }}>
-            <Space size={"large"}>
-              {icon}
-              {title}
-            </Space>
+            {title}
           </Typography.Title>
         </Flex>
         <TableToolbar

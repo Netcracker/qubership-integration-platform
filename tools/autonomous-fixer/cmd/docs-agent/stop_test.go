@@ -45,3 +45,21 @@ func TestReportPublicationFailureOnlyWritesTheCategory(t *testing.T) {
 		t.Fatalf("workflow output=%q, error=%v", data, err)
 	}
 }
+
+func TestDocumentationOutcomeControlsHostedPublication(t *testing.T) {
+	for _, tc := range []struct {
+		status        string
+		publish, fail bool
+	}{
+		{"docs-ready-for-pr", true, false},
+		{"docs-no-change", true, false},
+		{"needs-human", false, false},
+		{"verification-blocked", false, true},
+		{"unknown", false, true},
+	} {
+		got, err := documentationOutcome(tc.status)
+		if got != tc.publish || (err != nil) != tc.fail {
+			t.Errorf("documentationOutcome(%q) = %t, %v, want publish=%t, failure=%t", tc.status, got, err, tc.publish, tc.fail)
+		}
+	}
+}

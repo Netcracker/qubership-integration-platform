@@ -1,13 +1,13 @@
 package org.qubership.integration.platform.parsers.impl;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import io.swagger.v3.core.util.Json;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
 
@@ -17,6 +17,74 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParserTest {
+    private static final JsonMapper JSON_MAPPER = new JsonMapper();
+
+    @Test
+    void preservesQueryParameterSchema() {
+        String spec = """
+                {"openapi":"3.0.3", "info":{"title":"Test","version":"1"},
+                 "paths":{"/things":{"get":{"operationId":"listThings",
+                   "parameters":[{"name":"choice","in":"query",
+                     "schema":{"type":"string","enum":["a","b"]}}],
+                   "responses":{"200":{"description":"OK"}}}},
+                   "/empty":{"get":{"operationId":"empty",
+                     "responses":{"200":{"description":"OK"}}}}}}
+                """;
+        ParsedSystemModel model = parse(spec);
+        ParsedOperation operation = model.getOperations().stream()
+                .filter(op -> "listThings".equals(op.getName())).findFirst().orElseThrow();
+        JsonNode parameters = operation.getRequestSchema().get("parameters");
+        assertEquals("choice", parameters.at("/0/name").asText());
+        assertEquals("query", parameters.at("/0/in").asText());
+        assertEquals("string", parameters.at("/0/schema/type").asText());
+        assertEquals("a", parameters.at("/0/schema/enum/0").asText());
+        assertEquals("b", parameters.at("/0/schema/enum/1").asText());
+        assertTrue(parameters.at("/0/schema/types").isMissingNode());
+        assertTrue(parameters.at("/0/schema/format").isMissingNode());
+        ParsedOperation empty = model.getOperations().stream()
+                .filter(op -> "empty".equals(op.getName())).findFirst().orElseThrow();
+        assertFalse(empty.getRequestSchema().containsKey("parameters"));
+    }
+
+    @Test
+    void parsesLargeJsonSpecification() {
+        String spec = largeJsonSpecification("3.0.3");
+
+        ParsedSystemModel model = parse(spec);
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals("largeDescription", model.getOperations().getFirst().getName());
+    }
+
+    protected static String largeJsonSpecification(String version) {
+        return "{\"openapi\":\"" + version + "\",\"info\":{\"title\":\"Large\",\"version\":\"1.0\"},"
+                + "\"paths\":{\"/large\":{\"get\":{\"operationId\":\"largeDescription\","
+                + "\"description\":\"" + "x".repeat(4 * 1024 * 1024)
+                + "\",\"responses\":{\"200\":{\"description\":\"OK\"}}}}}}";
+    }
+
+    @Test
+    @DisplayName("OpenAPI YAML specs are parsed into operations")
+    void parsesYamlSpecification() {
+        String spec = """
+                openapi: 3.0.3
+                info:
+                  title: Test
+                  version: 1.0.0
+                paths:
+                  /things:
+                    get:
+                      operationId: listThings
+                      responses:
+                        "200":
+                          description: OK
+                """;
+
+        ParsedSystemModel model = parse(spec);
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals("listThings", model.getOperations().get(0).getName());
+    }
 
     @Test
     @DisplayName("OpenAPI 3.0: scalar type and the nullable keyword import unchanged via the legacy mapper")
@@ -332,7 +400,7 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
         JsonNode responseSchema = parse(spec).getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
 
         assertEquals("array", responseSchema.at("/type").asText());
-        assertEquals(Json.mapper().readTree(itemSchema), responseSchema.get("items"));
+        assertEquals(JSON_MAPPER.readTree(itemSchema), responseSchema.get("items"));
     }
 
     @ParameterizedTest
@@ -379,7 +447,7 @@ class SwaggerSpecificationParser30Test extends AbstractSwaggerSpecificationParse
         JsonNode responseSchema = parse(spec).getOperations().getFirst().getResponseSchemas().get("200").get("application/json");
 
         assertEquals("array", responseSchema.at("/type").asText());
-        assertEquals(Json.mapper().readTree(itemComponent.replace("#/components/schemas/", "#/definitions/")),
+        assertEquals(JSON_MAPPER.readTree(itemComponent.replace("#/components/schemas/", "#/definitions/")),
                 responseSchema.get("items"));
         assertEquals(itemComponent.contains("$ref"), responseSchema.at("/definitions/Address").isObject());
         assertEquals("http://json-schema.org/draft-07/schema#", responseSchema.at("/$schema").asText());

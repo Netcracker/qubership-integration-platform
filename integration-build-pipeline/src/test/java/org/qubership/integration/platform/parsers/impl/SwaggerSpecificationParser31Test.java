@@ -16,11 +16,11 @@
 
 package org.qubership.integration.platform.parsers.impl;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.parsers.model.ParsedOperation;
 import org.qubership.integration.platform.parsers.model.ParsedSystemModel;
+import tools.jackson.databind.JsonNode;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -28,6 +28,41 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SwaggerSpecificationParser31Test extends AbstractSwaggerSpecificationParserTest {
+
+    @Test
+    void preservesQueryParameterSchema() {
+        String spec = """
+                {"openapi":"3.1.0", "info":{"title":"Test","version":"1"},
+                 "paths":{"/things":{"get":{"operationId":"listThings",
+                   "parameters":[{"name":"choice","in":"query",
+                     "schema":{"type":"string","enum":["a","b"]}}],
+                   "responses":{"200":{"description":"OK"}}}},
+                   "/empty":{"get":{"operationId":"empty",
+                     "responses":{"200":{"description":"OK"}}}}}}
+                """;
+        ParsedSystemModel model = parse(spec);
+        ParsedOperation operation = model.getOperations().stream()
+                .filter(op -> "listThings".equals(op.getName())).findFirst().orElseThrow();
+        JsonNode parameters = operation.getRequestSchema().get("parameters");
+        assertEquals("choice", parameters.at("/0/name").asText());
+        assertEquals("query", parameters.at("/0/in").asText());
+        assertEquals("string", parameters.at("/0/schema/type").asText());
+        assertEquals("a", parameters.at("/0/schema/enum/0").asText());
+        assertEquals("b", parameters.at("/0/schema/enum/1").asText());
+        assertTrue(parameters.at("/0/schema/types").isMissingNode());
+        assertTrue(parameters.at("/0/schema/format").isMissingNode());
+        ParsedOperation empty = model.getOperations().stream()
+                .filter(op -> "empty".equals(op.getName())).findFirst().orElseThrow();
+        assertFalse(empty.getRequestSchema().containsKey("parameters"));
+    }
+
+    @Test
+    void parsesLargeJsonSpecification() {
+        ParsedSystemModel model = parse(SwaggerSpecificationParser30Test.largeJsonSpecification("3.1.0"));
+
+        assertEquals(1, model.getOperations().size());
+        assertEquals("largeDescription", model.getOperations().getFirst().getName());
+    }
 
     @Test
     @DisplayName("OpenAPI 3.1: `type` is preserved on properties and $ref is inlined into definitions")

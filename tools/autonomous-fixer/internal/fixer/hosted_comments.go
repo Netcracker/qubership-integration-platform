@@ -166,13 +166,18 @@ func (a *GitHubAdapter) repairHostedReport(ctx context.Context, run RunIdentity)
 	return nil
 }
 
+func (s *State) latestWorkerLink() string {
+	if n := len(s.Executions); n > 0 {
+		return actionRunLink(s.Repository, s.executionRun(s.Executions[n-1]), "View worker run")
+	}
+	return ""
+}
+
 func (a *GitHubAdapter) replyToStatus(ctx context.Context, event Event, state *State) error {
 	status := "The agent has not started work on this issue."
 	if state != nil {
 		status = fmt.Sprintf("The current phase is **%s**.", state.Phase)
-		if n := len(state.Executions); n > 0 {
-			status += actionRunLink(state.Repository, state.executionRun(state.Executions[n-1]), "View worker run")
-		}
+		status += state.latestWorkerLink()
 		if pr := state.HostedPublication; pr != nil {
 			status += fmt.Sprintf(" Pull request #%d.", pr.Number)
 		}
@@ -248,14 +253,12 @@ func (a *GitHubAdapter) replyToDispatchCommand(ctx context.Context, command disp
 			return nil
 		}
 		message = result.Reason
-		if result.State != nil && (message == existingTask || message == activeWorkerRun) {
-			if workers := active(result.State); len(workers) > 0 {
-				run := result.State.executionRun(result.State.Executions[workers[len(workers)-1]])
-				message = "A worker is already active for this issue." + actionRunLink(result.State.Repository, run, "View worker run")
-			} else if message == existingTask {
-				message = "This issue already has an agent task. Use `/agent status` to check its phase."
-			}
+		if result.workerRun != nil {
+			message += actionRunLink(result.State.Repository, result.workerRun, "View worker run")
 		}
+	}
+	if command.Type == "answer" {
+		return a.writeCommandReply(ctx, command.event(), existing, "answer", answerReply(command.event(), result)+"\n\n"+message)
 	}
 	return a.writeCommandReply(ctx, command.event(), existing, "`/agent "+command.Type+"` command", message)
 }
