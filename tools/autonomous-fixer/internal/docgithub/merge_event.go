@@ -182,13 +182,19 @@ func (c *Client) mergeIssues(ctx context.Context, hook pullRequest) ([]int, erro
 	for _, node := range commits {
 		issues = append(issues, docpacket.ExplicitIssueNumbers(node.Commit.Message, c.Repository)...)
 	}
-	// A maintainer can add a closing reference when editing the squash message.
-	message := repeatedClosingKeyword.ReplaceAllString(pr.MergeCommit.Message, "\n$1")
-	for line := range strings.SplitSeq(message, "\n") {
-		if closingKeyword.MatchString(line) {
-			issues = append(issues, docpacket.ExplicitIssueNumbers(line, c.Repository)...)
-		}
-	}
+	issues = append(issues, mergeClosingIssues(pr.MergeCommit.Message, c.Repository)...)
 	slices.Sort(issues)
 	return slices.Compact(issues), nil
+}
+
+func mergeClosingIssues(message, repository string) []int {
+	var issues []int
+	// A maintainer can add a closing reference when editing the squash message.
+	message = repeatedClosingKeyword.ReplaceAllString(message, "\n$1")
+	for line := range strings.SplitSeq(message, "\n") {
+		if closingKeyword.MatchString(line) {
+			issues = append(issues, docpacket.ExplicitIssueNumbers(line, repository)...)
+		}
+	}
+	return issues
 }

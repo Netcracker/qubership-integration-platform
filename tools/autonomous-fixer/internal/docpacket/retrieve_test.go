@@ -91,7 +91,7 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 	if e != nil || joined(p) != joined(p2) || joined(r) != joined(r2) {
 		t.Fatal("retrieval is not deterministic")
 	}
-	t.Run("an extra consumer only fills spare source space", func(t *testing.T) {
+	t.Run("source budget", func(t *testing.T) {
 		cfg := c
 		for _, src := range p.Sources {
 			if src.Path != "ai-service/src/main/java/Consumer.java" {
@@ -99,15 +99,20 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 			}
 		}
 		cfg.MaxSourceBytes++
-		got, report, err := Build(t.Context(), cfg)
-		if err != nil || !got.OnlyMissingMappings || strings.Contains(joined(got.Sources), "ai-service/src/main/java/Consumer.java") || !strings.Contains(joined(report.SearchEvidence), "ai-service/src/main/java/Consumer.java") {
-			t.Fatalf("unexpected sources %v or gaps %v: %v", got.Sources, got.Limitations, err)
-		}
-		cfg.SourcePaths = []string{"ai-service/src/main/java/Consumer.java"}
-		got, _, err = Build(t.Context(), cfg)
-		if err != nil || got.OnlyMissingMappings || !strings.Contains(joined(got.Limitations), "Source budget truncated") {
-			t.Fatalf("an explicit source must count against the budget: %v, %v", got.Limitations, err)
-		}
+		t.Run("automatic consumer only fills spare space", func(t *testing.T) {
+			got, report, err := Build(t.Context(), cfg)
+			if err != nil || !got.OnlyMissingMappings || strings.Contains(joined(got.Sources), "ai-service/src/main/java/Consumer.java") || !strings.Contains(joined(report.SearchEvidence), "ai-service/src/main/java/Consumer.java") {
+				t.Fatalf("unexpected sources %v or gaps %v: %v", got.Sources, got.Limitations, err)
+			}
+		})
+		t.Run("explicit consumer counts toward the budget", func(t *testing.T) {
+			explicit := cfg
+			explicit.SourcePaths = []string{"ai-service/src/main/java/Consumer.java"}
+			got, _, err := Build(t.Context(), explicit)
+			if err != nil || got.OnlyMissingMappings || !strings.Contains(joined(got.Limitations), "Source budget truncated") {
+				t.Fatalf("an explicit source must count against the budget: %v, %v", got.Limitations, err)
+			}
+		})
 	})
 	t.Run("batch preserves repeated and overlapping matches", func(t *testing.T) {
 		run := c.git(t.Context())
@@ -169,24 +174,27 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 					{2, "Deployment log", "Alpha is unrelated.", "ui/src/DeploymentLog.tsx"},
 					{3, "Deployment log", "Update ReviewCard.tsx", "ui/src/ReviewCard.tsx"},
 				} {
-					cfg.Issue.Number, cfg.Issue.Title, cfg.Issue.Body = tc.number, tc.title, tc.body
-					got, report, err := Build(t.Context(), cfg)
-					if err != nil {
-						t.Fatal(err)
-					}
-					var wantSubjects []string
-					if tc.number == 1 {
-						wantSubjects = []string{"fix(ui): #1 replace the form"}
-					}
-					if !slices.Equal(report.IssueCommitSubjects, wantSubjects) {
-						t.Errorf("issue #%d: got commit subjects %q, want %q", tc.number, report.IssueCommitSubjects, wantSubjects)
-					}
-					if got.CanClassify() || !slices.Equal(got.ChangedPaths, all.ChangedPaths) || len(report.OmittedBodies) != 2 || len(got.Diff) > cfg.MaxDiffBytes {
-						t.Errorf("issue #%d: classifiable %t, paths %v, omissions %v, diff size %d", tc.number, got.CanClassify(), got.ChangedPaths, report.OmittedBodies, len(got.Diff))
-					}
-					if !strings.Contains(got.Diff, tc.want) || len(got.Sources) == 0 || got.Sources[0].Path != tc.want {
-						t.Errorf("issue #%d: paths %v, omitted %d, want %s first, got diff %s", tc.number, got.ChangedPaths, len(report.OmittedBodies), tc.want, got.Diff)
-					}
+					t.Run(fmt.Sprintf("issue-%d", tc.number), func(t *testing.T) {
+						input := cfg
+						input.Issue.Number, input.Issue.Title, input.Issue.Body = tc.number, tc.title, tc.body
+						got, report, err := Build(t.Context(), input)
+						if err != nil {
+							t.Fatal(err)
+						}
+						var wantSubjects []string
+						if tc.number == 1 {
+							wantSubjects = []string{"fix(ui): #1 replace the form"}
+						}
+						if !slices.Equal(report.IssueCommitSubjects, wantSubjects) {
+							t.Errorf("issue #%d: got commit subjects %q, want %q", tc.number, report.IssueCommitSubjects, wantSubjects)
+						}
+						if got.CanClassify() || !slices.Equal(got.ChangedPaths, all.ChangedPaths) || len(report.OmittedBodies) != 2 || len(got.Diff) > cfg.MaxDiffBytes {
+							t.Errorf("issue #%d: classifiable %t, paths %v, omissions %v, diff size %d", tc.number, got.CanClassify(), got.ChangedPaths, report.OmittedBodies, len(got.Diff))
+						}
+						if !strings.Contains(got.Diff, tc.want) || len(got.Sources) == 0 || got.Sources[0].Path != tc.want {
+							t.Errorf("issue #%d: paths %v, omitted %d, want %s first, got diff %s", tc.number, got.ChangedPaths, len(report.OmittedBodies), tc.want, got.Diff)
+						}
+					})
 				}
 			})
 		}

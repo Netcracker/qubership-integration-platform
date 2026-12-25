@@ -184,13 +184,13 @@ func manualDocsRuns(ctx context.Context, actions *fixer.GitHubClient) (map[int]b
 }
 
 func linkedDocumentationPRs(ctx context.Context, c *Client, issue int) ([]int, error) {
-	refs, strong, err := c.linkedReferences(ctx, issue)
+	refs, err := c.linkedReferences(ctx, issue)
 	if err != nil {
 		return nil, err
 	}
 	var numbers []int
 	for number, pr := range refs {
-		if pr.BaseRefName != "main" || pr.State != "OPEN" || !strong[number] {
+		if pr.BaseRefName != "main" || pr.State != "OPEN" || !pr.closesIssue {
 			continue
 		}
 		files, err := c.API.List(ctx, fmt.Sprintf("/pulls/%d/files", number), "")

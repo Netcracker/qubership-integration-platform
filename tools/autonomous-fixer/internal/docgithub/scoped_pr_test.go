@@ -94,53 +94,72 @@ func TestLinkedScopesADirectlyClosingPRWithSharedCommitEvidence(t *testing.T) {
 	merge := strings.Repeat("a", 40)
 	commit := strings.Repeat("b", 40)
 	for _, tc := range []struct {
-		name         string
-		closed       []map[string]string
-		reverseOnly  bool
-		commitCloser bool
-		hasReference bool
-		filesPath    string
-		wantScope    []string
+		name           string
+		closed         []map[string]string
+		message        string
+		mergeReference bool
+		reverseOnly    bool
+		commitCloser   bool
+		hasReference   bool
+		wantScope      []string
 	}{
+		{
+			name:         "squash message closes both issues",
+			message:      "Ship the form (#2)\n\nFixes #1, resolves org/repo#3",
+			commitCloser: true, hasReference: true,
+			wantScope: []string{commit},
+		},
+		{
+			name:         "PR lists this issue and squash closes another",
+			closed:       []map[string]string{{"id": "ISSUE"}},
+			message:      "Ship the form (#2)\n\nFixes #3",
+			hasReference: true, wantScope: []string{commit},
+		},
+		{
+			name:         "merge commit is not part of the original branch",
+			closed:       []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
+			message:      "Ship the form (#2)\n\nFixes #1\nFixes #3",
+			hasReference: true, mergeReference: true, wantScope: []string{commit},
+		},
+		{
+			name:         "a mention or a foreign closer does not narrow the PR",
+			closed:       []map[string]string{{"id": "ISSUE"}},
+			message:      "Ship the form (#2)\n\nRefs #3\nFixes other/repo#5\nCloses #1",
+			hasReference: true,
+		},
 		{
 			name:         "closing commit belongs to a PR that lists only the other issue",
 			closed:       []map[string]string{{"id": "ANOTHER"}},
 			commitCloser: true,
 			hasReference: true,
-			filesPath:    "/repos/org/repo/commits/" + commit,
 			wantScope:    []string{commit},
 		},
 		{
 			name:        "shared PR linked only from the issue",
 			closed:      []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
 			reverseOnly: true,
-			filesPath:   "/repos/org/repo/pulls/2/files",
 		},
 		{
 			name:         "reverse link preserves explicit commit scope",
 			closed:       []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
 			reverseOnly:  true,
 			hasReference: true,
-			filesPath:    "/repos/org/repo/commits/" + commit,
 			wantScope:    []string{commit},
 		},
 		{
 			name:         "single issue with a commit reference",
 			closed:       []map[string]string{{"id": "ISSUE"}},
 			hasReference: true,
-			filesPath:    "/repos/org/repo/pulls/2/files",
 		},
 		{
 			name:         "multiple issues with a commit reference",
 			closed:       []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
 			hasReference: true,
-			filesPath:    "/repos/org/repo/commits/" + commit,
 			wantScope:    []string{commit},
 		},
 		{
-			name:      "multiple issues share the full implementation",
-			closed:    []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
-			filesPath: "/repos/org/repo/pulls/2/files",
+			name:   "multiple issues share the full implementation",
+			closed: []map[string]string{{"id": "ISSUE"}, {"id": "ANOTHER"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,11 +175,11 @@ func TestLinkedScopesADirectlyClosingPRWithSharedCommitEvidence(t *testing.T) {
 						t.Errorf("encode GitHub response: %v", err)
 					}
 				}
-				if r.URL.Path == tc.filesPath && len(tc.wantScope) == 0 {
+				if r.URL.Path == "/repos/org/repo/pulls/2/files" {
 					write([]map[string]string{{"filename": "ui/Trigger.tsx"}, {"filename": "ui/Settings.tsx"}})
 					return
 				}
-				if r.URL.Path == tc.filesPath && len(tc.wantScope) > 0 {
+				if r.URL.Path == "/repos/org/repo/commits/"+commit || r.URL.Path == "/repos/org/repo/commits/"+merge {
 					write(map[string]any{"files": []map[string]string{{"filename": "ui/Trigger.tsx"}}})
 					return
 				}
@@ -174,6 +193,9 @@ func TestLinkedScopesADirectlyClosingPRWithSharedCommitEvidence(t *testing.T) {
 					t.Errorf("decode GraphQL request: %v", err)
 					w.WriteHeader(http.StatusBadRequest)
 					return
+				}
+				if strings.Contains(request.Query, "mergeCommit{oid message}") {
+					pr["mergeCommit"] = map[string]string{"oid": merge, "message": tc.message}
 				}
 				nodes := []any{map[string]any{"closer": pr}}
 				if tc.commitCloser {
@@ -199,6 +221,12 @@ func TestLinkedScopesADirectlyClosingPRWithSharedCommitEvidence(t *testing.T) {
 								"associatedPullRequests": map[string]any{"nodes": []any{pr}},
 							},
 						}}
+					}
+					if tc.mergeReference {
+						nodes = append(nodes, map[string]any{
+							"isDirectReference": true, "commitRepository": pr["repository"],
+							"commit": map[string]any{"oid": merge, "message": tc.message, "associatedPullRequests": map[string]any{"nodes": []any{pr}}},
+						})
 					}
 				}
 				write(map[string]any{"data": map[string]any{"repository": map[string]any{"issue": map[string]any{
@@ -243,9 +271,9 @@ func TestReverseClosingReferencesRequireMatchingImplementation(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	refs, strong, err := client.linkedReferences(t.Context(), 42)
-	if err != nil || len(refs) != 1 || refs[5].Number != 5 || len(strong) != 1 || !strong[5] {
-		t.Fatalf("got references %v, strong %v, error %v", refs, strong, err)
+	refs, err := client.linkedReferences(t.Context(), 42)
+	if err != nil || len(refs) != 1 || refs[5].Number != 5 || !refs[5].closesIssue {
+		t.Fatalf("got references %v, error %v", refs, err)
 	}
 }
 
@@ -290,9 +318,9 @@ func TestClosingCommitRequiresOneVerifiedMerge(t *testing.T) {
 		{"associations without a matching merge", repo, []linkedPR{foreign, release, other, open}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			refs, strong, err := clientFor(t, tc.owner, tc.prs, false).linkedReferences(t.Context(), 42)
-			if err != nil || tc.match != (strong[2] && refs[2].MergeCommit.OID == sha) || !tc.match && len(refs) != 0 {
-				t.Errorf("linkedReferences() = %v, strong %v, error %v, want match %v", refs, strong, err, tc.match)
+			refs, err := clientFor(t, tc.owner, tc.prs, false).linkedReferences(t.Context(), 42)
+			if err != nil || tc.match != (refs[2].closesIssue && refs[2].MergeCommit.OID == sha) || !tc.match && len(refs) != 0 {
+				t.Errorf("linkedReferences() = %v, error %v, want match %v", refs, err, tc.match)
 			}
 		})
 	}
@@ -306,7 +334,7 @@ func TestClosingCommitRequiresOneVerifiedMerge(t *testing.T) {
 		{"incomplete associations", []linkedPR{pr}, true, errIncompleteClosingPRs},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := clientFor(t, repo, tc.prs, tc.more).linkedReferences(t.Context(), 42)
+			_, err := clientFor(t, repo, tc.prs, tc.more).linkedReferences(t.Context(), 42)
 			if !errors.Is(err, tc.wantErr) {
 				t.Errorf("linkedReferences() error = %v, want %v", err, tc.wantErr)
 			}

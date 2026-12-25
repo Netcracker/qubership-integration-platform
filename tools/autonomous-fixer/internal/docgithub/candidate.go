@@ -27,8 +27,7 @@ type CandidateFile struct {
 	Deleted bool   `json:"deleted,omitempty"`
 }
 type Candidate struct {
-	reviewInputs []byte
-	fixerOnly    bool
+	dependencies reviewDependencies
 	Report       workcycle.Report `json:"report"`
 	Files        []CandidateFile  `json:"files,omitempty"`
 	Digest       string           `json:"digest"`
@@ -104,6 +103,8 @@ func validatePublicationPlan(plan Plan) error {
 
 func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string) (Candidate, error) {
 	var c Candidate
+	deps := &c.dependencies
+	deps.paths = make(map[string]bool)
 	if e := validatePublicationPlan(plan); e != nil {
 		return c, e
 	}
@@ -185,8 +186,7 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 			}
 			// The routing log also names files excluded from the packet.
 			if actual != proofPath {
-				c.reviewInputs = append(c.reviewInputs, b...)
-				c.reviewInputs = append(c.reviewInputs, '\n')
+				deps.addEvidence(b)
 			}
 			hashes[name] = want
 		}
@@ -332,28 +332,10 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 			}
 		}
 	}
-	c.reviewInputs = append(c.reviewInputs, packet.Issue...)
-	c.reviewInputs = append(c.reviewInputs, packet.Diff...)
-	c.reviewInputs = append(c.reviewInputs, '\n')
-	c.fixerOnly = len(packet.ChangedPaths) > 0
-	for _, name := range packet.ChangedPaths {
-		c.fixerOnly = c.fixerOnly && fixerPath(name)
-		c.reviewInputs = append(c.reviewInputs, name+"\n"...)
-	}
-	for _, pages := range [][]doctriage.Document{packet.Documentation, packet.HelpExcerpts} {
-		for _, page := range pages {
-			c.reviewInputs = append(c.reviewInputs, page.Path+"\n"...)
-		}
-	}
-	for _, source := range packet.Sources {
-		c.fixerOnly = c.fixerOnly && fixerPath(source.Path)
-		c.reviewInputs = append(c.reviewInputs, source.Path+"\n"...)
-		c.reviewInputs = append(c.reviewInputs, source.Content...)
-		c.reviewInputs = append(c.reviewInputs, '\n')
-	}
+	deps.addPacket(packet)
 	for _, file := range contextPacket.Files {
 		if file.Root == "workspace" {
-			c.reviewInputs = append(c.reviewInputs, file.Path+"\n"...)
+			deps.paths[file.Path] = true
 		}
 	}
 	if c.Report.Status == "docs-no-change" {
@@ -440,7 +422,7 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 		if !strings.HasPrefix(name, "help/docs/") || filepath.Clean(name) != name || strings.ContainsAny(name, "\\\x00") {
 			return c, fmt.Errorf("out-of-scope candidate path")
 		}
-		c.reviewInputs = append(c.reviewInputs, name+"\n"...)
+		deps.paths[name] = true
 		p := filepath.Join(sourcePath, name)
 		b, e := regularFile(sourcePath, p)
 		deleted := os.IsNotExist(e)
@@ -464,7 +446,7 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 				targets = docpacket.LocalHelpLinks(name, string(b))
 			}
 			for _, target := range targets {
-				c.reviewInputs = append(c.reviewInputs, target+"\n"...)
+				deps.paths[target] = true
 			}
 		}
 		c.Files = append(c.Files, CandidateFile{Path: name, Content: b, Deleted: deleted})

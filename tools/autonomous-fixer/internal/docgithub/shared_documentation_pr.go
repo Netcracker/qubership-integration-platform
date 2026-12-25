@@ -26,7 +26,7 @@ func (p *publisher) checkOverlappingDocumentationPRs(ctx context.Context, curren
 	for _, file := range files {
 		paths[file.Path] = true
 	}
-	prs, err := p.client.openPRsForDocumentation(ctx, p.plan.DefaultBranch)
+	prs, err := p.client.openPRsForDocumentation(ctx, p.plan.DefaultBranch, manualReviewLinks)
 	if err != nil {
 		return err
 	}
@@ -170,8 +170,20 @@ type openDocumentationPR struct {
 	}
 }
 
-func (c *Client) openPRsForDocumentation(ctx context.Context, base string) ([]openDocumentationPR, error) {
-	const query = `query($owner:String!,$repo:String!,$base:String!,$cursor:String){repository(owner:$owner,name:$repo){pullRequests(first:100,states:[OPEN],baseRefName:$base,after:$cursor){nodes{number headRefName headRepository{nameWithOwner} files(first:1){nodes{path}} closingIssuesReferences(first:100){nodes{id number repository{nameWithOwner} subIssues(first:1){totalCount}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}`
+const manualReviewLinks = `closingIssuesReferences(first:100){
+	nodes{id number repository{nameWithOwner} subIssues(first:1){totalCount}}
+	pageInfo{hasNextPage}
+}`
+
+func (c *Client) openPRsForDocumentation(ctx context.Context, base, extraFields string) ([]openDocumentationPR, error) {
+	query := `query($owner:String!,$repo:String!,$base:String!,$cursor:String){
+		repository(owner:$owner,name:$repo){
+			pullRequests(first:100,states:[OPEN],baseRefName:$base,after:$cursor){
+				nodes{number headRefName headRepository{nameWithOwner} files(first:1){nodes{path}} ` + extraFields + `}
+				pageInfo{hasNextPage endCursor}
+			}
+		}
+	}`
 	owner, repo, _ := strings.Cut(c.Repository, "/")
 	var rows []openDocumentationPR
 	var cursor any
@@ -204,7 +216,7 @@ func (c *Client) openPRsForDocumentation(ctx context.Context, base string) ([]op
 
 // A queue preview shares this snapshot. Preparation reads it again after earlier jobs may have opened PRs.
 func (c *Client) pendingDocumentation(ctx context.Context) ([]Publication, error) {
-	rows, err := c.openPRsForDocumentation(ctx, "main")
+	rows, err := c.openPRsForDocumentation(ctx, "main", "")
 	if err != nil {
 		return nil, err
 	}

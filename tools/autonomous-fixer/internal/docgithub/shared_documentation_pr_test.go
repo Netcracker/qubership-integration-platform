@@ -258,7 +258,7 @@ func sharedDocumentationFixture(t *testing.T, plan Plan, setup siblingDocumentat
 				var nodes []any
 				if other.State == "open" {
 					var issues []any
-					if setup.linked {
+					if setup.linked && bytes.Contains(body, []byte("closingIssuesReferences")) {
 						issues = append(issues, map[string]any{"number": 3, "id": "SIBLING", "repository": map[string]string{"nameWithOwner": plan.Repository}})
 					}
 					nodes = append(nodes, map[string]any{
@@ -325,50 +325,76 @@ func sharedDocumentationFixture(t *testing.T, plan Plan, setup siblingDocumentat
 	return client, api, other
 }
 
-func TestPrepareReviewWaitsForVerifiedSharedImplementation(t *testing.T) {
+func TestSharedImplementationWaitsForOpenDocumentationPR(t *testing.T) {
 	plan, _, _ := publicationFixture(t, true)
-	client, api, other := sharedDocumentationFixture(t, plan, siblingDocumentationPR{shared: true, path: "help/docs/other.md"})
-	report, err := Discover(t.Context(), client, client.API, 12, 1)
-	if err != nil || len(report.Eligible) > 0 || len(report.Skipped) != 1 || report.Skipped[0].Reason != "shared-implementation-pr" || report.Skipped[0].Related == nil || !strings.Contains(report.Skipped[0].Related.Message(plan.Repository), "/pull/4") {
-		t.Fatalf("Discover() = %+v, %v, want the blocking PR link before work", report, err)
+	for _, tc := range []struct {
+		name       string
+		publishing bool
+	}{{"awaiting merge", false}, {"before review assignment", true}} {
+		setup := siblingDocumentationPR{shared: true, publishing: tc.publishing, path: "help/docs/other.md"}
+		t.Run(tc.name+"/discovery", func(t *testing.T) {
+			client, _, _ := sharedDocumentationFixture(t, plan, setup)
+			report, err := Discover(t.Context(), client, client.API, 12, 1)
+			if err != nil || len(report.Eligible) > 0 || len(report.Skipped) != 1 || report.Skipped[0].Reason != "shared-implementation-pr" || report.Skipped[0].Related == nil || !strings.Contains(report.Skipped[0].Related.Message(plan.Repository), "/pull/4") {
+				t.Errorf("Discover() = %+v, %v, want the blocking PR link before work", report, err)
+			}
+		})
+		t.Run(tc.name+"/preparation", func(t *testing.T) {
+			client, api, _ := sharedDocumentationFixture(t, plan, setup)
+			_, err := PrepareReview(t.Context(), client, 1, 12)
+			wantReviewHold(t, err, "shared-implementation-pr", nil, []int{4})
+			if api.commentCreates+api.prCreates+api.branchCreates != 0 {
+				t.Error("preparation wrote to the repository")
+			}
+		})
 	}
-	_, err = PrepareReview(t.Context(), client, 1, 12)
-	wantReviewHold(t, err, "shared-implementation-pr", nil, []int{4})
-	if api.commentCreates+api.prCreates+api.branchCreates != 0 {
-		t.Error("preparation wrote to the repository")
-	}
-	other.State = "closed"
-	if _, err := PrepareReview(t.Context(), client, 1, 12); err != nil {
-		t.Errorf("closed sibling blocked preparation: %v", err)
-	}
-}
-
-func TestOpenDocumentationPRBlocksWorkBeforeReviewAssignment(t *testing.T) {
-	plan, _, _ := publicationFixture(t, true)
-	client, _, _ := sharedDocumentationFixture(t, plan, siblingDocumentationPR{
-		shared: true, publishing: true, path: "help/docs/other.md",
-	})
-	report, err := Discover(t.Context(), client, client.API, 12, 1)
-	if err != nil || len(report.Eligible) != 0 || len(report.Skipped) != 1 || report.Skipped[0].Reason != "shared-implementation-pr" {
-		t.Errorf("Discover() = %+v, %v, want a hold for the open PR", report, err)
-	}
-	_, err = PrepareReview(t.Context(), client, 1, 12)
-	wantReviewHold(t, err, "shared-implementation-pr", nil, []int{4})
 }
 
 func TestDocumentationIntakeReportsUnavailablePublicationRecords(t *testing.T) {
 	plan, _, _ := publicationFixture(t, true)
-	client, _, _ := sharedDocumentationFixture(t, plan, siblingDocumentationPR{
-		shared: true, unavailable: true, path: "help/docs/other.md",
+	setup := siblingDocumentationPR{shared: true, unavailable: true, path: "help/docs/other.md"}
+	t.Run("discovery", func(t *testing.T) {
+		client, _, _ := sharedDocumentationFixture(t, plan, setup)
+		report, err := Discover(t.Context(), client, client.API, 12, 1)
+		var failure *fixer.HTTPError
+		if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable || len(report.Eligible) != 0 {
+			t.Errorf("Discover() = %+v, %v, want HTTP 503 and no eligible work", report, err)
+		}
 	})
-	report, err := Discover(t.Context(), client, client.API, 12, 1)
-	var failure *fixer.HTTPError
-	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable || len(report.Eligible) != 0 {
-		t.Errorf("Discover() = %+v, %v, want HTTP 503 and no eligible work", report, err)
+	t.Run("preparation", func(t *testing.T) {
+		client, _, _ := sharedDocumentationFixture(t, plan, setup)
+		_, err := PrepareReview(t.Context(), client, 1, 12)
+		var failure *fixer.HTTPError
+		if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
+			t.Errorf("PrepareReview() = %v, want HTTP 503", err)
+		}
+	})
+}
+
+func TestPendingDocumentationSkipsIssueRelationships(t *testing.T) {
+	client := projectClientFixture(t, "org/repo", func(w http.ResponseWriter, r *http.Request) {
+		var request struct{ Query string }
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if strings.Contains(request.Query, "closingIssuesReferences") || strings.Contains(request.Query, "subIssues") {
+			t.Error("the intake query requested issue relationships used only during publication")
+		}
+		_, _ = io.WriteString(w, `{"data":{"repository":{"pullRequests":{"nodes":[]}}}}`)
+	})
+	if _, err := client.pendingDocumentation(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	_, err = PrepareReview(t.Context(), client, 1, 12)
-	if !errors.As(err, &failure) || failure.Status != http.StatusServiceUnavailable {
-		t.Errorf("PrepareReview() = %v, want HTTP 503", err)
+}
+
+func TestClosedDocumentationPRAllowsPreparation(t *testing.T) {
+	plan, _, _ := publicationFixture(t, true)
+	client, _, other := sharedDocumentationFixture(t, plan, siblingDocumentationPR{shared: true, path: "help/docs/other.md"})
+	other.State = "closed"
+	if _, err := PrepareReview(t.Context(), client, 1, 12); err != nil {
+		t.Errorf("closed sibling blocked preparation: %v", err)
 	}
 }
 
@@ -403,12 +429,16 @@ func TestPendingReviewDistinguishesCommitScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hold := sharedImplementationHold(plan, pending)
-	if hold == nil || len(hold.PullRequests) != 1 || hold.PullRequests[0] != 4 {
-		t.Fatalf("same commit scope returned %+v, want PR #4", hold)
-	}
-	plan.ImplementingPRs[0].Commits = []string{strings.Repeat("d", 40)}
-	if hold := sharedImplementationHold(plan, pending); hold != nil {
-		t.Errorf("different implementation commits returned %+v, want no hold", hold)
-	}
+	t.Run("same commits", func(t *testing.T) {
+		hold := sharedImplementationHold(plan, pending)
+		if hold == nil || len(hold.PullRequests) != 1 || hold.PullRequests[0] != 4 {
+			t.Errorf("same commit scope returned %+v, want PR #4", hold)
+		}
+	})
+	t.Run("different commits", func(t *testing.T) {
+		plan.ImplementingPRs[0].Commits = []string{strings.Repeat("d", 40)}
+		if hold := sharedImplementationHold(plan, pending); hold != nil {
+			t.Errorf("different implementation commits returned %+v, want no hold", hold)
+		}
+	})
 }

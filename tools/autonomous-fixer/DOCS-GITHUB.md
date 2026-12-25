@@ -72,11 +72,13 @@ Manual runs, commands, and the queue check implementation links before starting 
 that changes only agent instructions, skills, or their configuration does not establish a product implementation.
 A closing link or a verified issue-specific commit establishes the implementation. If GitHub records
 a commit as the closer, the queue checks its associated PRs. Exactly one merged PR in this repository
-must have that commit as its merge SHA on `main`. A PR that also closes another issue can still have
-a narrower scope when individual commits name the issue under review.
+must have that commit as its merge SHA on `main`.
 
-If another merged PR
-changes product files and mentions the issue, the author can inspect it in the same session. This requires a confirmed implementation,
+The queue checks both the PR links and the final merge message for other issues the PR closes.
+For a shared PR, it uses the original commits that explicitly name the issue under review when
+it can verify them. A reference in the merge message alone cannot identify an individual change.
+
+If another merged PR changes product files and mentions the issue, the author can inspect it in the same session. This requires a confirmed implementation,
 an explicit issue reference in each additional PR's title or description, and a complete list of changed files.
 The author receives the text around the mention in the description or, if it appears only in the title, the title excerpt.
 The controller pins the merge commits, skips Jev, and supplies a separate diff for each additional PR.
@@ -102,7 +104,8 @@ with the same implementing PR, merge commit, and commit scope. It checks again d
 so a PR opened earlier in the batch can hold the next issue. Once the publisher records the PR
 number, the hold applies even if the review request fails. The queue skips unverified records.
 If GitHub fails to return the PR or its comments, the check stops. Retry after access recovers.
-Separate sets of commits in a shared PR remain eligible. The hold links to the blocking PR. After it merges or closes, run the queue again
+Separate sets of commits in a shared PR remain eligible. For each `shared-implementation-pr` skip,
+the queue summary links the issue and the blocking PRs. After those PRs merge or close, run the queue again
 or post `/agent docs` on the issue. The hold does not schedule another run.
 
 When an open documentation PR shares an implementing PR and changes a page in the candidate, publication waits.
@@ -228,7 +231,9 @@ head it just reviewed. If main advances again, the publisher stops at that check
 have updated the progress comment and created Git objects for the proposed commit.
 
 A verified patch can go to human review on its original commit parent after independent changes to
-the fixer, its workflows, an existing UI component or another Markdown page under `help/docs`.
+the fixer, its workflows, an existing UI component in a subdirectory of `ui/src/components/`,
+or another Markdown page under `help/docs`. An edit directly under `ui/src/components/` always
+requires a fresh assessment.
 The publisher also accepts new or modified Java tests under `src/test/java` that end in `Test.java`
 and UI component tests that end in `.test.tsx`. A reference to the file, the tested class or the UI
 component in the review inputs blocks publication. Class and component names must match a whole

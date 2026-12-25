@@ -2,6 +2,7 @@ package docgithub
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -27,19 +28,30 @@ func TestPublishAfterIndependentChanges(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			plan, run, source := publicationFixture(t, true)
-			c, api := apiFixture(t, plan)
-			api.head = strings.Repeat("e", 40)
-			api.mainFiles = tc.files
-			options := PublishOptions{Actor: "alice", SourcePath: source}
-			preview, err := Publish(t.Context(), c, plan, run, options)
-			if err != nil || preview.Status != "planned" || api.commentCreates+api.prCreates+api.branchCreates != 0 {
-				t.Fatalf("preview = %s, %v, want a plan without writes", preview.Status, err)
+			setup := func(t *testing.T) (*Client, *publicationAPI) {
+				t.Helper()
+				c, api := apiFixture(t, plan)
+				api.head = strings.Repeat("e", 40)
+				api.mainFiles = tc.files
+				return c, api
 			}
-			options.Apply = true
-			result, err := Publish(t.Context(), c, plan, run, options)
-			if err != nil || result.PRNumber == 0 || result.Plan == nil || result.Plan.BaseSHA != plan.BaseSHA {
-				t.Errorf("publication = %s, %v, want a PR on the original base", result.Status, err)
-			}
+			t.Run("preview", func(t *testing.T) {
+				c, api := setup(t)
+				preview, err := Publish(t.Context(), c, plan, run, PublishOptions{Actor: "alice", SourcePath: source})
+				if err != nil || preview.Status != "planned" || api.commentCreates+api.prCreates+api.branchCreates != 0 {
+					t.Errorf("preview = %s, %v, want a plan without writes", preview.Status, err)
+				}
+			})
+			t.Run("apply", func(t *testing.T) {
+				c, api := setup(t)
+				result, err := Publish(t.Context(), c, plan, run, PublishOptions{Actor: "alice", SourcePath: source, Apply: true})
+				if err != nil || result.PRNumber == 0 || result.Plan == nil || result.Plan.BaseSHA != plan.BaseSHA {
+					t.Errorf("publication = %s, %v, want a PR on the original base", result.Status, err)
+				}
+				if api.treeSource != plan.BaseSHA || !slices.Equal(api.commitParents, []string{plan.BaseSHA}) {
+					t.Errorf("tree source = %q, parents = %q, want both from %s", api.treeSource, api.commitParents, plan.BaseSHA)
+				}
+			})
 		})
 	}
 }
@@ -131,11 +143,12 @@ func TestPublishChecksTheWholeComparisonAndTheCurrentIssue(t *testing.T) {
 }
 
 func TestReviewInputsProtectCitedFilesAndComponents(t *testing.T) {
-	c := Candidate{reviewInputs: []byte(`ServiceFactoryTest.java:24
+	var c Candidate
+	c.dependencies.addEvidence([]byte(`ServiceFactoryTest.java:24
 HttpSenderDependencyBinder.java:12
 ui/src/components/ai/AiDecisionCard.tsx:40
 DeploymentMappingTableView.tsx and MappingTableView.tsx:51
-tools/autonomous-fixer/cmd/docs-agent/main.go:100`)}
+tools/autonomous-fixer/cmd/docs-agent/main.go:100`))
 	for _, p := range []string{
 		"engine/src/test/java/ServiceFactoryTest.java",
 		"engine/src/test/java/HttpSenderDependencyBinderTest.java",
@@ -177,27 +190,35 @@ func TestPublishClosedFixerIssueAfterUnrelatedProductEdit(t *testing.T) {
 				plan.IssueState, plan.ID = "open", ""
 				plan.ID = Digest(plan)
 			}
-			client, api := apiFixture(t, plan)
-			api.state = plan.IssueState
-			api.head = strings.Repeat("e", 40)
-			api.mainFiles = []map[string]string{modified(tc.change)}
-			if tc.moveAgain {
-				api.publicationWrite = func(state Publication) {
-					if state.ProjectDoneAttempted {
-						api.head = strings.Repeat("f", 40)
+			setup := func(t *testing.T) (*Client, *publicationAPI) {
+				t.Helper()
+				client, api := apiFixture(t, plan)
+				api.state = plan.IssueState
+				api.head = strings.Repeat("e", 40)
+				api.mainFiles = []map[string]string{modified(tc.change)}
+				return client, api
+			}
+			t.Run("preview", func(t *testing.T) {
+				client, api := setup(t)
+				_, err := Publish(t.Context(), client, plan, run, PublishOptions{Actor: "alice", SourcePath: source})
+				if !errors.Is(err, tc.previewErr) || api.commentCreates+api.doneCalls+api.closeCalls != 0 {
+					t.Errorf("preview returned %v, want %v without writes", err, tc.previewErr)
+				}
+			})
+			t.Run("apply", func(t *testing.T) {
+				client, api := setup(t)
+				if tc.moveAgain {
+					api.publicationWrite = func(state Publication) {
+						if state.ProjectDoneAttempted {
+							api.head = strings.Repeat("f", 40)
+						}
 					}
 				}
-			}
-			options := PublishOptions{Actor: "alice", SourcePath: source}
-			_, err := Publish(t.Context(), client, plan, run, options)
-			if !errors.Is(err, tc.previewErr) || api.commentCreates+api.doneCalls+api.closeCalls != 0 {
-				t.Fatalf("preview returned %v, want %v without writes", err, tc.previewErr)
-			}
-			options.Apply = true
-			result, err := Publish(t.Context(), client, plan, run, options)
-			if !errors.Is(err, tc.publishErr) || result.Status != tc.status || api.doneCalls != tc.done || api.closeCalls != 0 {
-				t.Errorf("publication = %s, %v, %d Done, %d closes, want %s, %v, %d Done, no closes", result.Status, err, api.doneCalls, api.closeCalls, tc.status, tc.publishErr, tc.done)
-			}
+				result, err := Publish(t.Context(), client, plan, run, PublishOptions{Actor: "alice", Apply: true, SourcePath: source})
+				if !errors.Is(err, tc.publishErr) || result.Status != tc.status || api.doneCalls != tc.done || api.closeCalls != 0 {
+					t.Errorf("publication = %s, %v, %d Done, %d closes, want %s, %v, %d Done, no closes", result.Status, err, api.doneCalls, api.closeCalls, tc.status, tc.publishErr, tc.done)
+				}
+			})
 		})
 	}
 }
@@ -217,10 +238,54 @@ func TestFreshPublicationStopsAfterManualProjectCompletion(t *testing.T) {
 }
 
 func TestReviewInputsIgnorePartialIdentifiers(t *testing.T) {
-	c := Candidate{reviewInputs: []byte("Scripted stubs, DeploymentStatusTag.tsx, MappingGapWait, NewHttpSender, UnrelatedScript")}
+	var c Candidate
+	c.dependencies.addEvidence([]byte("Scripted stubs, DeploymentStatusTag.tsx, MappingGapWait, NewHttpSender, UnrelatedScript"))
 	for _, p := range []string{"ui/tests/components/Script.test.tsx", "ui/src/components/labels/StatusTag.tsx", "ui/src/components/mapper/Mapping.tsx", "engine/src/test/java/HttpSenderTest.java"} {
 		if !c.independentChange(comparedFile{Filename: p, Status: "modified"}) {
 			t.Errorf("a partial name blocked an unrelated change to %s", p)
+		}
+	}
+}
+
+func TestReviewMatchesRecordedPaths(t *testing.T) {
+	paths := []string{"help/docs/extra.mdx", "ui/src/components/services/ServiceEditor.tsx", "engine/src/main/java/ChainBuilder.java"}
+	plan, run, source := publicationFixtureForPaths(t, true, false, paths)
+	for _, tc := range []struct {
+		change string
+		want   error
+	}{
+		{"help/docs/extra.md", nil},
+		{"help/docs/extra.mdx", errStaleBase},
+		{"ui/src/components/services/AnotherEditor.tsx", errStaleBase},
+		{"ui/tests/components/ServiceEditor.test.tsx", errStaleBase},
+		{"engine/src/test/java/ChainBuilderTest.java", errStaleBase},
+	} {
+		t.Run(tc.change, func(t *testing.T) {
+			client, api := apiFixture(t, plan)
+			api.head = strings.Repeat("e", 40)
+			api.mainFiles = []map[string]string{modified(tc.change)}
+			_, err := Publish(t.Context(), client, plan, run, PublishOptions{Actor: "alice", SourcePath: source})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("preview after editing %s = %v, want %v", tc.change, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewMatchesPathsInEvidence(t *testing.T) {
+	c := Candidate{Files: []CandidateFile{{Path: "help/docs/another.md"}}}
+	c.dependencies.addEvidence([]byte("See help/docs/extra.mdx:2 and help/docs/guide.md#notes"))
+	for _, tc := range []struct {
+		name        string
+		independent bool
+	}{
+		{"help/docs/extra.md", true},
+		{"help/docs/extra.mdx", false},
+		{"help/docs/guide.md", false},
+	} {
+		file := comparedFile{Filename: tc.name, Status: "modified", Patch: "@@ -1 +1 @@\n-Old\n+New"}
+		if got := c.independentChange(file); got != tc.independent {
+			t.Errorf("independentChange(%q) = %t, want %t", tc.name, got, tc.independent)
 		}
 	}
 }
