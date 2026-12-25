@@ -96,7 +96,7 @@
     <soa-model-core.version>1.6.4</soa-model-core.version>
     <spring-ai.version>2.0.1</spring-ai.version>
     <spring-cloud.version>2025.1.4</spring-cloud.version>
-    <spring-security-web.version>7.1.1</spring-security-web.version>
+    <spring-security-web.version>7.1.3</spring-security-web.version>
     <springdoc.version>3.2.0</springdoc.version>
     <swagger-core.version>2.2.43</swagger-core.version>
     <swagger-parser.version>2.1.38</swagger-parser.version>
