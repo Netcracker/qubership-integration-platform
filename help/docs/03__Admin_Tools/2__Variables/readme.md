@@ -26,6 +26,8 @@ Please refer to the syntax sample below for design time variables:
 #{secret_name:variable_name} //only for secured variables, stored in non-default secrets.
 ```
 
+> ℹ️ **Note:** Recursive variables are not supported. If a variable's value contains a `#{...}` reference, the engine keeps that text as a literal string and does not resolve it.
+
 ### Runtime Variables
 It is possible to configure **runtime variables**, so the chain will always pick up the actual variable value during processing. Redeploying the chain is not required when the variable is configured using the syntax described below:
 
