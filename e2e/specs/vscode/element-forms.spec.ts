@@ -267,6 +267,7 @@ test.describe("element forms", () => {
     const graph = new ChainGraphPage(vscode.webview);
 
     const form = await graph.openElement(MCP_TRIGGER);
+    await form.getByRole("tab", { name: "Parameters", exact: true }).click();
     await expect(form.getByText("vsc-fixture-mcp", { exact: true })).toBeVisible();
     expect(messages.answered()).toContain("getMcpServices");
   });

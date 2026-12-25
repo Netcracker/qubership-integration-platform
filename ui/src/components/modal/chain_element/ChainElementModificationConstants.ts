@@ -646,10 +646,10 @@ export const desiredTabOrder = [
   "Script",
   "Mapping",
   "Header Modification",
-  "Parameters",
   "Input schema",
   "Output schema",
   "Idempotency",
+  "Parameters",
 ];
 
 /**
