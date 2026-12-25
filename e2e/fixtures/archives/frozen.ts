@@ -255,6 +255,15 @@ export function declaredFloor(document: unknown): number[] {
     .map(Number);
 }
 
+export function unsupportedChainSource(source: string, versions: number[]): string {
+  const document = yaml.load(source) as { content: { migrations: string } };
+  const declared = declaredFloor(document);
+  if (declared.some((version) => !versions.includes(version))) return source;
+
+  document.content.migrations = floorKey([...declared, Math.max(...versions) + 1]);
+  return yaml.dump(document);
+}
+
 /** The floor a document on disk declares. */
 export function floorOfFile(file: string): number[] {
   return declaredFloor(yaml.load(fs.readFileSync(file, "utf-8")));
