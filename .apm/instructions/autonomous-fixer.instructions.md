@@ -18,6 +18,12 @@ input, receipt, or artifact, check both the producer and the consumer.
   `JEV-ENGINEERING.md` for issue snapshots and `DOCS-GITHUB.md` for documentation publication.
   The engineering author starts from the assigned issue and the repository instructions.
 
+For a controller bug involving event order or retries, replay the events in the order GitHub
+delivered them. Check the state and the calls to GitHub at the first incorrect step. A late
+completion can hide a missed dispatch. Run the regression test locally before and after the
+fix. If you cannot run the old code, temporarily reverse the decision under test and confirm
+that the test fails for the same reason. Restore the fix and rerun the test.
+
 From the module directory, run `go test -race ./...`, `go vet ./...`, and `go build ./cmd/...`.
 For runner script changes, also run `python3 -B -W error -m unittest discover -s scripts`.
 Use `go run ./cmd/agent demo` to exercise duplicate delivery and cancellation locally.
