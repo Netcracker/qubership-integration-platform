@@ -73,7 +73,7 @@ public class EnvironmentPropertiesHelperTest {
     }
 
     @Test
-    public void httpServiceCallUsesTheDefaultStatusRangeWithoutEnvironmentProperties() throws JsonProcessingException {
+    public void httpServiceCallUsesTheDefaultStatusRangeWithoutEnvironmentProperties() throws JacksonException {
         String environmentJson = """
                    {
                       "id": "d711bef5-14fd-4295-a665-92b99936649e",

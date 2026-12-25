@@ -71,7 +71,7 @@ public class EnvironmentPropertiesHelper {
         props.putIfAbsent("okStatusCodeRange", "200-399");
         try {
             return OBJECT_MAPPER.writeValueAsString(props);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException("Failed to serialize HTTP Service Call parameters", e);
         }
     }
