@@ -403,6 +403,8 @@ Datetime values are ISO-8601 local date-times of the engine, written without a t
 | parentSessionId      | String                                      | Id of the parent session. It is set when the current session was started by a retry from a checkpoint, and holds the id of the session that retry was started for.                                 |
 | sessionElements      | Array of Objects (*Session Element object)* | Contains list of exact elements within the session.                                                                                                                                                |
 
+> ℹ️ While [endpoint mocking](../../01__Chains/8__Testing/readme.md#endpoint-mocking) is on, an HTTP Trigger request with the `external-session-cip-id` header starts a test case run, so its outbound calls go to endpoint mocks.
+
 *Session Element object*
 
 | Parameters           | Data type                                         | Description                                                                                                                                                                                                                                                                                                                                                                                                                                          |
