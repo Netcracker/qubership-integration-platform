@@ -100,9 +100,9 @@ public class JsonSessionStepLogger extends AbstractTruncatedFieldLogger implemen
         args.add(kv("domain", logRecord.domain()));
         args.add(kv("domain_type", logRecord.domainType() == null ? null : logRecord.domainType().name()));
         args.add(kv("snapshot", logRecord.snapshotName()));
-        args.add(kv("element_id", logRecord.elementId()));
-        args.add(kv("parent_element_id", logRecord.parentElementId()));
-        args.add(kv("element_name", logRecord.elementName()));
+        args.add(kv("session_step_id", logRecord.elementId()));
+        args.add(kv("session_parent_step_id", logRecord.parentElementId()));
+        args.add(kv("session_step_name", logRecord.elementName()));
         args.add(kv("session_log_details", details.name()));
         args.addAll(logExchangeMarkers.buildExchangeMarkers(
                 logRecord.bodyAfter(), logRecord.headersAfter(), logRecord.propertiesAfter()));

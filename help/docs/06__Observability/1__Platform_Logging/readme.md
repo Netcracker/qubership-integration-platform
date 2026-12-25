@@ -76,7 +76,7 @@ Both engines write an absent value from the logging context, such as `tenant_id`
 
 Two kinds of fields follow their own rules:
 
-- In the Classic Engine, `parent_element_id` of a root session step is `null`.
+- In the Classic Engine, `session_parent_step_id` of a root session step is `null`.
 - When a JSON entry includes `response_code` and `response_time`, both engines use `-` for either value if it is unavailable.
 
 The example shows Classic Engine output.
@@ -106,9 +106,9 @@ The example shows Classic Engine output.
   "domain": "default",
   "domain_type": "CLASSIC",
   "snapshot": "V1",
-  "element_id": "9a52b9dd-2600-4f83-a829-40bb88970235",
-  "parent_element_id": "5dbdd863-1d6e-47d5-9e0c-7b2990d57477",
-  "element_name": "Send order",
+  "session_step_id": "9a52b9dd-2600-4f83-a829-40bb88970235",
+  "session_parent_step_id": "5dbdd863-1d6e-47d5-9e0c-7b2990d57477",
+  "session_step_name": "Send order",
   "session_log_details": "FULL",
   "exchange_properties": "{\"orderStatus\":{\"type\":\"java.lang.String\",\"value\":\"accepted\"}}",
   "exchange_headers": "{\"CamelHttpResponseCode\":\"200\",\"x-request-id\":\"f78bcac12c746f329dd2ed69f21795ed\"}",
