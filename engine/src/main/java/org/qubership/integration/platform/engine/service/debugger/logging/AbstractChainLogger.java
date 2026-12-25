@@ -102,6 +102,27 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                 duration), bodyForLogging, headersForLogging, exchangePropertiesForLogging);
     }
 
+    public boolean isSplitAsyncLoggingEnabled(DeploymentRuntimeProperties runtimeProperties) {
+        return chainLogger.isInfoEnabled() && runtimeProperties.getLogLoggingLevel().isInfoLevel();
+    }
+
+    public void logSplitAsyncBranchScheduled(DeploymentRuntimeProperties runtimeProperties, int unfinishedFlows) {
+        if (isSplitAsyncLoggingEnabled(runtimeProperties)) {
+            chainLogger.info("Scheduling Split Async branch (thread '{}', unfinished flows: {}).",
+                    Thread.currentThread().getName(), unfinishedFlows);
+        }
+    }
+
+    public void logSplitAsyncBranchStarted(String id, int unfinishedFlows) {
+        info("Split Async branch '{}' started (thread '{}', unfinished flows: {}).",
+                id, Thread.currentThread().getName(), unfinishedFlows);
+    }
+
+    public void logSplitAsyncBranchFinished(String id, ExecutionStatus status, int unfinishedFlows) {
+        info("Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                id, ExecutionStatus.formatToLogStatus(status), Thread.currentThread().getName(), unfinishedFlows);
+    }
+
     public void logHTTPExchangeFinished(
         Exchange exchange,
         CamelDebuggerProperties dbgProperties,

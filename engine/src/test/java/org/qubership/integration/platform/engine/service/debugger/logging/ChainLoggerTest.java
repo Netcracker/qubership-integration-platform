@@ -6,7 +6,10 @@ import org.apache.camel.Message;
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
@@ -39,6 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -485,5 +489,58 @@ class ChainLoggerTest {
         verify(extendedErrorLogger).warn(
                 "Request failed and will be retried after {}ms delay (retries left: {}): {}",
                 1000, 2, "Retry error");
+    }
+
+    @Nested
+    class SplitAsyncLogging {
+        private final String threadName = Thread.currentThread().getName();
+        private DeploymentRuntimeProperties properties = DeploymentRuntimeProperties.builder()
+                .logLoggingLevel(LogLoggingLevel.INFO)
+                .build();
+
+        private void setLevel(LogLoggingLevel level) {
+            properties = DeploymentRuntimeProperties.builder().logLoggingLevel(level).build();
+        }
+
+        @Test
+        void shouldLogSchedulingAttempt() {
+            chainLogger.logSplitAsyncBranchScheduled(properties, 2);
+
+            verify(extendedErrorLogger).info(
+                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).", threadName, 2);
+        }
+
+        @Test
+        void shouldLogStartedBranch() {
+            chainLogger.logSplitAsyncBranchStarted("branch-1", 2);
+
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", "branch-1", threadName, 2);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+            "COMPLETED_NORMALLY, COMPLETED NORMALLY",
+            "COMPLETED_WITH_WARNINGS, COMPLETED WITH WARNINGS",
+            "COMPLETED_WITH_ERRORS, COMPLETED WITH ERRORS"
+        })
+        void shouldLogBranchOutcome(ExecutionStatus status, String expected) {
+            chainLogger.logSplitAsyncBranchFinished("branch-2", status, 1);
+
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                    "branch-2", expected, threadName, 1);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipSchedulingWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchScheduled(properties, 2);
+
+            verify(extendedErrorLogger, never()).info(any(String.class), any(), any());
+        }
     }
 }

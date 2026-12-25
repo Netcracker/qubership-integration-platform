@@ -244,6 +244,28 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                 duration), loggedPayloadValues);
     }
 
+    public boolean isSplitAsyncLoggingEnabled(Exchange exchange) {
+        return chainLogger.isInfoEnabled()
+                && chainRuntimePropertiesService.getRuntimeProperties(exchange).getLogLoggingLevel().isInfoLevel();
+    }
+
+    public void logSplitAsyncBranchScheduled(Exchange exchange, int unfinishedFlows) {
+        if (isSplitAsyncLoggingEnabled(exchange)) {
+            chainLogger.info("Scheduling Split Async branch (thread '{}', unfinished flows: {}).",
+                    Thread.currentThread().getName(), unfinishedFlows);
+        }
+    }
+
+    public void logSplitAsyncBranchStarted(String id, int unfinishedFlows) {
+        info("Split Async branch '{}' started (thread '{}', unfinished flows: {}).",
+                id, Thread.currentThread().getName(), unfinishedFlows);
+    }
+
+    public void logSplitAsyncBranchFinished(String id, ExecutionStatus status, int unfinishedFlows) {
+        info("Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                id, ExecutionStatus.formatToLogStatus(status), Thread.currentThread().getName(), unfinishedFlows);
+    }
+
     public void logHTTPExchangeFinished(
         Exchange exchange,
         String nodeId,

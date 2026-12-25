@@ -1,5 +1,8 @@
 package org.qubership.integration.platform.engine.camel;
 
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.ContextKey;
+import io.opentelemetry.context.Scope;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExtendedCamelContext;
@@ -29,12 +32,22 @@ import org.qubership.integration.platform.engine.camel.context.propagation.Chann
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.doThrow;
@@ -211,5 +224,77 @@ class ContextCustomizerTest {
         assertSame(exception, result);
         verify(tracer).init(camelContext);
         verify(camelContext, org.mockito.Mockito.never()).setDebugging(true);
+    }
+
+    @Test
+    void shouldPropagateCurrentContextWhenReusingAWorker() throws Exception {
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
+            context.setDebugging(false);
+            context.start();
+            var pool = context.getExecutorServiceManager().newFixedThreadPool(this, "worker", 1);
+            ContextKey<String> key = ContextKey.named("request");
+            try (Scope ignored = Context.current().with(key, "first").makeCurrent()) {
+                pool.submit(() -> { }).get(5, TimeUnit.SECONDS);
+            }
+
+            try (Scope ignored = Context.current().with(key, "second").makeCurrent()) {
+                assertEquals("second", pool.submit(() -> Context.current().get(key)).get(5, TimeUnit.SECONDS));
+            }
+        }
+    }
+
+    @Test
+    void shouldLogUncaughtVirtualMachineErrorFromWireTapAsyncBranch() throws Exception {
+        List<LogRecord> errorRecords = new CopyOnWriteArrayList<>();
+        CountDownLatch errorLogged = new CountDownLatch(1);
+        Logger rootLogger = Logger.getLogger("");
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord logRecord) {
+                if (logRecord.getLevel().intValue() >= Level.SEVERE.intValue()
+                        && logRecord.getThrown() instanceof VirtualMachineError) {
+                    errorRecords.add(logRecord);
+                    errorLogged.countDown();
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        rootLogger.addHandler(handler);
+        try (CamelContext context = new DefaultCamelContext()) {
+            contextCustomizer.configure(context);
+            context.setDebugging(false);
+            context.getShutdownStrategy().setTimeout(1);
+            VirtualMachineError codeCacheError = new VirtualMachineError("Out of space in CodeCache for adapters") { };
+            context.addRoutes(new RouteBuilder() {
+                @Override
+                public void configure() {
+                    from("direct:start")
+                            .wireTap("direct:async-branch")
+                            .setBody(constant("ok"));
+                    from("direct:async-branch")
+                            .process(exchange -> {
+                                throw codeCacheError;
+                            });
+                }
+            });
+            context.start();
+
+            String response = context.createProducerTemplate().requestBody("direct:start", "input", String.class);
+
+            assertEquals("ok", response);
+            assertTrue(errorLogged.await(2, TimeUnit.SECONDS), "Timed out waiting for VirtualMachineError log record");
+            assertEquals(1, errorRecords.size());
+            assertSame(codeCacheError, errorRecords.getFirst().getThrown());
+        } finally {
+            rootLogger.removeHandler(handler);
+        }
     }
 }

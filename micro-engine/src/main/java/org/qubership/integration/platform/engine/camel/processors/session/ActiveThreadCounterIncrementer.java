@@ -17,22 +17,38 @@
 package org.qubership.integration.platform.engine.camel.processors.session;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
 @ApplicationScoped
-@Slf4j
 @Named("activeThreadCounterIncrementer")
 public class ActiveThreadCounterIncrementer implements Processor {
+
+    private final AbstractChainLogger chainLogger;
+
+    public ActiveThreadCounterIncrementer() {
+        this(null);
+    }
+
+    @Inject
+    public ActiveThreadCounterIncrementer(AbstractChainLogger chainLogger) {
+        this.chainLogger = chainLogger;
+    }
+
     @Override
     public void process(Exchange exchange) throws Exception {
         AtomicInteger activeThreadCounter = exchange.getProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER,
             null, AtomicInteger.class);
-        activeThreadCounter.incrementAndGet();
+        int activeThreads = activeThreadCounter.incrementAndGet();
+        if (chainLogger == null) {
+            return;
+        }
+        chainLogger.logSplitAsyncBranchScheduled(exchange, activeThreads);
     }
 }

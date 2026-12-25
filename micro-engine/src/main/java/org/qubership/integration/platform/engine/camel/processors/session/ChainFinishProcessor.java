@@ -42,6 +42,7 @@ import org.qubership.integration.platform.engine.service.debugger.metrics.Metric
 import org.qubership.integration.platform.engine.service.debugger.sessions.SessionsService;
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 import org.qubership.integration.platform.engine.util.ExchangeUtil;
 import org.qubership.integration.platform.engine.util.InjectUtil;
 
@@ -105,15 +106,23 @@ public class ChainFinishProcessor implements Processor {
             log.warn("Can't find thread session statuses for current thread {}", currentThreadId);
             threadsStatuses = new HashMap<>();
         }
-        threadsStatuses.put(currentThreadId, currentExchangeStatus);
+        threadsStatuses.merge(currentThreadId, currentExchangeStatus, ExecutionStatus::computeHigherPriorityStatus);
 
         String sessionId = ExchangeUtil.getSessionId(exchange);
         Boolean isMainExchange = exchange.getProperty(Properties.IS_MAIN_EXCHANGE, false, Boolean.class);
 
         trackSyncDurationIfMainExchange(exchange, sessionId, isMainExchange);
 
+        int remainingThreads = sessionActiveThreadCounter == null
+                ? 0
+                : sessionActiveThreadCounter.decrementAndGet();
+        SplitAsyncBranch branch = Boolean.TRUE.equals(isMainExchange) ? null : SplitAsyncBranch.from(exchange);
+        if (branch != null && chainLogger.isSplitAsyncLoggingEnabled(exchange)) {
+            chainLogger.logSplitAsyncBranchFinished(branch.getId(), branch.status(exchange), remainingThreads);
+        }
+
         // finish session if this is the last thread
-        if (sessionActiveThreadCounter == null || sessionActiveThreadCounter.decrementAndGet() <= 0) {
+        if (remainingThreads <= 0) {
             finishLastThread(exchange, sessionId, threadsStatuses, chainInfo);
         }
     }

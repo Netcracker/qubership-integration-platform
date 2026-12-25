@@ -14,6 +14,7 @@ import org.apache.camel.spring.SpringCamelContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
+import org.qubership.integration.platform.engine.camel.ErrorLoggingExecutorServiceManager;
 import org.qubership.integration.platform.engine.camel.converters.FormDataConverter;
 import org.qubership.integration.platform.engine.camel.converters.SecurityAccessPolicyConverter;
 import org.qubership.integration.platform.engine.camel.history.FilteringMessageHistoryFactory.FilteringEntity;
@@ -42,6 +43,7 @@ import org.qubership.integration.platform.engine.service.externallibrary.Externa
 import org.qubership.integration.platform.engine.service.externallibrary.GroovyLanguageWithResettableCache;
 import org.springframework.beans.factory.ObjectFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.support.GenericApplicationContext;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -55,6 +57,7 @@ import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -77,6 +80,9 @@ class IntegrationRuntimeServiceTest {
     private VariablesService variablesService;
     private MaasService maasService;
     private Executor deploymentExecutor;
+    private ExternalLibraryService externalLibraryService;
+    private DeploymentReadinessService deploymentReadinessService;
+    private ObjectFactory<CamelDebugger> camelDebuggerFactory;
     private IntegrationRuntimeService service;
 
     @SuppressWarnings("unchecked")
@@ -87,18 +93,21 @@ class IntegrationRuntimeServiceTest {
         groovyShellFactory = mock(ExternalLibraryGroovyShellFactory.class);
         debuggerPropertiesService = mock(CamelDebuggerPropertiesService.class);
         deploymentExecutor = mock(Executor.class);
+        externalLibraryService = mock(ExternalLibraryService.class);
+        maasService = mock(MaasService.class);
         NamespaceProvider namespace = mock(NamespaceProvider.class);
         when(namespace.getNamespace()).thenReturn("default");
         variablesService = new VariablesService(mock(ApplicationEventPublisher.class), mock(KubeOperator.class),
                 namespace, "secret", "role", false);
-        maasService = mock(MaasService.class);
+        deploymentReadinessService = mock(DeploymentReadinessService.class);
+        camelDebuggerFactory = mock(ObjectFactory.class);
         service = new IntegrationRuntimeService(
                 mock(ServerConfiguration.class),
                 quartzSchedulerService,
                 mock(TracingConfiguration.class),
                 groovyShellFactory,
                 mock(MetricsStore.class),
-                mock(ExternalLibraryService.class),
+                externalLibraryService,
                 maasService,
                 Optional.empty(),
                 variablesService,
@@ -107,11 +116,11 @@ class IntegrationRuntimeServiceTest {
                 debuggerPropertiesService,
                 0,
                 (Predicate<FilteringEntity>) mock(Predicate.class),
-                mock(DeploymentReadinessService.class),
+                deploymentReadinessService,
                 deploymentProcessingService,
                 mock(FormDataConverter.class),
                 mock(SecurityAccessPolicyConverter.class),
-                (ObjectFactory<CamelDebugger>) mock(ObjectFactory.class),
+                camelDebuggerFactory,
                 (ObjectFactory<MicrometerObservationTracer>) mock(ObjectFactory.class));
     }
 
@@ -348,5 +357,45 @@ class IntegrationRuntimeServiceTest {
                 () -> service.stopSupersededContext(context, deploymentInfo));
 
         assertSame(unexpected, thrown);
+    }
+
+    @Test
+    void buildContextConfiguresErrorLoggingExecutorServiceManager() throws Exception {
+        GenericApplicationContext applicationContext = new GenericApplicationContext();
+        applicationContext.refresh();
+        service.setApplicationContext(applicationContext);
+        when(externalLibraryService.getClassLoaderForSystemModels(any(), any()))
+                .thenReturn(getClass().getClassLoader());
+        when(deploymentReadinessService.isInitialized()).thenReturn(true);
+        CamelDebugger camelDebugger = mock(CamelDebugger.class);
+        when(camelDebuggerFactory.getObject()).thenReturn(camelDebugger);
+        doAnswer(invocation -> {
+            invocation.getArgument(0, Runnable.class).run();
+            return null;
+        }).when(deploymentExecutor).execute(any());
+
+        String xml = "<routes xmlns=\"http://camel.apache.org/schema/spring\"/>";
+        variablesService.updateCommonVariables(Map.of());
+        when(maasService.resolveDeploymentMaasParameters(any(), any())).thenReturn(xml);
+
+        DeploymentUpdate update = DeploymentUpdate.builder()
+                .deploymentInfo(DeploymentInfo.builder().deploymentId("dep-pool").chainId("c1").snapshotId("s1")
+                        .createdWhen(1L).build())
+                .configuration(DeploymentConfiguration.builder().xml(xml).properties(List.of())
+                        .routes(List.of()).build())
+                .build();
+        try {
+            service.processAndUpdateState(DeploymentsUpdate.builder().update(List.of(update)).build(), false);
+
+            SpringCamelContext created = service.getCache().getContexts().get("dep-pool");
+            assertInstanceOf(ErrorLoggingExecutorServiceManager.class,
+                    created.getExecutorServiceManager());
+        } finally {
+            SpringCamelContext created = service.getCache().getContexts().get("dep-pool");
+            if (created != null) {
+                created.stop();
+            }
+            applicationContext.close();
+        }
     }
 }

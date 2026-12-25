@@ -17,19 +17,41 @@
 package org.qubership.integration.platform.engine.camel.processors;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Exchange;
 import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
+import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
+
+import java.util.concurrent.atomic.AtomicInteger;
 
 @ApplicationScoped
-@Slf4j
 @Named("splitAsyncProcessor")
 public class SplitAsyncProcessor implements Processor {
+
+    private final AbstractChainLogger chainLogger;
+
+    public SplitAsyncProcessor() {
+        this(null);
+    }
+
+    @Inject
+    public SplitAsyncProcessor(AbstractChainLogger chainLogger) {
+        this.chainLogger = chainLogger;
+    }
+
     @Override
     public void process(Exchange exchange) throws Exception {
         exchange.setProperty(Properties.IS_MAIN_EXCHANGE, false);
         exchange.removeProperty(Properties.CHAIN_TIME_OUT_AFTER);
+        exchange.removeProperty(Properties.SPLIT_ASYNC_BRANCH);
+        if (chainLogger == null || !chainLogger.isSplitAsyncLoggingEnabled(exchange)) {
+            return;
+        }
+        SplitAsyncBranch branch = SplitAsyncBranch.start(exchange);
+        AtomicInteger counter = exchange.getProperty(Properties.SESSION_ACTIVE_THREAD_COUNTER, AtomicInteger.class);
+        chainLogger.logSplitAsyncBranchStarted(branch.getId(), counter == null ? 0 : counter.get());
     }
 }

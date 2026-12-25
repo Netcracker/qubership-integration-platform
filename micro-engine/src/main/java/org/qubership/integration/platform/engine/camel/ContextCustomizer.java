@@ -38,6 +38,7 @@ public class ContextCustomizer implements CamelContextCustomizer {
         camelContext.setDebugger(debugger);
         camelContext.setDebugging(true);
         camelContext.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
+        ErrorLoggingExecutorServiceManager.install(camelContext);
 
         // Lets chains with an empty step element deploy, as they do in engine.
         ProcessorReifier.registerReifier(StepDefinition.class, CustomStepReifier::new);

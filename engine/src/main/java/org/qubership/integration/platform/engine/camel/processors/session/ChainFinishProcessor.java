@@ -37,6 +37,7 @@ import org.qubership.integration.platform.engine.service.debugger.sessions.Sessi
 import org.qubership.integration.platform.engine.service.debugger.util.DebuggerUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.MaskedFieldUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
+import org.qubership.integration.platform.engine.service.debugger.util.SplitAsyncBranch;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -97,14 +98,25 @@ public class ChainFinishProcessor implements Processor {
             log.warn("Can't find thread session statuses for current thread {}", currentThreadId);
             threadsStatuses = new HashMap<>();
         }
-        threadsStatuses.put(currentThreadId, currentExchangeStatus);
+        threadsStatuses.merge(currentThreadId, currentExchangeStatus, ExecutionStatus::computeHigherPriorityStatus);
 
         String sessionId = exchange.getProperty(CamelConstants.Properties.SESSION_ID, String.class);
         Boolean isMainExchange = exchange.getProperty(Properties.IS_MAIN_EXCHANGE, false, Boolean.class);
 
         trackSyncDurationIfMainExchange(exchange, sessionId, isMainExchange);
 
-        if (sessionActiveThreadCounter == null || sessionActiveThreadCounter.decrementAndGet() <= 0) {
+        int remainingThreads = sessionActiveThreadCounter == null
+                ? 0
+                : sessionActiveThreadCounter.decrementAndGet();
+        SplitAsyncBranch branch = Boolean.TRUE.equals(isMainExchange) ? null : SplitAsyncBranch.from(exchange);
+        if (branch != null && exchange.getContext().getDebugger() instanceof CamelDebugger debugger) {
+            CamelDebuggerProperties properties = propertiesService.getProperties(exchange, debugger.getDeploymentId());
+            if (chainLogger.isSplitAsyncLoggingEnabled(properties.getRuntimeProperties(exchange))) {
+                chainLogger.logSplitAsyncBranchFinished(branch.getId(), branch.status(exchange), remainingThreads);
+            }
+        }
+
+        if (remainingThreads <= 0) {
             finishLastThread(exchange, sessionId, threadsStatuses);
         }
     }
