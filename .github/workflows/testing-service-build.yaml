@@ -2,10 +2,8 @@
 
 # The repository's only Go module.
 #
-# `go 1.22` in testing-service/go.mod is a ceiling, not a floor: the downstream
-# build compiles this module with GOTOOLCHAIN=local against a 1.22 toolchain, so
-# a dependency that asks for a newer Go has to fail here rather than pull one in.
-# setup-go reads the directive from go.mod and GOTOOLCHAIN=local keeps it there.
+# setup-go reads the Go version from go.mod. GOTOOLCHAIN=local keeps
+# Go commands on the toolchain installed by setup-go.
 
 name: Testing Service Build
 
@@ -77,12 +75,11 @@ jobs:
           go-version-file: testing-service/go.mod
           cache-dependency-path: testing-service/go.sum
 
-      # v1.64.8 is the version testing-service/.golangci.yml is written against;
-      # a v2 binary reads neither the file nor the action inputs the same way.
+      # v2.16.0 supports Go 1.27 and reads testing-service/.golangci.yml's v2 schema.
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@55c2c1448f86e01eaae002a5a3a9624417608d84 # v6.5.2
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: v1.64.8
+          version: v2.16.0
           working-directory: testing-service
 
   # The claim, the lease fence and the migrations are SQL, so mocks say nothing

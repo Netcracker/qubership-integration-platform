@@ -4,13 +4,7 @@ import "context"
 
 type Stage string
 
-const (
-	ContractStage  Stage = "contract"
-	ReproduceStage Stage = "reproduce"
-	ImplementStage Stage = "implement"
-	ReviewStage    Stage = "review"
-	VerifyStage    Stage = "verify"
-)
+const AuthorStage Stage = "author"
 
 type Coverage struct {
 	CriterionID string `json:"criterion_id"`
@@ -178,10 +172,6 @@ type StaticCheckRun struct {
 	Reused      []string `json:"reused,omitempty"`
 }
 
-type StaticChecker interface {
-	StaticChecks(context.Context, Snapshot) (StaticCheckRun, error)
-}
-
 type ReviewDelta struct {
 	PreviousCandidateID string    `json:"previous_candidate_id"`
 	ChangedPaths        []string  `json:"changed_paths"`
@@ -232,4 +222,73 @@ type DocClaim struct {
 // Successful reports that the engineering or documentation task reached its intended outcome.
 func (r Report) Successful() bool {
 	return r.Status == "verified" || r.Status == "docs-ready-for-pr" || r.Status == "docs-no-change"
+}
+
+type RoutingAdvice struct {
+	CoverageCandidates      []string `json:"coverage_candidates,omitempty"`
+	QuestionAction          string   `json:"question_action,omitempty"`
+	QuestionActionCandidate string   `json:"question_action_candidate,omitempty"`
+	ModuleCandidates        []string `json:"module_candidates,omitempty"`
+	ReviewCandidates        []string `json:"review_candidates,omitempty"`
+	ReadinessCandidate      string   `json:"readiness_candidate,omitempty"`
+	RouteCandidate          string   `json:"route_candidate,omitempty"`
+	Skills                  []string `json:"skills,omitempty"`
+	Phase                   string   `json:"phase"`
+	CandidateID             string   `json:"candidate_id"`
+	Readiness               string   `json:"readiness,omitempty"`
+	Route                   string   `json:"route,omitempty"`
+	Modules                 []string `json:"modules,omitempty"`
+	ExtraReviews            []string `json:"extra_reviews,omitempty"`
+	DuplicateCandidates     []string `json:"duplicate_candidates,omitempty"`
+	FailureKind             string   `json:"failure_kind,omitempty"`
+	Evidence                string   `json:"evidence"`
+}
+
+type AgentAuthorRequest struct {
+	Request   Request  `json:"request"`
+	Candidate Snapshot `json:"candidate"`
+}
+
+type AgentAuthorResult struct {
+	Text     string   `json:"text"`
+	Evidence []string `json:"evidence"`
+}
+
+// Assessment is the independent checker's disposition, not an author's work report.
+type AgentAssessment struct {
+	Reassessment      *AgentAssessment     `json:"reassessment,omitempty"`
+	CoverageValidated bool                 `json:"coverage_validated,omitempty"`
+	CoverageAudit     *CoverageAudit       `json:"coverage_audit,omitempty"`
+	Decision          string               `json:"decision"`
+	Summary           string               `json:"summary"`
+	Findings          []string             `json:"findings"`
+	Evidence          []string             `json:"evidence,omitempty"`
+	Coverage          []VerificationResult `json:"coverage,omitempty"`
+}
+
+type CoverageAudit struct {
+	Mode        string            `json:"mode"`
+	Assessments map[string]string `json:"assessments,omitempty"`
+	Evidence    string            `json:"evidence,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Recheck     *AgentAssessment  `json:"recheck,omitempty"`
+}
+
+type VerificationScenario struct {
+	Coverage
+	ID          string `json:"id"`
+	Description string `json:"description"`
+}
+
+type VerificationResult struct {
+	CaseID      string                            `json:"case_id"`
+	Observed    string                            `json:"observed"`
+	Evidence    []string                          `json:"evidence"`
+	References  []string                          `json:"references,omitempty"`
+	Corrections []VerificationReferenceCorrection `json:"reference_corrections,omitempty"`
+}
+
+type VerificationReferenceCorrection struct {
+	Original string `json:"original"`
+	Resolved string `json:"resolved"`
 }

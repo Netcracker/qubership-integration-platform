@@ -127,3 +127,17 @@ func TestNewRetryStillAppliesToTheSameStoppedTaskAfterARejectedRetry(t *testing.
 		t.Fatalf("new retry after stale retry rejected = %s, %d runs, want accepted and 2 runs", got.Disposition, len(api.Runs))
 	}
 }
+
+func TestRetryBeforeEditCannotReplaceFinishedWorker(t *testing.T) {
+	api := testGitHubServer(t)
+	edit, _ := editBeforeAdmission(t, api)
+	retry := actionComment(api, edit, 11, "bob", "/agent retry")
+	actionCall(t, "control", edit)
+	setCanonicalCommentTime(t, api, "2026-11-06T10:01:01Z")
+
+	got := actionCall(t, "control", retry).Result
+
+	if got.Disposition != "ignored" || len(api.Runs) != 1 {
+		t.Fatalf("retry before edit = %s, %d runs, want ignored and 1 run", got.Disposition, len(api.Runs))
+	}
+}

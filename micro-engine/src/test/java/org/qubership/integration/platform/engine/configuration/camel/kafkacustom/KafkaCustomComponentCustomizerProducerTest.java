@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-location", value = "/tmp/truststore/defaulttruststore.jks")
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-password", value = "qwerty123")
 @TestConfigProperty(key = "camel.component.kafka.ssl-truststore-type", value = "JKS")
+@TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = "kafka.KEY,kafka.TOPIC")
 class KafkaCustomComponentCustomizerProducerTest {
 
     @Inject
@@ -38,5 +39,24 @@ class KafkaCustomComponentCustomizerProducerTest {
         assertEquals("/tmp/truststore/defaulttruststore.jks", configuration.getSslTruststoreLocation());
         assertEquals("qwerty123", configuration.getSslTruststorePassword());
         assertEquals("JKS", configuration.getSslTruststoreType());
+        assertEquals(java.util.List.of("kafka.KEY", "kafka.TOPIC"), configuration.getLegacyHeaderNames());
+    }
+
+    @Test
+    @TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = "")
+    void shouldAcceptEmptyLegacyHeaderNames() {
+        assertEmptyLegacyHeaderNames();
+    }
+
+    @Test
+    @TestConfigProperty(key = "cip.camel.component.kafka.legacy-header-names", value = ", ,")
+    void shouldAcceptCommaOnlyLegacyHeaderNames() {
+        assertEmptyLegacyHeaderNames();
+    }
+
+    private void assertEmptyLegacyHeaderNames() {
+        KafkaCustomComponent component = new KafkaCustomComponent();
+        producer.kafkaCustomComponentCustomizer().configure("kafkaCustom", component);
+        assertEquals(java.util.List.of(), component.getConfiguration().getLegacyHeaderNames());
     }
 }

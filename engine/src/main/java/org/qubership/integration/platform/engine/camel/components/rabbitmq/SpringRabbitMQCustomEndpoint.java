@@ -21,13 +21,13 @@ import lombok.Setter;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.Category;
 import org.apache.camel.Component;
+import org.apache.camel.Producer;
 import org.apache.camel.component.springrabbit.SpringRabbitMQConstants;
 import org.apache.camel.component.springrabbit.SpringRabbitMQEndpoint;
 import org.apache.camel.spi.UriEndpoint;
 import org.apache.camel.spi.UriParam;
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.boot.autoconfigure.amqp.RabbitConnectionDetails.Address;
 import org.springframework.util.Assert;
 
 import java.security.KeyManagementException;
@@ -49,6 +49,9 @@ import javax.net.ssl.TrustManager;
     headersClass = SpringRabbitMQConstants.class
 )
 public class SpringRabbitMQCustomEndpoint extends SpringRabbitMQEndpoint {
+
+    private record Address(String host, int port) {
+    }
 
     // connection params for connection factory builder that removed in spring-rabbit
     @UriParam(label = "common")
@@ -84,6 +87,18 @@ public class SpringRabbitMQCustomEndpoint extends SpringRabbitMQEndpoint {
     public SpringRabbitMQCustomEndpoint(String endpointUri, Component component,
         String exchangeName) {
         super(endpointUri, component, exchangeName);
+    }
+
+    @Override
+    public Map<String, Object> getQueueArgs() {
+        Map<String, Object> queueArgs = super.getQueueArgs();
+        queueArgs.putIfAbsent("durable", false);
+        return queueArgs;
+    }
+
+    @Override
+    public Producer createProducer() {
+        return new SpringRabbitMQCustomProducer(this);
     }
 
 

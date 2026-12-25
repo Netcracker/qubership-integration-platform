@@ -98,7 +98,7 @@ jobs:
           inputs.operation != 'check' && inputs.operation != 'prewarm-revision-cache' &&
           (github.event_name != 'issues' || (github.event.sender.type == 'User' &&
             github.event.sender.login != vars.AGENT_ORG_BOT_LOGIN &&
-            (github.event.action == 'edited' || github.event.label.name == 'ready-for-agent'))) &&
+            ((github.event.action == 'edited' && github.event.issue.state == 'open') || github.event.label.name == 'ready-for-agent'))) &&
           (github.event_name != 'issue_comment' ||
            (!github.event.issue.pull_request && github.event.comment.user.type == 'User' &&
             github.event.comment.user.login != vars.AGENT_ORG_BOT_LOGIN &&

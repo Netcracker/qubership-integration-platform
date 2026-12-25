@@ -38,7 +38,7 @@ import org.springframework.context.annotation.Scope;
 public class TracingConfiguration {
 
     @Getter
-    @Value("${management.tracing.enabled}")
+    @Value("${management.tracing.export.enabled}")
     private boolean tracingEnabled;
 
     /**

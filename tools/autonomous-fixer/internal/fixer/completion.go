@@ -55,8 +55,8 @@ func (s *actionSession) completion(ctx context.Context) error {
 			return fmt.Errorf("the selected run does not match the recorded execution")
 		}
 		if run.Status == "completed" {
-			s.cfg.Payload.WorkflowRun = run
-			return s.worker(wait, true)
+			s.execution, s.run = execution, &run
+			return nil
 		}
 		if !notification {
 			return fmt.Errorf("the selected worker run has not completed")
@@ -65,6 +65,62 @@ func (s *actionSession) completion(ctx context.Context) error {
 		case <-wait.Done():
 			return fmt.Errorf("wait for the selected worker to complete: %w", wait.Err())
 		case <-time.After(time.Second):
+		}
+	}
+}
+
+type workerStatus string
+
+const (
+	workerActive    workerStatus = "active"
+	workerCompleted workerStatus = "completed"
+	workerCancelled workerStatus = "cancelled"
+)
+
+type workerObservation struct {
+	executionID string
+	run         RunIdentity
+	status      workerStatus
+}
+
+func (o workerObservation) matches(s *State, e *Execution) bool {
+	run := s.executionRun(*e)
+	return e.ID == o.executionID && run != nil && *run == o.run
+}
+
+func (o workerObservation) terminal() bool {
+	return o.status == workerCompleted || o.status == workerCancelled
+}
+
+func finishExecution(s *State, e *Execution, status workerStatus, context TransitionContext) {
+	unadmitted := e.Run == nil
+	e.Status = string(status)
+	if s.Desired == "stopped" && len(active(s)) == 0 {
+		s.Phase = "stopped"
+		return
+	}
+	if context.IssueUnavailable {
+		return
+	}
+	if s.Phase == "waiting-human" && len(openQuestions(s)) == 0 {
+		if Allowed(context.AllowedActors, s.Initiator) {
+			continueWork(s)
+		} else {
+			authorization(s)
+		}
+	} else if s.Replan && len(active(s)) == 0 {
+		if Allowed(context.AllowedActors, s.Initiator) {
+			dispatch(s)
+		} else {
+			authorization(s)
+		}
+	} else if unadmitted && e.Generation == s.Generation && e.ContractVersion == s.Contract.Version && len(openQuestions(s)) == 0 {
+		if Allowed(context.AllowedActors, s.Initiator) {
+			question(s, fmt.Sprintf("%s/admission/%d", e.ID, e.ContractVersion), "environment-blocked",
+				"The worker ended before admission. Inspect the run and resolve the environment failure before continuing.",
+				"An allowed user answers this version of the question after resolving the environment failure.", "decision")
+		} else {
+			authorization(s)
 		}
 	}
 }

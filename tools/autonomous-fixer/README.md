@@ -22,7 +22,7 @@ The documentation pipeline has a separate lifecycle because an issue in `In doc 
 | `run` | Calls Jev when the evidence permits classification. OpenCode handles assessment or writing when needed. OpenRouter bills these calls even in a dry run. | With **Apply** enabled, publishes a help PR and waits for merge. A no-change decision closes the issue if open and moves its project item to **Done** immediately. |
 | `reconcile` | None | Inspects a previous publication. With **Apply** enabled, finishes an eligible publication using its recorded GitHub state. |
 
-Manual runs default to a dry run. The documentation queue can also start work daily or in response to `/agent docs`. Merging a verified documentation PR triggers reconciliation. The workflows use a GitHub App or a dedicated PAT.
+Manual runs default to a dry run. The documentation queue can also start work after an implementation PR merges or in response to `/agent docs`. Merging a verified documentation PR triggers reconciliation. The workflows use a GitHub App or a dedicated PAT.
 
 See [Documentation GitHub setup](DOCS-GITHUB.md), [documentation lifecycle](DOCUMENTATION-CYCLE.md), and [Jev routing](JEV.md). Engineering runs use separate settings and credentials.
 
@@ -74,7 +74,7 @@ The fixer uses these workflows.
 | `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a pull request |
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
 | `.github/workflows/agent-ci.yaml` | Reports CI, batches failures with requested review changes, and records the final patch when an engineering PR closes. |
-| `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, the daily queue, and merged documentation PRs. |
+| `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, manual batches, and merged implementation and documentation PRs. |
 | `.github/workflows/agent-docs.yaml` | Assesses documentation, updates help and publishes the result. |
 | `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |
 

@@ -194,3 +194,18 @@ func TestGitHubClosedIssueBeforeDocumentationMergeDelivery(t *testing.T) {
 		t.Fatalf("issue writes %d, project writes %d", api.closeCalls, api.doneCalls)
 	}
 }
+
+func TestMergedDocumentationAcceptsCompletedCardWithoutWritingAgain(t *testing.T) {
+	c, api, _, event := mergedDocumentationFixture(t)
+	api.state, api.project = "closed", "DONE"
+	route, err := RouteDocumentationMerge(t.Context(), c, event, "agent-bot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		result, err := ReconcileDocumentationMerge(t.Context(), c, event, route)
+		if err != nil || result.Status != "completed" || api.closeCalls+api.doneCalls != 0 {
+			t.Fatalf("status %q, writes %d, error %v", result.Status, api.closeCalls+api.doneCalls, err)
+		}
+	}
+}

@@ -7,12 +7,11 @@ import org.apache.camel.component.kafka.producer.support.KeyValueHolderIterator;
 import org.apache.camel.util.KeyValueHolder;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.header.Header;
+import org.qubership.integration.platform.engine.camel.components.kafka.KafkaLegacyHeaderCompatibility;
 import org.qubership.integration.platform.engine.camel.components.kafka.configuration.KafkaCustomConfiguration;
 
 import java.util.Iterator;
 import java.util.List;
-
-import static org.apache.camel.component.kafka.producer.support.ProducerUtil.tryConvertToSerializedType;
 
 /**
  * Based on {@link KeyValueHolderIterator}
@@ -22,6 +21,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
     private final Iterator<Object> msgList;
     private final Exchange exchange;
     private final KafkaCustomConfiguration kafkaConfiguration;
+    private final KafkaLegacyHeaderCompatibility legacyHeaderCompatibility;
     private final String msgTopic;
     private final List<Header> propagatedHeaders;
 
@@ -30,6 +30,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
         this.msgList = msgList;
         this.exchange = exchange;
         this.kafkaConfiguration = kafkaConfiguration;
+        this.legacyHeaderCompatibility = new KafkaLegacyHeaderCompatibility(kafkaConfiguration.getLegacyHeaderNames());
         this.msgTopic = msgTopic;
         this.propagatedHeaders = propagatedHeaders;
     }
@@ -49,6 +50,8 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
             final Message innerMessage = getInnerMessage(body);
             final Exchange innerExchange = getInnerExchange(body);
 
+            legacyHeaderCompatibility.applyLegacyOverrides(innerMessage);
+
             final String innerTopic = getInnerTopic(innerMessage);
             final Integer innerPartitionKey = getInnerPartitionKey(innerMessage);
             final Object innerKey = getInnerKey(innerExchange, innerMessage);
@@ -56,7 +59,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
 
             final Exchange ex = innerExchange == null ? exchange : innerExchange;
 
-            final Object value = tryConvertToSerializedType(ex, innerMessage.getBody(),
+            final Object value = KafkaCustomProducer.convertValueForSerializer(ex, innerMessage.getBody(),
                 kafkaConfiguration.getValueSerializer());
 
             return new KeyValueHolder<>(
@@ -97,7 +100,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
 
     private Long getOverrideTimestamp(Message innerMessage) {
         Long timeStamp = null;
-        Object overrideTimeStamp = innerMessage.removeHeader(KafkaConstants.OVERRIDE_TIMESTAMP);
+        Object overrideTimeStamp = legacyHeaderCompatibility.removeHeaderValue(innerMessage, KafkaConstants.OVERRIDE_TIMESTAMP);
         if (overrideTimeStamp != null) {
             timeStamp = exchange.getContext().getTypeConverter().convertTo(Long.class, exchange, overrideTimeStamp);
         }
@@ -105,21 +108,23 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
     }
 
     private String getInnerTopic(Message innerMessage) {
-        if (innerMessage.getHeader(KafkaConstants.OVERRIDE_TOPIC) != null) {
-            return (String) innerMessage.removeHeader(KafkaConstants.OVERRIDE_TOPIC);
+        Object overrideTopic = legacyHeaderCompatibility.getHeaderValue(innerMessage, KafkaConstants.OVERRIDE_TOPIC);
+        if (overrideTopic != null) {
+            legacyHeaderCompatibility.removeHeaderValue(innerMessage, KafkaConstants.OVERRIDE_TOPIC);
+            return overrideTopic.toString();
         }
 
         return msgTopic;
     }
 
     private Object getInnerKey(Exchange innerExchange, Message innerMessage) {
-        Object innerKey = innerMessage.getHeader(KafkaConstants.KEY);
+        Object innerKey = legacyHeaderCompatibility.getHeaderValue(innerMessage, KafkaConstants.KEY);
         if (innerKey != null) {
 
             innerKey = kafkaConfiguration.getKey() != null ? kafkaConfiguration.getKey() : innerKey;
 
             if (innerKey != null) {
-                innerKey = tryConvertToSerializedType(innerExchange, innerKey,
+                innerKey = KafkaCustomProducer.convertValueForSerializer(innerExchange, innerKey,
                     kafkaConfiguration.getKeySerializer());
             }
 
@@ -130,7 +135,7 @@ public class KeyValueHolderCustomIterator implements Iterator<KeyValueHolder<Obj
     }
 
     private Integer getInnerPartitionKey(Message innerMessage) {
-        Integer partitionKey = innerMessage.getHeader(KafkaConstants.PARTITION_KEY, Integer.class);
+        Integer partitionKey = legacyHeaderCompatibility.getHeaderValue(innerMessage, KafkaConstants.PARTITION_KEY, Integer.class);
 
         return kafkaConfiguration.getPartitionKey() != null
             ? kafkaConfiguration.getPartitionKey()

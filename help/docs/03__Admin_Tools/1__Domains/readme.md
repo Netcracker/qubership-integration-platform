@@ -5,80 +5,98 @@
 ## Description
 
 ---
-Chain should be deployed at least on one domain to enable processing of integration flow. Engine domain is a K8S deployment, which has one or more engine pods, so chain, that is deployed on a particular domain correspondingly will be deployed on each Engine (pod) under particular domain.
+An engine domain is a Kubernetes deployment of one or more engine pods. A chain processes requests only after it is deployed on at least one domain, and a chain deployed on a domain runs on every engine pod of that domain.
 
-Cloud Integration Platform is an engine domain orchestrator in inner namespace, hence for Operator's pod (Catalog or other microservice) there should be a service account automatically created in K8S. Through this account all engines are going to be managed.
+Cloud Integration Platform manages the engines in its own namespace. The catalog, or another microservice that acts as the operator, does it through a Kubernetes service account created for its pod.
 
 Engine domains are of two types:
-- **Classic** - a domain with engine pods pre-configured via the deployment descriptor.
-- **Micro** - a domain created on demand: deploying chains under a domain name that does not exist yet provisions the domain as a Camel K custom resource running only the deployed chain(s). A **`micro`** tag marks this domain type wherever a domain is shown, and micro domains can be deleted directly from the **"Domains"** tab.
 
-> ℹ️ Availability of the **Classic** and **Micro** domain types is controlled independently via configuration of specific environment parameters (for the correct parameter names, contact your system administrator). If a domain type is disabled, no domains of that type are available for deployment.
+- **Classic** - a domain whose engine pods are configured in the deployment descriptor.
+- **Micro** - a domain created on demand. Deploying chains on a domain name that doesn't exist yet creates the domain as a Camel K custom resource that runs only the deployed chains. A **`micro`** tag marks this domain type wherever a domain is shown.
 
-Cloud Integration Platform provides view-only window where domain's information could be seen:
-- Increasing the number of **Classic** engine domains is available **only via deployment descriptor during the deployment** (not in runtime). **Micro** domains, in contrast, are created directly from the deployment dialogs — see [Deployments](../../01__Chains/3__Deployments/readme.md).
-- **Scaling** (increase/decrease count of engines) is available for each domain independently via configuration on K8S side before installation.
+> ℹ️ Each domain type is turned on or off by its own environment parameter. Ask your system administrator for the parameter names. When a domain type is turned off, no domains of that type are available for deployment.
+
+The **Domains** tab shows the domains, their engines, and the chains deployed on each engine. It doesn't change the domains themselves:
+
+- To add a **Classic** domain, change the deployment descriptor and reinstall. A **Classic** domain can't be added at runtime. A **Micro** domain is created from the deployment dialogs, see [Deployments](../../01__Chains/3__Deployments/readme.md).
+- To change the number of engines in a domain, scale it in Kubernetes before the installation. Each domain is scaled separately.
 
 > **Useful links:**
 >
 > - [K8S Operator pattern](https://kubernetes.io/docs/concepts/extend-kubernetes/operator/)
 > - [K8S Java client](https://github.com/kubernetes-client/java)
-> - [API Kubernetes](https://kubernetes.io/ru/docs/concepts/overview/kubernetes-api/)
+> - [The Kubernetes API](https://kubernetes.io/docs/concepts/overview/kubernetes-api/)
 > - [Pod Lifecycle](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/)
 
 ## Process Initialization
 
 ---
 
-Cloud integration Platform provides view-only window where domain's information could be seen. Project team is responsible for settling the number of engines via deployment descriptor during the deployment. For details, please check the following page: [Templates for multiple domains].
+Open **Admin Tools** and select **Domains** in the left menu. The project team sets the number of engines in the deployment descriptor during the installation.
 
 ## User Interface
 
 ---
 
 ### View Domains
-**"Domains"** tab is intended to provide the ability for monitoring of currently working engine domains and tracking the information about which chains on which engine domains were deployed (with snapshot and deployment status). To adjust domain workload, Admin is able to redeploy particular chains or scale up/down (not from <ins>Web UI</ins>) particular engine domain.
 
-**Domain table** structure:
-- **Domain** - name of the engine domain. Domains of **Micro** type display a **`micro`** tag and a ![delete](img/delete.svg) button to delete the micro domain instance.
-- **Version** - current build of Cloud Integration Platform.
-- **Desired engines** - count of engines under domain.
-- **Namespace** - K8S namespace.
-- ![20](img/down.svg) - expands/collapses the domain.
+The **Domains** table has one row for each engine domain. The table has the following columns:
 
-**Control panel**
+- **Domain** - the domain name, after the ![Domain](img/hdd.svg) icon. A **Micro** domain also shows the **`micro`** tag.
+- **Version** - the build version of the domain's engines.
+- **Desired engines** - the number of engine pods configured for the domain.
+- **Namespace** - the Kubernetes namespace of the domain.
 
-At the top of the table the following options are available:
-  - **Search domains** - search box, provides ability to find particular domain(s).
-  - ![refresh](img/refresh.svg) - reloads the table.
-  - ![Table settings icon](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
+To delete a **Micro** domain, hover over its row, click ![Delete domain](img/delete.svg) **Delete domain**, and confirm. Deleting a domain removes its Camel K integration and the Kubernetes resources created for it. **Classic** domains have no delete button.
+
+**Toolbar**
+
+The toolbar above the table has the following controls:
+
+- **Search domains** - finds domains by name, version, namespace, or number of desired engines.
+- ![Refresh](img/sync.svg) **Refresh** - reloads the domains, and the engines and deployments of every expanded row.
+- ![Column settings](img/setting.svg) **Column settings** - shows, hides, and reorders the columns.
 
 ### View Engines
-To expand the domain tree and **see child engines**, click ![20](img/down.svg) icon, available for specific domain card.
 
-**Engine table** structure:
-- **Engine** - engine name.
-- **Pod address** - address of the Pod for Engine.
-- **State** - state of Pod. Possible values:
-  - 🟡 _Not Ready_
-  - 🟢 _Ready_
-- **Pod status** - status of the Pod. Possible values:
-  - 🟡 _Pending_
-  - 🟢 _Running_
-  - 🔴 _Failed_
-- **Restarts** - total number of container restarts in the Pod.
-- ![20](img/down.svg) - expands/collapses the engine card.
+To see the engines of a domain, click ![Expand row](img/right.svg) before its name. Click ![Collapse row](img/down.svg) to hide them again.
 
-### Chain Deployment Card View
-To expand the engine tree and see **chain deployments**, click ![20](img/down.svg) icon, available for specific engine card.
+The engines table has the following columns:
 
-**Chain deployment card**  structure:
-- **Chain name** - name of the chain deployed on current engine.
-- **Snapshot Name** - name of the deployed [Snapshot](../../01__Chains/2__Snapshots/readme.md).
-- **Status** - deployment status. Detailed information is available in [Deployments page](../../01__Chains/3__Deployments/readme.md).
+- **Engine Name** - the name of the engine pod.
+- **Pod address** - the IP address of the engine pod.
+- **State** - the phase of the pod:
+  - 🟢 **Running**
+  - 🟡 **Pending**
+  - 🔴 **Failed**
+  - ⚪ **Unknown**
+- **Pod status** - whether the pod is ready:
+  - 🟢 **Ready**
+  - 🟡 **Not Ready**
+- **Restarts** - the total number of container restarts in the pod.
+
+If the engines fail to load, the row shows **"Error while loading list of engines"**. Click **Retry** to load them again.
+
+### View Chain Deployments
+
+To see the chains deployed on an engine, click ![Expand row](img/right.svg) before the engine name.
+
+The deployments table has the following columns:
+
+- **Chain Name** - the name of the deployed chain. Click it to open the chain's [Deployments](../../01__Chains/3__Deployments/readme.md) tab.
+- **Snapshot Name** - the name of the deployed [Snapshot](../../01__Chains/2__Snapshots/readme.md).
+- **State** - the deployment status on this engine:
+  - 🟢 **Deployed**
+  - 🔵 **Processing**
+  - 🔴 **Failed**
+  - 🟠 **Removed**
+
+When a deployment reports an error, the ![Error](img/exclamation-circle.svg) icon follows the status. Hover over it to read the error, and click **Show details** to open the full error and stack trace.
+
+If the deployments fail to load, the row shows an error message and a **Retry** button.
 
 ## Configuration
 
 ---
 
-The scaling is being settled during the CIP installation. No configuration option available in CIP UI.
+The number of engines in each domain is set during the installation. The UI has no configuration options for domains.

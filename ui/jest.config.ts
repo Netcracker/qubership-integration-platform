@@ -229,6 +229,7 @@ const config: Config = {
                     DEV: false,
                     PROD: true,
                     MODE: "test",
+                    VITE_PRODUCTION_MODE: "TRUE",
                   },
                 },
               },

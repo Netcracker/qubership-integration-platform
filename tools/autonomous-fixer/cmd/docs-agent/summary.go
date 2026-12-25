@@ -46,6 +46,8 @@ type workDiagnostics struct {
 }
 
 type classifierDiagnostics struct {
+	HTTPStatus     int           `json:"http_status"`
+	ProviderReason string        `json:"provider_reason"`
 	Attempted      *bool         `json:"request_attempted"`
 	Mode           string        `json:"mode"`
 	RequestedModel string        `json:"requested_model"`
@@ -272,7 +274,11 @@ func describeClassifier(report classifierDiagnostics, cost *float64, skipped boo
 	case report.Response != nil:
 		return modelActivity{State: "responded", Description: describeModels([]string{report.Response.Model}, "", report.RequestedModel), Cost: cost}
 	case report.Attempted != nil && *report.Attempted:
-		return modelActivity{State: "attempted", Description: "Request attempted. " + describeModels(nil, "", report.RequestedModel), Cost: cost}
+		detail := "Request attempted."
+		if report.HTTPStatus >= 400 && report.HTTPStatus <= 599 {
+			detail = jev.HTTPDiagnostic(report.HTTPStatus, report.ProviderReason) + "."
+		}
+		return modelActivity{State: "attempted", Description: detail + " " + describeModels(nil, "", report.RequestedModel), Cost: cost}
 	default:
 		return modelActivity{State: "unknown", Description: "Execution unknown."}
 	}

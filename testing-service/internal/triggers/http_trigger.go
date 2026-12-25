@@ -120,7 +120,7 @@ func (t *httpTrigger) buildURL(requestSettings *dao.RequestSettings) (string, er
 	if err != nil {
 		return "", err
 	}
-	address, err := url.JoinPath(t.triggersURL, path)
+	address, err := url.JoinPath(t.triggersURL, path) // #nosec G125 -- the path is escaped and traversal-checked above
 	if err != nil {
 		return "", err
 	}
@@ -147,8 +147,8 @@ func convertResponseToExchange(response *http.Response) (*model.Exchange, error)
 	return &model.Exchange{Body: responseBody, Headers: response.Header, Status: response.StatusCode}, nil
 }
 
-// resolvePathParameters replaces every `{name}` placeholder in path with the
-// value of the matching parameter.
+// resolvePathParameters replaces `{name}` placeholders with escaped values and
+// escapes literal path segments while preserving `/` separators.
 func resolvePathParameters(path string, parameters []*dao.PathParameter) (string, error) {
 	var result strings.Builder
 	cursor := 0
@@ -160,19 +160,36 @@ func resolvePathParameters(path string, parameters []*dao.PathParameter) (string
 		if index < 0 {
 			return "", fmt.Errorf("path parameter %q is not defined", name)
 		}
-		result.WriteString(path[cursor:match[0]])
+		result.WriteString(escapePathLiteral(path[cursor:match[0]]))
 		// Escape the value so it cannot add path segments or a query string.
 		result.WriteString(url.PathEscape(parameters[index].Value))
 		cursor = match[1]
 	}
-	result.WriteString(path[cursor:])
+	result.WriteString(escapePathLiteral(path[cursor:]))
 	resolved := result.String()
-	// url.JoinPath collapses dot segments, and PathEscape leaves dots alone, so a
-	// value of ".." would walk the request out of the engine's trigger prefix.
-	for _, segment := range strings.Split(resolved, "/") {
-		if segment == "." || segment == ".." {
-			return "", fmt.Errorf("trigger path %q walks out of the engine prefix", resolved)
+	// Check each decoded form so percent-encoded dot segments cannot be reinterpreted later.
+	for decoded := resolved; ; {
+		for _, segment := range strings.Split(decoded, "/") {
+			if segment == "." || segment == ".." {
+				return "", fmt.Errorf("trigger path %q walks out of the engine prefix", resolved)
+			}
 		}
+		unescaped, err := url.PathUnescape(decoded)
+		if err != nil || unescaped == decoded {
+			break
+		}
+		decoded = unescaped
 	}
 	return resolved, nil
+}
+
+func escapePathLiteral(path string) string {
+	segments := strings.Split(path, "/")
+	for i, segment := range segments {
+		if unescaped, err := url.PathUnescape(segment); err == nil {
+			segment = unescaped
+		}
+		segments[i] = url.PathEscape(segment)
+	}
+	return strings.Join(segments, "/")
 }
