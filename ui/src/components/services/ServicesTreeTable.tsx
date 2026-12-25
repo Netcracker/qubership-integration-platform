@@ -273,7 +273,7 @@ function renderLabelsCell(
 ): React.ReactNode {
   const filtered = labels.filter((l) => !l.technical);
 
-  if (onUpdateLabels) {
+  if (onUpdateLabels && !isSystemOperation(record)) {
     return (
       <div
         className="inline-edit-labels"
