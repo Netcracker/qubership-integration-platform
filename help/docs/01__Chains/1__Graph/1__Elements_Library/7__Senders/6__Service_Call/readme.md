@@ -16,7 +16,7 @@ Service Call supports operations from **Swagger/WSDL/AsyncAPI/GraphQL/Protobuf**
 |---------------------|:----------|:----------|-------------------------------------------------------------------------------------------------------------------------------|------------------|
 | Integration Service | M         | List      | List with all services, available to be selected. Services without a single API specification won't be presented in the list. | Petstore         |
 | API Specification   | M         | List      | List with specifications, grouped by specification groups.                                                                    | v1.0.0           |
-| Operation           | M         | List      | List with all operations, available for selected API Specification.                                                           | GET /pet/{petId} |
+| Operation           | M         | List      | List with all operations, available for selected API Specification. In the Web UI, operations are listed by URL, then by method, and then by name. | GET /pet/{petId} |
 
 Depending on the selected service, specification and operation, additional section(s) with parameters will appear:
 
@@ -213,6 +213,10 @@ The tab is responsible for configuring the handling logic based on response code
 > ℹ️ For **GraphQL** and **Protobuf** specification there is no ability to select response body schema for mapping from the API Specification. Please, define it manually.
 
 **Code-specific handling**
+
+For HTTP calls, **Service Call** follows redirects and passes the final status code to the response handler. For example, if a `301` redirects to a resource that returns `200`, the handler receives `200`.
+
+By default, a final `3xx` response, such as `304 Not Modified` or `300 Multiple Choices` without a `Location` header, counts as a successful request attempt. **Service Call** preserves the status code and skips retries.
 
 An unmatched `4XX` or `5XX` response (when its status code is not listed in the tab in any way, even with the "None" action) fails the chain with [CIP-0104](../../../../../07__Troubleshooting/1__Error_Reference/readme.md), including when the call has no handlers. To handle every unmatched response instead, add the **Default** code, which is available for HTTP, SOAP, and GraphQL calls.
 

@@ -335,6 +335,21 @@ describe("ServicesListPage", () => {
     expect(screen.getByText("Implemented Services")).toBeInTheDocument();
   });
 
+  it.each([
+    { tab: "external" as const, title: "External Services" },
+    { tab: "internal" as const, title: "Internal Services" },
+    { tab: "implemented" as const, title: "Implemented Services" },
+  ])("renders $title without a title icon", async ({ tab, title }) => {
+    jest.useRealTimers();
+    render(<ServicesList tab={tab} />);
+    await waitFor(() => expect(mockGetServices).toHaveBeenCalled());
+
+    const heading = screen.getByText(title, { selector: "h4" });
+    expect(
+      heading.querySelector('[data-testid^="icon-"]'),
+    ).not.toBeInTheDocument();
+  });
+
   it("should reload services when Refresh is clicked", async () => {
     jest.useRealTimers();
     render(<ServicesList tab="external" />);

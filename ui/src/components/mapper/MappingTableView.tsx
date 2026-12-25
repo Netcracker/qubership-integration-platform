@@ -1837,7 +1837,7 @@ export const MappingTableView: React.FC<MappingTableViewProps> = ({
                 items: [
                   {
                     key: "saveAsMarkdown",
-                    label: "Save as markdown",
+                    label: "Save as Markdown",
                     onClick: () => {
                       exportMappingAsMarkdown(mappingDescription);
                     },

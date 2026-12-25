@@ -165,7 +165,7 @@ public class PayloadExtractor {
         return extractContext(maskedFields, maskingEnabled);
     }
 
-    public String convertToJson(Map<String, ?> mapData) {
+    public String convertToJson(Map<?, ?> mapData) {
         if (mapData == null) {
             return null;
         }

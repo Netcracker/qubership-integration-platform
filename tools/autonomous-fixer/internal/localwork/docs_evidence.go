@@ -19,10 +19,18 @@ func repairableDocumentationEvidence(err error) bool {
 	return code == string(doccycle.RejectedEvidenceMissing) || code == string(doccycle.RejectedEvidenceRelative)
 }
 
-func (d *Driver) repairDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error) (workcycle.Response, error) {
-	repaired, _, err := correctEvidencePrefixes(original, evidence)
+func (d *DocumentationRun) repairDocumentationEvidence(ctx context.Context, cfg Config, stageDir, evidence string, env []string, stdout string, original workcycle.Response, initialErr error) (workcycle.Response, error) {
+	repaired, err := cloneDeclaration(original)
 	if err != nil {
 		return original, err
+	}
+	marker := stageEvidenceMarker(evidence)
+	for _, list := range evidenceLists(&repaired) {
+		for i, ref := range *list {
+			if corrected := existingEvidenceWithCorrectPrefix(ref, evidence, marker); corrected != "" {
+				(*list)[i] = corrected
+			}
+		}
 	}
 	missing, err := bindDocumentationPaths(&repaired, evidence)
 	if err != nil {

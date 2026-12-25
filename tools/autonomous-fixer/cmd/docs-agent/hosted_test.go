@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -27,6 +28,7 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 type handoffScenario struct {
+	question                                 string
 	route                                    string
 	patch, omitCheck, supplemental, lockOnly bool
 }
@@ -40,6 +42,14 @@ func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
 	} {
 		t.Run(fmt.Sprintf("%s-patch-%t", tc.route, tc.patch), func(t *testing.T) {
 			checkHostedHandoff(t, tc)
+		})
+	}
+}
+
+func TestHostedDocumentationStopsWithoutHandoff(t *testing.T) {
+	for _, kind := range []string{"needs-human", "verification-blocked"} {
+		t.Run(kind, func(t *testing.T) {
+			checkHostedHandoff(t, handoffScenario{route: "docs-assess", question: kind})
 		})
 	}
 }
@@ -127,6 +137,9 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	plan.PacketSHA256 = docgithub.Digest(packet)
 	plan.ID = docgithub.Digest(plan)
 	task := "The existing instruction matches the implementation.\n"
+	if tc.question != "" {
+		task = "Ask: " + tc.question + "\n"
+	}
 	if tc.patch {
 		task = "Update the outdated instruction.\n"
 	}
@@ -189,7 +202,8 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	})
 	runtime := filepath.Join(root, "opencode")
 	writeFixtureFile(t, runtime, hostedRuntimeFixture, 0700)
-	workErr := run(ctx, []string{
+	var stdout bytes.Buffer
+	workErr := run(ctx, &stdout, []string{
 		"work", "--hosted", "--prepared", prepared, "--source", source, "--workspace", workspace, "--output", output,
 		"--runtime", runtime, "--runtime-version", "opencode v2.2.6", "--model", "openrouter/openai/gpt-6-luna", "--effort", "medium",
 		"--handoff", handoff,
@@ -218,8 +232,35 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		}
 		return
 	}
+	if tc.question != "" {
+		if _, err := os.Lstat(handoff); !os.IsNotExist(err) {
+			t.Fatalf("%s created a publication handoff: %v", tc.question, err)
+		}
+		if tc.question == "verification-blocked" {
+			if workErr == nil || !strings.Contains(workErr.Error(), tc.question) || stdout.Len() != 0 {
+				t.Fatalf("blocked work returned %q, %v, want only a verification error", stdout.String(), workErr)
+			}
+			return
+		}
+	}
 	if workErr != nil {
 		t.Fatal(workErr)
+	}
+	wantStatus := "docs-no-change"
+	if tc.patch {
+		wantStatus = "docs-ready-for-pr"
+	} else if tc.question != "" {
+		wantStatus = tc.question
+	}
+	var result map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result["status"] != wantStatus || result["publishable"] != (tc.question == "") {
+		t.Fatalf("work returned %v, want status %q and publishable=%t", result, wantStatus, tc.question == "")
+	}
+	if tc.question != "" {
+		return
 	}
 	models := []string{jev.DefaultModel}
 	if tc.supplemental {
@@ -325,7 +366,7 @@ func checkRejectedDiff(t *testing.T, source, workspace, prepared, runDir, base s
 	t.Helper()
 	ctx := context.Background()
 	output := filepath.Join(t.TempDir(), "rejected.patch")
-	if err := run(ctx, []string{"rejected-diff", "--prepared", prepared, "--run", runDir, "--workspace", workspace, "--output", output}); err != nil {
+	if err := run(ctx, io.Discard, []string{"rejected-diff", "--prepared", prepared, "--run", runDir, "--workspace", workspace, "--output", output}); err != nil {
 		t.Fatal(err)
 	}
 	restored := filepath.Join(t.TempDir(), "restored")
@@ -527,7 +568,11 @@ if invocation['request']['task'].startswith('Update'):
 else:
     doc.update(decision='no_change', reason='already_covered', issue_comment='The existing instruction still matches the implementation.')
     doc['claims'][0].update(attribution='unchanged', needs_change=False, action='Keep the existing instruction.')
-response['documentation'] = doc
+if invocation['request']['task'].startswith('Ask: '):
+    response['question'] = {'kind': invocation['request']['task'].split()[1], 'text': 'Which release applies?',
+                            'needed': 'Confirm the release.', 'evidence': refs}
+else:
+    response['documentation'] = doc
 print(json.dumps({'type': 'text', 'sessionID': 'fixture', 'part': {'type': 'text', 'messageID': 'fixture', 'text': json.dumps(response)}}))
 `
 

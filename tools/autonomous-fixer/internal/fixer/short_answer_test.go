@@ -154,6 +154,9 @@ func TestDelayedShortAnswerCannotCloseTheNextQuestion(t *testing.T) {
 	count := 0
 	for _, c := range api.Comments {
 		if strings.Contains(c.Body, "<!-- qip-agent-answer:v1 42 -->") && strings.Contains(c.Body, "May the path be visible") {
+			if strings.Contains(c.Body, "/actions/runs/") {
+				t.Errorf("stale answer linked an unrelated run: %s", c.Body)
+			}
 			count++
 		}
 	}

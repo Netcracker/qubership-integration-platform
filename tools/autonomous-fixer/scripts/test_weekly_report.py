@@ -17,6 +17,59 @@ from weekly_report import (
 
 
 class WeeklyReportTest(unittest.TestCase):
+    def test_triage_separates_manual_repeats_from_automatic_runs(self):
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-pre-ready.yaml"] = [
+            {"id": 1, "event": "issues", "conclusion": "success"},
+            {"id": 2, "event": "workflow_dispatch", "conclusion": "success"},
+            {"id": 3, "event": "workflow_dispatch", "conclusion": "success"},
+            {
+                "id": 4,
+                "event": "workflow_dispatch",
+                "conclusion": "failure",
+                "run_number": 4,
+                "html_url": "https://github.com/actions/runs/4",
+            },
+        ]
+        read = {"name": "Read the issue", "conclusion": "success"}
+        classify = {"name": "Classify the issue", "conclusion": "success"}
+        update = {"name": "Update the issue triage comment", "conclusion": "success"}
+        jobs = {
+            1: [
+                {
+                    "name": "Triage issue #58",
+                    "steps": [read, dict(classify, conclusion="skipped")],
+                }
+            ],
+            2: [{"name": "Triage issue #29", "steps": [read, classify, update]}],
+            3: [{"name": "Triage issue #29", "steps": [read, classify, update]}],
+            4: [
+                {
+                    "name": "Triage issue #30",
+                    "steps": [read, dict(classify, conclusion="failure")],
+                }
+            ],
+        }
+        api = GitHub("example/repository")
+        start, end = previous_week(date(2026, 12, 14))
+        report, email = render(api, start, end, (runs, [], jobs, {}, [], {}))
+        for row in [
+            "| Issue reads | 1 | 3 |",
+            "| Classification attempts | 0 | 3 |",
+            "| Classified | 0 | 2 |",
+            "| Comments updated | 0 | 2 |",
+            "| Skipped after reading | 1 | 0 |",
+            "| Failed or interrupted | 0 | 1 |",
+        ]:
+            self.assertIn(row, report)
+        self.assertIn("Automatic", email)
+        self.assertIn("Manual", email)
+        self.assertIn("**Issue reads (manual)**", report)
+        self.assertIn("**Classification attempts (manual)**", report)
+        self.assertEqual(email.count('/issues/29">1</a> distinct'), 2)
+        self.assertIn('/issues/30">1</a>', email)
+        self.assertIn('/issues/58">1</a>', email)
+
     def test_previous_week_uses_complete_monday_to_sunday_interval(self):
         expected = (date(2026, 12, 28), date(2027, 1, 3))
         self.assertEqual(previous_week(date(2027, 1, 4)), expected)
@@ -57,6 +110,8 @@ class WeeklyReportTest(unittest.TestCase):
             run(8, "qip-docs|26|run"),
         ]
         jobs = {1: [work(1), work(2)], 2: [work(1)], 3: [work(1)], 5: [work(1)]}
+        # A renamed step still has an attempt-specific metrics receipt.
+        jobs[1][0]["steps"][0]["name"] = "Run author and reviewer"
         metrics = {
             1: {
                 1: {
@@ -399,6 +454,32 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertEqual(job_seconds(job), 300)
         self.assertEqual(job_seconds(dict(job, runner_id=None)), 0)
         self.assertEqual(job_seconds(dict(job, completed_at=None)), 0)
+
+    def test_collection_does_not_depend_on_the_author_step_title(self):
+        class Runs(GitHub):
+            def runs(self, workflow, start, end):
+                if workflow == "agent-work.yaml":
+                    return [
+                        {
+                            "id": 13,
+                            "conclusion": "success",
+                            "display_title": "qip-agent-work|42|qip-42/execution/1|1|1",
+                        }
+                    ]
+                return []
+
+            def jobs(self, run):
+                return [{"name": "work", "run_attempt": 1, "steps": []}]
+
+            def engineering_metrics(self, run):
+                return {1: {"outcome": "author-reported-fixed"}}
+
+            def pull_requests(self, start, end):
+                return []
+
+        start, end = previous_week(date(2026, 12, 14))
+        _, _, _, metrics, _, _ = collect(Runs("example/repository"), start, end)
+        self.assertEqual(metrics[13][1]["outcome"], "author-reported-fixed")
 
 
 if __name__ == "__main__":

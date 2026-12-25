@@ -23,6 +23,7 @@ import io.kubernetes.client.openapi.models.V1ServicePort;
 import io.kubernetes.client.openapi.models.V1ServiceSpec;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.CamelKIntegration;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.GenericCustomResources;
 import org.qubership.integration.platform.runtime.catalog.cr.k8s.KubeCustomObject;
@@ -30,6 +31,8 @@ import org.qubership.integration.platform.runtime.catalog.exception.exceptions.k
 import org.qubership.integration.platform.runtime.catalog.model.kubernetes.operator.KubeDeployment;
 import org.qubership.integration.platform.runtime.catalog.model.kubernetes.operator.KubePod;
 import org.qubership.integration.platform.runtime.catalog.model.kubernetes.operator.PodRunningStatus;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.LinkedHashMap;
@@ -124,14 +127,20 @@ class KubeOperatorQueryTest {
     }
 
     @Test
-    void getDeploymentsByLabelWrapsApiFailures() throws ApiException {
+    @ExtendWith(OutputCaptureExtension.class)
+    void getDeploymentsByLabelWrapsApiFailures(CapturedOutput output) throws ApiException {
         AppsV1Api.APIlistNamespacedDeploymentRequest request = stubDeploymentList();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = new ApiException(403, "Forbidden", Map.of("Audit-Id", List.of("internal-id")), """
+                {"kind":"Status","message":"Cannot list deployments for app=engine-service in namespace cip."}
+                """);
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getDeploymentsByLabel("app", "engine-service"));
 
+        assertTrue(output.getAll().contains("apps/v1/deployments. namespace=cip labelSelector=app=engine-service"));
+        assertTrue(output.getAll().contains("internal-id"));
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -177,12 +186,15 @@ class KubeOperatorQueryTest {
     @Test
     void getPodsByLabelWrapsApiFailures() throws ApiException {
         CoreV1Api.APIlistNamespacedPodRequest request = stubPodList();
-        ApiException apiException = new ApiException(503, "Service Unavailable");
+        ApiException apiException = new ApiException(403, "Forbidden", Map.of("Audit-Id", List.of("internal-id")), """
+                {"kind":"Status","message":"Cannot list pods for app=engine-service in namespace cip."}
+                """);
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getPodsByLabel("app", "engine-service"));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -212,11 +224,14 @@ class KubeOperatorQueryTest {
     @Test
     void getServicesWrapsApiFailures() throws ApiException {
         CoreV1Api.APIlistNamespacedServiceRequest request = stubServiceList();
-        ApiException apiException = new ApiException(403, "Forbidden");
+        ApiException apiException = new ApiException(403, "Forbidden", Map.of("Audit-Id", List.of("internal-id")), """
+                {"kind":"Status","message":"Cannot list services in namespace cip."}
+                """);
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class, () -> kubeOperator.getServices());
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -240,13 +255,14 @@ class KubeOperatorQueryTest {
     void getIntegrationsByLabelsWrapsApiFailures() throws ApiException {
         CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
                 stubCustomObjectList(CAMEL_K_GROUP, CAMEL_K_VERSION, INTEGRATIONS_PLURAL);
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
         Map<String, String> labels = Map.of("app", "cip");
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getIntegrationsByLabels(labels));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -280,12 +296,13 @@ class KubeOperatorQueryTest {
     void getServiceMonitorsByLabelWrapsApiFailures() throws ApiException {
         CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
                 stubCustomObjectList(MONITORING_GROUP, MONITORING_VERSION, SERVICE_MONITORS_PLURAL);
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getServiceMonitorsByLabel("app", "cip"));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -304,17 +321,89 @@ class KubeOperatorQueryTest {
     }
 
     @Test
+    void getCustomObjectsByLabelsWrapsApiFailures() throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(MESH_GROUP, MESH_VERSION, MESHES_PLURAL);
+        ApiException apiException = forbiddenList();
+        when(request.execute()).thenThrow(apiException);
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.getCustomObjectsByLabels(MESH_GROUP, MESH_VERSION, MESHES_PLURAL, Map.of("app", "cip")));
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+        assertSame(apiException, exception.getOriginalException());
+    }
+
+    @Test
     void getCustomObjectsByLabelAndDefinitionWrapsApiFailures() throws ApiException {
         CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
                 stubCustomObjectList(MESH_GROUP, MESH_VERSION, MESHES_PLURAL);
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
         GenericCustomResources.CustomResourceDefinition definition = meshDefinition();
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getCustomObjectsByLabelAndDefinition("app", "cip", definition));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void getCustomObjectsByLabelsKeepsTheNamespaceAndSelectorInTheLog(CapturedOutput output) throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(MESH_GROUP, MESH_VERSION, MESHES_PLURAL);
+        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), """
+                {"kind":"Status","message":"Cannot list meshes for app=orders,active in namespace cip."}
+                """));
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put("app", "orders");
+        labels.put("active", null);
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.getCustomObjectsByLabels(MESH_GROUP, MESH_VERSION, MESHES_PLURAL, labels));
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+        assertTrue(output.getAll().contains("Failed to list core.netcracker.com/v1/meshes. namespace=cip labelSelector=app=orders,active"));
+    }
+
+    @Test
+    void listOmitsRequestDetailsWhenStatusHasNoMessage() throws ApiException {
+        String group = "cip.example.com";
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request = stubCustomObjectList(group, "v1", "orders");
+        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), "{\"kind\":\"Status\"}"));
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.getCustomObjectsByLabels(group, "v1", "orders", Map.of("app", "orders")));
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+    }
+
+    @Test
+    void getCustomObjectsByLabelsOmitsSelectorValuesThatMatchTheResourcePath() throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(MESH_GROUP, MESH_VERSION, MESHES_PLURAL);
+        when(request.execute()).thenThrow(new ApiException("Connection refused by internal host"));
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.getCustomObjectsByLabels(MESH_GROUP, MESH_VERSION, MESHES_PLURAL, Map.of("bg-version", "v1")));
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void getCustomObjectsByLabelAndDefinitionOmitsTheProxyErrorPage(CapturedOutput output) throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(MESH_GROUP, MESH_VERSION, MESHES_PLURAL);
+        when(request.execute()).thenThrow(new ApiException(502, "Bad Gateway", Map.of(), "<html>Proxy error</html>"));
+
+        KubeApiException exception = assertThrows(KubeApiException.class,
+                () -> kubeOperator.getCustomObjectsByLabelAndDefinition("app", "cip", meshDefinition()));
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+        assertTrue(output.getAll().contains("Failed to list core.netcracker.com/v1/meshes. namespace=cip labelSelector=app=cip"));
     }
 
     @Test
@@ -351,6 +440,31 @@ class KubeOperatorQueryTest {
     }
 
     @Test
+    void getDestinationRulesReturnsNoneWhenTheIstioCrdIsNotInstalled() throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(ISTIO_GROUP, ISTIO_VERSION, DESTINATION_RULES_PLURAL);
+        when(request.execute()).thenThrow(new ApiException(404, "Not Found"));
+
+        assertTrue(kubeOperator.getDestinationRules().isEmpty());
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void getServiceEntriesLogsTheApiFailureAndOmitsTheResponseBody(CapturedOutput output) throws ApiException {
+        CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
+                stubCustomObjectList(ISTIO_GROUP, ISTIO_VERSION, SERVICE_ENTRIES_PLURAL);
+        when(request.execute()).thenThrow(new ApiException(403, "Forbidden", Map.of(), """
+                {"kind":"Status","message":"Cannot list service entries in namespace cip."}
+                """));
+
+        KubeApiException exception = assertThrows(KubeApiException.class, kubeOperator::getServiceEntries);
+
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
+        assertTrue(output.getAll().contains("Failed to list networking.istio.io/v1/serviceentries. namespace=cip"));
+        assertTrue(output.getAll().contains("HTTP response code: 403"));
+    }
+
+    @Test
     void getDestinationRulesWrapsApiFailuresOtherThanNotFound() throws ApiException {
         CustomObjectsApi.APIlistNamespacedCustomObjectRequest request =
                 stubCustomObjectList(ISTIO_GROUP, ISTIO_VERSION, DESTINATION_RULES_PLURAL);
@@ -359,6 +473,7 @@ class KubeOperatorQueryTest {
 
         KubeApiException exception = assertThrows(KubeApiException.class, () -> kubeOperator.getDestinationRules());
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -377,12 +492,13 @@ class KubeOperatorQueryTest {
     @Test
     void getServicesByLabelWrapsApiFailures() throws ApiException {
         CoreV1Api.APIlistNamespacedServiceRequest request = stubServiceList();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getServicesByLabel("app", "cip"));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -401,12 +517,13 @@ class KubeOperatorQueryTest {
     @Test
     void getConfigMapsByLabelWrapsApiFailures() throws ApiException {
         CoreV1Api.APIlistNamespacedConfigMapRequest request = stubConfigMapList();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getConfigMapsByLabel("app", "cip"));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
     }
 
@@ -425,13 +542,21 @@ class KubeOperatorQueryTest {
     @Test
     void getSecretsByLabelWrapsApiFailures() throws ApiException {
         CoreV1Api.APIlistNamespacedSecretRequest request = stubSecretList();
-        ApiException apiException = new ApiException(500, "Internal Server Error");
+        ApiException apiException = forbiddenList();
         when(request.execute()).thenThrow(apiException);
 
         KubeApiException exception = assertThrows(KubeApiException.class,
                 () -> kubeOperator.getSecretsByLabel("app", "cip"));
 
+        assertEquals("Failed to list Kubernetes resources.", exception.getMessage());
         assertSame(apiException, exception.getOriginalException());
+    }
+
+    private static ApiException forbiddenList() {
+        return new ApiException(403, "Forbidden", Map.of("Audit-Id", List.of("internal-id")), """
+                {"kind":"Status","status":"Failure","message":"User cannot list resources.",
+                 "reason":"Forbidden","code":403}
+                """);
     }
 
     private static GenericCustomResources.CustomResourceDefinition meshDefinition() {

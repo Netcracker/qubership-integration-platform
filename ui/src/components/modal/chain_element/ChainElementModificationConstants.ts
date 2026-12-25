@@ -513,6 +513,21 @@ type Path2TabMapping = {
 
 const pathToTabExceptions: Path2TabMapping[] = [
   {
+    paths: [
+      "properties.accessControlType",
+      "properties.roles",
+      "properties.abacParameters",
+      "properties.abacParameters.resourceType",
+      "properties.abacParameters.operation",
+      "properties.abacParameters.resourceDataType",
+      "properties.abacParameters.resourceString",
+      "properties.abacParameters.resourceMap",
+    ],
+    mapping: {
+      "http-trigger": "Access Control",
+    },
+  },
+  {
     paths: ["properties.after"],
     mapping: {
       "async-api-trigger": "Validate Request",
@@ -634,6 +649,7 @@ export const pathToTabMap: Record<string, string> = {
 export const desiredTabOrder = [
   "Operation",
   "Endpoint",
+  "Access Control",
   "Prepare Request",
   "Authorization",
   "Validations",
@@ -646,10 +662,10 @@ export const desiredTabOrder = [
   "Script",
   "Mapping",
   "Header Modification",
-  "Parameters",
   "Input schema",
   "Output schema",
   "Idempotency",
+  "Parameters",
 ];
 
 /**

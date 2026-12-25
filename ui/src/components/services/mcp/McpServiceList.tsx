@@ -269,7 +269,6 @@ export const McpServiceList: React.FC = () => {
     <GenericServiceListPage
       refresh={{ onRefresh: loadSystems, loading: isLoading }}
       title={"MCP Services"}
-      icon={<OverridableIcon name={"mcp"} />}
       extraActions={[
         <span key="filter" data-testid="services-filter">
           {filterButton}

@@ -40,16 +40,18 @@ Table contains sessions, aggregated by correlation identifier, if it is availabl
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search field** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
+  - **Search sessions** - search box, provides ability to find particular session(s) by body field name, body field value, header name or header value.
   > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Chain**, **Status**, **Start Time**, **Finish Time**, and **Engine**. The **Chain** filter supports **Contains**, **Does not contain**, **Starts with**, and **Ends with** conditions. Text matching for **Chain** and **Engine** is case-insensitive.
+  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Chain**, **Status**, **Start Time**, **Finish Time**, and **Engine**.
   - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
   - ![Delete|20](img/delete.svg) - deletes selected session(s).
   - ![Download|20](img/cloud-download.svg) - exports selected sessions.
   - ![Upload|20](img/cloud-upload.svg) - opens pop-up for session import.
-  - ![Refresh|20](img/refresh.svg) - reloads the table.
+  - ![Refresh|20](img/sync.svg) - refreshes session table.
 
 > ℹ️ Imported sessions will be highlighted in the table. For such sessions, references to the chain and chain elements won't be available.
+
+Additionally, at the top of the table there is search box providing ability to find particular session(s) by body field name, body field value, header name or header value.
 
 ### Session View
 Click **Session ID value** in the respective row of sessions table to see the list of logged chain's elements, that are related to the same session. To expand or collapse compound element simply click the element itself or use ![20](img/right.svg) button to expand/collapse all elements at once. Next columns and elements are available for the table:
@@ -61,7 +63,7 @@ Click **Session ID value** in the respective row of sessions table to see the li
 - **Element Type** - type of the element, according to the library of elements.
 
 **Control panel**
-- **Search field** - search box, provides ability to find particular session element by body/header/property field name or value.
+- **Search session elements** - search box, provides ability to find particular session element by body/header/property field name or value.
 - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
 - ![column-height](img/column-height.svg) - expand all session elements.
 - ![vertical-align-middle](img/vertical-align-middle.svg) - collapse all session elements.
