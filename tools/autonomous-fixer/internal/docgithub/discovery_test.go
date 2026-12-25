@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -22,6 +21,7 @@ type referencedPR struct {
 }
 
 type scheduleAPI struct {
+	mergedPR           map[string]any
 	referenceFiles     []map[string]string
 	referenceFileCount int
 	filesStatus        int
@@ -29,7 +29,6 @@ type scheduleAPI struct {
 	activeRuns         []fixer.WorkflowRun
 	attempts           map[string]fixer.WorkflowRun
 	jobs               map[string][]any
-	enabled, apply     bool
 	reference          *referencedPR
 	referenceTitle     string
 	referenceBody      string
@@ -48,7 +47,7 @@ func scheduleFixture(t *testing.T) (*Client, *scheduleAPI, Plan) {
 			viewerLogin: "agent-bot", orgBotLogin: "agent-bot", plan: Plan{Repository: "org/repo", IssueTitle: "Document the change", BaseSHA: base},
 			state: "closed", project: "REVIEW", head: base,
 		},
-		attempts: map[string]fixer.WorkflowRun{}, jobs: map[string][]any{}, enabled: true, apply: true,
+		attempts: map[string]fixer.WorkflowRun{}, jobs: map[string][]any{},
 	}
 	c := projectClientFixture(t, a.plan.Repository, a.serve)
 	prepared, err := Prepare(t.Context(), c, 1, 12)
@@ -73,6 +72,10 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Variables map[string]any
 		}
 		_ = json.Unmarshal(body, &query)
+		if strings.Contains(query.Query, "pullRequest(number:$number)") && a.mergedPR != nil {
+			graph(map[string]any{"repository": map[string]any{"pullRequest": a.mergedPR}})
+			return
+		}
 		if strings.Contains(query.Query, "items(first:100,after:") {
 			item := func(number int, repo, option string, archived bool) any {
 				return map[string]any{
@@ -126,6 +129,11 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	switch path := strings.TrimPrefix(r.URL.Path, "/repos/org/repo"); {
+	case path == "/compare/"+strings.Repeat("b", 40)+"..."+strings.Repeat("a", 40):
+		write(map[string]any{"commits": []any{
+			map[string]any{"commit": map[string]string{"message": "See #9"}},
+			map[string]any{"commit": map[string]string{"message": "Implement change\n\nRefs #1, #1, other/repo#9"}},
+		}})
 	case path == "":
 		a.repoReads++
 		write(map[string]string{"default_branch": "main"})
@@ -143,10 +151,6 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 		write(fixer.GitHubUser{Login: "agent-bot", ID: 99})
 	case path == "/users/org-bot":
 		write(fixer.GitHubUser{Login: "org-bot", ID: 99})
-	case path == "/actions/variables/AGENT_DOCS_SCHEDULE_ENABLED":
-		write(map[string]string{"value": strconv.FormatBool(a.enabled)})
-	case path == "/actions/variables/AGENT_DOCS_SCHEDULE_APPLY":
-		write(map[string]string{"value": strconv.FormatBool(a.apply)})
 	case path == "/actions/workflows/agent-docs.yaml/runs":
 		runs := a.activeRuns
 		if runs == nil {
@@ -395,7 +399,7 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	}
 	claim := func(run int64, applied bool, reason string, commentCount int) {
 		t.Helper()
-		claimed, got, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: run, Attempt: 1}, true)
+		claimed, got, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{RunID: run, Attempt: 1})
 		var want *ReviewHold
 		if reason != "" {
 			want = &ReviewHold{Reason: reason}
@@ -404,9 +408,6 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 			t.Fatalf("claim %d = %v/%s/%v, comments %d", run, claimed, got, err, a.commentCreates)
 		}
 	}
-	a.apply = false
-	claim(500, false, "schedule-apply-disabled", 0)
-	a.apply = true
 	a.uncertainComment = true
 	claim(500, true, "", 1)
 	claim(500, true, "", 1)
@@ -442,11 +443,16 @@ func TestScheduleHistoryRequiresTrustedWorkflowEvent(t *testing.T) {
 		{"legacy command", "issue_comment", ".github/workflows/agent-docs-schedule.yaml", "basis-already-attempted"},
 		{"controller command", "issue_comment", ".github/workflows/agent-control.yaml", "basis-already-attempted"},
 		{"controller dispatch", "workflow_dispatch", ".github/workflows/agent-control.yaml", ""},
-		{"merge reconciliation", "pull_request_target", ".github/workflows/agent-docs-schedule.yaml", ""},
+		{"implementation merge", "pull_request_target", ".github/workflows/agent-docs-schedule.yaml", "basis-already-attempted"},
 		{"nondefault workflow ref", "issue_comment", ".github/workflows/agent-control.yaml@topic", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: "org/repo"}, HeadBranch: "main", Event: tc.event, Path: tc.workflow, Status: "completed"}
+			if tc.event == "pull_request_target" {
+				run := api.attempts[path]
+				run.HeadBranch, run.HeadRepository.FullName = "fix/issue", "contributor/repo"
+				api.attempts[path] = run
+			}
 			got, err := previousScheduleWork(t.Context(), c.API, c.Repository, plan.IssueNumber, ScheduledAttempt{RunID: 500, Attempt: 1})
 			if got != tc.want || (err == nil) != (tc.want != "") {
 				t.Errorf("previousScheduleWork(%q, %q) = %q, %v; want %q", tc.event, tc.workflow, got, err, tc.want)
@@ -483,7 +489,7 @@ func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
 func TestScheduledClaimRevalidatesIssueBeforeWriting(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	a.project = "DONE"
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	if err != nil || claimed || (hold == nil || hold.Reason != "outside-doc-review") || a.commentCreates != 0 {
 		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
@@ -498,11 +504,11 @@ func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
 	if _, err := Discover(ctx, c, c.API, 12, 1); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") {
 		t.Fatalf("discovery with an empty organization login: %v", err)
 	}
-	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
+	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
 		t.Fatalf("claim with an empty organization login: %v, comments=%d", err, api.commentCreates)
 	}
 	api.orgBotLogin = "org-bot"
-	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true); err == nil || !strings.Contains(err.Error(), "authenticated publisher does not match AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
+	if _, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); err == nil || !strings.Contains(err.Error(), "authenticated publisher does not match AGENT_ORG_BOT_LOGIN") || api.commentCreates != 0 {
 		t.Fatalf("claim with legacy publisher token: %v, comments=%d", err, api.commentCreates)
 	}
 	api.viewerLogin = "org-bot"
@@ -510,7 +516,7 @@ func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: basis}}) {
 		t.Fatalf("discovery with the organization login: %+v, %v", report, err)
 	}
-	claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt, true)
+	claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt)
 	if err != nil || !claimed || hold != nil || api.commentCreates != 1 || api.comments[0].User.Login != "org-bot" {
 		t.Fatalf("organization claim: claimed=%v, reason=%q, comments=%d, error=%v", claimed, hold, api.commentCreates, err)
 	}
@@ -534,13 +540,13 @@ func TestScheduleAllowsANewAssessmentAfterSupersedingStalePublication(t *testing
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: newPlan.IssueNumber, Basis: basis}}) || api.commentCreates != 1 {
 		t.Fatalf("new assessment eligibility: report=%+v, comments=%d, err=%v", report, api.commentCreates, err)
 	}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, true)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, newPlan, basis, "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	if err != nil || !claimed || hold != nil || api.commentCreates != 2 {
 		t.Fatalf("new assessment claim: claimed=%v, reason=%q, comments=%d, err=%v", claimed, hold, api.commentCreates, err)
 	}
 }
 
-func TestCommandDiscoveryAndClaimUseTheSameChecksWithoutCronOptIn(t *testing.T) {
+func TestCommandDiscoveryAndClaimUseTheSameChecks(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	a.project = "DONE"
 	report, err := Discover(t.Context(), c, c.API, 12, 1)
@@ -548,17 +554,17 @@ func TestCommandDiscoveryAndClaimUseTheSameChecksWithoutCronOptIn(t *testing.T) 
 		!reflect.DeepEqual(report.Skipped, []ScheduleSkip{{Issue: 1, Reason: "outside-doc-review"}}) {
 		t.Fatal(report, err)
 	}
-	a.project, a.enabled, a.apply = "REVIEW", false, false
+	a.project = "REVIEW"
 	report, err = Discover(t.Context(), c, c.API, 12, 1)
 	if err != nil || len(report.Skipped) != 0 ||
 		!reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}) {
 		t.Fatal(report, err)
 	}
 	attempt := ScheduledAttempt{RunID: 501, Attempt: 1}
-	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt, false); err == nil || a.commentCreates != 0 {
+	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt); err == nil || a.commentCreates != 0 {
 		t.Fatal("unauthorized command claimed the documentation basis")
 	}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt, false)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt)
 	if err != nil || !claimed || hold != nil || a.commentCreates != 1 {
 		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
@@ -593,7 +599,7 @@ func TestManualReviewWaitsForUnfinishedPublication(t *testing.T) {
 func TestClaimReportsDocumentationPROpenedAfterPrepare(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
 	api.reference = &referencedPR{state: "OPEN", closes: plan.IssueNodeID, file: "help/docs/readme.md"}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	want := &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{3}}
 	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
 		t.Fatalf("claim = %t, %+v, %v; want a hold with PR #3 before writing a claim", claimed, hold, err)
@@ -611,7 +617,7 @@ func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
 	plan = bindRelationshipPlan(plan)
 	api.children = []int{10}
 	api.relatedComments = []issueComment{}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1}, false)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	want := &ReviewHold{Reason: "parent-awaiting-children", Issues: []int{10}}
 	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
 		t.Fatalf("claim = %t, %+v, %v; want a hold with child #10 before writing a claim", claimed, hold, err)
@@ -679,5 +685,144 @@ func TestAgentOnlyReferenceRequiresTheWholeDiff(t *testing.T) {
 				t.Fatalf("excluded PRs = %v, want PR #3", prepared.Excluded)
 			}
 		})
+	}
+}
+
+func TestConfirmedImplementationAllowsSupplementaryReview(t *testing.T) {
+	c, api, original := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = "Improve navigation"
+	api.referenceBody = "Includes a regression test for #1."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Complete || len(p.Plan.ImplementingPRs) != 1 || p.Plan.ImplementingPRs[0].Number != 2 || len(p.Limitations) == 0 || !strings.Contains(strings.Join(p.Limitations, " "), "regression test for #1") {
+		t.Fatalf("unexpected primary or supplementary evidence: %+v", p)
+	}
+	report, err := Discover(t.Context(), c, c.API, 12, 1)
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(p.Plan) || scheduleBasis(original) == scheduleBasis(p.Plan) {
+		t.Fatalf("discovery did not pin the supplemental PR: %+v, %v", report, err)
+	}
+	if _, err := Revalidate(t.Context(), c, p.Plan); err != nil {
+		t.Fatal(err)
+	}
+	api.reference = nil
+	if _, err := Revalidate(t.Context(), c, p.Plan); err == nil {
+		t.Fatal("accepted a missing supplemental PR")
+	}
+}
+
+func TestSupplementalPRDoesNotReplaceMissingEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, primary, mention string
+		files                  int
+	}{
+		{"no primary implementation", "help/docs/topic.md", "Follow-up to #1", 1},
+		{"incomplete listing", "engine/main.go", "Follow-up to #1", 2},
+		{"foreign issue number", "engine/main.go", "Follow-up to other/repo#1", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, api, _ := scheduleFixture(t)
+			api.implementationFile = tc.primary
+			api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+			api.referenceBody, api.referenceFileCount = tc.mention, tc.files
+			_, err := PrepareReview(t.Context(), c, 1, 12)
+			if hold := AsReviewHold(err); hold == nil || hold.Reason != "ambiguous-implementations" {
+				t.Fatalf("expected a hold for %s, got %v", tc.name, err)
+			}
+		})
+	}
+}
+
+func TestSupplementalPRIncludesCauseAndFixAroundMention(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "engine/main.go"}
+	api.referenceFileCount = 1
+	api.referenceBody = strings.Repeat("Unrelated introduction. ", 180) + "\nA restart skipped cleanup for issue #1.\n\nMicroDomainService.deploy writes configuration first to prevent another rollout.\n" + strings.Repeat("Unrelated appendix. ", 180)
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	text := p.Plan.SupplementalPRs[0].Excerpt
+	if !strings.Contains(text, "issue #1") || !strings.Contains(text, "MicroDomainService.deploy") || len(text) >= len(api.referenceBody) {
+		t.Errorf("missing context or unbounded excerpt: %q", text)
+	}
+}
+
+func TestSupplementalPRPreservesMentionAtEndOfTitle(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	api.reference = &referencedPR{"MERGED", "OTHER_ISSUE", "ui/src/App.tsx"}
+	api.referenceFileCount = 1
+	api.referenceTitle = strings.Repeat("Long description. ", 7) + "Fix navigation for #1"
+	api.referenceBody = "The change affects the parent folder."
+	p, err := PrepareReview(t.Context(), c, 1, 12)
+	if err != nil || len(p.Plan.SupplementalPRs) != 1 {
+		t.Fatalf("supplemental review: %v, %v", p.Plan.SupplementalPRs, err)
+	}
+	if excerpt := p.Plan.SupplementalPRs[0].Excerpt; !strings.Contains(excerpt, "Fix navigation for #1") {
+		t.Fatalf("missing title reference in %q", excerpt)
+	}
+}
+
+func TestSupplementalPRMustMatchUnresolvedNumber(t *testing.T) {
+	e := relationshipEvidence{implementationLinks: implementationLinks{
+		PRs: []docpacket.PR{{Number: 1}}, Ambiguous: []int{2}, Supplemental: []SupplementalPR{{Number: 3}},
+	}}
+	p := Plan{SupplementalPRs: e.Supplemental}
+	if len(e.supplementalForReview()) != 0 || p.matchesSupplemental(e) {
+		t.Fatal("PR #3 cannot resolve a reference to PR #2")
+	}
+}
+
+func TestDiscoverMergedOnlyReviewsIssuesImplementedByThisPR(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	head := strings.Repeat("a", 40)
+	event := DocumentationMergeEvent{Action: "closed", Repository: fixer.Repository{FullName: c.Repository, DefaultBranch: "main"}}
+	pr := &event.PullRequest
+	pr.Number, pr.Merged = 2, true
+	pr.Base.Repo.FullName, pr.Base.Ref, pr.Head.SHA = c.Repository, "main", head
+	api.mergedPR = map[string]any{
+		"number": 2, "merged": true, "baseRefName": "main", "headRefOid": head,
+		"closingIssuesReferences": map[string]any{"nodes": []any{
+			map[string]any{"number": 1, "repository": map[string]string{"nameWithOwner": c.Repository}},
+			map[string]any{"number": 9, "repository": map[string]string{"nameWithOwner": "other/repo"}},
+		}},
+	}
+	check := func(want string) {
+		t.Helper()
+		report, err := DiscoverMerged(t.Context(), c, c.API, 12, event)
+		if err != nil || api.commentCreates != 0 {
+			t.Fatal(report, err)
+		}
+		if want == "" {
+			if len(report.Skipped) != 0 || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}) {
+				t.Fatal(report)
+			}
+		} else if len(report.Eligible) != 0 || len(report.Skipped) != 1 || report.Skipped[0].Reason != want {
+			t.Fatal(report)
+		}
+	}
+	check("")
+	api.mergedPR["closingIssuesReferences"] = map[string]any{"nodes": []any{}}
+	api.mergedPR["baseRefOid"] = strings.Repeat("b", 40)
+	api.mergedPR["commits"] = map[string]any{"totalCount": 2, "nodes": []any{map[string]any{"commit": map[string]string{"message": "See #9"}}}}
+	check("")
+	api.mergedPR["commits"] = map[string]any{"totalCount": 1, "nodes": []any{map[string]any{"commit": map[string]string{"message": "Refs #1"}}}}
+	check("")
+	api.project = "DONE"
+	check("outside-doc-review")
+	api.project = "REVIEW"
+	pr.Number, api.mergedPR["number"] = 3, 3
+	check("missing-implementation")
+	api.mergedPR["merged"] = false
+	if _, err := DiscoverMerged(t.Context(), c, c.API, 12, event); err == nil {
+		t.Fatal("accepted a merge that GitHub did not confirm")
+	}
+	api.mergedPR["merged"] = true
+	pr.Head.Ref = "agent/docs/1/0123456789ab"
+	if _, err := DiscoverMerged(t.Context(), c, c.API, 12, event); err == nil {
+		t.Fatal("treated a documentation publication as an implementation")
 	}
 }

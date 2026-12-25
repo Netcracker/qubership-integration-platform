@@ -117,15 +117,21 @@ func (s *State) executionRun(execution Execution) *RunIdentity {
 }
 
 const (
-	actorNotAllowed  = "Actor is not allowed."
-	existingTask     = "Use resume or retry for an existing task."
-	activeWorkerRun  = "Wait for active executions to finish."
-	staleShortAnswer = "The task state changed before this answer could be matched to a question."
+	actorNotAllowed   = "Actor is not allowed."
+	existingTask      = "This issue already has an agent task. Use `/agent status` to check its phase."
+	activeWorkerRun   = "A worker is already active for this issue."
+	finishedWorkerRun = "The worker finished. The controller has not processed its result yet."
+	unknownWorkerRun  = "The controller could not verify the worker status. Try again later."
+	staleShortAnswer  = "The task state changed before this answer could be matched to a question."
 )
+
+func (e Event) commentCommand() *dispatchCommand {
+	return &dispatchCommand{Type: e.Type, Actor: e.Actor, CommentID: e.Source.ID}
+}
 
 func (e Event) dispatchCommand() *dispatchCommand {
 	if e.Source.Kind == "comment" && (e.Type == "fix" || e.Type == "retry") {
-		return &dispatchCommand{Type: e.Type, Actor: e.Actor, CommentID: e.Source.ID}
+		return e.commentCommand()
 	}
 	return nil
 }
@@ -146,6 +152,19 @@ func continuationBlock(s *State, retry bool) string {
 	}
 	if !contains([]string{"stopped", "waiting-human"}, s.Phase) {
 		return "Task is not waiting for continuation."
+	}
+	return ""
+}
+
+func retryFreshnessBlock(s *State, event Event, updatedAt string) string {
+	if event.Type != "retry" || event.commentCreatedAt == nil {
+		return ""
+	}
+	if s.RetryAvailableAt != "" {
+		updatedAt = s.RetryAvailableAt
+	}
+	if !commentAfterState(*event.commentCreatedAt, updatedAt) {
+		return "Post a new /agent retry after the task is ready to continue."
 	}
 	return ""
 }
@@ -172,6 +191,32 @@ func preserveCommandTimes(previous, next *State, updatedAt string) {
 }
 
 func Transition(previous *State, event Event, context TransitionContext) (Result, error) {
+	result, err := reduce(previous, event, context)
+	if err != nil || result.State == previous || result.State == nil {
+		return result, err
+	}
+	// The comment store expects one revision per write, including a result and its completion.
+	result.State.Revision++
+	preserveCommandTimes(previous, result.State, context.stateUpdatedAt)
+	if err := ValidateState(result.State); err != nil {
+		return Result{}, err
+	}
+	return result, nil
+}
+
+func workerOutcome(s *State, outcome Event, context TransitionContext) (Result, error) {
+	if outcome.HostedCandidate != nil {
+		outcome.Type, outcome.Source.CallbackID = "hosted-candidate", 4
+		result, err := reduce(s, outcome, context)
+		if err != nil || result.Disposition == "accepted" {
+			return result, err
+		}
+	}
+	outcome.Type, outcome.Source.CallbackID = "decision-request", 2
+	return reduce(s, outcome, context)
+}
+
+func reduce(previous *State, event Event, context TransitionContext) (Result, error) {
 	key := EventKey(event)
 	recordRejection := false
 	reject := func(reason string) (Result, error) {
@@ -179,10 +224,8 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		if recordRejection {
 			s = cloneState(previous)
 			s.Receipts = append(s.Receipts, key)
-			s.Revision++
-			preserveCommandTimes(previous, s, context.stateUpdatedAt)
 		}
-		return Result{s, "ignored", reason}, nil
+		return Result{State: s, Disposition: "ignored", Reason: reason}, nil
 	}
 	if previous != nil {
 		if err := ValidateState(previous); err != nil {
@@ -203,12 +246,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 				e.Status = "confirmed"
 				e.Result = event.EffectResult
 				s = cloneState(s)
-				s.Revision++
-				preserveCommandTimes(previous, s, context.stateUpdatedAt)
-				if err := ValidateState(s); err != nil {
-					return Result{}, err
-				}
-				return Result{s, "accepted", "Effect observed."}, nil
+				return Result{State: s, Disposition: "accepted", Reason: "Effect observed."}, nil
 			}
 		}
 		return reject("Effect is no longer pending.")
@@ -226,7 +264,7 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 		return reject("Workflow provenance is not trusted.")
 	}
 	if event.Type == "status" {
-		return Result{previous, "status", "State read without changes."}, nil
+		return Result{State: previous, Disposition: "status", Reason: "State read without changes."}, nil
 	}
 	if previous == nil && event.Type != "fix" && event.Type != "label-added" {
 		return reject("Task has not started.")
@@ -257,17 +295,40 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	accept := func(reason string) (Result, error) {
 		s.Receipts = append(s.Receipts, key)
-		s.Revision++
-		preserveCommandTimes(previous, s, context.stateUpdatedAt)
-		if err := ValidateState(s); err != nil {
-			return Result{}, err
-		}
-		return Result{s, "accepted", reason}, nil
+		return Result{State: s, Disposition: "accepted", Reason: reason}, nil
 	}
 	if previous == nil {
 		dispatch(s)
 		s.Executions[0].Command = event.dispatchCommand()
 		return accept("Task accepted.")
+	}
+	if workers := active(s); event.dispatchCommand() != nil && len(workers) > 0 {
+		observed := context.worker
+		e := &s.Executions[workers[0]]
+		if len(workers) != 1 || observed == nil || !observed.matches(s, e) {
+			return reject(unknownWorkerRun)
+		}
+		rejectWorker := func(reason string) (Result, error) {
+			r, err := reject(reason)
+			r.workerRun = &observed.run
+			return r, err
+		}
+		if observed.status == workerActive {
+			return rejectWorker(activeWorkerRun)
+		}
+		if !observed.terminal() {
+			return reject(unknownWorkerRun)
+		}
+		if event.Type != "retry" || !s.Replan || s.Desired != "running" || !context.RequirementsCurrent ||
+			e.ContractVersion == s.Contract.Version || !Allowed(context.AllowedActors, s.Initiator) {
+			return rejectWorker(finishedWorkerRun)
+		}
+		if reason := retryFreshnessBlock(s, event, context.stateUpdatedAt); reason != "" {
+			return rejectWorker(reason)
+		}
+		finishExecution(s, e, observed.status, context)
+		s.Executions[len(s.Executions)-1].Command = event.dispatchCommand()
+		return accept("The previous worker finished. Queued the updated issue.")
 	}
 	if event.Type == "fix" || event.Type == "label-added" {
 		return reject(existingTask)
@@ -361,20 +422,17 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 			s.NoChangeConfirmed = event.Answer == "confirm"
 		}
 		continueWork(s)
+		if len(s.Executions) > len(previous.Executions) {
+			s.Executions[len(s.Executions)-1].Command = event.commentCommand()
+		}
 		return accept("Answer recorded.")
 	case "resume", "retry":
 		retry := event.Type == "retry"
 		if reason := continuationBlock(s, retry); reason != "" {
 			return reject(reason)
 		}
-		if retry && event.commentCreatedAt != nil {
-			availableAt := s.RetryAvailableAt
-			if availableAt == "" {
-				availableAt = context.stateUpdatedAt
-			}
-			if !commentAfterState(*event.commentCreatedAt, availableAt) {
-				return reject("Post a new /agent retry after the task is ready to continue.")
-			}
+		if reason := retryFreshnessBlock(s, event, context.stateUpdatedAt); reason != "" {
+			return reject(reason)
 		}
 		for _, i := range openQuestions(s) {
 			d := &s.Decisions[i]
@@ -414,46 +472,25 @@ func Transition(previous *State, event Event, context TransitionContext) (Result
 	}
 	e := &s.Executions[idx]
 	if event.Type == "run-finished" {
-		run := s.executionRun(*e)
-		unadmitted := e.Run == nil
-		if run == nil || run.RunID != event.Source.RunID || run.RunAttempt != event.Source.RunAttempt {
+		observed := workerObservation{executionID: event.ExecutionID, run: RunIdentity{RunID: event.Source.RunID, RunAttempt: event.Source.RunAttempt}, status: workerStatus(event.Result)}
+		if !observed.matches(s, e) {
 			return reject("Run identity does not match.")
 		}
-		if !contains([]string{"completed", "cancelled"}, event.Result) {
+		if !observed.terminal() {
 			return reject("Invalid run result.")
 		}
-		if !contains([]string{"planned", "running"}, e.Status) {
+		if e.Status != "planned" && e.Status != "running" {
 			return reject("Run already finished.")
 		}
-		e.Status = event.Result
-		if s.Desired == "stopped" && len(active(s)) == 0 {
-			s.Phase = "stopped"
-			return accept("Execution completion observed.")
-		}
-		if context.IssueUnavailable {
-			return accept("Execution completion observed. The issue is unavailable for continuation.")
-		}
-		if s.Phase == "waiting-human" && len(openQuestions(s)) == 0 {
-			if Allowed(context.AllowedActors, s.Initiator) {
-				continueWork(s)
-			} else {
-				authorization(s)
+		if e.Status == "running" && event.QuestionID != "" {
+			result, err := workerOutcome(s, event, context)
+			if err != nil {
+				return Result{}, err
 			}
-		} else if s.Replan && len(active(s)) == 0 {
-			if Allowed(context.AllowedActors, s.Initiator) {
-				dispatch(s)
-			} else {
-				authorization(s)
-			}
-		} else if unadmitted && e.Generation == s.Generation && e.ContractVersion == s.Contract.Version && len(openQuestions(s)) == 0 {
-			if Allowed(context.AllowedActors, s.Initiator) {
-				question(s, fmt.Sprintf("%s/admission/%d", e.ID, e.ContractVersion), "environment-blocked",
-					"The worker ended before admission. Inspect the run and resolve the environment failure before continuing.",
-					"An allowed user answers this version of the question after resolving the environment failure.", "decision")
-			} else {
-				authorization(s)
-			}
+			s = result.State
+			e = &s.Executions[idx]
 		}
+		finishExecution(s, e, observed.status, context)
 		return accept("Execution completion observed.")
 	}
 	if event.Generation != s.Generation || event.ContractVersion != s.Contract.Version || e.Generation != s.Generation || e.ContractVersion != s.Contract.Version || s.Desired != "running" {

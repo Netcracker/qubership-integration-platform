@@ -2,10 +2,12 @@ package org.qubership.integration.platform.engine.routes.fixture;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.quarkiverse.mcp.server.McpServer;
 import io.quarkiverse.mcp.server.ToolManager;
 import io.quarkiverse.mcp.server.http.runtime.HttpMcpServerRecorder;
 import io.quarkiverse.mcp.server.http.runtime.StreamableHttpMcpMessageHandler;
+import io.quarkiverse.mcp.server.http.runtime.config.McpHttpServersRuntimeConfig;
 import io.quarkiverse.mcp.server.runtime.config.McpServersRuntimeConfig;
 import io.quarkus.runtime.RuntimeValue;
 import io.vertx.core.Vertx;
@@ -34,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class McpTriggerSnapshotServer implements AutoCloseable {
     private static final String REGISTRY_NAME = "snapshot-mcp-server";
+    private static final String SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo";
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, String> registrationRoutes = new ConcurrentHashMap<>();
     private final List<Throwable> routerFailures = new CopyOnWriteArrayList<>();
@@ -58,8 +61,10 @@ final class McpTriggerSnapshotServer implements AutoCloseable {
 
     private McpTriggerSnapshotServer() throws Exception {
         Vertx vertx = CDI.current().select(Vertx.class).get();
+        McpServersRuntimeConfig serverConfig = CDI.current().select(McpServersRuntimeConfig.class).get();
         HttpMcpServerRecorder recorder = new HttpMcpServerRecorder(
-                new RuntimeValue<>(CDI.current().select(McpServersRuntimeConfig.class).get()),
+                new RuntimeValue<>(serverConfig),
+                new RuntimeValue<>(CDI.current().select(McpHttpServersRuntimeConfig.class).get()),
                 CDI.current().select(McpTriggerSnapshotDependencies.class).get().httpBuildTimeConfig());
         Router router = Router.router(vertx);
         router.route().handler(BodyHandler.create());
@@ -122,10 +127,34 @@ final class McpTriggerSnapshotServer implements AutoCloseable {
                 "method", method, "params", parameters)), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, result.statusCode(), "Native MCP HTTP status: " + result.body());
         JsonNode message = response(result, id);
+        if ("tools/call".equals(method)) {
+            normalizeToolCallResult(message);
+        }
         Map<String, Object> projected = mapper.convertValue(message, LinkedHashMap.class);
         projected.remove("id");
         projected.remove("jsonrpc");
         return projected;
+    }
+
+    private void normalizeToolCallResult(JsonNode message) {
+        JsonNode result = message.path("result");
+        if (!(result instanceof ObjectNode toolResult)) {
+            return;
+        }
+
+        JsonNode resultType = toolResult.get("resultType");
+        if (resultType != null) {
+            assertEquals("complete", resultType.asText(), "Native MCP tool call result type");
+            toolResult.remove("resultType");
+        }
+
+        JsonNode metadata = toolResult.get("_meta");
+        if (metadata instanceof ObjectNode meta) {
+            meta.remove(SERVER_INFO_META_KEY);
+            if (meta.isEmpty()) {
+                toolResult.remove("_meta");
+            }
+        }
     }
 
     private HttpRequest request(Map<String, Object> body) throws Exception {

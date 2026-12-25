@@ -125,6 +125,7 @@ public class JmsElementDependencyBinder extends ElementProcessingAction {
         JmsConfiguration jmsConfiguration = new JmsConfiguration();
         jmsConfiguration.setConnectionFactory((ConnectionFactory) jmsConnectionFactory.getObject());
         jmsConfiguration.setDestinationResolver(jndiDestinationResolver);
+        jmsConfiguration.setObjectMessageEnabled(true);
 
         WeblogicSecurityBean wlSecurityBean = wlSecurityBeanProvider.getIfAvailable();
         WeblogicSecureThreadFactory wlSecureThreadFactory = wlSecureThreadFactoryProvider.getIfAvailable();

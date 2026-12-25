@@ -1,8 +1,7 @@
 package org.qubership.integration.platform.engine.service.deployment.processing.actions.context.create;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.spec.McpSchema;
 import lombok.extern.slf4j.Slf4j;
@@ -19,11 +18,11 @@ import org.qubership.integration.platform.engine.model.deployment.update.Element
 import org.qubership.integration.platform.engine.service.deployment.processing.ElementProcessingAction;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextCreated;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -46,8 +45,8 @@ public class McpToolRegistrar extends ElementProcessingAction {
     private final McpToolTargets toolTargets;
 
     @Autowired
-    public McpToolRegistrar(@Qualifier("jsonMapper") ObjectMapper objectMapper, McpToolTargets toolTargets) {
-        this.mcpJsonMapper = new JacksonMcpJsonMapper(objectMapper);
+    public McpToolRegistrar(McpToolTargets toolTargets) {
+        this.mcpJsonMapper = new JacksonMcpJsonMapper(tools.jackson.databind.json.JsonMapper.builder().build());
         this.toolTargets = toolTargets;
     }
 
@@ -83,7 +82,8 @@ public class McpToolRegistrar extends ElementProcessingAction {
                         builder.isError(true).addTextContent(
                                 Objects.toString(exception.getMessage(), exception.getClass().getName()));
                     } else if (isNull(tool.outputSchema())) {
-                        builder.textContent(Collections.singletonList(result.getMessage().getBody(String.class)));
+                        builder.textContent(Collections.singletonList(
+                                Objects.toString(textBody(result), "")));
                     } else {
                         builder.structuredContent(result.getMessage().getBody());
                     }
@@ -93,6 +93,14 @@ public class McpToolRegistrar extends ElementProcessingAction {
         log.debug("Prepared MCP tool: {}", toolSpecification.tool());
         toolSpecifications(context).add(toolSpecification);
         targets(context).put(tool.name(), own);
+    }
+
+    private static String textBody(Exchange exchange) {
+        Object body = exchange.getMessage().getBody();
+        if (body instanceof ByteBuffer buffer) {
+            return exchange.getContext().getTypeConverter().convertTo(String.class, exchange, buffer.slice());
+        }
+        return exchange.getMessage().getBody(String.class);
     }
 
     private static Exchange send(McpToolTargets.Target target, Object arguments) {

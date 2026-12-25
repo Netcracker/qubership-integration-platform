@@ -308,3 +308,25 @@ func TestLinkedIssueCheckExemptsOnlyPullRequestsOpenedByRenovate(t *testing.T) {
 		t.Fatal("the linked issue check must exempt Renovate by pull request author")
 	}
 }
+
+func TestIssueWorkerNotifiesControllerEvenWhenAdmissionFails(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-work.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, notify, found := strings.Cut(string(data), "\n  notify:\n")
+	condition, _, ok := strings.Cut(notify, "\n    runs-on:")
+	if !found || !ok {
+		t.Fatal("missing notify job condition")
+	}
+	for _, guard := range []string{"always()", "vars.AGENT_ENABLED == 'true'", "github.event_name == 'workflow_dispatch'", "inputs.issue != ''", "inputs.auto_pr == ''", "inputs.auto_request == ''", "github.event.repository.default_branch"} {
+		if !strings.Contains(condition, guard) {
+			t.Errorf("notify condition lacks %q: %s", guard, condition)
+		}
+	}
+	for _, gate := range []string{"needs.admit.", "github.run_attempt"} {
+		if strings.Contains(condition, gate) {
+			t.Errorf("notify depends on %q: %s", gate, condition)
+		}
+	}
+}

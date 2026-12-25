@@ -40,7 +40,7 @@ The table lists the test cases of the chain. The following columns are available
 
 - **Search field** - narrows the list to the rows whose text matches. Like **Filter**, the search is applied by the service, so it also covers rows that are not loaded yet.
 - **Filter** - opens the filter pop-up. Filters are applied by the service, so they also cover rows that are not loaded yet.
-- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. The selection survives a page reload.
+- **Column settings** - opens the pop-up that adjusts visibility and order of the columns. Column settings, filters, and sorting survive a page reload.
 - **Refresh** - reloads the table.
 - **Run selected test cases** - starts a test run over the checked test cases.
 - **Export selected test cases** - downloads the checked test cases as an archive.
@@ -262,9 +262,11 @@ The two sets are independent: holding one grants nothing under the other. Full r
 ## Endpoint Mocking
 
 ---
-Endpoint mocking is a feature of the **engine**, not of the chain: it is switched on for a whole engine installation, and it then applies to every chain deployed there. It does not apply to every call those chains make. Only a call made by a **test case run** is mocked - a run the testing service started by activating the chain's HTTP Trigger. A chain called any other way reaches its real endpoints, on the same installation and at the same time.
+Endpoint mocking is a feature of the **engine**, not of the chain: it is switched on for a whole engine installation, and it then applies to every chain deployed there. It does not apply to every call those chains make. Only a call made by a **test case run** is mocked. The engine treats a run as a test case run when the request to the chain's HTTP Trigger carries a non-empty `external-session-cip-id` header, which the testing service sends. A chain called without the header reaches its real endpoints, on the same installation and at the same time.
 
-The engine tells the two apart by the session header the testing service sends with the trigger request. It stores that header on the exchange, which carries it through a chain call and a split, so an element deep in a called chain is mocked as long as the run it belongs to started as a test case.
+> ⚠️ The engine does not check who sent the header. While mocking is on, a request from any other client with `external-session-cip-id`, for example one that [links its own session ID](../../06__Observability/1__Platform_Logging/readme.md) to the CIP session, is mocked too, and an outbound call with no matching mock is answered `404`.
+
+The engine stores the header value on the exchange, which carries it through a chain call and a split, so an element deep in a called chain is mocked as long as its run started as a test case run.
 
 When a call belongs to such a run, the HTTP client the engine built for the element is repointed at the testing service, and the call never leaves for its real host. It arrives at the testing service carrying the chain identifier, the element identifier, the request path and the operation path of the element it came from, along with the original headers and body. The testing service then:
 
@@ -335,4 +337,4 @@ A Consul key takes precedence over `TESTING_SERVICE_ENABLED` and `TESTING_SERVIC
 
 - Only an **HTTP Trigger** can be activated by a test case. A trigger of any other type cannot be tested this way.
 - Test cases and endpoint mocks are not part of the chain export. They are exported and imported from their own tables.
-- Mocking is off by default, and it is environment-wide: the switch covers an engine installation, not a chain. It narrows the traffic it touches to test case runs, so a chain run any other way keeps reaching its real endpoints even while mocking is on. With mocking on and the testing service absent, an outbound call of a test case run fails to connect; with the service present, a call without a matching mock is answered `404`.
+- Mocking is off by default, and it is environment-wide: the switch covers an engine installation, not a chain. It narrows the traffic it touches to test case runs, so a chain called without the `external-session-cip-id` header keeps reaching its real endpoints even while mocking is on. With mocking on and the testing service absent, an outbound call of a test case run fails to connect; with the service present, a call without a matching mock is answered `404`.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 type TokenUsage struct {
@@ -32,6 +33,8 @@ type EventReport struct {
 	PeakContextTokens             *int64
 	Outcome                       string
 	TerminalObserved              bool
+	IsolatedTerminalForm          bool
+	ProviderErrorType             string `json:",omitempty"`
 	FinalObserved                 bool
 	TextObserved                  bool
 	HasError                      bool // Reconnects followed by valid completion are recorded as recovered.
@@ -60,6 +63,7 @@ func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 				Type    string `json:"type"`
 				Message string `json:"message"`
 				Error   struct {
+					Type    string `json:"type"`
 					Message string `json:"message"`
 				} `json:"error"`
 				Usage *TokenUsage `json:"usage"`
@@ -111,9 +115,17 @@ func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 						known = false
 					}
 				} else {
+					r.IsolatedTerminalForm = event.Type == "error" && !r.HasError &&
+						strings.HasPrefix(event.Error.Message, "Cancelled a request for input this run cannot answer: ")
 					switch event.Type {
 					case "error":
 						r.HasError = true
+						switch event.Error.Type {
+						case "provider.auth", "provider.budget-limit", "provider.model-budget-limit", "provider.quota",
+							"provider.rate-limit", "provider.timeout", "provider.transport", "provider.internal",
+							"provider.invalid-request", "provider.no-route", "provider.content-filter":
+							r.ProviderErrorType = event.Error.Type
+						}
 					case "text":
 						if event.Part.Type == "text" && event.Part.Text != "" {
 							r.TextObserved = true

@@ -36,10 +36,16 @@ work. Grant the organization token Variables read access. Trusted jobs reread th
 and publication. Initial fixes and revisions share a workflow queue before admission.
 The worker prepares its checkpoint on the runner that consumes it.
 
-Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. If GitHub confirms the run later, the fixer adds the worker link to the same reply.
+Post clarifications before adding `ready-for-agent` or posting `/agent fix` to start a new task. The fixer replies to the command in the issue. The task comment links to the latest worker, including runs started by a label. If an answer starts a worker, the reply links to that run. When GitHub confirms a run later, the fixer updates the original reply.
 The controller saves the text, author, and source of earlier comments from allowed users. It skips bot comments, agent commands, and edits made after the assignment trigger.
 When an edit to the issue title or description starts a new requirements version, the controller captures the comments again as of that edit. Retries and pull request revisions keep the snapshot for their requirements version. Answer an open agent question with `/agent answer <answer>`. If several questions are open, use the number in the prompt. After resolving a technical blocker, use `/agent retry`.
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
+
+If you edit the issue while a worker is queued, the controller waits for that run to finish and queues the updated issue.
+If the old run finished but the issue still shows `queued`, post `/agent retry`. The controller checks the recorded run and attempt before starting another worker.
+If a completed run still needs processing, an allowed operator can run **QIP agent control** on the default branch.
+Choose `reconcile-run` and enter the issue number, worker run ID, and attempt number from the worker link.
+This operation processes the recorded completion. It can queue work for an edited issue or recover a candidate for manual publication.
 
 For an initial hosted fix that failed after admission, an allowed operator can choose **Re-run failed jobs**.
 The controller checks the failed attempt, current issue, settings, and operator before dispatching a fresh worker.
@@ -49,6 +55,8 @@ before changing the organization login or turning organization mode off. Model j
 See [documentation credentials](DOCS-GITHUB.md#repository-setup) before changing the publisher.
 
 If the fork token cannot read the required Maven packages for the first issue, configure `QIP_AGENT_MAVEN_USERNAME` and the `QIP_AGENT_MAVEN_TOKEN` secret with Packages read access. The first issue's environment preparation and the trusted revision cache workflow use these credentials.
+
+Hosted engineering runs use TinyFish for public web searches. OpenCode sends the search query to TinyFish without a separate API key. The author instructions exclude issue text, source code, logs, and credentials from searches. A search can hit a rate limit. The author can still read local files and fetch documentation by URL.
 
 The inference process uses a loopback relay for its configured models. The real key is kept out of OpenCode's config and ordinary tool environment. Tools still have shell, Docker and Kubernetes access on that runner. The relay does not isolate secrets from a process controlling the host. The credential for publishing the PR belongs to a different job.
 
@@ -68,7 +76,8 @@ Before each review the author refreshes the diff against the admitted commit, in
 During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
 
 The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
-The worker reports a blocked run if OpenCode cannot confirm the original session or the resumed response still has no valid outcome.
+If an interactive form interrupts the engineering author (`unanswered-form`), the worker discards any submission from that turn and resumes the original session once. The author finishes pending checks and submits a fresh result, including any unresolved maintainer question.
+The worker reports a blocker in the issue if the form recurs, the session is unavailable, or the second turn ends without a decision. If OpenCode fails during recovery, check the provider error category or exit status in the issue and inspect `runtime-failure.json` in the author evidence.
 The report preserves the author responses and describes why the worker stopped.
 
 For a completed or failed author session, download `agent-hosted-evidence-<run-id>-<run-attempt>`.
@@ -84,7 +93,7 @@ If a failed worker left changes within the admitted scope, download `agent-hoste
 The recovery step logs the count of changed paths excluded by the scope policy.
 The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
-The diagnostic patch is separate from the artifact authorized for publication. A nonzero author exit still blocks publication even if the author submitted `fixed`.
+The diagnostic patch is separate from the artifact authorized for publication. Publication requires a `fixed` submission and a successful exit from the final author turn.
 
 The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 
@@ -184,5 +193,16 @@ To preview the report, run **QIP agent CI observation** with `weekly_report_prev
 A preview skips PR observation and email delivery. A rerun also skips delivery.
 
 The report counts engineering issues separately from attempts and lists PRs opened or merged during the week.
+The triage table separates automatic runs on issue creation from manual runs. Each repeat counts separately.
+A read without a classification attempt counts as skipped, including comparisons with a stale snapshot.
 It distinguishes available documentation publication receipts from dry runs. Missing receipts leave the outcome unknown.
+The email compares merged PRs, active runs, and pass rates with the preceding UTC week. Active runs exclude skipped events.
+**Needs attention** lists up to ten open fixer PRs at report time, including drafts from earlier weeks.
+A count for one issue or PR links directly to it. Group counts open the Actions summary, which lists the exact links.
+The triage chart counts classification steps that started, including failures before an HTTP request.
+For older triage jobs, the report reads the issue number from the runner log when available.
+A failed manual documentation run counts as recovered only if a later successful run in the same week
+published a no-change decision or a PR for that issue. A successful rerun of the same workflow also counts
+when its publication follows the failed attempt. Each run contributes its latest conclusion to the pass rate.
+Earlier failed attempts have separate links and do not increase the run count.
 Reported costs cover engineering attempts with available usage data. Runner minutes sum job durations, so parallel jobs count separately.

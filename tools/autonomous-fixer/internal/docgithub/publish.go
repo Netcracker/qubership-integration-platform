@@ -601,7 +601,7 @@ func (p *publisher) publishPR(ctx context.Context, candidate Candidate) error {
 		if state.PRAttempted || state.BranchWrite != branchObserved {
 			return fmt.Errorf("documentation PR creation is unresolved for branch %s", state.Branch)
 		}
-		lines, _ := relatedIssueLines(agentsignature.Strip(candidate.Report.Documentation.PRBody), p.plan.IssueNumber)
+		lines := parseDocumentationLinks(agentsignature.Strip(candidate.Report.Documentation.PRBody), p.plan).kept
 		body := strings.TrimRight(strings.Join(lines, "\n"), " \t\r\n") + "\n\n" + documentationLink(p.plan)
 		if state.RunSignature != "" {
 			body += "\n\n" + state.RunSignature
@@ -800,14 +800,23 @@ func documentationLink(plan Plan) string {
 	return fmt.Sprintf("Closes #%d\n\n%s", plan.IssueNumber, marker(plan))
 }
 
+var standaloneRelated = regexp.MustCompile(`(?m)^Related #[0-9]+[ \t]*$`)
+
 func validateDocumentationPRBody(body string, plan Plan) error {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
-	rest := strings.Replace("\n"+body, "\n"+documentationLink(plan), "", 1)
+	links := parseDocumentationLinks(body, plan)
+	rest := strings.Join(links.prose, "\n")
+	if links.count == 0 {
+		return fmt.Errorf("missing documentation link to issue #%d", plan.IssueNumber)
+	}
 	if match := closingKeyword.FindString(rest); match != "" {
 		return fmt.Errorf("documentation PR contains an unexpected issue-closing keyword %q, keep only the generated Closes #%d line", match, plan.IssueNumber)
 	}
-	if _, count := relatedIssueLines(body, plan.IssueNumber); count != 1 {
-		return fmt.Errorf("expected one standalone Closes #%d or legacy Related #%d line, found %d", plan.IssueNumber, plan.IssueNumber, count)
+	if standaloneRelated.MatchString(rest) {
+		return fmt.Errorf("documentation PR references a different issue")
+	}
+	if links.closing && !links.canonical {
+		return fmt.Errorf("the generated Closes #%d line must precede the publication marker", plan.IssueNumber)
 	}
 	return nil
 }

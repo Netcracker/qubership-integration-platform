@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,9 +60,10 @@ func scheduleBasis(plan Plan) string {
 	return Digest(struct {
 		Repository, Item, Issue, Title, BodyHash string
 		ImplementingPRs                          []docpacket.PR
+		SupplementalPRs                          []SupplementalPR                 `json:",omitempty"`
 		Resolution                               *IntakeResolution                `json:",omitempty"`
 		RelatedDocumentation                     []docpacket.RelatedDocumentation `json:",omitempty"`
-	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs, plan.Resolution, plan.RelatedDocumentation})
+	}{plan.Repository, plan.Project.ItemID, plan.IssueNodeID, plan.IssueTitle, plan.IssueBodyHash, plan.ImplementingPRs, plan.SupplementalPRs, plan.Resolution, plan.RelatedDocumentation})
 }
 
 func projectReviewIssues(ctx context.Context, c *Client, number int) ([]int, []ScheduleSkip, error) {
@@ -216,7 +218,7 @@ func linkedDocumentationPRs(ctx context.Context, c *Client, issue int) ([]int, e
 }
 
 func IsScheduleWorkflow(event, path string) bool {
-	return (path == scheduleWorkflow && (event == "schedule" || event == "workflow_dispatch")) ||
+	return (path == scheduleWorkflow && (event == "pull_request_target" || event == "workflow_dispatch")) ||
 		(path == controlWorkflow && event == "issue_comment")
 }
 
@@ -227,10 +229,11 @@ func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo
 		return "", err
 	}
 	workflow, ref, hasRef := strings.Cut(run.Path, "@")
-	legacyCommand := workflow == scheduleWorkflow && run.Event == "issue_comment"
-	if run.ID != attempt.RunID || run.RunAttempt != attempt.Attempt || run.HeadRepository.FullName != repo ||
-		run.HeadBranch != "main" || (hasRef && ref != "main" && ref != "refs/heads/main") ||
-		(!IsScheduleWorkflow(run.Event, workflow) && !legacyCommand) {
+	legacyRun := workflow == scheduleWorkflow && (run.Event == "issue_comment" || run.Event == "schedule")
+	// A pull_request_target run reports the contributor's head even though GitHub runs the base workflow.
+	wrongHead := run.Event != "pull_request_target" && (run.HeadRepository.FullName != repo || run.HeadBranch != "main")
+	if run.ID != attempt.RunID || run.RunAttempt != attempt.Attempt || wrongHead || (hasRef && ref != "main" && ref != "refs/heads/main") ||
+		(!IsScheduleWorkflow(run.Event, workflow) && !legacyRun) {
 		return "", fmt.Errorf("scheduled run identity differs from its claim")
 	}
 	if run.Status != "completed" {
@@ -400,6 +403,10 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 			return report, err
 		}
 	}
+	return discoverIssues(ctx, c, actions, projectNumber, issues, report, 0)
+}
+
+func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient, projectNumber int, issues []int, report ScheduleReport, mergedPR int) (ScheduleReport, error) {
 	publisherID, err := c.documentationPublisherID(ctx)
 	if err != nil {
 		return report, err
@@ -433,10 +440,12 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 					related = hold
 				}
 			case err != nil:
-				if issueNumber != 0 {
+				if len(issues) == 1 {
 					return report, err
 				}
 				reason = "intake-unavailable"
+			case mergedPR != 0 && !slices.ContainsFunc(prepared.Plan.ImplementingPRs, func(pr docpacket.PR) bool { return pr.Number == mergedPR }):
+				reason = "missing-implementation"
 			default:
 				report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
 				continue
@@ -454,7 +463,7 @@ func Discover(ctx context.Context, c *Client, actions *fixer.GitHubClient, proje
 	return report, nil
 }
 
-func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, basis, actor string, attempt ScheduledAttempt, background bool) (bool, *ReviewHold, error) {
+func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, plan Plan, basis, actor string, attempt ScheduledAttempt) (bool, *ReviewHold, error) {
 	if err := validatePublicationPlan(plan); err != nil {
 		return false, nil, err
 	}
@@ -463,17 +472,6 @@ func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, 
 	}
 	if err := Authorize(ctx, c, actor); err != nil {
 		return false, nil, err
-	}
-	if background {
-		for _, name := range []string{"AGENT_DOCS_SCHEDULE_ENABLED", "AGENT_DOCS_SCHEDULE_APPLY"} {
-			value, err := c.API.RepositoryVariable(ctx, name)
-			if err != nil {
-				return false, nil, err
-			}
-			if value != "true" {
-				return false, &ReviewHold{Reason: "schedule-apply-disabled"}, nil
-			}
-		}
 	}
 	current, err := Revalidate(ctx, c, plan)
 	if err != nil {

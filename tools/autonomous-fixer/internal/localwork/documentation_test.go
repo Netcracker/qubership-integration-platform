@@ -18,6 +18,9 @@ import (
 func TestDocumentationAuthorNoChangeExample(t *testing.T) {
 	inv := workcycle.Invocation{Stage: doccycle.AuthorStage}
 	prompt := documentationPrompt(inv, t.TempDir(), "base")
+	if strings.Contains(prompt, "Findings: [") || strings.Contains(prompt, ", findings,") {
+		t.Fatal("author prompt offers reviewer findings")
+	}
 	_, example, ok := strings.Cut(prompt, "Example of a complete no-change response:\n")
 	if !ok {
 		t.Fatal("author prompt has no complete no-change example")
@@ -69,7 +72,7 @@ func TestDocumentationCommentPlacement(t *testing.T) {
 func TestDocumentationVerificationEvidence(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "check.log")
-	d := Driver{evidence: root}
+	d := DocumentationRun{workspaceRun: &workspaceRun{evidence: root}}
 	response := workcycle.Response{Checks: []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{path}}}}
 	if err := d.verifyArtifacts(response, root); doccycle.RejectionCodeOf(err) != "evidence-file-missing" {
 		t.Errorf("missing evidence: verifyArtifacts() = %v, want evidence-file-missing rejection", err)
@@ -191,7 +194,7 @@ func TestDocumentationNativeFlow(t *testing.T) {
 					t.Fatal(e)
 				}
 				cfg.OutputDirectory = filepath.Join(filepath.Dir(oldOutput), "changed-paths-resume")
-				if _, e := Prepare(context.Background(), cfg); e == nil {
+				if _, e := PrepareDocumentation(context.Background(), cfg); e == nil {
 					t.Fatal("resume accepted changed paths")
 				}
 				r.Candidate.ChangedPaths = originalPaths
@@ -250,7 +253,7 @@ func TestDocumentationAuthorRepairsTrailingOutput(t *testing.T) {
 			cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -288,7 +291,7 @@ func TestDocumentationAuthorRepairsWrongCheckType(t *testing.T) {
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +321,7 @@ func TestDocumentationAuthorRejectsInvalidContentWithoutFormatRepair(t *testing.
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -341,12 +344,12 @@ func TestDocumentationEvidenceLinkMustStayInsideInventory(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(root, "external")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := declarationInventory(root, true); err == nil {
+	if _, err := declarationInventory(root); err == nil {
 		t.Fatal("accepted a link to untracked evidence outside the inventory")
 	}
 }
 
-func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testing.T) {
+func TestDocumentationAuthorBindsTwoMissingPrefixesWithoutAnotherTurn(t *testing.T) {
 	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
 	step := "step-0001-docs-author"
 	proof := filepath.Join(cfg.OutputDirectory, "evidence", step, "checks.txt")
@@ -359,7 +362,7 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 		IssueComment: "The change affects repository maintenance and requires no product help update.",
 		Claims: []workcycle.DocClaim{{
 			ID: "maintainer-workflow", Behavior: "The automation records the result.", Attribution: "change_related",
-			SourceEvidence: []string{link, proof}, DocumentationEvidence: []string{proof}, Action: "Keep the current help.",
+			SourceEvidence: []string{link, proof, filepath.Join(filepath.Dir(proof), "source.txt")}, DocumentationEvidence: []string{proof}, Action: "Keep the current help.",
 		}},
 		SeparateFindings: []workcycle.DocClaim{{
 			ID: "old-link", Behavior: "An unrelated link is stale.", Attribution: "preexisting_independent", NeedsChange: true,
@@ -371,16 +374,14 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 		t.Fatal(err)
 	}
 	first := strings.ReplaceAll(string(original), `"`+proof+`"`, `"`+missing+`"`)
-	patch, err := json.Marshal(map[string]string{missing: proof})
-	if err != nil {
-		t.Fatal(err)
-	}
+	first = strings.ReplaceAll(first, filepath.Join(filepath.Dir(proof), "source.txt"), filepath.Join(filepath.Dir(missing), "source.txt"))
 	runtime := hostedContinuationFixture(t,
 		hostedAuthorTurn{Session: hostedFixtureSession, Text: first, EvidenceText: "original check", ReadOnly: true, EvidenceFiles: map[string]string{
+			"source.txt":                "source details",
 			"node_modules/checks.txt":   "dependency file",
 			"node_modules/package.json": `{"name":"dependency"}`,
 		}},
-		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(patch)},
+		hostedAuthorTurn{},
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
@@ -397,22 +398,16 @@ func TestDocumentationAuthorRepairsMissingEvidenceInTheOriginalSession(t *testin
 	if observation.Before.ID != observation.After.ID {
 		t.Errorf("candidate after repair = %q, want %q", observation.After.ID, observation.Before.ID)
 	}
-	if !slices.Equal(observation.Declaration.Evidence, []string{proof, link}) {
-		t.Errorf("report evidence = %v, want [%q %q]", observation.Declaration.Evidence, proof, link)
+	if expected := []string{proof, link, filepath.Join(filepath.Dir(proof), "source.txt")}; !slices.Equal(observation.Declaration.Evidence, expected) {
+		t.Errorf("report evidence = %v, want %v", observation.Declaration.Evidence, expected)
 	}
 	var manifest map[string]string
 	readAgentJSON(t, filepath.Join(cfg.OutputDirectory, step, "evidence-sha256.json"), &manifest)
 	if manifest[proof] != bytesDigest([]byte("original check")) {
 		t.Errorf("evidence digest for %q = %q, want the original check's digest", proof, manifest[proof])
 	}
-	prompt, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, step, "evidence-repair", "prompt.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	initialError := fmt.Sprintf("evidence file is missing: %q: lstat %s: no such file or directory", missing, badRoot)
-	if !strings.Contains(string(prompt), initialError) || !strings.Contains(string(prompt), fmt.Sprintf("%q", proof)) ||
-		strings.Contains(string(prompt), "node_modules") || strings.Contains(string(prompt), "original check") {
-		t.Errorf("repair prompt = %q, want the exact validation error and the intended path", prompt)
+	if _, err := os.Stat(filepath.Join(cfg.OutputDirectory, step, "evidence-repair")); !os.IsNotExist(err) {
+		t.Fatal("expected local evidence binding without a repair turn")
 	}
 }
 
@@ -446,7 +441,7 @@ func TestDocumentationAuthorRepairsUnambiguousRelativeEvidence(t *testing.T) {
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -461,8 +456,8 @@ func TestDocumentationAuthorRepairsUnambiguousRelativeEvidence(t *testing.T) {
 				return
 			}
 			want := []workcycle.Result{{ID: "diff_scope", Outcome: "pass", Evidence: []string{proof}}}
-			if err != nil || !reflect.DeepEqual(got.Checks, want) || archiveErr != nil {
-				t.Fatalf("Run() checks = %+v, %v, archive error = %v, want %+v from same-session repair", got.Checks, err, archiveErr, want)
+			if err != nil || !reflect.DeepEqual(got.Checks, want) || !os.IsNotExist(archiveErr) {
+				t.Fatalf("Run() checks = %+v, %v, archive error = %v, want %+v without another turn", got.Checks, err, archiveErr, want)
 			}
 		})
 	}
@@ -485,7 +480,7 @@ func TestDocumentationAuthorSelectsAmongMatchingEvidencePaths(t *testing.T) {
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,7 +532,7 @@ func TestDocumentationAuthorRejectsInvalidEvidenceCorrections(t *testing.T) {
 			)
 			cfg.Hosted, cfg.Workflow = true, ""
 			cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-			d, err := Prepare(t.Context(), cfg)
+			d, err := PrepareDocumentation(t.Context(), cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -562,7 +557,7 @@ func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testin
 	)
 	cfg.Hosted, cfg.Workflow = true, ""
 	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
-	d, err := Prepare(t.Context(), cfg)
+	d, err := PrepareDocumentation(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,15 +576,57 @@ func TestDocumentationAuthorDoesNotRepairEvidenceAfterFormatCorrection(t *testin
 
 func TestDocumentationSingleDecision(t *testing.T) {
 	const result = `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`
-	for _, input := range []string{result, "```json\n" + result + "\n```", result + "\n" + result} {
+	for _, input := range []string{result, result + "}", "```json\n" + result + "\n```", result + "\n" + result} {
 		got, err := decodeDocumentationResponse(input)
 		if err != nil || got.Documentation == nil || got.Documentation.IssueComment != "Covered." {
 			t.Errorf("input %q: %v", input, err)
 		}
 	}
-	for _, input := range []string{result + " {}", result + " trailing", result + strings.Replace(result, "Covered.", "Changed.", 1), result + result + " {}", "null"} {
+	for _, input := range []string{result + " {}", result + "}}", result + "} {}", result + " trailing", result + strings.Replace(result, "Covered.", "Changed.", 1), result + result + " {}", "null"} {
 		if _, err := decodeDocumentationResponse(input); err == nil {
 			t.Errorf("accepted %q", input)
+		}
+	}
+}
+
+func TestDocumentationLocalRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	d, err := PrepareDocumentation(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := cfg.OutputDirectory
+	stage := filepath.Join(root, "step-0001-docs-author")
+	evidence := filepath.Join(root, "evidence", filepath.Base(stage))
+	for _, dir := range []string{stage, filepath.Join(evidence, "fetch-work"), filepath.Join(evidence, "logs")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log := filepath.Join(evidence, "logs", "index.log")
+	if err := os.WriteFile(log, []byte("index built"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "index.log"), []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(evidence, "fetch-work", "help")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(root, "missing", "evidence", filepath.Base(stage), "logs", "index.log")
+	for _, ref := range []string{bad, "logs/index.log", "index.log"} {
+		r := workcycle.Response{Evidence: []string{ref}}
+		got, err := d.repairDocumentationEvidence(t.Context(), cfg, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence))
+		if err != nil || !slices.Equal(got.Evidence, []string{log}) {
+			t.Errorf("local correction of %q = %v, %v", ref, got.Evidence, err)
+		}
+	}
+	for _, ref := range []string{filepath.Join(link, "index.log"), "fetch-work/help/index.log"} {
+		r := workcycle.Response{Evidence: []string{bad, ref}}
+		if _, err := d.repairDocumentationEvidence(t.Context(), cfg, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence)); doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceScope) {
+			t.Fatalf("expected rejection of %q outside the stage, got %v", ref, err)
 		}
 	}
 }

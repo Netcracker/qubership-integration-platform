@@ -274,9 +274,6 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 	if Digest(packet) != plan.PacketSHA256 || Digest(packet) != Digest(proof.Packet) || proof.TaskID != cfg.TaskID || proof.SourceSHA != plan.BaseSHA || proof.ContextSHA256 != contextPacket.SHA256 || packet.Repository != plan.Repository || packet.DocsSHA != plan.BaseSHA {
 		return c, fmt.Errorf("classification evidence does not match publication plan")
 	}
-	if e := doctriage.ValidateReport(packet, proof.Report); e != nil {
-		return c, e
-	}
 	routing, e := doctriage.ReplayRoute(packet, proof.Report, proof.Routing.Policy, proof.Routing.Version)
 	if e != nil {
 		return c, e
@@ -304,7 +301,7 @@ func ValidateCandidate(ctx context.Context, plan Plan, runDir, sourcePath string
 	if e != nil || strings.TrimSpace(string(head)) != plan.BaseSHA {
 		return c, fmt.Errorf("candidate checkout has another base")
 	}
-	snapshot, e := localwork.SnapshotWorkspace(ctx, sourcePath, plan.BaseSHA)
+	snapshot, e := localwork.PublicationSnapshot(ctx, sourcePath, plan.BaseSHA, c.Report.Candidate.ID)
 	if e != nil {
 		return c, e
 	}

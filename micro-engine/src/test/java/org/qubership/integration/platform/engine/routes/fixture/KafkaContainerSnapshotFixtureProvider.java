@@ -27,7 +27,6 @@ import org.apache.kafka.common.config.ConfigResource;
 import org.apache.kafka.common.config.TopicConfig;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.jspecify.annotations.NonNull;
-import org.qubership.integration.platform.engine.camel.components.kafka.KafkaCustomComponent;
 import org.qubership.integration.platform.engine.camel.components.kafka.factory.KafkaBGClientFactory;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeContextPropagation;
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotFixtureDefinition;
@@ -235,9 +234,7 @@ class KafkaContainerSnapshotFixtureProvider implements SnapshotFixtureProvider {
                 ContextManager.register(List.of(new XRequestIdContextProvider()));
             }
             contextPropagation = registerRuntimeBeans(camelContext);
-            if (camelContext.getComponent(KAFKA_COMPONENT_NAME, false) == null) {
-                camelContext.addComponent(KAFKA_COMPONENT_NAME, new KafkaCustomComponent(camelContext));
-            }
+            KafkaSnapshotComponentSupport.configureComponent(camelContext);
             Map<RouteDefinition, List<SnapshotFixtureBinding>> bindingsByRoute = new LinkedHashMap<>();
             for (SnapshotFixtureBinding binding : bindings) {
                 KafkaProducerNode node = findProducerNode(routes, binding.definition());

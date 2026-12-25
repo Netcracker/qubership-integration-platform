@@ -31,7 +31,10 @@ import org.springframework.amqp.rabbit.connection.ConnectionListener;
 import org.springframework.amqp.rabbit.listener.AbstractMessageListenerContainer;
 import org.springframework.amqp.rabbit.listener.ListenerContainerConsumerFailedEvent;
 
+import java.io.InputStream;
 import java.net.URI;
+import java.security.KeyStore;
+import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
@@ -47,6 +50,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -222,7 +227,16 @@ class RabbitMqTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider 
                 Map<String, Object> properties = initialControls(binding);
                 String uri = maas == null ? settings.withAddress(broker.consumerHost(), broker.consumerPort()) : route.getInput().getUri();
                 route.getInput().setUri(uri);
-                SpringRabbitMQCustomEndpoint endpoint = context.getEndpoint(uri, SpringRabbitMQCustomEndpoint.class);
+                TrustManager originalTrustManager = component.getTrustManager();
+                SpringRabbitMQCustomEndpoint endpoint;
+                try {
+                    if (Boolean.TRUE.equals(properties.get("tls"))) {
+                        component.setTrustManager(fixtureTrustManager());
+                    }
+                    endpoint = context.getEndpoint(uri, SpringRabbitMQCustomEndpoint.class);
+                } finally {
+                    component.setTrustManager(originalTrustManager);
+                }
                 verifyGeneratedSettings(settings, endpoint, binding.definition().getNodeId());
                 String username = settings.parameters().getOrDefault("username", "snapshot");
                 String password = settings.parameters().getOrDefault("password", "snapshot");
@@ -267,9 +281,21 @@ class RabbitMqTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider 
             }
         }
 
+        private static TrustManager fixtureTrustManager() throws Exception {
+            KeyStore truststore = KeyStore.getInstance("PKCS12");
+            truststore.load(null, null);
+            try (InputStream input = RabbitMqTriggerSnapshotFixtureProvider.class
+                    .getResourceAsStream("/snapshot-fixtures/kafka/ca-cert.pem")) {
+                truststore.setCertificateEntry("rabbitmq-fixture-ca", CertificateFactory.getInstance("X.509").generateCertificate(input));
+            }
+            TrustManagerFactory factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            factory.init(truststore);
+            return factory.getTrustManagers()[0];
+        }
+
         private static void verifyGeneratedSettings(EndpointSettings settings, SpringRabbitMQCustomEndpoint endpoint, String node) {
             assertFalse(endpoint.isAutoDeclare(), "RabbitMQ trigger must retain autoDeclare=false.");
-            assertEquals(1, endpoint.getMaximumRetryAttempts(), "RabbitMQ trigger must retain one listener attempt.");
+            assertEquals(0, endpoint.getMaximumRetryAttempts(), "RabbitMQ trigger must disable listener retries.");
             assertEquals(settings.parameters().getOrDefault("acknowledgeMode", "AUTO"), endpoint.getAcknowledgeMode().name(),
                     "RabbitMQ trigger must retain the exported acknowledgment mode.");
             assertNotNull(endpoint.getMetricsCollector(), "RabbitMQ trigger must retain the generated metrics collector for " + node);

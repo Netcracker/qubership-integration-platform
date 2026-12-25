@@ -12,7 +12,7 @@
  * fixture keys on the body instead, and its sessions are found by chain id (rule 19).
  *
  * The Kafka consumer commits past the failed record, and both AMQP triggers reject it without a
- * requeue (`maximumRetryAttempts=1`), so the duplicate records one session. The pub/sub trigger
+ * requeue (`maximumRetryAttempts=0`), so the duplicate records one session. The pub/sub trigger
  * acknowledges with `ackMode: AUTO`, which nacks a failed exchange, so the emulator delivers the
  * duplicate again and every delivery fails at the check. Measured on the classic engine: 16
  * deliveries 100 ms apart, then a few more every 60 s, until the case seeks the subscription past the

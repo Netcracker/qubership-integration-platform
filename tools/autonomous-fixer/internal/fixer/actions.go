@@ -211,17 +211,14 @@ func (s *actionSession) worker(ctx context.Context, callback bool) error {
 	if execution.Generation != generation || execution.ContractVersion != version {
 		return fmt.Errorf("worker versions do not match the dispatch")
 	}
-	var run WorkflowRun
-	if err := s.cfg.Client.Request(ctx, "GET", fmt.Sprintf("/actions/runs/%d/attempts/%d", runID, attempt), nil, &run); err != nil {
+	run, err := s.adapter.workerAttempt(ctx, *execution, RunIdentity{RunID: runID, RunAttempt: attempt})
+	if err != nil {
 		return err
 	}
-	expected := s.adapter.expected(*execution)
-	expected.RunID = runID
-	expected.RunAttempt = attempt
-	if !MatchWorkerRun(run, expected) {
+	if run == nil {
 		return fmt.Errorf("worker provenance does not match")
 	}
-	if !callback && s.cfg.Inputs["trusted_sha"] != expected.TrustedSHA {
+	if !callback && s.cfg.Inputs["trusted_sha"] != s.adapter.expected(*execution).TrustedSHA {
 		return fmt.Errorf("worker input commit does not match")
 	}
 	if !callback && (executionMode(execution.Mode) != executionMode(s.cfg.Inputs["mode"]) || executionMode(execution.Mode) != executionMode(s.cfg.Mode)) {
@@ -230,7 +227,7 @@ func (s *actionSession) worker(ctx context.Context, callback bool) error {
 	if callback && (run.Status != "completed" || run.Conclusion != s.cfg.Payload.WorkflowRun.Conclusion) {
 		return fmt.Errorf("worker completion is not confirmed")
 	}
-	s.execution, s.run = execution, &run
+	s.execution, s.run = execution, run
 	return nil
 }
 func (s *actionSession) callback(kind string, id int64) Event {
@@ -499,20 +496,9 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 				}
 				return output, err
 			}
-			if session.activeWorker() {
-				result, err = session.handleWorkerResult(ctx, controller)
-				if err != nil {
-					return output, err
-				}
-				if result.Disposition == "recovery-required" {
-					output.Result = &result
-					return output, nil
-				}
-			}
-			finished := session.callback("run-finished", 3)
-			finished.Result = "completed"
-			if session.run.Conclusion == "cancelled" {
-				finished.Result = "cancelled"
+			finished, completionErr := session.workerCompletion(ctx)
+			if completionErr != nil {
+				return output, completionErr
 			}
 			result, err = controller.Handle(ctx, finished)
 		} else if cfg.EventName == "workflow_dispatch" {
@@ -551,12 +537,17 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 				}
 			}
 			result, err = controller.Handle(ctx, *event)
+			if event.Type == "answer" && err == nil && result.State != nil && result.Reason != actorNotAllowed {
+				if execution := result.State.commandExecution(*event.commentCommand()); execution != nil {
+					command = execution.Command
+					reply, err = session.adapter.findAgentComment(ctx, nil, commandReplyMarker(*event))
+				} else if result.Disposition != "recovery-required" {
+					err = session.adapter.replyToCommand(ctx, *event, "answer", answerReply(*event, result))
+				}
+			}
 			if command != nil && err == nil {
 				controllerRun := &RunIdentity{RunID: cfg.RunID, RunAttempt: cfg.RunAttempt}
 				output.CommandReplyError = session.adapter.replyToDispatchCommand(ctx, *command, reply, result, controllerRun)
-			}
-			if event.Type == "answer" && err == nil && result.State != nil && result.Disposition != "recovery-required" && result.Reason != actorNotAllowed {
-				err = session.adapter.replyToCommand(ctx, *event, "answer", answerReply(*event, result))
 			}
 			if event.Type == "status" {
 				output.Result = &result
@@ -617,50 +608,56 @@ func RunAction(ctx context.Context, mode string, cfg ActionConfig) (ActionResult
 	}
 }
 
-func (s *actionSession) handleWorkerResult(ctx context.Context, controller *Controller) (Result, error) {
-	decision := s.callback("decision-request", 2)
-	decision.QuestionID = fmt.Sprintf("%s/checkpoint/%d", s.execution.ID, s.execution.ContractVersion)
-	decision.Reason = "environment-blocked"
-	decision.Question = "The worker ended without a confirmed checkpoint. Inspect the run before continuing."
-	decision.ResumeCondition = "An allowed user resolves the worker failure or stops the task."
+func (s *actionSession) workerCompletion(ctx context.Context) (Event, error) {
+	finished := s.callback("run-finished", 3)
+	finished.Result = "completed"
+	if s.run.Conclusion == "cancelled" {
+		finished.Result = "cancelled"
+	}
+	if !s.activeWorker() {
+		return finished, nil
+	}
+	finished.QuestionID = fmt.Sprintf("%s/checkpoint/%d", s.execution.ID, s.execution.ContractVersion)
+	finished.Reason = "environment-blocked"
+	finished.Question = "The worker ended without a confirmed checkpoint. Inspect the run before continuing."
+	finished.ResumeCondition = "An allowed user resolves the worker failure or stops the task."
 	if s.execution.Mode == "hosted" {
-		decision.Question = "The hosted worker produced no usable candidate. Inspect the run and its evidence before continuing."
+		finished.Question = "The hosted worker produced no usable candidate. Inspect the run and its evidence before continuing."
 	}
 	if s.run.Conclusion != "success" {
 		if s.execution.Mode == "hosted" && s.cfg.HostedMetricsDir != "" {
 			usage, err := LoadHostedUsage(s.cfg.HostedMetricsDir, s.state.TaskID)
 			if err == nil && usage != nil {
 				if id, err := s.metricsArtifact(ctx); err == nil {
-					decision.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: usage.SHA256, Signature: usage.Signature}
+					finished.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: usage.SHA256, Signature: usage.Signature}
 				}
 			}
 		}
-		return controller.Handle(ctx, decision)
+		return finished, nil
 	}
 	id, err := s.artifact(ctx, *s.run, s.workerArtifactName())
 	if err != nil {
-		return Result{}, err
+		return Event{}, err
 	}
 	if s.execution.Mode != "hosted" {
 		if err := s.validateCheckpoint(s.cfg.Checkpoint); err != nil {
-			return Result{}, err
+			return Event{}, err
 		}
-		decision.Reason = "approval-required"
-		decision.Question = "The model-free worker saved its checkpoint. Answer to run another model-free cycle, or stop the task."
-		decision.ResumeCondition = "An allowed user answers this version of the question."
-		return controller.Handle(ctx, decision)
+		finished.Reason = "approval-required"
+		finished.Question = "The model-free worker saved its checkpoint. Answer to run another model-free cycle, or stop the task."
+		finished.ResumeCondition = "An allowed user answers this version of the question."
+		return finished, nil
 	}
 	result := s.cfg.HostedResult
-	if result != nil && s.validateCheckpoint(&result.Checkpoint) == nil && result.Outcome == "author-reported-fixed" {
-		event := s.callback("hosted-candidate", 4)
-		event.HostedCandidate = &HostedCandidate{ExecutionID: s.execution.ID, Generation: s.execution.Generation, ContractVersion: s.execution.ContractVersion,
-			Run: *s.execution.Run, ArtifactID: id, CandidateSHA256: result.CandidateSHA256, ReportSHA256: result.ReportSHA256, Signature: result.Signature}
-		observed, err := controller.Handle(ctx, event)
-		if err != nil || observed.Disposition != "ignored" {
-			return observed, err
-		}
+	finished.Reason = "verification-blocked"
+	if result == nil || s.validateCheckpoint(&result.Checkpoint) != nil {
+		return finished, nil
 	}
-	if result != nil && s.validateCheckpoint(&result.Checkpoint) == nil && (result.Outcome == "needs-human" || result.Outcome == "blocked") {
+	switch result.Outcome {
+	case "author-reported-fixed":
+		finished.HostedCandidate = &HostedCandidate{ExecutionID: s.execution.ID, Generation: s.execution.Generation, ContractVersion: s.execution.ContractVersion,
+			Run: *s.execution.Run, ArtifactID: id, CandidateSHA256: result.CandidateSHA256, ReportSHA256: result.ReportSHA256, Signature: result.Signature}
+	case "needs-human", "blocked":
 		question := strings.TrimSpace(result.Summary)
 		if newline := strings.LastIndexByte(question, '\n'); newline >= 0 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(question[newline+1:])), "outcome:") {
 			question = strings.TrimSpace(question[:newline])
@@ -668,19 +665,17 @@ func (s *actionSession) handleWorkerResult(ctx context.Context, controller *Cont
 		if runes := []rune(question); len(runes) > 4000 {
 			question = string(runes[:4000]) + "…"
 		}
-		decision.Question = question
-		decision.Reason = "decision-required"
+		finished.Question = question
+		finished.Reason = "decision-required"
 		if result.Outcome == "blocked" {
-			decision.Reason = "verification-blocked"
+			finished.Reason = "verification-blocked"
 		}
-		decision.ResumeCondition = "An allowed user answers this question or stops the task."
+		finished.ResumeCondition = "An allowed user answers this question or stops the task."
 		if result.Signature != nil {
-			decision.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: result.ReportSHA256, Signature: *result.Signature}
+			finished.HostedIssueResult = &HostedIssueResult{Run: *s.execution.Run, ArtifactID: id, ReportSHA256: result.ReportSHA256, Signature: *result.Signature}
 		}
-		return controller.Handle(ctx, decision)
 	}
-	decision.Reason = "verification-blocked"
-	return controller.Handle(ctx, decision)
+	return finished, nil
 }
 
 func ParseScopes(value string) []string {

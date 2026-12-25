@@ -5,7 +5,7 @@
   <parent>
     <groupId>org.qubership.integration.platform</groupId>
     <artifactId>qip-parent-spring</artifactId>
-    <version>1.9.3-SNAPSHOT</version>
+    <version>1.10.0-SNAPSHOT</version>
     <relativePath>../parents/spring/pom.xml</relativePath>
   </parent>
 
@@ -19,25 +19,15 @@
   </description>
 
   <properties>
-    <revision>1.9.3</revision>
+    <revision>1.10.0</revision>
     <changelist>-sds-fix-3-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
-
-    <context-propagation.version>8.0.12</context-propagation.version>
-    <netty-bom.version>4.1.135.Final</netty-bom.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
-      <dependency>
-        <groupId>io.netty</groupId>
-        <artifactId>netty-bom</artifactId>
-        <version>${netty-bom.version}</version>
-        <type>pom</type>
-        <scope>import</scope>
-      </dependency>
       <dependency>
         <groupId>io.grpc</groupId>
         <artifactId>grpc-bom</artifactId>
@@ -93,7 +83,7 @@
       <!-- Mapper dependencies -->
       <dependency>
         <groupId>io.hypersistence</groupId>
-        <artifactId>hypersistence-utils-hibernate-63</artifactId>
+        <artifactId>hypersistence-utils-hibernate-73</artifactId>
         <version>${hypersistence-utils-hibernate.version}</version>
       </dependency>
       <dependency>
@@ -127,14 +117,19 @@
         <version>${atlasmap.version}</version>
       </dependency>
       <dependency>
+        <groupId>com.google.auth</groupId>
+        <artifactId>google-auth-library-credentials</artifactId>
+        <version>${google-auth.version}</version>
+      </dependency>
+      <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java</artifactId>
-        <version>${protobuf-java.version}</version>
+        <version>${protobuf-engine.version}</version>
       </dependency>
       <dependency>
         <groupId>com.google.protobuf</groupId>
         <artifactId>protobuf-java-util</artifactId>
-        <version>${protobuf-java.version}</version>
+        <version>${protobuf-engine.version}</version>
       </dependency>
       <dependency>
         <groupId>com.arakelian</groupId>
@@ -187,17 +182,14 @@
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>context-propagation-core</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>framework-contexts</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
     <dependency>
       <groupId>com.netcracker.cloud</groupId>
       <artifactId>context-propagation-spring-common</artifactId>
-      <version>${context-propagation.version}</version>
     </dependency>
 
     <!--   DBaaS dependencies    -->
@@ -268,6 +260,10 @@
       <artifactId>spring-boot-starter-web</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-restclient</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.springframework.kafka</groupId>
       <artifactId>spring-kafka</artifactId>
     </dependency>
@@ -291,6 +287,16 @@
     <dependency>
       <groupId>org.springframework</groupId>
       <artifactId>spring-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.hamcrest</groupId>
+      <artifactId>hamcrest</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>
@@ -362,11 +368,11 @@
     </dependency>
     <dependency>
       <groupId>org.apache.camel</groupId>
-      <artifactId>camel-jackson</artifactId>
+      <artifactId>camel-jackson3</artifactId>
     </dependency>
     <dependency>
       <groupId>org.apache.camel</groupId>
-      <artifactId>camel-jacksonxml</artifactId>
+      <artifactId>camel-jackson3xml</artifactId>
     </dependency>
     <dependency>
       <groupId>org.apache.camel</groupId>
@@ -494,7 +500,7 @@
     </dependency>
     <dependency>
       <groupId>io.hypersistence</groupId>
-      <artifactId>hypersistence-utils-hibernate-63</artifactId>
+      <artifactId>hypersistence-utils-hibernate-73</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework</groupId>
@@ -517,6 +523,10 @@
       <artifactId>micrometer-registry-prometheus</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-opentelemetry</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.opentelemetry</groupId>
       <artifactId>opentelemetry-api</artifactId>
     </dependency>
@@ -537,10 +547,6 @@
       <artifactId>jetty-reactive-httpclient</artifactId>
     </dependency>
     <dependency>
-      <groupId>com.fasterxml.jackson.datatype</groupId>
-      <artifactId>jackson-datatype-jsr310</artifactId>
-    </dependency>
-    <dependency>
       <groupId>com.arakelian</groupId>
       <artifactId>json-filter</artifactId>
     </dependency>
@@ -548,6 +554,10 @@
     <dependency>
       <groupId>org.opensearch.client</groupId>
       <artifactId>opensearch-java</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-access</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.security</groupId>

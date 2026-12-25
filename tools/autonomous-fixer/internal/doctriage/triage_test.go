@@ -225,3 +225,11 @@ func TestRequestValidatesPartialContextLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestProviderErrorFieldsReachDocumentationReport(t *testing.T) {
+	f := &fake{err: &jev.APIError{StatusCode: 402, Reason: "credits_in_flight"}}
+	report, err := Evaluate(t.Context(), packet(), jev.DefaultModel, f)
+	if err == nil || report.HTTPStatus != 402 || report.ProviderReason != "credits_in_flight" || !report.AssessmentRequired {
+		t.Fatal(report, err)
+	}
+}

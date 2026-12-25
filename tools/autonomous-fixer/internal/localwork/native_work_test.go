@@ -121,3 +121,19 @@ func TestNativeDispositionRequiresExplicitFinalLine(t *testing.T) {
 		}
 	}
 }
+
+func TestRetiredEngineeringWorkflowsStopBeforeStartingTheAuthor(t *testing.T) {
+	for _, workflow := range []string{"agent", "staged"} {
+		t.Run(workflow, func(t *testing.T) {
+			cfg := agentFixture(t)
+			cfg.Workflow = workflow
+			_, err := prepareEngineering(t.Context(), cfg)
+			if err == nil || !strings.Contains(err.Error(), "fix-issue") {
+				t.Fatalf("prepareEngineering(%q) = %v, want guidance to use fix-issue", workflow, err)
+			}
+			if _, err := os.Stat(cfg.OutputDirectory); !os.IsNotExist(err) {
+				t.Fatalf("output directory after rejecting %q: %v, want no directory", workflow, err)
+			}
+		})
+	}
+}

@@ -50,6 +50,7 @@ Cloud integration Platform provides view-only window where domain's information 
 
 At the top of the table the following options are available:
   - **Search domains** - search box, provides ability to find particular domain(s).
+  - ![refresh](img/refresh.svg) - reloads the table.
   - ![Table settings icon](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
 
 ### View Engines
