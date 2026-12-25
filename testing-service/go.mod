@@ -4,35 +4,25 @@ go 1.27.5
 
 require (
 	github.com/PaesslerAG/jsonpath v0.1.1
-	github.com/google/uuid v1.6.0
-	github.com/santhosh-tekuri/jsonschema/v6 v6.0.1
-	github.com/stretchr/testify v1.10.0
-	github.com/uptrace/bun v1.2.11
-	github.com/wI2L/jsondiff v0.6.0
-)
-
-require (
 	github.com/gofiber/fiber/v2 v2.52.15 // held back: v3.0.0 declares go 1.25
-	github.com/uptrace/bun/dialect/pgdialect v1.2.11
-	github.com/uptrace/bun/driver/pgdriver v1.2.1
-)
-
-require (
 	github.com/gofiber/swagger v1.1.1
+	github.com/google/uuid v1.6.0
 	github.com/knadh/koanf/parsers/yaml v0.1.0
 	github.com/knadh/koanf/providers/env v1.0.0
 	github.com/knadh/koanf/providers/file v1.1.2
 	github.com/knadh/koanf/v2 v2.1.2
-	github.com/prometheus/client_golang v1.20.5
-	github.com/swaggo/swag v1.16.4 // kept in step with the swag CLI the go:generate directive pins
-)
-
-require github.com/testcontainers/testcontainers-go v0.38.0
-
-require (
 	github.com/netcracker/qubership-core-lib-go-dbaas-base-client/v3 v3.0.1
 	github.com/netcracker/qubership-core-lib-go-dbaas-postgres-client/v4 v4.0.1
 	github.com/netcracker/qubership-core-lib-go/v3 v3.0.1
+	github.com/prometheus/client_golang v1.20.5
+	github.com/santhosh-tekuri/jsonschema/v6 v6.0.1
+	github.com/stretchr/testify v1.10.0
+	github.com/swaggo/swag v1.16.4 // kept in step with the swag CLI the go:generate directive pins
+	github.com/testcontainers/testcontainers-go v0.38.0
+	github.com/uptrace/bun v1.2.11
+	github.com/uptrace/bun/dialect/pgdialect v1.2.11
+	github.com/uptrace/bun/driver/pgdriver v1.2.1
+	github.com/wI2L/jsondiff v0.6.0
 )
 
 require (
@@ -129,12 +119,12 @@ require (
 	go.opentelemetry.io/otel/metric v1.35.0 // indirect
 	go.opentelemetry.io/otel/trace v1.35.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.0.0 // indirect
-	golang.org/x/crypto v0.37.0 // indirect
-	golang.org/x/net v0.28.0 // indirect
-	golang.org/x/sync v0.13.0 // indirect
-	golang.org/x/sys v0.32.0 // indirect
-	golang.org/x/text v0.24.0 // indirect
-	golang.org/x/tools v0.21.1-0.20240508182429-e35e4ccd0d2d // indirect
+	golang.org/x/crypto v0.54.0 // indirect
+	golang.org/x/net v0.57.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
+	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
+	golang.org/x/tools v0.48.0 // indirect
 	google.golang.org/protobuf v1.34.2 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
