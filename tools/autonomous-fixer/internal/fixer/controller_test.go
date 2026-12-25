@@ -115,6 +115,26 @@ func TestControllerAcknowledgedCancelRemainsPending(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+func TestSecondStopWhileCancellationIsPending(t *testing.T) {
+	a, c := controllerTestSetup()
+	controllerTestHandle(t, c, controllerTestCommand("fix", 1))
+	a.cancelPending = true
+	first := controllerTestHandle(t, c, controllerTestCommand("stop", 2))
+	if first.State.Phase != "stopping" {
+		t.Fatalf("phase after first stop = %q, want stopping", first.State.Phase)
+	}
+
+	stop := controllerTestCommand("stop", 3)
+	stop.Actor = "bob"
+	second := controllerTestHandle(t, c, stop)
+	if second.Disposition != "ignored" || second.State.Generation != first.State.Generation {
+		t.Errorf("second stop = %q, generation %d, want ignored at generation %d", second.Disposition, second.State.Generation, first.State.Generation)
+	}
+	if got := a.count("perform:cancel"); got != 1 {
+		t.Errorf("cancellations after two stop commands = %d, want 1", got)
+	}
+}
+
 func TestControllerRecoveryRequiresOriginalOrExpectedState(t *testing.T) {
 	a, c := controllerTestSetup()
 	a.faults["read-after-write-unknown"] = 1
