@@ -41,7 +41,10 @@ export const AddVariableDialog: React.FC<AddVariableDialogProps> = ({
         onFinish={(values) => {
           setConfirmLoading(true);
           try {
-            const result = onSubmit?.(values);
+            const result = onSubmit?.({
+              key: values.key,
+              value: values.value ?? "",
+            });
             if (result instanceof Promise) {
               result
                 .then(() => {

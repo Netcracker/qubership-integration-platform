@@ -55,12 +55,12 @@ describe("AddVariableDialog", () => {
     });
   });
 
-  it("accepts a name without a value", async () => {
+  it("submits an empty string when the value is untouched", async () => {
     const { name, add, onSubmit } = renderDialog();
     fireEvent.change(name, { target: { value: "x" } });
     fireEvent.click(add);
     await waitFor(() => expect(mockClose).toHaveBeenCalledTimes(1));
-    expect(onSubmit).toHaveBeenCalledWith({ key: "x", value: undefined });
+    expect(onSubmit).toHaveBeenCalledWith({ key: "x", value: "" });
   });
 
   it("allows a retry after submission fails", async () => {
@@ -70,10 +70,12 @@ describe("AddVariableDialog", () => {
     fireEvent.click(add);
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit).toHaveBeenNthCalledWith(1, { key: "app-2", value: "" });
     expect(mockClose).not.toHaveBeenCalled();
     expect(name).toHaveValue("app-2");
     fireEvent.click(add);
     await waitFor(() => expect(mockClose).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSubmit).toHaveBeenNthCalledWith(2, { key: "app-2", value: "" });
   });
 });
