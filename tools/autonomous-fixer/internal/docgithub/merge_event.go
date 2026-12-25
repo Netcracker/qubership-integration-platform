@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -107,11 +108,13 @@ func DiscoverMerged(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 	return discoverIssues(ctx, c, actions, project, issues, report, hook.Number)
 }
 
+var repeatedClosingKeyword = regexp.MustCompile(`,[ \t]*(` + closingPrefix + `)`)
+
 func (c *Client) mergeIssues(ctx context.Context, hook pullRequest) ([]int, error) {
 	const query = `query($owner:String!,$repo:String!,$number:Int!){
 		repository(owner:$owner,name:$repo){
 			pullRequest(number:$number){
-				number merged baseRefName baseRefOid headRefOid
+				number merged baseRefName baseRefOid headRefOid mergeCommit{message}
 				closingIssuesReferences(first:100){nodes{number repository{nameWithOwner}} pageInfo{hasNextPage}}
 				commits(first:100){totalCount nodes{commit{message}}}
 			}
@@ -124,6 +127,7 @@ func (c *Client) mergeIssues(ctx context.Context, hook pullRequest) ([]int, erro
 				Number                              int
 				Merged                              bool
 				BaseRefName, BaseRefOID, HeadRefOID string
+				MergeCommit                         struct{ Message string }
 				ClosingIssuesReferences             struct {
 					Nodes []struct {
 						Number     int
@@ -178,6 +182,19 @@ func (c *Client) mergeIssues(ctx context.Context, hook pullRequest) ([]int, erro
 	for _, node := range commits {
 		issues = append(issues, docpacket.ExplicitIssueNumbers(node.Commit.Message, c.Repository)...)
 	}
+	issues = append(issues, mergeClosingIssues(pr.MergeCommit.Message, c.Repository)...)
 	slices.Sort(issues)
 	return slices.Compact(issues), nil
+}
+
+func mergeClosingIssues(message, repository string) []int {
+	var issues []int
+	// A maintainer can add a closing reference when editing the squash message.
+	message = repeatedClosingKeyword.ReplaceAllString(message, "\n$1")
+	for line := range strings.SplitSeq(message, "\n") {
+		if closingKeyword.MatchString(line) {
+			issues = append(issues, docpacket.ExplicitIssueNumbers(line, repository)...)
+		}
+	}
+	return issues
 }

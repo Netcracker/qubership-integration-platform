@@ -74,7 +74,7 @@ func (p *publisher) revalidate(ctx context.Context, mergeSHA string) (Current, e
 	state := p.state
 	if state.Decision == "no_change" && (state.Status == "completed" || state.CloseAttempted || state.ProjectDoneAttempted ||
 		(state.Status == "completing" && state.InitialIssueState == "closed")) {
-		current, err := revalidate(ctx, p.client, p.plan, p.plan.BaseSHA)
+		current, err := RevalidateMerged(ctx, p.client, p.plan, p.plan.BaseSHA)
 		if current.IssueState != "" && current.IssueState != "closed" {
 			if state.CloseAttempted {
 				return current, publicationFailed(PublicationFailedIssueClose, fmt.Errorf("issue was reopened or a prior close is unresolved"))
@@ -83,7 +83,7 @@ func (p *publisher) revalidate(ctx context.Context, mergeSHA string) (Current, e
 		}
 		return current, err
 	}
-	return Revalidate(ctx, p.client, p.plan)
+	return p.publicationBase(ctx)
 }
 
 func (p *publisher) checkCompletionWrite(ctx context.Context, verifyInitialState bool) error {
@@ -273,7 +273,7 @@ func (p *publisher) reconcilePR(ctx context.Context, apply bool, merge *document
 		return p.state, fmt.Errorf("documentation PR head differs from the recorded merged head")
 	}
 	if !pr.Merged {
-		if _, e := revalidate(ctx, c, plan, plan.BaseSHA); e != nil {
+		if _, e := RevalidateMerged(ctx, c, plan, plan.BaseSHA); e != nil {
 			return p.state, e
 		}
 		var e error

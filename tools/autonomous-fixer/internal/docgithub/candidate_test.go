@@ -3,6 +3,7 @@ package docgithub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,13 +67,21 @@ func publicationFixture(t *testing.T, needed bool) (Plan, string, string) {
 }
 func publicationFixtureRoute(t *testing.T, needed, assessment bool, related ...docpacket.RelatedDocumentation) (Plan, string, string) {
 	t.Helper()
+	return publicationFixtureForPaths(t, needed, assessment, []string{"engine/file.go"}, related...)
+}
+func publicationFixtureForPaths(t *testing.T, needed, assessment bool, paths []string, related ...docpacket.RelatedDocumentation) (Plan, string, string) {
+	t.Helper()
 	base := t.TempDir()
 	source := filepath.Join(base, "source")
 	task := filepath.Join(base, "task")
 	run := filepath.Join(base, "run")
 	putText(t, filepath.Join(source, "AGENTS.md"), "Follow project rules.\n")
 	putText(t, filepath.Join(source, ".agents/skills/docs-authoring/SKILL.md"), "Document shipped behavior.\n")
-	putText(t, filepath.Join(source, "help/docs/readme.md"), "# Help\n\nOld instruction.\n")
+	const navigation = "\n[Elements](elements/readme.md)\n"
+	putText(t, filepath.Join(source, "help/docs/readme.md"), "# Help\n\nOld instruction.\n"+navigation)
+	putText(t, filepath.Join(source, "help/docs/selected.md"), "# Reference\n")
+	putText(t, filepath.Join(source, "help/docs/elements/readme.md"), "# Elements\n")
+	putText(t, filepath.Join(source, "help/docs/guide/readme.md"), "# Guide\n\n## Steps\n")
 	for _, args := range [][]string{{"init", "-q", "--initial-branch=main"}, {"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "baseline"}} {
 		c := exec.Command("git", args...)
 		c.Dir = source
@@ -90,7 +99,7 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool, related ...d
 	plan.compactRelationshipEvidence()
 	plan.ID = Digest(plan)
 	issue, _ := json.Marshal(docpacket.Issue{Number: 1, Title: plan.IssueTitle, Body: "Issue body", PRs: plan.ImplementingPRs, RelatedDocumentation: related})
-	packet := doctriage.Packet{ID: "issue-1", Scope: "Complete issue change", Repository: plan.Repository, Issue: issue, BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: []string{"engine/file.go"}, Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}}, Complete: true}
+	packet := doctriage.Packet{ID: "issue-1", Scope: "Complete issue change", Repository: plan.Repository, Issue: issue, BaseSHA: sha, HeadSHA: sha, DocsSHA: sha, ChangedPaths: paths, Diff: "implementation diff", Documentation: []doctriage.Document{{Path: "help/docs/readme.md", Content: "Old instruction."}, {Path: "help/docs/selected.md", Content: "# Reference"}}, Complete: true}
 	if assessment {
 		packet.Complete = false
 	}
@@ -146,8 +155,9 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool, related ...d
 		doc.Claims[0].Attribution = "change_related"
 		doc.Claims[0].NeedsChange = true
 		report.Request.DocumentationEntry.Decision = nil
-		putText(t, filepath.Join(source, "help/docs/readme.md"), "# Help\n\nNew instruction.\n")
-		putText(t, filepath.Join(run, "candidate-files/help/docs/readme.md"), "# Help\n\nNew instruction.\n")
+		const edited = "# Help\n\nNew [instruction](./guide/readme.md#steps).\n" + navigation
+		putText(t, filepath.Join(source, "help/docs/readme.md"), edited)
+		putText(t, filepath.Join(run, "candidate-files/help/docs/readme.md"), edited)
 		report.Status = "docs-ready-for-pr"
 		report.Request.RequiredChecks = []workcycle.Check{{ID: "scope", Scope: "help"}}
 	}
@@ -165,6 +175,36 @@ func publicationFixtureRoute(t *testing.T, needed, assessment bool, related ...d
 	put(t, filepath.Join(run, "receipt.json"), map[string]any{"context_sha256": ctx.SHA256, "report_sha256": bytesHash(b), "candidate_id": snapshot.ID, "evidence_sha256": map[string]string{proof: bytesHash(proofBytes)}})
 	return plan, run, source
 }
+func TestDeletedCandidatePageProtectsItsLinkTargets(t *testing.T) {
+	plan, run, source := publicationFixture(t, true)
+	if err := os.Remove(filepath.Join(source, "help/docs/readme.md")); err != nil {
+		t.Fatal(err)
+	}
+	var report workcycle.Report
+	if err := readJSON(filepath.Join(run, "report.json"), &report); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := localwork.SnapshotWorkspace(t.Context(), source, plan.BaseSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	report.Candidate = snapshot
+	for i := range report.Observations {
+		o := &report.Observations[i]
+		o.Before, o.After, o.Declaration.CandidateID = snapshot, snapshot, snapshot.ID
+	}
+	rewritePublicationReport(t, run, report, nil)
+	client, api := apiFixture(t, plan)
+	api.head = strings.Repeat("e", 40)
+	api.mainFiles = []map[string]string{modified("help/docs/elements/readme.md")}
+	for _, apply := range []bool{false, true} {
+		_, err := Publish(t.Context(), client, plan, run, PublishOptions{Actor: "alice", SourcePath: source, Apply: apply})
+		if !errors.Is(err, errStaleBase) || api.prCreates+api.branchCreates+api.commentCreates != 0 {
+			t.Errorf("apply=%v: got %v, want stale base without writes", apply, err)
+		}
+	}
+}
+
 func TestCandidateValidatesActualSourceAndEvidence(t *testing.T) {
 	for _, needed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "no-change", true: "patch"}[needed], func(t *testing.T) {

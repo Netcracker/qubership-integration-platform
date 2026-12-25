@@ -67,6 +67,10 @@ func (c *Client) scopedReferences(ctx context.Context, number int) (map[int]scop
 				if !validCommitSHA.MatchString(pr.MergeCommit.OID) {
 					return nil, fmt.Errorf("GitHub returned no merge commit for PR #%d", pr.Number)
 				}
+				// The final merge can also appear on the issue timeline, outside the original branch.
+				if commit.OID == pr.MergeCommit.OID {
+					continue
+				}
 				match := result[pr.Number]
 				if match.PR.Number > 0 && match.PR.MergeCommit.OID != pr.MergeCommit.OID {
 					return nil, fmt.Errorf("GitHub returned inconsistent merge commits for PR #%d", pr.Number)
