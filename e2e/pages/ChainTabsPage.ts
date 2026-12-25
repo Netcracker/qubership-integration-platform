@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { waitForDialogReady } from "../support/dialog-ready.js";
 import { pickOption } from "../support/pick-option.js";
 
-export type ChainTab = "snapshots" | "deployments" | "sessions" | "logging-settings" | "masking" | "properties";
+export type ChainTab = "snapshots" | "deployments" | "sessions" | "logging-settings" | "properties";
 
 /** The chain page's tabs at `/chains/:chainId/<tab>`, and the header they share. */
 export class ChainTabsPage {
@@ -16,10 +16,12 @@ export class ChainTabsPage {
   /** The deployment dialog the Deployments toolbar opens. */
   readonly deploymentDialog: Locator;
   /**
-   * The header's submit button of the Logging and Properties forms. Not an exact name: after a save
+   * The header's submit button of the Properties form. Not an exact name: after a save
    * antd can leave the hidden loading icon in the button, which then reads `loading Apply`.
    */
   readonly apply: Locator;
+  /** The header's submit button of the Logging settings form, which antd can likewise read `loading Save`. */
+  readonly save: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -29,6 +31,7 @@ export class ChainTabsPage {
     this.createDeployment = page.getByTestId("deployments-create");
     this.deploymentDialog = page.getByRole("dialog", { name: "Deployment" });
     this.apply = page.getByRole("button", { name: /Apply$/ });
+    this.save = page.getByRole("button", { name: /Save$/ });
   }
 
   /** The search box the tab renders in the chain header. */

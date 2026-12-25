@@ -18,8 +18,8 @@ import org.qubership.integration.platform.engine.model.constants.CamelConstants.
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.model.opensearch.SessionElementElastic;
@@ -530,7 +530,7 @@ class SessionsServiceTest {
         SessionsService serviceWithLogger = new SessionsService(extractor, writer, Optional.of(logger));
         Exchange exchange = createExchange();
         CamelDebuggerProperties dbg = debuggerProperties(SessionsLoggingLevel.DEBUG);
-        DeploymentRuntimeProperties runtime = dbg.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtime = dbg.getRuntimeProperties(exchange);
         when(runtime.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         Session session = serviceWithLogger.startSession(exchange, dbg, SESSION_ID, null,
@@ -546,7 +546,7 @@ class SessionsServiceTest {
         SessionsService serviceWithLogger = new SessionsService(extractor, writer, Optional.of(logger));
         Exchange exchange = createExchange();
         CamelDebuggerProperties dbg = debuggerProperties(SessionsLoggingLevel.OFF);
-        DeploymentRuntimeProperties runtime = dbg.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtime = dbg.getRuntimeProperties(exchange);
         when(runtime.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
 
         Session session = serviceWithLogger.startSession(exchange, dbg, SESSION_ID, null,
@@ -894,7 +894,7 @@ class SessionsServiceTest {
 
     private CamelDebuggerProperties debuggerProperties(SessionsLoggingLevel level) {
         CamelDebuggerProperties dbg = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties runtimeProperties = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration runtimeProperties = mock(ChainRuntimeConfiguration.class);
         lenient().when(dbg.getRuntimeProperties(any())).thenReturn(runtimeProperties);
         lenient().when(runtimeProperties.calculateSessionLevel(any())).thenReturn(level);
         lenient().when(runtimeProperties.isMaskingEnabled()).thenReturn(false);

@@ -102,7 +102,6 @@ public class ExportImportConstants {
     public static final String CHILDREN = "children";
     public static final String DEFAULT_SWIMLANE_ID = "default-swimlane-id";
     public static final String REUSE_SWIMLANE_ID = "reuse-swimlane-id";
-    public static final String MASKED_FIELDS = "maskedFields";
     public static final String ELEMENTS = "elements";
     public static final String DEPENDENCIES = "dependencies";
     public static final String FOLDER = "folder";

@@ -76,7 +76,7 @@ its built-in defaults and displays a warning.
   - **checked** - deployed chain will be publishing events to DPT (Distributed Process Tracing and Monitoring system).
   - **unchecked** _(Default value)_ - no events will be published to DPT.
 - **Enable Logging Masking** - based on selected option, system decides if masking must be applied to configured set of parameters:
-  - **checked** _(Default value)_ - masking settings, configured under "Masked Fields" expand will be applied.
+  - **checked** _(Default value)_ - the engine masks the values of fields listed in the [masked fields table](../6__Masking/readme.md) on the **Logging** tab.
   - **unchecked** - no masking applied.
 - **Apply** button - when custom settings are specified, they MUST be applied via this button. As the result of this operation, settings will be published to the Consul.
 

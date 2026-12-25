@@ -23,7 +23,7 @@ import org.apache.camel.NamedNode;
 import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
@@ -79,7 +79,7 @@ public class HttpTriggerFinishProcessor implements Processor {
     }
 
     private void logHttpTriggerRequestFinished(Exchange exchange, CamelDebuggerProperties dbgProperties, Exception exception) {
-        DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
         if (!runtimeProperties.getLogLoggingLevel().isInfoLevel()
                 && exception == null) {
             return; // Log only if it is info level OR session is failed
@@ -103,11 +103,6 @@ public class HttpTriggerFinishProcessor implements Processor {
                 MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled()).toString();
         String exchangePropertiesForLogging = payloadExtractor.extractExchangePropertiesForLogging(
                 exchange, MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled()).toString();
-
-        if (runtimeProperties.isLogPayloadEnabled()) {     //Deprecated since 24.4
-            bodyForLogging = payloadExtractor.extractBodyForLogging(exchange,
-                    MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled());
-        }
 
         if (runtimeProperties.getLogPayload() != null) {
             Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();

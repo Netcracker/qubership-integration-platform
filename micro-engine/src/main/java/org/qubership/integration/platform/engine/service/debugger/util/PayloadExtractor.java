@@ -31,12 +31,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.camel.context.propagation.CamelExchangeContextPropagation;
 import org.qubership.integration.platform.engine.errorhandling.LoggingMaskingException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Headers;
 import org.qubership.integration.platform.engine.model.logging.CachingPayloadSupplierWrapper;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.Payload;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
 import org.qubership.integration.platform.engine.util.ExchangeUtils;
 
@@ -51,26 +51,26 @@ import java.util.stream.Collectors;
 public class PayloadExtractor {
     private final MaskingService maskingService;
     private final ObjectMapper objectMapper;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final CamelExchangeContextPropagation exchangeContextPropagation;
 
     @Inject
     public PayloadExtractor(
             MaskingService maskingService,
             @Identifier("jsonMapper") ObjectMapper objectMapper,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             CamelExchangeContextPropagation exchangeContextPropagation
     ) {
         this.maskingService = maskingService;
         this.objectMapper = objectMapper;
-        this.chainRuntimePropertiesService = chainRuntimePropertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
         this.exchangeContextPropagation = exchangeContextPropagation;
     }
 
     public Payload extractPayload(Exchange exchange) {
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
         Set<String> maskedFields = MaskedFieldUtils.getMaskedFields(exchange);
-        boolean isMaskingEnabled = chainRuntimeProperties.isMaskingEnabled();
+        boolean isMaskingEnabled = chainRuntimeConfiguration.isMaskingEnabled();
         return new CachingPayloadSupplierWrapper(
                 () -> extractHeaders(exchange, maskedFields, isMaskingEnabled),
                 () -> extractContext(maskedFields, isMaskingEnabled),

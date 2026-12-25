@@ -436,9 +436,8 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
 
         deploymentProcessingService.processBeforeContextCreated(deploymentInfo, configuration);
 
-        propertiesService.mergeWithRuntimeProperties(CamelDebuggerProperties.builder()
+        propertiesService.putDeployProperties(CamelDebuggerProperties.builder()
             .deploymentInfo(deployment.getDeploymentInfo())
-            .maskedFields(deployment.getMaskedFields())
             .properties(configuration.getProperties())
             .build());
 

@@ -4,16 +4,13 @@ import {
   cloneElements,
   createConnection,
   createElement,
-  createMaskedField,
   deleteConnections,
   deleteElements,
-  deleteMaskedFields,
   groupElements,
   transferElement,
   ungroupElements,
   updateChain,
   updateElement,
-  updateMaskedField,
 } from "./chainApiModify";
 import {
   findChainByElementId,
@@ -25,7 +22,6 @@ import {
   getElementsByType,
   getLibrary,
   getLibraryElementByType,
-  getMaskedFields,
 } from "./chainApiRead";
 import {
   getApiSpecifications,
@@ -227,27 +223,6 @@ export async function getApiResponse(
         fileUri,
         message.payload.id,
         message.payload.chain,
-      );
-    case "getMaskedFields":
-      return await getMaskedFields(fileUri, message.payload);
-    case "createMaskedField":
-      return await createMaskedField(
-        fileUri,
-        message.payload.chainId,
-        message.payload.maskedField,
-      );
-    case "deleteMaskedFields":
-      return await deleteMaskedFields(
-        fileUri,
-        message.payload.chainId,
-        message.payload.maskedFieldIds,
-      );
-    case "updateMaskedField":
-      return await updateMaskedField(
-        fileUri,
-        message.payload.id,
-        message.payload.chainId,
-        message.payload.maskedField,
       );
     case "moveChain":
       return await changeFolder(

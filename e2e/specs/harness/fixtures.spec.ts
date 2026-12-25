@@ -29,7 +29,7 @@ import {
   substitute,
   type FixtureElement as ChainElement,
 } from "../../fixtures/templating.js";
-import { SERVICE_IMPORTS, UNRECORDED_FIXTURES, seedLogging } from "../../support/corpus.js";
+import { MASKED_FIELD, MASKED_FIXTURE, SERVICE_IMPORTS, UNRECORDED_FIXTURES, seedLogging } from "../../support/corpus.js";
 import { validateDocument } from "../../fixtures/validate.js";
 import { EXAMPLE_RUN_TOKEN } from "../../support/run.js";
 
@@ -104,6 +104,12 @@ test.describe("fixtures", () => {
       expect(entries).toEqual(expected);
     });
   }
+
+  test("only the masking fixture seeds a masked field", () => {
+    for (const name of corpusFixtureNames()) {
+      expect(seedLogging(name).maskedFields, name).toEqual(name === MASKED_FIXTURE ? [{ name: MASKED_FIELD }] : []);
+    }
+  });
 
   test("every unrecorded fixture is seeded with session logging off", () => {
     // A name the seed does not read leaves the renamed fixture at DEBUG, the setup that ran the

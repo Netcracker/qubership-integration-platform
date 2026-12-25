@@ -9,7 +9,7 @@ import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.model.logging.LoggedPayloadValues;
 import org.qubership.integration.platform.engine.service.VariablesService;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 
@@ -32,19 +32,19 @@ public class JsonChainLogger extends AbstractChainLogger {
     public JsonChainLogger(TracingService tracingService,
             Instance<OriginatingBusinessIdProvider> originatingBusinessIdProvider,
             PayloadExtractor payloadExtractor,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             VariablesService variablesService) {
-        this(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimePropertiesService, variablesService, null);
+        this(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimeConfigurationService, variablesService, null);
     }
 
     @Inject
     public JsonChainLogger(TracingService tracingService,
             Instance<OriginatingBusinessIdProvider> originatingBusinessIdProvider,
             PayloadExtractor payloadExtractor,
-            ChainRuntimePropertiesService chainRuntimePropertiesService,
+            ChainRuntimeConfigurationService chainRuntimeConfigurationService,
             VariablesService variablesService,
             LogExchangeMarkers logExchangeMarkers) {
-        super(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimePropertiesService,
+        super(tracingService, originatingBusinessIdProvider, payloadExtractor, chainRuntimeConfigurationService,
                 variablesService);
         this.logExchangeMarkers = logExchangeMarkers;
     }

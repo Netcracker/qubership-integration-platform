@@ -67,11 +67,6 @@ public class ChainAdapter implements Chain {
     }
 
     @Override
-    public Collection<MaskedField> getMaskedFields() {
-        return chain.getMaskedFields().stream().<MaskedField>map(MaskedFieldAdapter::new).toList();
-    }
-
-    @Override
     public String getId() {
         return chain.getId();
     }

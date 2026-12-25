@@ -29,7 +29,8 @@ import org.qubership.integration.platform.engine.routes.entrypoint.execution.Sna
 import org.qubership.integration.platform.engine.routes.entrypoint.execution.SnapshotScenarioInvocation;
 import org.qubership.integration.platform.engine.routes.support.SnapshotRouteNodes;
 import org.qubership.integration.platform.engine.routes.support.SnapshotValueAssertions;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.testutils.ObjectMappers;
 
 import java.io.IOException;
@@ -474,7 +475,7 @@ class GraphqlHttpSnapshotFixtureProvider implements SnapshotFixtureProvider {
         bindProcessor(
                 registry,
                 "graphQLSessionLoggingProcessor",
-                new GraphQLSessionLoggingProcessor(new ChainRuntimePropertiesService())
+                new GraphQLSessionLoggingProcessor(new ChainRuntimeConfigurationService(new ChainRuntimeConfigurationCombiner()))
         );
         bindProcessor(
                 registry,

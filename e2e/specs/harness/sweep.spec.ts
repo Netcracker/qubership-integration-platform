@@ -315,25 +315,9 @@ function recorded(count: number): Array<{ chainId: string; chainName: string }> 
   }));
 }
 
-/**
- * The specs that write a chain's logging key, and how many key deletes of their own each may hold.
- *
- * Read as text rather than imported: all four pull `support/fixtures.js`, whose `auto` fixtures
- * create a folder over HTTP and shell out to `docker logs`, and rule 14 keeps that out of this
- * directory.
- *
- * `ownDeletes` is a budget rather than a ban, and `specs/api/masking.spec.ts` is why. Its first
- * case writes the key of a chain in the worker folder and releases it the shared way; its second
- * writes one under a chain id that answers to nothing, which is the defect that case pins. A key
- * with no chain has nothing `releaseChains` can do for it — `POST /v1/chains/{ghost}/move` answers
- * 404, so the move could only fail, and the report it produced would name a folder cascade that is
- * not coming. So that one delete stands, and a second one does not: a budget still turns red for a
- * spec that quietly goes back to deleting the key of a chain that exists.
- */
-const OWN_CHAINS: Array<{ spec: string; ownDeletes: number }> = [
-  { spec: "specs/api/creation-path-equivalence.spec.ts", ownDeletes: 0 },
-  { spec: "specs/runtime-micro-redeploy/creation-path-equivalence.spec.ts", ownDeletes: 0 },
-  { spec: "specs/api/masking.spec.ts", ownDeletes: 1 },
+const OWN_CHAINS = [
+  "specs/api/creation-path-equivalence.spec.ts",
+  "specs/runtime-micro-redeploy/creation-path-equivalence.spec.ts",
 ];
 
 test.describe("sweep", () => {
@@ -557,7 +541,7 @@ test.describe("sweep", () => {
     });
 
     test("every spec holding a logging key releases it this way", () => {
-      for (const { spec, ownDeletes } of OWN_CHAINS) {
+      for (const spec of OWN_CHAINS) {
         const source = fs.readFileSync(path.resolve(repoRoot(), "e2e", spec), "utf-8");
         expect(source, `${spec} releases its chains its own way`).toContain("releaseChains(catalog");
         // A key delete of the spec's own is the second policy, and half a policy is a leak: the delete,
@@ -565,7 +549,7 @@ test.describe("sweep", () => {
         // cascades the worker folder away after the worker's last test, so a chain kept where it stands
         // is a chain the cascade takes — and its key is then filed under an id nothing can list.
         const own = source.match(/deleteLoggingProperties\(/g)?.length ?? 0;
-        expect(own, `${spec} deletes a logging key of its own`).toBe(ownDeletes);
+        expect(own, `${spec} deletes a logging key of its own`).toBe(0);
       }
     });
   });

@@ -96,8 +96,8 @@ diagram.
    and passes it from element to element. See
    [Apache Camel Context Concept](../1__Apache_Camel_Context_Concept/readme.md).
 5. **The engine records the session.** Each logged element is written to the OpenSearch session index at the level
-   configured for the chain. Fields listed on the chain's [Masking](../../01__Chains/6__Masking/readme.md) tab are
-   masked in what gets logged. Engines also expose metrics, described in
+   configured for the chain. When [masking](../../01__Chains/6__Masking/readme.md) is enabled, the engine masks
+   the values of fields listed on the chain's **Logging** tab. Engines also expose metrics, described in
    [Metrics & Session Monitoring](../../06__Observability/2__Metrics_And_Session_Monitoring/readme.md).
 6. **You read the session.** The **Sessions** tab queries Sessions Management, which searches the same OpenSearch
    index and resolves chain names against the Runtime Catalog. Neither engine is involved in reading a session.

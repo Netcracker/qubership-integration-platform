@@ -12,7 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
@@ -76,7 +76,7 @@ class LogRecordProcessorTest {
         when(camelDebugger.getDeploymentId()).thenReturn(DEPLOYMENT_ID);
         when(propertiesService.getProperties(exchange, DEPLOYMENT_ID)).thenReturn(debuggerProperties);
         when(debuggerProperties.getRuntimeProperties(exchange))
-                .thenReturn(DeploymentRuntimeProperties.builder().logLoggingLevel(chainLogLevel).build());
+                .thenReturn(ChainRuntimeConfiguration.builder().logLoggingLevel(chainLogLevel).build());
 
         new LogRecordProcessor(chainLogger, simpleInterpreter, propertiesService).process(exchange);
     }

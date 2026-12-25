@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
 import org.qubership.integration.platform.engine.service.debugger.logging.LogExchangeMarkers;
@@ -387,7 +387,7 @@ class JsonSessionStepLoggerTest {
     private CamelDebuggerProperties dbgProperties(SessionLogDetails details,
             Map<String, String> elementProps, String snapshotName) {
         CamelDebuggerProperties dbg = mock(CamelDebuggerProperties.class);
-        DeploymentRuntimeProperties drp = mock(DeploymentRuntimeProperties.class);
+        ChainRuntimeConfiguration drp = mock(ChainRuntimeConfiguration.class);
         when(drp.getSessionLogDetails()).thenReturn(details);
         when(dbg.getRuntimeProperties(any())).thenReturn(drp);
         when(dbg.getElementProperty(anyString())).thenReturn(elementProps);

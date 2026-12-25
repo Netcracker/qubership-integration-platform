@@ -17,10 +17,8 @@ import {
   getElement,
   getLibraryElementByType,
   getMainChain,
-  getMaskedField,
   loadElementProperties,
   parseElement,
-  parseMaskedField,
 } from "./chainApiRead";
 import {
   cloneElementSchema,
@@ -1132,77 +1130,6 @@ export async function deleteConnections(
   return {
     removedDependencies: [...removedConnections],
   };
-}
-
-export async function deleteMaskedFields(
-  fileUri: Uri,
-  chainId: string,
-  maskedFieldIds: string[],
-): Promise<void> {
-  const chain = await getMainChain(fileUri);
-  if (chain.id !== chainId) {
-    console.error(`ChainId mismatch`);
-    throw Error("ChainId mismatch");
-  }
-
-  // TODO change to maskedfield type
-  for (const maskedFieldId of maskedFieldIds) {
-    let index = (chain.content.maskedFields as [])?.findIndex(
-      (mf: any) => mf.id === maskedFieldId,
-    );
-    if (index >= 0) {
-      (chain.content.maskedFields as []).splice(index, 1);
-    }
-  }
-
-  await fileApi.writeMainChain(fileUri, chain);
-}
-
-export async function updateMaskedField(
-  fileUri: Uri,
-  id: string,
-  chainId: string,
-  changes: Partial<MaskedField>,
-): Promise<MaskedField> {
-  const chain = await getMainChain(fileUri);
-  if (chain.id !== chainId) {
-    console.error(`ChainId mismatch`);
-    throw Error("ChainId mismatch");
-  }
-  let maskedField = getMaskedField(chain, id);
-
-  maskedField.name = changes.name;
-
-  await fileApi.writeMainChain(fileUri, chain);
-
-  return parseMaskedField(chain, id);
-}
-
-export async function createMaskedField(
-  fileUri: Uri,
-  chainId: string,
-  changes: Partial<MaskedField>,
-): Promise<MaskedField> {
-  const chain = await getMainChain(fileUri);
-  if (chain.id !== chainId) {
-    console.error(`ChainId mismatch`);
-    throw Error("ChainId mismatch");
-  }
-
-  if (!chain.content.maskedFields) {
-    chain.content.maskedFields = [];
-  }
-
-  const id = crypto.randomUUID();
-  // @ts-ignore Will be removed when DependencySchema will be introduced
-  chain.content.maskedFields.push({
-    id: id,
-    name: changes.name,
-  });
-
-  await fileApi.writeMainChain(fileUri, chain);
-
-  return parseMaskedField(chain, id);
 }
 
 // Characters forbidden in a group segment (mirrors the schema `metaInfo.group` pattern).

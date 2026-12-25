@@ -32,9 +32,11 @@ properties:
         deprecated: true
         $ref: "#/definitions/Folder"
       maskingEnabled:
+        deprecated: true  # Since 2027.1
         type: boolean
       maskedFields:
         type: array
+        deprecated: true  # Since 2027.1
         items:
           $ref: "#/definitions/MaskedField"
       elements:

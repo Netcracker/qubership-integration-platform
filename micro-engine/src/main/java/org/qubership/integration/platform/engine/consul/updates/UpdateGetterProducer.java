@@ -6,10 +6,10 @@ import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Named;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
-import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRuntimePropertiesUpdateParser;
+import org.qubership.integration.platform.engine.consul.updates.parsers.ChainRuntimeConfigurationUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.CommonVariablesUpdateParser;
 import org.qubership.integration.platform.engine.consul.updates.parsers.DeploymentUpdateParser;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 
 import java.util.*;
 import java.util.function.Supplier;
@@ -53,11 +53,11 @@ public class UpdateGetterProducer {
     }
 
     @Produces
-    @Named("chainRuntimePropertiesUpdateGetter")
+    @Named("chainRuntimeConfigurationUpdateGetter")
     @ApplicationScoped
-    public UpdateGetterHelper<Map<String, ChainRuntimeProperties>> chainRuntimePropertiesUpdateGetter(
+    public UpdateGetterHelper<Map<String, ChainRuntimeConfiguration>> chainRuntimeConfigurationUpdateGetter(
             Supplier<ConsulClient> consulClientSupplier,
-            ChainRuntimePropertiesUpdateParser valueParser
+            ChainRuntimeConfigurationUpdateParser valueParser
     ) {
         return new UpdateGetterHelper<>(
                 keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains,

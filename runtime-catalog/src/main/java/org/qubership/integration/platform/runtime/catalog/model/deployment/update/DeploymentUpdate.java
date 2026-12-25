@@ -32,6 +32,7 @@ public class DeploymentUpdate {
     private DeploymentInfo deploymentInfo;
     @Schema(description = "Main chain deployment configuration data")
     private DeploymentConfiguration configuration;
+    @Deprecated(since = "2027.1")
     @Schema(description = "List of masked fields")
     private Set<String> maskedFields;
 }

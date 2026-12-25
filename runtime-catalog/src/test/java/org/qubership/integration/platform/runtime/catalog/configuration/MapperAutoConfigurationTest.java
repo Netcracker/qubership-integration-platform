@@ -1,9 +1,9 @@
 package org.qubership.integration.platform.runtime.catalog.configuration;
 
 import org.junit.jupiter.api.Test;
+import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.DeployMode;
 import org.qubership.integration.platform.runtime.catalog.cr.rest.v1.dto.DeployWithSnapshotCreationRequest;
-import org.qubership.integration.platform.runtime.catalog.model.chain.SessionsLoggingLevel;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment.bulk.BulkDeploymentRequest;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.deployment.bulk.BulkDeploymentSnapshotAction;

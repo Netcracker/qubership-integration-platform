@@ -24,7 +24,7 @@ import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCo
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
 import org.qubership.integration.platform.engine.service.ExecutionStatus;
@@ -137,7 +137,7 @@ public class ChainFinishProcessor implements Processor {
 
         String started = exchange.getProperty(CamelConstants.Properties.START_TIME, String.class);
         String finished = LocalDateTime.now(ZoneId.systemDefault()).toString();
-        DeploymentRuntimeProperties runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration runtimeProperties = dbgProperties.getRuntimeProperties(exchange);
         SessionsLoggingLevel sessionLevel = runtimeProperties.calculateSessionLevel(exchange);
         Long startedMs = exchange.getProperty(CamelConstants.Properties.START_TIME_MS, Long.class);
         long duration;
@@ -170,7 +170,7 @@ public class ChainFinishProcessor implements Processor {
 
     private void handleSingleElementLogging(Exchange exchange, String sessionId,
             ExecutionStatus executionStatus, SessionsLoggingLevel sessionLevel,
-            DeploymentRuntimeProperties runtimeProperties) {
+            ChainRuntimeConfiguration runtimeProperties) {
         if (ExecutionStatus.COMPLETED_WITH_ERRORS.equals(executionStatus)
                 && (sessionLevel == SessionsLoggingLevel.ERROR || sessionLevel == SessionsLoggingLevel.INFO)) {
             String sessionElementId = sessionsService.moveFromSingleElCacheToCommonCache(sessionId);
@@ -186,7 +186,7 @@ public class ChainFinishProcessor implements Processor {
     }
 
     private void handleExchangeLogging(Exchange exchange, CamelDebuggerProperties dbgProperties,
-            DeploymentRuntimeProperties runtimeProperties, ExecutionStatus executionStatus, long duration) {
+            ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus, long duration) {
         if (runtimeProperties.getLogLoggingLevel().isInfoLevel()
                 || runtimeProperties.getSessionLogDetails().isExchangeLogEnabled()) {
             String bodyForLogging = "<body not logged>";
@@ -196,12 +196,6 @@ public class ChainFinishProcessor implements Processor {
             String exchangePropertiesForLogging = payloadExtractor.extractExchangePropertiesForLogging(
                     exchange, MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
                     runtimeProperties.isMaskingEnabled()).toString();
-
-            if (runtimeProperties.isLogPayloadEnabled()) {
-                bodyForLogging = payloadExtractor.extractBodyForLogging(exchange,
-                        MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)),
-                        runtimeProperties.isMaskingEnabled());
-            }
 
             if (runtimeProperties.getLogPayload() != null) {
                 Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
@@ -222,7 +216,7 @@ public class ChainFinishProcessor implements Processor {
     }
 
     private void handleDptEvents(Exchange exchange, CamelDebuggerProperties dbgProperties,
-            String sessionId, DeploymentRuntimeProperties runtimeProperties, ExecutionStatus executionStatus) {
+            String sessionId, ChainRuntimeConfiguration runtimeProperties, ExecutionStatus executionStatus) {
         if (runtimeProperties.isDptEventsEnabled() && sessionsKafkaReportingService.isPresent()) {
             try {
                 String parentSessionId = exchange.getProperty(

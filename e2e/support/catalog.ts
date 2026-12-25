@@ -111,6 +111,8 @@ import type {
   LiveExchangeFilter,
   LoggingProperties,
   LoggingPropertiesSet,
+  ChainRuntimeConfiguration,
+  ChainRuntimeConfigurations,
   MaskedFieldView,
   McpSystemView,
   MigratedChainView,
@@ -1983,20 +1985,21 @@ export class Catalog {
 
   /** Merges into the field, so the body carries only what changes. An unknown id is a 404. */
   updateMaskedField(chainId: string, fieldId: string, name: string): Promise<MaskedFieldView> {
-    return this.call("put", `/v1/chains/${chainId}/masking/field/${fieldId}`, { name });
+    return this.call("put", `/v1/chains/${chainId}/masking/field/${encodeURIComponent(fieldId)}`, { name });
   }
 
   // -------------------------------------------------------------------------
   // Chain logging properties
   // -------------------------------------------------------------------------
 
-  /**
-   * The chain's logging layers.
-   *
-   * The read is served from a cache the catalog refills from Consul on a 1 s tick
-   * (`TasksScheduler.checkRuntimeDeploymentProperties`), so a write is **not** visible to the next
-   * read. Anything asserting over `custom` polls.
-   */
+  getRuntimeConfiguration(chainId: string): Promise<ChainRuntimeConfigurations> {
+    return this.call("get", `/v3/chains/${chainId}/runtime-configuration`);
+  }
+
+  async saveRuntimeConfiguration(chainId: string, configuration: ChainRuntimeConfiguration): Promise<void> {
+    await this.call("put", `/v3/chains/${chainId}/runtime-configuration`, configuration);
+  }
+
   getLoggingProperties(chainId: string): Promise<LoggingPropertiesSet> {
     return this.call("get", `/v1/chains/${chainId}/properties/logging`);
   }

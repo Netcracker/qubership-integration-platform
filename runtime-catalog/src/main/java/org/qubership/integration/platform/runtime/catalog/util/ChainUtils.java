@@ -73,7 +73,6 @@ public class ChainUtils {
         Hibernate.initialize(chain.getElements());
         Hibernate.initialize(chain.getSnapshots());
         Hibernate.initialize(chain.getDeployments());
-        Hibernate.initialize(chain.getMaskedFields());
         Hibernate.initialize(chain.getDependencies());
     }
 

@@ -17,11 +17,13 @@
 package org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.chain;
 
 import org.apache.commons.collections4.CollectionUtils;
-import org.codehaus.plexus.util.StringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.chain.model.Connection;
 import org.qubership.integration.platform.chain.model.Element;
 import org.qubership.integration.platform.chain.model.ImportChain;
 import org.qubership.integration.platform.chain.model.Label;
+import org.qubership.integration.platform.chain.model.runtimecfg.ChainRuntimeConfiguration;
+import org.qubership.integration.platform.chain.model.runtimecfg.MaskedField;
 import org.qubership.integration.platform.io.model.exportimport.MetaInfoExternalEntity;
 import org.qubership.integration.platform.io.model.exportimport.chain.*;
 import org.qubership.integration.platform.io.model.exportimport.chain.ChainCommitRequestAction;
@@ -35,8 +37,10 @@ import org.qubership.integration.platform.runtime.catalog.persistence.configs.en
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.ContainerChainElement;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.element.SwimlaneChainElement;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.mapper.ExternalEntityMapper;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.runtime.catalog.util.DistinctByKey;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 
@@ -51,16 +55,22 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
     private final ChainElementsExternalEntityMapper chainElementsMapper;
     private final Collection<ChainImportFileMigration> chainImportFileMigrations;
     private final URI chainSchemaUri;
+    private final ChainRuntimeConfigurationService configurationService;
+    private final boolean includeMaskedFields;
 
     @Autowired
     public ChainExternalEntityMapper(
             ChainElementsExternalEntityMapper chainElementsMapper,
             Collection<ChainImportFileMigration> chainImportFileMigrations,
-            ApplicationJsonSchemaProperties schemas
+            ApplicationJsonSchemaProperties schemas,
+            ChainRuntimeConfigurationService configurationService,
+            @Value("${cip.export.include-masked-fields-in-chain}") boolean includeMaskedFields
     ) {
         this.chainElementsMapper = chainElementsMapper;
         this.chainImportFileMigrations = chainImportFileMigrations;
         this.chainSchemaUri = URI.create(schemas.getChain());
+        this.configurationService = configurationService;
+        this.includeMaskedFields = includeMaskedFields;
     }
 
     @Override
@@ -86,27 +96,6 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
         resultChain.setOutOfScope(importChain.getOutOfScope());
 
         resultChain.addLabels(createMissingChainLabels(importChain.getLabels(), resultChain));
-
-        Set<MaskedField> resultMaskedFields = resultChain.getMaskedFields();
-        Set<MaskedField> externalMaskedFields = createMaskedFieldInternalEntities(importChain.getMaskedFields(), resultChain);
-        Set<MaskedField> mergedResultMaskedFields = resultMaskedFields
-                .stream()
-                .filter(resultMaskedField -> externalMaskedFields
-                        .stream()
-                        .anyMatch(externalMaskedField -> externalMaskedField.getName().equals(resultMaskedField.getName()))
-                )
-                .collect(Collectors.toSet());
-        Set<MaskedField> mergedExternalMaskedFields = externalMaskedFields
-                .stream()
-                .filter(
-                        externalMaskedField -> mergedResultMaskedFields
-                                .stream()
-                                .noneMatch(resultMaskedField -> resultMaskedField.getName().equals(externalMaskedField.getName()))
-                )
-                .collect(Collectors.toSet());
-        resultChain.clearMaskedFields();
-        resultChain.addMaskedFields(mergedResultMaskedFields);
-        resultChain.addMaskedFields(mergedExternalMaskedFields);
 
         List<String> groupSegments = extractGroupSegments(importChain);
         if (!groupSegments.isEmpty()) {
@@ -160,7 +149,7 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
                         .outOfScope(chain.getOutOfScope())
                         .labels(chain.getLabels().stream().filter(label -> !label.isTechnical())
                                 .map(ChainLabel::getName).toList())
-                        .maskedFields(createMaskedFieldExternalEntities(chain.getMaskedFields()))
+                        .maskedFields(includeMaskedFields ? exportMaskedFields(chain.getId()) : null)
                         .defaultSwimlaneId(
                                 Optional.ofNullable(chain.getDefaultSwimlane())
                                         .map(SwimlaneChainElement::getId)
@@ -325,22 +314,14 @@ public class ChainExternalEntityMapper implements ExternalEntityMapper<Chain, Ch
                 .collect(Collectors.toSet());
     }
 
-    private Set<MaskedField> createMaskedFieldInternalEntities(Collection<org.qubership.integration.platform.chain.model.MaskedField> maskedFieldModels, Chain chain) {
-        Set<MaskedField> maskedFields = new HashSet<>();
-        for (org.qubership.integration.platform.chain.model.MaskedField maskedFieldModel : maskedFieldModels) {
-            maskedFields.add(MaskedField.builder()
-                    .name(maskedFieldModel.getName())
-                    .chain(chain)
-                    .build());
-        }
-        return maskedFields;
-    }
-
-    private Set<MaskedFieldExternalEntity> createMaskedFieldExternalEntities(Set<MaskedField> maskedFields) {
-        return maskedFields.stream()
-                .map(maskedField -> new MaskedFieldExternalEntity(maskedField.getId(), maskedField.getName()))
-                .filter(entity -> StringUtils.isNotBlank(entity.getName()))
-                .sorted(Comparator.comparing(MaskedFieldExternalEntity::getName))
+    private Set<MaskedFieldExternalEntity> exportMaskedFields(String chainId) {
+        return configurationService.getRuntimeConfiguration(chainId)
+                .map(ChainRuntimeConfiguration::getMaskedFields)
+                .orElse(Collections.emptyList()).stream()
+                .map(MaskedField::getName)
+                .filter(StringUtils::isNotBlank)
+                .sorted()
+                .map(name -> new MaskedFieldExternalEntity(null, name))
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 

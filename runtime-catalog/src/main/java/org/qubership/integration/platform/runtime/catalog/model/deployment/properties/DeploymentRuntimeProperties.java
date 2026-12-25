@@ -18,10 +18,10 @@ package org.qubership.integration.platform.runtime.catalog.model.deployment.prop
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.*;
-import org.qubership.integration.platform.runtime.catalog.model.chain.LogLoggingLevel;
-import org.qubership.integration.platform.runtime.catalog.model.chain.LogPayload;
-import org.qubership.integration.platform.runtime.catalog.model.chain.SessionLogDetails;
-import org.qubership.integration.platform.runtime.catalog.model.chain.SessionsLoggingLevel;
+import org.qubership.integration.platform.chain.model.runtimecfg.LogLoggingLevel;
+import org.qubership.integration.platform.chain.model.runtimecfg.LogPayload;
+import org.qubership.integration.platform.chain.model.runtimecfg.SessionLogDetails;
+import org.qubership.integration.platform.chain.model.runtimecfg.SessionsLoggingLevel;
 
 import java.util.Set;
 
@@ -60,7 +60,7 @@ public class DeploymentRuntimeProperties {
     }
 
     public LogLoggingLevel getLogLoggingLevel() {
-        return logLoggingLevel == null ? LogLoggingLevel.defaultLevel() : logLoggingLevel;
+        return logLoggingLevel == null ? LogLoggingLevel.WARN : logLoggingLevel;
     }
 
     public static DeploymentRuntimeProperties getDefaultValues() {

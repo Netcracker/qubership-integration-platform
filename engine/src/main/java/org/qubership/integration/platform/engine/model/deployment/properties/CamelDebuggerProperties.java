@@ -18,17 +18,14 @@ package org.qubership.integration.platform.engine.model.deployment.properties;
 
 import lombok.*;
 import org.apache.camel.Exchange;
-import org.qubership.integration.platform.engine.consul.ConsulService;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.model.deployment.update.ElementProperties;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
-import javax.annotation.Nullable;
 
 @Getter
 @Setter
@@ -36,43 +33,11 @@ import javax.annotation.Nullable;
 @Builder(toBuilder = true)
 public class CamelDebuggerProperties {
     private DeploymentInfo deploymentInfo;
-    @Getter(AccessLevel.PRIVATE)
-    private AtomicReference<Map<String, DeploymentRuntimeProperties>> runtimePropertiesCacheRef;
     private Map<String, Map<String, String>> elementsProperties; // <element_id, properties>
-    private Set<String> maskedFields;
 
-    public DeploymentRuntimeProperties getActualRuntimeProperties() {
-        return getRuntimeProperties(null);
-    }
-
-    public DeploymentRuntimeProperties getRuntimeProperties(@Nullable Exchange exchange) {
-        // get params from exchange if property is present
-        if (exchange != null) {
-            DeploymentRuntimeProperties exchangeRuntimeProperties = exchange.getProperty(
-                Properties.DEPLOYMENT_RUNTIME_PROPERTIES_MAP_PROP, DeploymentRuntimeProperties.class);
-            if (exchangeRuntimeProperties != null) {
-                return exchangeRuntimeProperties;
-            }
-        }
-
-        // otherwise, try to find params in the cache
-        String chainId = deploymentInfo.getChainId();
-        if (chainId != null && runtimePropertiesCacheRef != null) {
-            Map<String, DeploymentRuntimeProperties> cacheMap = runtimePropertiesCacheRef.get();
-
-            if (cacheMap != null) {
-                if (cacheMap.containsKey(chainId)) {
-                    return cacheMap.get(chainId); // use custom chain settings
-                }
-
-                if (cacheMap.containsKey(ConsulService.DEFAULT_CONSUL_SETTING_KEY)) {
-                    return cacheMap.get(ConsulService.DEFAULT_CONSUL_SETTING_KEY); // use consul defaults
-                }
-            }
-        }
-
-        // fallback to microservice defaults
-        return DeploymentRuntimeProperties.getDefaultValues();
+    public ChainRuntimeConfiguration getRuntimeProperties(Exchange exchange) {
+        return exchange.getProperty(
+            Properties.DEPLOYMENT_RUNTIME_PROPERTIES_MAP_PROP, ChainRuntimeConfiguration.class);
     }
 
     public void setElementsProperties(List<ElementProperties> elementsProperties) {

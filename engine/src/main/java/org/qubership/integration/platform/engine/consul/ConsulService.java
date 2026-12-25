@@ -22,13 +22,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.qubership.integration.platform.engine.configuration.ServerConfiguration;
+import org.qubership.integration.platform.engine.configuration.consul.ConsulKeysProperties;
 import org.qubership.integration.platform.engine.events.ConsulSessionCreatedEvent;
 import org.qubership.integration.platform.engine.model.consul.KeyResponse;
 import org.qubership.integration.platform.engine.model.deployment.engine.EngineInfo;
 import org.qubership.integration.platform.engine.model.deployment.engine.EngineState;
-import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.kafka.systemmodel.CompiledLibraryUpdate;
-import org.qubership.integration.platform.engine.service.debugger.RuntimePropertiesException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,32 +54,6 @@ public class ConsulService {
     private static final long SESSION_DESTROY_TIMEOUT_SECONDS = 2;
     public static final String LOCALDEV_NODE_ID = UUID.randomUUID().toString();
 
-    public static final String DEFAULT_CONSUL_SETTING_KEY = "default-settings";
-
-    @Value("${consul.keys.prefix}")
-    private String keyPrefix;
-
-    @Value("${consul.keys.engine-config-root}")
-    private String keyEngineConfigRoot;
-
-    @Value("${consul.keys.deployments-update}")
-    private String keyDeploymentsUpdate;
-
-    @Value("${consul.keys.libraries-update}")
-    private String keyLibrariesUpdate;
-
-    @Value("${consul.keys.engines-state}")
-    private String keyEnginesState;
-
-    @Value("${consul.keys.runtime-configurations}")
-    private String keyRuntimeConfigurations;
-
-    @Value("${consul.keys.chains}")
-    private String keyChains;
-
-    @Value("${consul.keys.common-variables-v2}")
-    private String keyCommonVariablesV2;
-
     @Value("${consul.dynamic-state-keys.enabled:false}")
     private boolean dynamicStateKeys;
 
@@ -93,9 +66,6 @@ public class ConsulService {
     private long librariesPreviousIndex = 0;
     private long librariesStateLastIndex = 0;
 
-    private long chainsRuntimePropertiesPreviousIndex = 0;
-    private long chainsRuntimePropertiesLastIndex = 0;
-
     private long commonVariablesPreviousIndex = 0;
     private long commonVariablesLastIndex = 0;
 
@@ -107,6 +77,7 @@ public class ConsulService {
     private String previousSessionId = null;
 
     private final ConsulClient client;
+    private final ConsulKeysProperties consulKeysProperties;
     private final ObjectMapper objectMapper;
 
     private final ApplicationEventPublisher applicationEventPublisher;
@@ -117,9 +88,11 @@ public class ConsulService {
             ServerConfiguration serverConfiguration,
             @Qualifier("jsonMapper") ObjectMapper objectMapper,
             ApplicationEventPublisher applicationEventPublisher,
-            ConsulKeyValidator consulKeyValidator
+            ConsulKeyValidator consulKeyValidator,
+            ConsulKeysProperties consulKeysProperties
     ) {
         this.client = client;
+        this.consulKeysProperties = consulKeysProperties;
         this.objectMapper = objectMapper;
         this.applicationEventPublisher = applicationEventPublisher;
 
@@ -129,6 +102,10 @@ public class ConsulService {
                         + "-" + engineInfo.getDomain()
                         + "-" + engineInfo.getHost()
                         + (dynamicStateKeys ? "-" + LOCALDEV_NODE_ID : ""));
+    }
+
+    private String buildKey(String suffix) {
+        return consulKeysProperties.getPrefix() + consulKeysProperties.getEngineConfigRoot() + suffix;
     }
 
     public synchronized void createOrRenewSession() {
@@ -181,7 +158,7 @@ public class ConsulService {
         String sessionId = activeSessionId;
         if (sessionId != null) {
             client.createOrUpdateKVWithSession(
-                keyPrefix + keyEngineConfigRoot + keyEnginesState + keyEngineName, state, sessionId);
+                buildKey(consulKeysProperties.getEnginesState()) + keyEngineName, state, sessionId);
         } else {
             throw new RuntimeException("Active consul session is not present");
         }
@@ -190,7 +167,7 @@ public class ConsulService {
     // return <index, timestamp>
     public Pair<Boolean, Long> waitForDeploymentsUpdate() throws KVNotFoundException {
         Pair<Long, List<KeyResponse>> pair =
-            client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyDeploymentsUpdate,
+            client.waitForKVChanges(buildKey(consulKeysProperties.getDeploymentsUpdate()),
                 false, deploymentsStateLastIndex, WAIT_TIMEOUT_STRING);
         boolean changesDetected = pair.getLeft() != deploymentsStateLastIndex;
         deploymentsStatePreviousIndex = deploymentsStateLastIndex;
@@ -220,7 +197,7 @@ public class ConsulService {
     public Pair<Boolean, List<CompiledLibraryUpdate>> waitForLibrariesUpdate()
         throws KVNotFoundException, JacksonException {
         Pair<Long, List<KeyResponse>> pair =
-            client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyLibrariesUpdate,
+            client.waitForKVChanges(buildKey(consulKeysProperties.getLibrariesUpdate()),
                 false, librariesStateLastIndex, WAIT_TIMEOUT_STRING);
         boolean changesDetected = pair.getLeft() != librariesStateLastIndex;
         librariesPreviousIndex = librariesStateLastIndex;
@@ -248,77 +225,12 @@ public class ConsulService {
         throw new RuntimeException("Failed to parse response, target key in consul has invalid format/size: " + response);
     }
 
-    public Map<String, DeploymentRuntimeProperties> readChainRuntimeConfig() {
-        try {
-            return parseChainsRuntimeConfig(queryChainRuntimeConfig(0));
-        } catch (KVNotFoundException e) {
-            return Collections.emptyMap();
-        }
-    }
-
-    /**
-     * @return [changes_detected, [chainId, properties]] map
-     */
-    public Pair<Boolean, Map<String, DeploymentRuntimeProperties>> waitForChainRuntimeConfig()
-        throws KVNotFoundException {
-        Pair<Long, List<KeyResponse>> pair = queryChainRuntimeConfig(chainsRuntimePropertiesLastIndex);
-
-        boolean changesDetected = pair.getLeft() != chainsRuntimePropertiesLastIndex;
-        chainsRuntimePropertiesPreviousIndex = chainsRuntimePropertiesLastIndex;
-        chainsRuntimePropertiesLastIndex = pair.getLeft();
-
-        return Pair.of(changesDetected, parseChainsRuntimeConfig(pair));
-    }
-
-    private Pair<Long, List<KeyResponse>> queryChainRuntimeConfig(long index) throws KVNotFoundException {
-        return client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains,
-            false, index, WAIT_TIMEOUT_STRING);
-    }
-
-    // return Map<chainId, props>
-    private Map<String, DeploymentRuntimeProperties> parseChainsRuntimeConfig(Pair<Long, List<KeyResponse>> pair)
-        throws RuntimePropertiesException {
-        List<KeyResponse> response = pair.getRight();
-        if (response.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Map<String, DeploymentRuntimeProperties> result = new HashMap<>();
-        boolean exception = false;
-        for (KeyResponse keyResponse : response) {
-           String chainId = parseChainId(keyResponse);
-            if (chainId == null) {
-                throw new RuntimePropertiesException("Failed to parse response, invalid 'key' field: "
-                    + keyResponse.getKey());
-            }
-
-            String value = keyResponse.getDecodedValue();
-            try {
-                result.put(chainId, objectMapper.readValue(value, DeploymentRuntimeProperties.class));
-            } catch (Exception e) {
-                log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
-                exception = true;
-            }
-        }
-
-        if (exception) {
-            throw new RuntimePropertiesException("Failed to deserialize consul response"
-                + " for one or more chains");
-        }
-
-        return result;
-    }
-
-    public void rollbackChainsRuntimeConfigLastIndex() {
-        chainsRuntimePropertiesLastIndex = chainsRuntimePropertiesPreviousIndex;
-    }
-
     /**
      * @return [changes_detected, [key, value]] map
      */
     public Pair<Boolean, Map<String, String>> waitForCommonVariables()
             throws KVNotFoundException {
-        String keyPrefix = this.keyPrefix + keyEngineConfigRoot + keyCommonVariablesV2;
+        String keyPrefix = buildKey(consulKeysProperties.getCommonVariablesV2());
         Pair<Long, List<KeyResponse>> pair =
                 client.waitForKVChanges(keyPrefix,
                         false, commonVariablesLastIndex, WAIT_TIMEOUT_STRING);
@@ -359,26 +271,6 @@ public class ConsulService {
     private Pair<String, String> parseCommonVariable(KeyResponse k) {
         String[] split = k.getKey().split("/");
         return split.length > 0 ? Pair.of(split[split.length - 1], k.getDecodedValue()) : null;
-    }
-
-    private String parseChainId(KeyResponse k) {
-        String[] keys = k.getKey().split("/");
-        int keyIndex = getKeyIndex(keys, keyRuntimeConfigurations);
-        int chainIdTargetIndex = keyIndex + 2;
-        boolean keyIsValid = keyIndex != -1 && keys.length > chainIdTargetIndex && StringUtils.isNotEmpty(keys[chainIdTargetIndex]);
-        return keyIsValid ? keys[chainIdTargetIndex] : null;
-    }
-
-    private int getKeyIndex(String[] keys, String targetKey) {
-        int startIndex = -1;
-        for (int i = 0; i < keys.length; i++) {
-            String key = keys[i];
-            if (("/" + key).equals(targetKey)) {
-                startIndex = i;
-                break;
-            }
-        }
-        return startIndex;
     }
 
     private static boolean filterL1NonEmptyPaths(String pathPrefix, String path) {

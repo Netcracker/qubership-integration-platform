@@ -20,18 +20,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
+import org.qubership.integration.platform.runtime.catalog.configuration.ConsulKeysProperties;
 import org.qubership.integration.platform.runtime.catalog.consul.exception.KVNotFoundException;
-import org.qubership.integration.platform.runtime.catalog.consul.exception.RuntimePropertiesException;
 import org.qubership.integration.platform.runtime.catalog.model.compiledlibrary.CompiledLibraryUpdate;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KVResponse;
 import org.qubership.integration.platform.runtime.catalog.model.consul.KeyResponse;
 import org.qubership.integration.platform.runtime.catalog.model.deployment.engine.EngineState;
-import org.qubership.integration.platform.runtime.catalog.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.runtime.catalog.service.DeploymentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -45,58 +42,25 @@ import java.util.stream.Collectors;
 public class ConsulService {
     private static final String WAIT_TIMEOUT_STRING = "20s";
 
-    @Deprecated(since = "24.2")
-    public static final String CHAINS_RUNTIME_CONFIGURATIONS_LEGACY = "/chains-runtime-configurations";
-
-    @Value("${consul.keys.prefix}")
-    private String keyPrefix;
-
-    @Value("${consul.keys.engine-config-root}")
-    private String keyEngineConfigRoot;
-
-
-    @Value("${consul.keys.deployments-update}")
-    private String keyDeploymentsUpdate;
-
-    @Value("${consul.keys.engines-state}")
-    private String keyEnginesState;
-
-    @Value("${consul.keys.libraries-update}")
-    private String keyLibrariesUpdate;
-
-
-    @Value("${consul.keys.runtime-configurations}")
-    private String keyRuntimeConfigurations;
-
-    @Value("${consul.keys.chains}")
-    private String keyChains;
-
-    /**
-     * Use keyCommonVariablesV2
-     */
-    @Deprecated(since = "24.1")
-    @Value("${consul.keys.common-variables-v1}")
-    public String keyCommonVariables;
-
-    // No multitenancy
-    @Value("${consul.keys.common-variables-v2}")
-    private String keyCommonVariablesV2;
-
-    private long chainsRuntimePropertiesPreviousIndex = 0;
-    private long chainsRuntimePropertiesLastIndex = 0;
     private long deploymentsStateLastIndex = 0;
 
     private long enginesStateLastIndex = 0;
 
     private final ConsulClient client;
     private final ObjectMapper objectMapper;
+    private final ConsulKeysProperties consulKeysProperties;
 
     @Autowired
-    public ConsulService(@Qualifier("primaryObjectMapper") ObjectMapper jsonMapper, ConsulClient client) {
+    public ConsulService(@Qualifier("primaryObjectMapper") ObjectMapper jsonMapper, ConsulClient client,
+                         ConsulKeysProperties consulKeysProperties) {
         this.client = client;
         this.objectMapper = jsonMapper;
+        this.consulKeysProperties = consulKeysProperties;
     }
 
+    private String buildKey(String suffix) {
+        return consulKeysProperties.getPrefix() + consulKeysProperties.getEngineConfigRoot() + suffix;
+    }
 
     /**
      * Use @DeploymentModification annotation to call this method after target method invocation.
@@ -107,7 +71,7 @@ public class ConsulService {
         long timestamp = new Date().getTime();
         // An engine requests the update as soon as the key changes, before the watcher clears the cache.
         DeploymentService.clearDeploymentsUpdateCache(timestamp);
-        client.createOrUpdateKV(keyPrefix + keyEngineConfigRoot + keyDeploymentsUpdate, timestamp);
+        client.createOrUpdateKV(buildKey(consulKeysProperties.getDeploymentsUpdate()), timestamp);
     }
 
     /**
@@ -116,7 +80,7 @@ public class ConsulService {
     public List<EngineState> getEnginesStateSafe() {
         try {
             Pair<Long, List<KeyResponse>> pair =
-                    client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyEnginesState, true, 0, "0s");
+                    client.waitForKVChanges(buildKey(consulKeysProperties.getEnginesState()), true, 0, "0s");
 
             return parseEnginesReports(pair.getRight());
         } catch (Exception e) {
@@ -126,7 +90,7 @@ public class ConsulService {
     }
 
     public Pair<Boolean, List<EngineState>> waitForEnginesStateUpdate() throws KVNotFoundException {
-        final String keyPrefix = this.keyPrefix + keyEngineConfigRoot + keyEnginesState;
+        final String keyPrefix = buildKey(consulKeysProperties.getEnginesState());
 
         Pair<Long, List<KeyResponse>> pair =
                 client.waitForKVChanges(keyPrefix, true, enginesStateLastIndex, WAIT_TIMEOUT_STRING);
@@ -143,7 +107,7 @@ public class ConsulService {
     // return <index, timestamp>
     public Pair<Boolean, Long> waitForDeploymentsUpdate() throws KVNotFoundException {
         Pair<Long, List<KeyResponse>> pair =
-                client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyDeploymentsUpdate,
+                client.waitForKVChanges(buildKey(consulKeysProperties.getDeploymentsUpdate()),
                         false, deploymentsStateLastIndex, WAIT_TIMEOUT_STRING);
         boolean changesDetected = pair.getLeft() != deploymentsStateLastIndex;
         deploymentsStateLastIndex = pair.getLeft();
@@ -166,71 +130,7 @@ public class ConsulService {
 
     public void updateLibraries(List<CompiledLibraryUpdate> libs) {
         log.debug("Update deployments modification timestamp");
-        client.createOrUpdateKV(keyPrefix + keyEngineConfigRoot + keyLibrariesUpdate, libs);
-    }
-
-    public void deleteChainRuntimeConfig(String chainId) {
-        client.deleteKey(buildChainRuntimeConfigKey(chainId));
-    }
-
-    public void updateChainRuntimeConfig(String chainId, DeploymentRuntimeProperties props) {
-        client.createOrUpdateKV(buildChainRuntimeConfigKey(chainId), props);
-    }
-
-    public void updateChainsRuntimeConfig(Map<String, DeploymentRuntimeProperties> propsMapping) {
-        client.createOrUpdateKVsInTransaction(propsMapping.entrySet().stream()
-                .collect(Collectors.toMap(
-                        entry -> buildChainRuntimeConfigKeyForTxn(entry.getKey()),
-                        entry -> {
-                            try {
-                                return objectMapper.writeValueAsString(entry.getValue());
-                            } catch (JacksonException e) {
-                                throw new RuntimeException(e);
-                            }
-                        })));
-    }
-
-    public boolean chainsRuntimeConfigurationKvExists() {
-        try {
-            client.getKV(keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains, true);
-            return true;
-        } catch (KVNotFoundException kvnfe) {
-            return false;
-        }
-    }
-
-    public void deleteLegacyChainsRuntimeConfigKV() {
-        client.deleteKV(keyPrefix + keyEngineConfigRoot + CHAINS_RUNTIME_CONFIGURATIONS_LEGACY, true);
-    }
-
-    /**
-     * @return [chainId, properties] map
-     */
-    public Map<String, DeploymentRuntimeProperties> getChainRuntimeConfig() throws KVNotFoundException {
-        List<KeyResponse> response =
-                client.getKV(keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains,
-                        false);
-
-        return parseChainsRuntimeConfig(response);
-    }
-
-    /**
-     * @return [changes_detected, [chainId, properties]] map
-     */
-    public Pair<Boolean, Map<String, DeploymentRuntimeProperties>> waitForChainRuntimeConfig() throws KVNotFoundException {
-        Pair<Long, List<KeyResponse>> pair =
-                client.waitForKVChanges(keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains,
-                        false, chainsRuntimePropertiesLastIndex, WAIT_TIMEOUT_STRING);
-
-        boolean changesDetected = pair.getLeft() != chainsRuntimePropertiesLastIndex;
-        chainsRuntimePropertiesPreviousIndex = chainsRuntimePropertiesLastIndex;
-        chainsRuntimePropertiesLastIndex = pair.getLeft();
-
-        return Pair.of(changesDetected, parseChainsRuntimeConfig(pair.getRight()));
-    }
-
-    public void rollbackChainsRuntimeConfigLastIndex() {
-        chainsRuntimePropertiesLastIndex = chainsRuntimePropertiesPreviousIndex;
+        client.createOrUpdateKV(buildKey(consulKeysProperties.getLibrariesUpdate()), libs);
     }
 
     public @javax.annotation.Nullable Pair<String, String> getCommonVariable(String key) {
@@ -247,16 +147,16 @@ public class ConsulService {
      */
     @Deprecated(since = "24.1")
     public Map<String, String> getTenantCommonVariablesLegacy(String tenantId) {
-        return getStringStringMapLegacy(keyCommonVariables + "/" + tenantId);
+        return getStringStringMapLegacy(consulKeysProperties.getCommonVariablesV1() + "/" + tenantId);
     }
 
     public Map<String, String> getAllCommonVariables() {
-        return getStringStringMap(keyCommonVariablesV2);
+        return getStringStringMap(consulKeysProperties.getCommonVariablesV2());
     }
 
     public boolean commonVariablesKvExists() {
         try {
-            client.getKV(keyPrefix + keyEngineConfigRoot + keyCommonVariablesV2, true);
+            client.getKV(buildKey(consulKeysProperties.getCommonVariablesV2()), true);
             return true;
         } catch (KVNotFoundException kvnfe) {
             return false;
@@ -264,7 +164,7 @@ public class ConsulService {
     }
 
     public void deleteLegacyVariablesKV() {
-        client.deleteKV(keyPrefix + keyEngineConfigRoot + keyCommonVariables, true);
+        client.deleteKV(buildKey(consulKeysProperties.getCommonVariablesV1()), true);
     }
 
     public void deleteCommonVariable(String key) {
@@ -309,76 +209,13 @@ public class ConsulService {
     }
 
     @NotNull
-    private String buildChainRuntimeConfigKey(String chainId) {
-        return keyPrefix + keyEngineConfigRoot + keyRuntimeConfigurations + keyChains + "/" + chainId;
-    }
-
-    @NotNull
-    private String buildChainRuntimeConfigKeyForTxn(String key) {
-        return buildChainRuntimeConfigKey(key).replaceFirst("^/", "");
-    }
-
-    // return Map<chainId, props>
-    private Map<String, DeploymentRuntimeProperties> parseChainsRuntimeConfig(List<KeyResponse> response)
-            throws RuntimePropertiesException {
-        if (response.isEmpty()) {
-            return Collections.emptyMap();
-        }
-
-        Map<String, DeploymentRuntimeProperties> result = new HashMap<>();
-        boolean exception = false;
-        for (KeyResponse keyResponse : response) {
-            String chainId = parseChainId(keyResponse);
-            if (chainId == null) {
-                log.debug("Skip unknown KV (key={}) during parse chains runtime config: ", keyResponse.getKey());
-                continue;
-            }
-
-            String value = keyResponse.getDecodedValue();
-            try {
-                result.put(chainId, objectMapper.readValue(value, DeploymentRuntimeProperties.class));
-            } catch (Exception e) {
-                log.warn("Failed to deserialize runtime properties update for chain: {}, error: {}", chainId, e.getMessage());
-                exception = true;
-            }
-        }
-
-        if (exception) {
-            throw new RuntimePropertiesException("Failed to deserialize consul response"
-                                                 + " for one or more chains");
-        }
-
-        return result;
-    }
-
-    private @Nullable String parseChainId(KeyResponse k) {
-        String[] keys = k.getKey().split("/");
-        int keyIndex = getKeyIndex(keys, keyRuntimeConfigurations);
-        int chainIdTargetIndex = keyIndex + 2;
-        boolean keyIsValid = keyIndex != -1 && keys.length > chainIdTargetIndex && StringUtils.isNotEmpty(keys[chainIdTargetIndex]);
-        return keyIsValid ? keys[chainIdTargetIndex] : null;
-    }
-
-    private int getKeyIndex(String[] keys, String targetKey) {
-        int startIndex = -1;
-        for (int i = 0; i < keys.length; i++) {
-            String key = keys[i];
-            if (("/" + key).equals(targetKey)) {
-                startIndex = i;
-                break;
-            }
-        }
-        return startIndex;
-    }
-
-    @NotNull
     private static Function<Pair<String, String>, String> nullValueRemapping() {
         return pair -> pair.getValue() == null ? "" : pair.getValue();
     }
 
     @NotNull
     private String buildCommonVariableKey(String key) {
-        return keyPrefix + keyEngineConfigRoot + keyCommonVariablesV2 + "/" + key;
+        return buildKey(consulKeysProperties.getCommonVariablesV2()) + "/" + key;
     }
 
     @NotNull
@@ -413,7 +250,7 @@ public class ConsulService {
     @NotNull
     private Map<String, String> getStringStringMap(String key, Function<KeyResponse, Pair<String, String>> responseParser) {
         try {
-            final String keyPrefix = this.keyPrefix + keyEngineConfigRoot + key;
+            final String keyPrefix = buildKey(key);
             List<KeyResponse> responses =
                     client.getKV(keyPrefix, true);
 

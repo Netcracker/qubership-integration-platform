@@ -32,11 +32,9 @@ import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTim
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
-import org.qubership.integration.platform.engine.metadata.MaskedFields;
 import org.qubership.integration.platform.engine.metadata.ServiceCallInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
@@ -69,6 +67,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import javax.annotation.Nullable;
 
 import static java.util.Objects.isNull;
@@ -88,7 +87,7 @@ public class CamelDebugger extends DefaultDebugger {
     private final SessionsService sessionsService;
     private final PayloadExtractor payloadExtractor;
     private final VariablesService variablesService;
-    private final ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     private final CamelExchangeContextPropagation exchangeContextPropagation;
     private final ExchangePropertyService exchangePropertyService;
     private final JsonSessionStepCoordinator jsonSessionStepCoordinator;
@@ -104,7 +103,7 @@ public class CamelDebugger extends DefaultDebugger {
             SessionsService sessionsService,
             PayloadExtractor payloadExtractor,
             VariablesService variablesService,
-            ChainRuntimePropertiesService propertiesService,
+            ChainRuntimeConfigurationService configurationService,
             CamelExchangeContextPropagation exchangeContextPropagation,
             ExchangePropertyService exchangePropertyService,
             JsonSessionStepCoordinator jsonSessionStepCoordinator
@@ -118,7 +117,7 @@ public class CamelDebugger extends DefaultDebugger {
         this.sessionsService = sessionsService;
         this.payloadExtractor = payloadExtractor;
         this.variablesService = variablesService;
-        this.chainRuntimePropertiesService = propertiesService;
+        this.chainRuntimeConfigurationService = configurationService;
         this.exchangeContextPropagation = exchangeContextPropagation;
         this.exchangePropertyService = exchangePropertyService;
         this.jsonSessionStepCoordinator = jsonSessionStepCoordinator;
@@ -132,7 +131,7 @@ public class CamelDebugger extends DefaultDebugger {
         ElementInfo elementInfo = MetadataUtil.getBeanForElement(exchange, elementId, ElementInfo.class);
         return ChainExecutionContext.builder()
                 .deploymentInfo(MetadataUtil.getBean(exchange, DeploymentInfo.class))
-                .chainRuntimeProperties(chainRuntimePropertiesService.getRuntimeProperties(exchange))
+                .chainRuntimeConfiguration(chainRuntimeConfigurationService.getRuntimeConfiguration(exchange))
                 .stepId(stepId)
                 .stepName(stepName)
                 .elementInfo(elementInfo)
@@ -162,12 +161,12 @@ public class CamelDebugger extends DefaultDebugger {
     @Override
     @SuppressWarnings("checkstyle:FallThrough")
     public boolean beforeProcess(Exchange exchange, Processor processor, NamedNode definition) {
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
 
         initOrActivatePropagatedContext(exchange);
 
-        SessionsLoggingLevel sessionLevel = chainRuntimeProperties.calculateSessionLevel(exchange);
-        LogLoggingLevel logLoggingLevel = chainRuntimeProperties.getLogLoggingLevel();
+        SessionsLoggingLevel sessionLevel = chainRuntimeConfiguration.calculateSessionLevel(exchange);
+        LogLoggingLevel logLoggingLevel = chainRuntimeConfiguration.getLogLoggingLevel();
 
         String sessionId = ExchangeUtil.getSessionId(exchange);
         String nodeId = definition.getId();
@@ -244,7 +243,7 @@ public class CamelDebugger extends DefaultDebugger {
             }
 
             try {
-                chainLogger.logBeforeProcess(exchange, chainRuntimeProperties, nodeId, payload);
+                chainLogger.logBeforeProcess(exchange, chainRuntimeConfiguration, nodeId, payload);
             } catch (Exception e) {
                 log.warn("Failed to log before process", e);
             }
@@ -261,7 +260,7 @@ public class CamelDebugger extends DefaultDebugger {
             NamedNode definition,
             long timeTaken
     ) {
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
 
         checkExecutionTimeout(exchange);
 
@@ -284,15 +283,15 @@ public class CamelDebugger extends DefaultDebugger {
         ChainElementType chainElementType = ChainElementType.fromString(elementInfo.getType());
         boolean isElementForSessionsLevel = ChainElementType.isElementForInfoSessionsLevel(chainElementType);
         setFailedElementId(exchange, elementInfo);
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        SessionsLoggingLevel actualSessionLevel = chainRuntimeProperties.calculateSessionLevel(exchange);
-        LogLoggingLevel logLoggingLevel = chainRuntimeProperties.getLogLoggingLevel();
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        SessionsLoggingLevel actualSessionLevel = chainRuntimeConfiguration.calculateSessionLevel(exchange);
+        LogLoggingLevel logLoggingLevel = chainRuntimeConfiguration.getLogLoggingLevel();
         boolean sessionShouldBeLogged = exchange.getProperty(
                 CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED, Boolean.class);
         Payload payload = extractLoggingPayloadIfNeeded(exchange, actualSessionLevel, logLoggingLevel, sessionShouldBeLogged, isElementForSessionsLevel);
         handleJsonStepLogging(exchange, nodeId, elementId, payload);
         handleSessionTraceLogging(exchange, nodeId, payload, isElementForSessionsLevel);
-        logAfterProcessSafe(exchange, chainRuntimeProperties, nodeId, payload, timeTaken);
+        logAfterProcessSafe(exchange, chainRuntimeConfiguration, nodeId, payload, timeTaken);
     }
 
     private Payload extractLoggingPayloadIfNeeded(Exchange exchange, SessionsLoggingLevel actualSessionLevel,
@@ -307,7 +306,7 @@ public class CamelDebugger extends DefaultDebugger {
 
     private boolean shouldExtractPayload(boolean sessionShouldBeLogged, SessionsLoggingLevel actualSessionLevel,
             boolean isElementForSessionsLevel, LogLoggingLevel logLoggingLevel, Exchange exchange) {
-        org.qubership.integration.platform.engine.model.logging.SessionLogDetails details = chainRuntimePropertiesService.getRuntimeProperties(exchange).getSessionLogDetails();
+        org.qubership.integration.platform.engine.model.logging.SessionLogDetails details = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).getSessionLogDetails();
         return (sessionShouldBeLogged && SessionsLoggingLevel.hasPayload(actualSessionLevel, isElementForSessionsLevel))
                 || logLoggingLevel.isInfoLevel()
                 || DebuggerUtils.isFailedOperation(exchange)
@@ -341,7 +340,7 @@ public class CamelDebugger extends DefaultDebugger {
 
     @SuppressWarnings("checkstyle:FallThrough")
     private void handleSessionTraceLogging(Exchange exchange, String nodeId, Payload payload, boolean isElementForSessionsLevel) {
-        SessionsLoggingLevel actualSessionLevel = chainRuntimePropertiesService.getRuntimeProperties(exchange).calculateSessionLevel(exchange);
+        SessionsLoggingLevel actualSessionLevel = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).calculateSessionLevel(exchange);
         boolean sessionShouldBeLogged = exchange.getProperty(CamelConstants.Properties.SESSION_SHOULD_BE_LOGGED, Boolean.class);
         switch (actualSessionLevel) {
             case INFO:
@@ -360,10 +359,10 @@ public class CamelDebugger extends DefaultDebugger {
         }
     }
 
-    private void logAfterProcessSafe(Exchange exchange, ChainRuntimeProperties chainRuntimeProperties,
+    private void logAfterProcessSafe(Exchange exchange, ChainRuntimeConfiguration chainRuntimeConfiguration,
             String nodeId, Payload payload, long timeTaken) {
         try {
-            chainLogger.logAfterProcess(exchange, chainRuntimeProperties, payload, nodeId, timeTaken);
+            chainLogger.logAfterProcess(exchange, chainRuntimeConfiguration, payload, nodeId, timeTaken);
         } catch (Exception e) {
             log.warn("Failed to log after process", e);
         }
@@ -379,7 +378,11 @@ public class CamelDebugger extends DefaultDebugger {
         ExchangeUtil.putToExchangeMap(sessionId, exchange);
 
         // Propagate masked fields if not already present
-        Set<String> maskedFields = MetadataUtil.getBean(exchange, MaskedFields.class);
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        Set<String> maskedFields = Optional.ofNullable(chainRuntimeConfiguration.getMaskedFields())
+            .map(fields -> fields.stream()
+                .map(MaskedField::getName).collect(Collectors.toSet()))
+            .orElse(Collections.emptySet());
         MaskedFieldUtils.addMaskedFields(exchange, maskedFields);
 
         if (tracingService.isTracingEnabled()) {
@@ -414,7 +417,7 @@ public class CamelDebugger extends DefaultDebugger {
                 .map(SessionInfo::getId)
                 .orElse(parentSessionId);
         CheckpointUtils.setSessionProperties(exchange, parentSessionId, originalSessionId);
-        if (chainRuntimePropertiesService.getRuntimeProperties(exchange).isDptEventsEnabled()) {
+        if (chainRuntimeConfigurationService.getRuntimeConfiguration(exchange).isDptEventsEnabled()) {
             sessionsKafkaReportingService.ifPresent(svc -> svc.addToQueue(
                     exchange, session.getId(), originalSessionId, parentSessionId,
                     EventSourceType.SESSION_STARTED));
@@ -447,7 +450,7 @@ public class CamelDebugger extends DefaultDebugger {
 
         metricsService.processElementStartMetrics(exchange, executionContext);
 
-        switch (executionContext.getChainRuntimeProperties().calculateSessionLevel(exchange)) {
+        switch (executionContext.getChainRuntimeConfiguration().calculateSessionLevel(exchange)) {
             case ERROR:
                 sessionsService.putStepElementToSingleElCache(exchange, sessionId,
                         sessionElementId, executionContext.getStepName(), executionContext.getElementInfo());
@@ -551,7 +554,7 @@ public class CamelDebugger extends DefaultDebugger {
     @SuppressWarnings("checkstyle:FallThrough")
     private void handleStepSessionCleanup(Exchange exchange, ChainExecutionContext executionContext,
             boolean sessionShouldBeLogged, boolean failed, String stepSessionElementId, String sessionId) {
-        switch (executionContext.getChainRuntimeProperties().calculateSessionLevel(exchange)) {
+        switch (executionContext.getChainRuntimeConfiguration().calculateSessionLevel(exchange)) {
             case INFO:
                 if (!ChainElementType.isElementForInfoSessionsLevel(executionContext.getElementType())) {
                     break;
@@ -578,7 +581,7 @@ public class CamelDebugger extends DefaultDebugger {
     private void handleCheckpointReporting(Exchange exchange, ChainExecutionContext executionContext,
             String sessionId, boolean failed) {
         if (failed
-                || !executionContext.getChainRuntimeProperties().isDptEventsEnabled()
+                || !executionContext.getChainRuntimeConfiguration().isDptEventsEnabled()
                 || !executionContext.getElementType().equals(CHECKPOINT)
                 || Boolean.TRUE.equals(exchange.getProperty(CamelConstants.Properties.CHECKPOINT_IS_TRIGGER_STEP, false, Boolean.class))
                 || sessionsKafkaReportingService.isEmpty()) {
@@ -598,8 +601,8 @@ public class CamelDebugger extends DefaultDebugger {
             String elementId,
             ChainElementType elementType
     ) {
-        ChainRuntimeProperties chainRuntimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
-        LogLoggingLevel logLoggingLevel = chainRuntimeProperties.getLogLoggingLevel();
+        ChainRuntimeConfiguration chainRuntimeConfiguration = chainRuntimeConfigurationService.getRuntimeConfiguration(exchange);
+        LogLoggingLevel logLoggingLevel = chainRuntimeConfiguration.getLogLoggingLevel();
         switch (elementType) {
             case SERVICE_CALL:
                 if (CamelNames.REQUEST_ATTEMPT_STEP_PREFIX.equals(stepName)) {

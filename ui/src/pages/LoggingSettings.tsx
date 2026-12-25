@@ -1,9 +1,21 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Checkbox, Form, Select, SelectProps, Spin } from "antd";
+import {
+  Checkbox,
+  Col,
+  Flex,
+  Form,
+  Row,
+  Select,
+  SelectProps,
+  Space,
+  Spin,
+  Switch,
+  Typography,
+} from "antd";
 import { useParams } from "react-router";
 import {
-  ChainLoggingProperties,
-  ChainLoggingSettings,
+  ChainRuntimeConfiguration,
+  ChainRuntimeConfigurations,
   LogLoggingLevel,
   LogPayload,
   SessionLogDetails,
@@ -13,26 +25,50 @@ import { capitalize } from "../misc/format-utils.ts";
 
 import { api } from "../api/api.ts";
 import { useNotificationService } from "../hooks/useNotificationService.tsx";
-import { pickLoggingProperties } from "../misc/logging-utils.ts";
-import styles from "./Chain.module.css";
 import { LoggingSettingsSourceTag } from "../components/logging/LoggingSettingsSourceTag.tsx";
-import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
-import { ApplyFormButton } from "../components/ApplyFormButton.tsx";
 import { hasPermissions } from "../permissions/funcs.ts";
 import { usePermissions } from "../permissions/usePermissions.tsx";
+import {
+  createMaskedFieldRow,
+  type MaskedFieldRow,
+  MaskedFields,
+} from "./MaskedFields.tsx";
+import { ApplyFormButton } from "../components/ApplyFormButton.tsx";
 import { Require } from "../permissions/Require.tsx";
+import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
+import { pickChainRuntimeConfiguration } from "../misc/logging-utils.ts";
+import styles from "./LoggingSettings.module.css";
 
 const { useForm } = Form;
 
-type LogSettingsFormState = ChainLoggingProperties & { custom: boolean };
+type ChainRuntimeConfigurationFormState = Omit<
+  ChainRuntimeConfiguration,
+  "maskedFields"
+> & {
+  maskedFields?: MaskedFieldRow[];
+  custom: boolean;
+};
+
+function validateMaskedFieldNames(_: unknown, fields: MaskedFieldRow[] = []) {
+  const names = new Set<string>();
+  for (const { name } of fields) {
+    if (names.has(name)) {
+      return Promise.reject(
+        new Error(`Masked field "${name}" already exists.`),
+      );
+    }
+    names.add(name);
+  }
+  return Promise.resolve();
+}
 
 export const LoggingSettings: React.FC = () => {
   const { chainId } = useParams<{ chainId: string }>();
-  const [isLoggingSettingsLoading, setIsLoggingSettingsLoading] =
-    useState(false);
-  const [loggingSettings, setLoggingSettings] =
-    useState<ChainLoggingSettings | null>(null);
-  const [isCustom, setIsCustom] = useState(false);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [isUpdating, setIsUpdating] = useState<boolean>(false);
+  const [isCustom, setIsCustom] = useState<boolean>(false);
+  const [configurations, setConfigurations] =
+    useState<ChainRuntimeConfigurations | null>(null);
   const [form] = useForm();
   const notificationService = useNotificationService();
   const permissions = usePermissions();
@@ -42,94 +78,82 @@ export const LoggingSettings: React.FC = () => {
     setDisabled(!hasPermissions(permissions, { loggingSettings: ["update"] }));
   }, [permissions]);
 
-  const getLoggingSettings =
-    useCallback(async (): Promise<ChainLoggingSettings | null> => {
+  const getChainRuntimeConfigurations = useCallback(async () => {
+    if (!chainId) {
+      return null;
+    }
+    setIsLoading(true);
+    try {
+      return await api.getRuntimeConfigurations(chainId);
+    } catch (error) {
+      notificationService.requestFailed(
+        "Failed to load logging settings",
+        error,
+      );
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [chainId, notificationService]);
+
+  const updateChainRuntimeConfiguration = useCallback(
+    async ({
+      custom,
+      maskedFields,
+      ...configuration
+    }: ChainRuntimeConfigurationFormState) => {
       if (!chainId) {
-        return null;
+        return;
       }
-      setIsLoggingSettingsLoading(true);
+      setIsUpdating(true);
       try {
-        return await api.getLoggingSettings(chainId);
+        await api.updateRuntimeConfiguration(
+          chainId,
+          custom
+            ? {
+                ...configuration,
+                maskedFields: maskedFields?.map(({ name }) => ({ name })),
+              }
+            : {},
+        );
+        if (!custom) {
+          setConfigurations((previous) => ({ ...previous, custom: undefined }));
+        }
       } catch (error) {
         notificationService.requestFailed(
-          "Failed to get logging settings",
+          "Failed to save logging settings",
           error,
         );
-        return null;
       } finally {
-        setIsLoggingSettingsLoading(false);
+        setIsUpdating(false);
       }
-    }, [chainId, notificationService]);
+    },
+    [chainId, notificationService],
+  );
 
-  useEffect(() => {
-    void getLoggingSettings().then(setLoggingSettings);
-  }, [chainId, getLoggingSettings]);
-
-  useEffect(() => {
-    if (loggingSettings) {
-      const properties = pickLoggingProperties(loggingSettings);
-      const custom = !!loggingSettings.custom;
+  const updateFormState = useCallback(
+    (configurations: ChainRuntimeConfigurations | null) => {
+      const configuration = pickChainRuntimeConfiguration(configurations);
+      const custom = !!configurations?.custom;
+      const newState = {
+        ...configuration,
+        custom,
+        maskedFields: configuration?.maskedFields?.map(createMaskedFieldRow),
+      };
       setIsCustom(custom);
-      form.setFieldsValue({ custom, ...properties });
-    }
-  }, [form, loggingSettings]);
+      form.resetFields();
+      form.setFieldsValue(newState);
+    },
+    [form],
+  );
 
-  const deleteLoggingSettings = async () => {
-    if (!chainId) {
-      return null;
-    }
-    setIsLoggingSettingsLoading(true);
-    try {
-      await api.deleteLoggingSettings(chainId);
-      delete loggingSettings?.custom;
-      setLoggingSettings(loggingSettings);
-    } catch (error) {
-      notificationService.requestFailed(
-        "Failed to delete logging settings",
-        error,
-      );
-      return null;
-    } finally {
-      setIsLoggingSettingsLoading(false);
-    }
-  };
+  useEffect(() => {
+    void getChainRuntimeConfigurations().then(setConfigurations);
+  }, [chainId, getChainRuntimeConfigurations]);
 
-  const updateLoggingProperties = async (
-    properties: ChainLoggingProperties,
-  ): Promise<void> => {
-    if (!chainId) {
-      return;
-    }
-    setIsLoggingSettingsLoading(true);
-    try {
-      await api.setLoggingProperties(chainId, properties);
-      setLoggingSettings({
-        ...loggingSettings,
-        fallbackDefault: loggingSettings?.fallbackDefault ?? properties,
-        custom: properties,
-      });
-    } catch (error) {
-      notificationService.requestFailed(
-        "Failed to update logging settings",
-        error,
-      );
-    } finally {
-      setIsLoggingSettingsLoading(false);
-    }
-  };
-
-  const setLoggingProperties = async (
-    formState: LogSettingsFormState,
-  ): Promise<void> => {
-    if (!chainId) {
-      return;
-    }
-    if (formState.custom) {
-      await updateLoggingProperties(formState);
-    } else {
-      await deleteLoggingSettings();
-    }
-  };
+  useEffect(() => {
+    updateFormState(configurations);
+  }, [configurations, updateFormState]);
 
   const sessionLevelOptions: SelectProps<SessionsLoggingLevel>["options"] =
     Object.values(SessionsLoggingLevel).map((value) => {
@@ -160,95 +184,143 @@ export const LoggingSettings: React.FC = () => {
     label: capitalize(value),
   }));
 
-  const formDisabled = isLoggingSettingsLoading || disabled;
+  const formDisabled = isLoading || disabled;
 
   return (
-    <div className={styles.pageContainer}>
+    <div className={styles["page-wrapper"]}>
       <ChainHeaderActions>
         <Require permissions={{ loggingSettings: ["update"] }}>
           <ApplyFormButton
+            style={{ order: 1 }}
             formId="logging-settings-form"
-            loading={isLoggingSettingsLoading}
-          />
+            loading={isLoading || isUpdating}
+          >
+            Save
+          </ApplyFormButton>
         </Require>
       </ChainHeaderActions>
-      <div className={styles.formContent} style={{ position: "relative" }}>
-        {isLoggingSettingsLoading ? (
-          <Spin
-            size="large"
-            style={{
-              position: "absolute",
-              left: "calc(50% - 16px)",
-              top: "calc(50% - 16px)",
-            }}
-          />
-        ) : null}
-        <Form<LogSettingsFormState>
-          id="logging-settings-form"
-          layout="vertical"
-          disabled={formDisabled}
-          form={form}
-          onValuesChange={(changedValues: Partial<LogSettingsFormState>) => {
-            if (changedValues.custom !== undefined) {
-              setIsCustom(changedValues.custom);
-            }
-          }}
-          onFinish={(formState) => void setLoggingProperties(formState)}
-        >
-          <Form.Item label={null} name="custom" valuePropName="checked">
-            <Checkbox>Override default properties</Checkbox>
-          </Form.Item>
-          <Form.Item
-            label="Logging settings source"
-            name="loggingSettingsSource"
+      <Form<ChainRuntimeConfigurationFormState>
+        id="logging-settings-form"
+        layout="vertical"
+        disabled={formDisabled}
+        form={form}
+        onValuesChange={(
+          changedValues: Partial<ChainRuntimeConfigurationFormState>,
+        ) => {
+          if (changedValues.custom !== undefined) {
+            setIsCustom(changedValues.custom);
+          }
+        }}
+        onFinish={(values) => void updateChainRuntimeConfiguration(values)}
+        style={{ flexGrow: 1 }}
+      >
+        <Flex vertical style={{ height: "100%" }}>
+          <Flex
+            vertical={false}
+            justify={"space-between"}
+            className={styles["source-switch-wrapper"]}
           >
-            <LoggingSettingsSourceTag
-              isCustom={isCustom}
-              isConsulDefault={loggingSettings?.consulDefault !== undefined}
-            />
-          </Form.Item>
-          <Form.Item label="Session level" name="sessionsLoggingLevel">
-            <Select<SessionsLoggingLevel>
-              disabled={formDisabled || !isCustom}
-              options={sessionLevelOptions}
-            ></Select>
-          </Form.Item>
-          <Form.Item label="Session log details" name="sessionLogDetails">
-            <Select<SessionLogDetails>
-              disabled={formDisabled || !isCustom}
-              options={sessionLogDetailsOptions}
-            ></Select>
-          </Form.Item>
-          <Form.Item label="Log level" name="logLoggingLevel">
-            <Select<LogLoggingLevel>
-              disabled={formDisabled || !isCustom}
-              options={logLoggingLevelOptions}
-            ></Select>
-          </Form.Item>
-          <Form.Item label="Log payload" name="logPayload">
-            <Select<LogPayload[]>
-              disabled={formDisabled || !isCustom}
-              mode="multiple"
-              allowClear
-              options={logPayloadOptions}
-            ></Select>
-          </Form.Item>
-          <Form.Item
-            label={null}
-            name="dptEventsEnabled"
-            valuePropName="checked"
-          >
-            <Checkbox disabled={formDisabled || !isCustom}>
-              Produce DPT Events
-            </Checkbox>
-          </Form.Item>
-          <Form.Item label={null} name="maskingEnabled" valuePropName="checked">
-            <Checkbox disabled={formDisabled || !isCustom}>
-              Enable logging masking
-            </Checkbox>
-          </Form.Item>
-        </Form>
-      </div>
+            <Space>
+              <Form.Item
+                layout={"horizontal"}
+                label={null}
+                name="custom"
+                valuePropName="checked"
+                className={styles["zero-bottom-margin"]}
+              >
+                <Switch aria-label="Use custom settings" />
+              </Form.Item>
+              <Typography.Text>Use custom settings</Typography.Text>
+            </Space>
+            <Space>
+              <Typography.Text>Settings source:</Typography.Text>
+              <LoggingSettingsSourceTag
+                isCustom={isCustom}
+                isConsulDefault={configurations?.consulDefault !== undefined}
+              />
+            </Space>
+          </Flex>
+          <Row style={{ height: "100%" }}>
+            <Col span={6} style={{ display: "flex", flexDirection: "column" }}>
+              <Flex vertical className={styles["logging-properties-wrapper"]}>
+                {isLoading && (
+                  <Spin
+                    size="large"
+                    style={{
+                      position: "absolute",
+                      left: "calc(50% - 16px)",
+                      top: "calc(50% - 16px)",
+                    }}
+                  />
+                )}
+                <Form.Item label="Session level" name="sessionsLoggingLevel">
+                  <Select<SessionsLoggingLevel>
+                    disabled={formDisabled || !isCustom}
+                    options={sessionLevelOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Session log details" name="sessionLogDetails">
+                  <Select<SessionLogDetails>
+                    disabled={formDisabled || !isCustom}
+                    options={sessionLogDetailsOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Log level" name="logLoggingLevel">
+                  <Select<LogLoggingLevel>
+                    disabled={formDisabled || !isCustom}
+                    options={logLoggingLevelOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item label="Log payload" name="logPayload">
+                  <Select<LogPayload[]>
+                    disabled={formDisabled || !isCustom}
+                    mode="multiple"
+                    allowClear
+                    options={logPayloadOptions}
+                  ></Select>
+                </Form.Item>
+                <Form.Item
+                  label={null}
+                  name="dptEventsEnabled"
+                  valuePropName="checked"
+                >
+                  <Checkbox disabled={formDisabled || !isCustom}>
+                    Produce DPT Events
+                  </Checkbox>
+                </Form.Item>
+                <Form.Item
+                  label={null}
+                  name="maskingEnabled"
+                  valuePropName="checked"
+                >
+                  <Checkbox disabled={formDisabled || !isCustom}>
+                    Enable logging masking
+                  </Checkbox>
+                </Form.Item>
+              </Flex>
+            </Col>
+            <Col span={18} className={styles["masked-fields-wrapper"]}>
+              <Form.Item
+                name={"maskedFields"}
+                dependencies={["custom"]}
+                rules={
+                  isCustom ? [{ validator: validateMaskedFieldNames }] : []
+                }
+                className={
+                  "flex-form-item flex-form-item-h100 " +
+                  styles["zero-bottom-margin"]
+                }
+                style={{ height: "0" }}
+              >
+                <MaskedFields
+                  disabled={formDisabled || !isCustom}
+                  loading={isLoading}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Flex>
+      </Form>
     </div>
   );
 };

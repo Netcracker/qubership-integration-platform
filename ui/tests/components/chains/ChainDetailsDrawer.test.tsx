@@ -14,7 +14,7 @@ import {
 import {
   CatalogItemType,
   ChainItem,
-  ChainLoggingSettings,
+  ChainRuntimeConfigurations,
   Deployment,
   DeploymentStatus,
   DomainType,
@@ -53,11 +53,12 @@ jest.mock("antd", () =>
 );
 
 const mockGetDeployments = jest.fn();
-const mockGetLoggingSettings = jest.fn();
+const mockGetRuntimeConfigurations = jest.fn();
 jest.mock("../../../src/api/api", () => ({
   api: {
     getDeployments: (...args: unknown[]) => mockGetDeployments(...args),
-    getLoggingSettings: (...args: unknown[]) => mockGetLoggingSettings(...args),
+    getRuntimeConfigurations: (...args: unknown[]) =>
+      mockGetRuntimeConfigurations(...args),
   },
 }));
 
@@ -158,7 +159,7 @@ const deploymentWithEngines: Deployment = {
   },
 };
 
-const customLoggingSettings: ChainLoggingSettings = {
+const customLoggingSettings: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.OFF,
     logLoggingLevel: LogLoggingLevel.ERROR,
@@ -175,7 +176,7 @@ const customLoggingSettings: ChainLoggingSettings = {
   },
 };
 
-const consulLoggingSettings: ChainLoggingSettings = {
+const consulLoggingSettings: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.OFF,
     logLoggingLevel: LogLoggingLevel.ERROR,
@@ -192,7 +193,7 @@ const consulLoggingSettings: ChainLoggingSettings = {
   },
 };
 
-const loggingWithSessionDetailsFull: ChainLoggingSettings = {
+const loggingWithSessionDetailsFull: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.OFF,
     logLoggingLevel: LogLoggingLevel.ERROR,
@@ -210,7 +211,7 @@ const loggingWithSessionDetailsFull: ChainLoggingSettings = {
   },
 };
 
-const loggingWithSessionDetailsSenders: ChainLoggingSettings = {
+const loggingWithSessionDetailsSenders: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.OFF,
     logLoggingLevel: LogLoggingLevel.ERROR,
@@ -228,7 +229,7 @@ const loggingWithSessionDetailsSenders: ChainLoggingSettings = {
   },
 };
 
-const loggingWithSessionDetailsOff: ChainLoggingSettings = {
+const loggingWithSessionDetailsOff: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.DEBUG,
     logLoggingLevel: LogLoggingLevel.ERROR,
@@ -239,7 +240,7 @@ const loggingWithSessionDetailsOff: ChainLoggingSettings = {
   },
 };
 
-const loggingWithoutSessionDetails: ChainLoggingSettings = {
+const loggingWithoutSessionDetails: ChainRuntimeConfigurations = {
   fallbackDefault: {
     sessionsLoggingLevel: SessionsLoggingLevel.INFO,
     logLoggingLevel: LogLoggingLevel.WARNING,
@@ -253,7 +254,7 @@ describe("ChainDetailsDrawer", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetDeployments.mockResolvedValue([]);
-    mockGetLoggingSettings.mockResolvedValue(null);
+    mockGetRuntimeConfigurations.mockResolvedValue(null);
   });
 
   it("does not render drawer content when closed", () => {
@@ -269,12 +270,12 @@ describe("ChainDetailsDrawer", () => {
   it("does not fetch when chain is null even if open", () => {
     render(<ChainDetailsDrawer chain={null} open={true} onClose={jest.fn()} />);
     expect(mockGetDeployments).not.toHaveBeenCalled();
-    expect(mockGetLoggingSettings).not.toHaveBeenCalled();
+    expect(mockGetRuntimeConfigurations).not.toHaveBeenCalled();
   });
 
   it("loads deployments and logging settings when open and renders all fields", async () => {
     mockGetDeployments.mockResolvedValue([deploymentWithEngines]);
-    mockGetLoggingSettings.mockResolvedValue(customLoggingSettings);
+    mockGetRuntimeConfigurations.mockResolvedValue(customLoggingSettings);
 
     render(
       <ChainDetailsDrawer chain={chainFull} open={true} onClose={jest.fn()} />,
@@ -282,7 +283,7 @@ describe("ChainDetailsDrawer", () => {
 
     await waitFor(() => {
       expect(mockGetDeployments).toHaveBeenCalledWith("chain-1");
-      expect(mockGetLoggingSettings).toHaveBeenCalledWith("chain-1");
+      expect(mockGetRuntimeConfigurations).toHaveBeenCalledWith("chain-1");
     });
 
     expect(screen.getByTestId("drawer-title")).toHaveTextContent(
@@ -368,11 +369,13 @@ describe("ChainDetailsDrawer", () => {
   });
 
   it("uses consulDefault logging when custom is absent", async () => {
-    mockGetLoggingSettings.mockResolvedValue(consulLoggingSettings);
+    mockGetRuntimeConfigurations.mockResolvedValue(consulLoggingSettings);
     render(
       <ChainDetailsDrawer chain={chainFull} open={true} onClose={jest.fn()} />,
     );
-    await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+    );
     expect(screen.getByTestId("logging-source-tag")).toHaveTextContent(
       "Default (Consul)",
     );
@@ -394,7 +397,7 @@ describe("ChainDetailsDrawer", () => {
   });
 
   it("reports logging settings API errors via the notification service", async () => {
-    mockGetLoggingSettings.mockRejectedValue(new Error("logs fail"));
+    mockGetRuntimeConfigurations.mockRejectedValue(new Error("logs fail"));
     render(
       <ChainDetailsDrawer chain={chainFull} open={true} onClose={jest.fn()} />,
     );
@@ -436,7 +439,9 @@ describe("ChainDetailsDrawer", () => {
 
   describe("Session log details", () => {
     it("renders capitalized sessionLogDetails from custom (FULL -> Full)", async () => {
-      mockGetLoggingSettings.mockResolvedValue(loggingWithSessionDetailsFull);
+      mockGetRuntimeConfigurations.mockResolvedValue(
+        loggingWithSessionDetailsFull,
+      );
       render(
         <ChainDetailsDrawer
           chain={chainFull}
@@ -444,12 +449,14 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       expect(await screen.findByText("Full")).toBeInTheDocument();
     });
 
     it("renders capitalized sessionLogDetails from consulDefault (SENDERS -> Senders)", async () => {
-      mockGetLoggingSettings.mockResolvedValue(
+      mockGetRuntimeConfigurations.mockResolvedValue(
         loggingWithSessionDetailsSenders,
       );
       render(
@@ -459,12 +466,16 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       expect(await screen.findByText("Senders")).toBeInTheDocument();
     });
 
     it("renders capitalized sessionLogDetails OFF -> Off from fallbackDefault", async () => {
-      mockGetLoggingSettings.mockResolvedValue(loggingWithSessionDetailsOff);
+      mockGetRuntimeConfigurations.mockResolvedValue(
+        loggingWithSessionDetailsOff,
+      );
       render(
         <ChainDetailsDrawer
           chain={chainFull}
@@ -472,12 +483,16 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       expect(await screen.findByText("Off")).toBeInTheDocument();
     });
 
     it("shows placeholder dash when sessionLogDetails is missing", async () => {
-      mockGetLoggingSettings.mockResolvedValue(loggingWithoutSessionDetails);
+      mockGetRuntimeConfigurations.mockResolvedValue(
+        loggingWithoutSessionDetails,
+      );
       render(
         <ChainDetailsDrawer
           chain={chainFull}
@@ -485,7 +500,9 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       // Session log details row should be the dash placeholder
       expect(screen.getByText("Session Log Details")).toBeInTheDocument();
       // At least one dash is rendered for the missing field
@@ -495,8 +512,8 @@ describe("ChainDetailsDrawer", () => {
       expect(screen.queryByText("Off")).not.toBeInTheDocument();
     });
 
-    it("shows placeholder dash when loggingSettings is null", async () => {
-      mockGetLoggingSettings.mockResolvedValue(null);
+    it("shows a placeholder when runtime configurations are unavailable", async () => {
+      mockGetRuntimeConfigurations.mockResolvedValue(null);
       render(
         <ChainDetailsDrawer
           chain={chainFull}
@@ -504,14 +521,15 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
-      // loggingSettings null → pickLoggingProperties returns undefined → dash
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       expect(screen.getAllByText("—").length).toBeGreaterThan(0);
       expect(screen.queryByText("Full")).not.toBeInTheDocument();
     });
 
     it("prefers custom sessionLogDetails over consulDefault and fallback", async () => {
-      const mixed: ChainLoggingSettings = {
+      const mixed: ChainRuntimeConfigurations = {
         fallbackDefault: {
           sessionsLoggingLevel: SessionsLoggingLevel.OFF,
           logLoggingLevel: LogLoggingLevel.ERROR,
@@ -537,7 +555,7 @@ describe("ChainDetailsDrawer", () => {
           sessionLogDetails: SessionLogDetails.FULL,
         },
       };
-      mockGetLoggingSettings.mockResolvedValue(mixed);
+      mockGetRuntimeConfigurations.mockResolvedValue(mixed);
       render(
         <ChainDetailsDrawer
           chain={chainFull}
@@ -545,7 +563,9 @@ describe("ChainDetailsDrawer", () => {
           onClose={jest.fn()}
         />,
       );
-      await waitFor(() => expect(mockGetLoggingSettings).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(mockGetRuntimeConfigurations).toHaveBeenCalled(),
+      );
       expect(await screen.findByText("Full")).toBeInTheDocument();
       expect(screen.queryByText("Senders")).not.toBeInTheDocument();
     });

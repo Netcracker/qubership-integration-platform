@@ -22,16 +22,16 @@ import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTim
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
-import org.qubership.integration.platform.engine.metadata.MaskedFields;
 import org.qubership.integration.platform.engine.metadata.SnapshotInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
 import org.qubership.integration.platform.engine.model.ChainElementType;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.Session;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.Properties;
 import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.engine.EngineInfo;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
+import org.qubership.integration.platform.engine.model.logging.MaskedField;
 import org.qubership.integration.platform.engine.model.logging.Payload;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -100,7 +100,7 @@ class CamelDebuggerTest {
     @Mock
     private VariablesService variablesService;
     @Mock
-    private ChainRuntimePropertiesService chainRuntimePropertiesService;
+    private ChainRuntimeConfigurationService chainRuntimeConfigurationService;
     @Mock
     private CamelExchangeContextPropagation exchangeContextPropagation;
     @Mock
@@ -111,7 +111,7 @@ class CamelDebuggerTest {
     private JsonSessionStepCoordinator jsonSessionStepCoordinator;
 
     private CamelDebugger debugger;
-    private ChainRuntimeProperties runtimeProperties;
+    private ChainRuntimeConfiguration runtimeConfiguration;
     private Payload payload;
 
     @BeforeEach
@@ -120,7 +120,7 @@ class CamelDebuggerTest {
         lenient().when(sessionsKafkaInstance.isAmbiguous()).thenReturn(false);
         lenient().when(sessionsKafkaInstance.stream()).thenReturn(Stream.empty());
 
-        runtimeProperties = mock(ChainRuntimeProperties.class);
+        runtimeConfiguration = mock(ChainRuntimeConfiguration.class);
         payload = mock(Payload.class);
         lenient().when(payload.getBody()).thenReturn("body");
         lenient().when(payload.getHeaders()).thenReturn(java.util.Collections.emptyMap());
@@ -128,7 +128,7 @@ class CamelDebuggerTest {
         lenient().when(payload.getContext()).thenReturn(java.util.Collections.emptyMap());
 
         jsonSessionStepCoordinator = new JsonSessionStepCoordinator(sessionsService, payloadExtractor,
-                engineInfo, chainRuntimePropertiesService);
+                engineInfo, chainRuntimeConfigurationService);
         debugger = new CamelDebugger(
                 engineInfo,
                 tracingService,
@@ -139,17 +139,17 @@ class CamelDebuggerTest {
                 sessionsService,
                 payloadExtractor,
                 variablesService,
-                chainRuntimePropertiesService,
+                chainRuntimeConfigurationService,
                 exchangeContextPropagation,
                 exchangePropertyService,
                 jsonSessionStepCoordinator);
 
-        lenient().when(chainRuntimePropertiesService.getRuntimeProperties(any())).thenReturn(runtimeProperties);
-        lenient().when(chainRuntimePropertiesService.getRuntimeProperties(any(Exchange.class))).thenReturn(runtimeProperties);
-        lenient().when(runtimeProperties.isDptEventsEnabled()).thenReturn(false);
-        lenient().when(runtimeProperties.isMaskingEnabled()).thenReturn(false);
-        lenient().when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
-        lenient().when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
+        lenient().when(chainRuntimeConfigurationService.getRuntimeConfiguration(any())).thenReturn(runtimeConfiguration);
+        lenient().when(chainRuntimeConfigurationService.getRuntimeConfiguration(any(Exchange.class))).thenReturn(runtimeConfiguration);
+        lenient().when(runtimeConfiguration.isDptEventsEnabled()).thenReturn(false);
+        lenient().when(runtimeConfiguration.isMaskingEnabled()).thenReturn(false);
+        lenient().when(runtimeConfiguration.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
+        lenient().when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
         lenient().when(tracingService.isTracingEnabled()).thenReturn(false);
         lenient().when(engineInfo.getDomain()).thenReturn("domain");
         lenient().when(engineInfo.getHost()).thenReturn("host");
@@ -166,12 +166,12 @@ class CamelDebuggerTest {
     }
 
     @Test
-    void getRuntimePropertiesShouldDelegateViaService() {
+    void getRuntimeConfigurationShouldDelegateViaService() {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        lenient().when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        // trigger any method that delegates to service, e.g. beforeProcess with valid uuid will call getRuntimeProperties
+        lenient().when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        // trigger any method that delegates to service, e.g. beforeProcess with valid uuid will call getRuntimeConfiguration
         try (var metadataMock = mockStatic(MetadataUtil.class)) {
             ElementInfo elementInfo = ElementInfo.builder().id(NODE_ID).type(ELEMENT_TYPE).name("elem").build();
             DeploymentInfo deploymentInfo = DeploymentInfo.builder()
@@ -180,19 +180,19 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             Processor processor = mock(Processor.class);
             NamedNode definition = mock(NamedNode.class);
             when(definition.getId()).thenReturn(NODE_ID);
             debugger.beforeProcess(exchange, processor, definition);
-            verify(chainRuntimePropertiesService).getRuntimeProperties(any(Exchange.class));
+            verify(chainRuntimeConfigurationService).getRuntimeConfiguration(any(Exchange.class));
         }
     }
 
     @Test
     void onEventExchangeCreatedShouldInitializeSession() {
         Exchange exchange = createExchange();
+        when(runtimeConfiguration.getMaskedFields()).thenReturn(Set.of(new MaskedField("customerToken")));
         Session session = mock(Session.class);
         when(session.getId()).thenReturn(SESSION_ID);
         when(session.getStarted()).thenReturn(java.time.LocalDateTime.now().toString());
@@ -207,13 +207,13 @@ class CamelDebuggerTest {
                     .snapshot(SnapshotInfo.builder().id("snap-1").name("snap").build())
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
             metadataMock.when(() -> MetadataUtil.getElementsInfo(any(Exchange.class))).thenReturn(Stream.empty());
 
             ExchangeCreatedEvent event = mock(ExchangeCreatedEvent.class);
             debugger.onEvent(exchange, event);
 
             assertNotNull(exchange.getProperty(Properties.SESSION_ID));
+            assertEquals(Set.of("customerToken"), exchange.getProperty(Properties.MASKED_FIELDS_PROPERTY));
             verify(sessionsService).startSession(any(), anyString(), any(), anyString());
         }
     }
@@ -248,7 +248,7 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -275,7 +275,7 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -301,7 +301,7 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -315,7 +315,6 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             debugger.beforeProcess(exchange, processor, definition);
 
@@ -329,7 +328,7 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -343,7 +342,6 @@ class CamelDebuggerTest {
                     .build();
             metadataMock.when(() -> MetadataUtil.getBeanForElement(any(Exchange.class), eq(NODE_ID), eq(ElementInfo.class))).thenReturn(elementInfo);
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
 
             debugger.beforeProcess(exchange, processor, definition);
 
@@ -396,13 +394,13 @@ class CamelDebuggerTest {
     @Test
     void logAfterStepFinishedShouldLogRetryAttemptBySnapshotElementId() {
         Exchange exchange = createExchange();
-        lenient().when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
+        lenient().when(runtimeConfiguration.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
         ElementInfo elementInfo = ElementInfo.builder().id("original-1").snapshotElementId("elem-1").type(ChainElementType.SERVICE_CALL.getText()).name("elem").build();
         ChainExecutionContext ctx = ChainExecutionContext.builder()
                 .elementInfo(elementInfo)
                 .stepName(CamelNames.REQUEST_ATTEMPT_STEP_PREFIX)
                 .stepId(CamelNames.REQUEST_ATTEMPT_STEP_PREFIX)
-                .chainRuntimeProperties(runtimeProperties)
+                .chainRuntimeConfiguration(runtimeConfiguration)
                 .deploymentInfo(DeploymentInfo.builder().chain(ChainInfo.builder().id("c").name("n").build()).build())
                 .build();
 
@@ -418,13 +416,13 @@ class CamelDebuggerTest {
     @Test
     void logAfterStepFinishedShouldNotLogRetryAttemptForNonServiceCall() {
         Exchange exchange = createExchange();
-        lenient().when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
+        lenient().when(runtimeConfiguration.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
         ElementInfo elementInfo = ElementInfo.builder().id("elem-1").type(ChainElementType.HTTP_SENDER.getText()).name("elem").build();
         ChainExecutionContext ctx = ChainExecutionContext.builder()
                 .elementInfo(elementInfo)
                 .stepName(CamelNames.REQUEST_ATTEMPT_STEP_PREFIX)
                 .stepId(CamelNames.REQUEST_ATTEMPT_STEP_PREFIX)
-                .chainRuntimeProperties(runtimeProperties)
+                .chainRuntimeConfiguration(runtimeConfiguration)
                 .build();
 
         debugger.logAfterStepFinished(exchange, ctx);
@@ -437,8 +435,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
         @SuppressWarnings("unchecked")
         Map<String, String> executionMap = (Map<String, String>) exchange.getProperty(Properties.ELEMENT_EXECUTION_MAP);
         executionMap.put(NODE_ID, "sess-el-1");
@@ -472,8 +470,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.OFF);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.SENDERS);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.OFF);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.SENDERS);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -499,8 +497,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -527,8 +525,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -554,8 +552,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
         Set<String> stepIds = ConcurrentHashMap.newKeySet();
         stepIds.add(NODE_ID);
         exchange.setProperty(Properties.SESSION_STEP_IDS, stepIds);
@@ -584,8 +582,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -611,8 +609,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
 
         Processor processor = mock(Processor.class);
         NamedNode definition = mock(NamedNode.class);
@@ -644,8 +642,8 @@ class CamelDebuggerTest {
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
         exchange.setProperty(Properties.SPLIT_ID_CHAIN, ":split");
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.ERROR);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
         @SuppressWarnings("unchecked")
         Map<String, String> executionMap = (Map<String, String>) exchange.getProperty(Properties.ELEMENT_EXECUTION_MAP);
         executionMap.put(NODE_ID + ":split", "sess-split");
@@ -677,8 +675,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
         @SuppressWarnings("unchecked")
         Map<String, String> executionMap = (Map<String, String>) exchange.getProperty(Properties.ELEMENT_EXECUTION_MAP);
         executionMap.put(CUSTOM_STEP_ID, "sess-custom");
@@ -709,7 +707,7 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, true);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
 
         try (var metadataMock = mockStatic(MetadataUtil.class)) {
             ElementInfo elementInfo = ElementInfo.builder().id(NODE_ID).type(ELEMENT_TYPE).name("elem").build();
@@ -743,8 +741,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         String sessElId = "step-sess-1";
         @SuppressWarnings("unchecked")
@@ -776,8 +774,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         String sessElId = "step-sess-2";
         @SuppressWarnings("unchecked")
@@ -812,8 +810,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.OFF);
 
         @SuppressWarnings("unchecked")
         Deque<String> steps = (Deque<String>) exchange.getProperty(Properties.STEPS);
@@ -843,8 +841,8 @@ class CamelDebuggerTest {
         Exchange exchange = createExchange();
         exchange.setProperty(Properties.SESSION_ID, SESSION_ID);
         exchange.setProperty(Properties.SESSION_SHOULD_BE_LOGGED, false);
-        when(runtimeProperties.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
-        when(runtimeProperties.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
+        when(runtimeConfiguration.calculateSessionLevel(any())).thenReturn(SessionsLoggingLevel.DEBUG);
+        when(runtimeConfiguration.getSessionLogDetails()).thenReturn(SessionLogDetails.FULL);
 
         try (var metadataMock = mockStatic(MetadataUtil.class)) {
             ElementInfo elementInfo = ElementInfo.builder().id(NODE_ID).type(ELEMENT_TYPE).name("elem").build();
@@ -883,7 +881,6 @@ class CamelDebuggerTest {
                     .snapshot(SnapshotInfo.builder().id("snap-1").name("snap").build())
                     .build();
             metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class))).thenReturn(deploymentInfo);
-            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class))).thenReturn(new MaskedFields());
             metadataMock.when(() -> MetadataUtil.getElementsInfo(any(Exchange.class))).thenReturn(Stream.empty());
 
             ExchangeCreatedEvent event = mock(ExchangeCreatedEvent.class);

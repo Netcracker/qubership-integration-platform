@@ -26,10 +26,10 @@ import org.apache.camel.spi.InflightRepository;
 import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTerminatedException;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.rest.v1.dto.LiveExchangeDTO;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.util.ExchangeUtil;
 
 import java.util.ArrayList;
@@ -38,16 +38,16 @@ import java.util.List;
 @Slf4j
 @ApplicationScoped
 public class LiveExchangesService {
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService configurationService;
     private final CamelContext camelContext;
 
     @Inject
     public LiveExchangesService(
             CamelContext camelContext,
-            ChainRuntimePropertiesService propertiesService
+            ChainRuntimeConfigurationService configurationService
     ) {
         this.camelContext = camelContext;
-        this.propertiesService = propertiesService;
+        this.configurationService = configurationService;
     }
 
     public List<LiveExchangeDTO> getTopLiveExchanges(int amount) {
@@ -59,7 +59,7 @@ public class LiveExchangesService {
         for (InflightRepository.InflightExchange exchangeHolder : exchangeHolders) {
             Exchange exchange = exchangeHolder.getExchange();
             DeploymentInfo deploymentInfo = MetadataUtil.getBean(exchange, DeploymentInfo.class);
-            ChainRuntimeProperties properties = propertiesService.getRuntimeProperties(exchange);
+            ChainRuntimeConfiguration runtimeConfiguration = configurationService.getRuntimeConfiguration(exchange);
             result.add(LiveExchangeDTO.builder()
                     .exchangeId(exchange.getExchangeId())
                     .deploymentId(deploymentInfo.getId())
@@ -67,7 +67,7 @@ public class LiveExchangesService {
                     .chainId(deploymentInfo.getChain().getId())
                     .sessionStartTime(ExchangeUtil.getSessionStartTime(exchange))
                     .sessionDuration(ExchangeUtil.getSessionDuration(exchange))
-                    .sessionLogLevel(properties.calculateSessionLevel(exchange))
+                    .sessionLogLevel(runtimeConfiguration.calculateSessionLevel(exchange))
                     .duration(ExchangeUtil.getExchangeDuration(exchange))
                     .main(exchange.getProperty(CamelConstants.Properties.IS_MAIN_EXCHANGE, Boolean.class))
                     .build());

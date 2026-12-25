@@ -24,6 +24,8 @@ import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.FolderMoveException;
+import org.qubership.integration.platform.runtime.catalog.model.chain.ChainRuntimeConfigurations;
+import org.qubership.integration.platform.runtime.catalog.model.mapper.mapping.runtimecfg.ChainLoggingPropertiesSetMapper;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.AbstractEntity;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.Chain;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.chain.FoldableEntity;
@@ -35,10 +37,10 @@ import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.chain.logg
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.folder.*;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.ChainMapper;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.mapper.FolderMapper;
-import org.qubership.integration.platform.runtime.catalog.service.ChainRuntimePropertiesService;
 import org.qubership.integration.platform.runtime.catalog.service.ChainService;
 import org.qubership.integration.platform.runtime.catalog.service.FolderService;
 import org.qubership.integration.platform.runtime.catalog.service.helpers.ChainFinderService;
+import org.qubership.integration.platform.runtime.catalog.service.runtimecfg.ChainRuntimeConfigurationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -68,21 +70,26 @@ public class FolderController {
 
     private final ChainService chainService;
     private final ChainFinderService chainFinderService;
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService chainRuntimeConfigurationService;
+    private final ChainLoggingPropertiesSetMapper chainLoggingPropertiesSetMapper;
 
     @Autowired
-    public FolderController(FolderService folderService,
-                            FolderMapper folderMapper,
-                            ChainService chainService,
-                            ChainFinderService chainFinderService,
-                            ChainMapper chainMapper,
-                            ChainRuntimePropertiesService propertiesService) {
+    public FolderController(
+        FolderService folderService,
+        FolderMapper folderMapper,
+        ChainService chainService,
+        ChainFinderService chainFinderService,
+        ChainMapper chainMapper,
+        ChainRuntimeConfigurationService chainRuntimeConfigurationService,
+        ChainLoggingPropertiesSetMapper chainLoggingPropertiesSetMapper
+    ) {
         this.folderService = folderService;
         this.folderMapper = folderMapper;
         this.chainService = chainService;
         this.chainFinderService = chainFinderService;
         this.chainMapper = chainMapper;
-        this.propertiesService = propertiesService;
+        this.chainRuntimeConfigurationService = chainRuntimeConfigurationService;
+        this.chainLoggingPropertiesSetMapper = chainLoggingPropertiesSetMapper;
     }
 
     @GetMapping
@@ -265,8 +272,10 @@ public class FolderController {
     private void addRuntimeProperties(List<? extends FolderItemResponse> response) {
         response.forEach(item -> {
             if (item.getItemType() == ItemType.CHAIN) {
-                ChainLoggingPropertiesSet props =
-                        propertiesService.getRuntimeProperties(item.getId());
+                ChainRuntimeConfigurations runtimeConfigurations
+                        = chainRuntimeConfigurationService.getRuntimeConfigurations(item.getId());
+                ChainLoggingPropertiesSet props
+                        = chainLoggingPropertiesSetMapper.fromChainRuntimeConfigurations(runtimeConfigurations);
                 item.setChainRuntimeProperties(props);
             }
         });

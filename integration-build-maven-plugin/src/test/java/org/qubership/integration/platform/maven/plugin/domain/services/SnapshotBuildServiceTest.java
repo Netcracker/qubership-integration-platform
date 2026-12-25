@@ -298,7 +298,6 @@ class SnapshotBuildServiceTest {
         chain.setName("chain-1");
         chain.setElements(elements);
         chain.setConnections(connections);
-        chain.setMaskedFields(List.of());
         return chain;
     }
 

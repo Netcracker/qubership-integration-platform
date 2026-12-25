@@ -33,10 +33,10 @@ import org.qubership.integration.platform.engine.errorhandling.ChainExecutionTer
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.util.MetadataUtil;
-import org.qubership.integration.platform.engine.model.ChainRuntimeProperties;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
+import org.qubership.integration.platform.engine.model.logging.ChainRuntimeConfiguration;
 import org.qubership.integration.platform.engine.rest.v1.dto.LiveExchangeDTO;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
 import java.util.List;
@@ -61,7 +61,7 @@ class LiveExchangesServiceTest {
     InflightRepository inflightRepository;
 
     @Mock
-    ChainRuntimePropertiesService propertiesService;
+    ChainRuntimeConfigurationService configurationService;
 
     @Mock
     Registry registry;
@@ -94,9 +94,9 @@ class LiveExchangesServiceTest {
         when(chainInfo.getId()).thenReturn("chain-1");
         when(deploymentInfo.getChain()).thenReturn(chainInfo);
 
-        ChainRuntimeProperties runtimeProperties = mock(ChainRuntimeProperties.class);
-        when(runtimeProperties.calculateSessionLevel(exchange)).thenReturn(null);
-        when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
+        ChainRuntimeConfiguration runtimeConfiguration = mock(ChainRuntimeConfiguration.class);
+        when(runtimeConfiguration.calculateSessionLevel(exchange)).thenReturn(null);
+        when(configurationService.getRuntimeConfiguration(exchange)).thenReturn(runtimeConfiguration);
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class)).thenReturn(deploymentInfo);
@@ -125,7 +125,7 @@ class LiveExchangesServiceTest {
         }
 
         verify(inflightRepository).browse(eq(10), eq(true));
-        verify(propertiesService).getRuntimeProperties(exchange);
+        verify(configurationService).getRuntimeConfiguration(exchange);
     }
 
     @Test
@@ -150,9 +150,9 @@ class LiveExchangesServiceTest {
         when(chainInfo.getId()).thenReturn("chain-1");
         when(deploymentInfo.getChain()).thenReturn(chainInfo);
 
-        ChainRuntimeProperties runtimeProperties = mock(ChainRuntimeProperties.class);
-        when(runtimeProperties.calculateSessionLevel(exchange)).thenReturn(null);
-        when(propertiesService.getRuntimeProperties(exchange)).thenReturn(runtimeProperties);
+        ChainRuntimeConfiguration runtimeConfiguration = mock(ChainRuntimeConfiguration.class);
+        when(runtimeConfiguration.calculateSessionLevel(exchange)).thenReturn(null);
+        when(configurationService.getRuntimeConfiguration(exchange)).thenReturn(runtimeConfiguration);
 
         try (MockedStatic<MetadataUtil> metadataUtil = mockStatic(MetadataUtil.class)) {
             metadataUtil.when(() -> MetadataUtil.getBean(exchange, DeploymentInfo.class)).thenReturn(deploymentInfo);
@@ -174,7 +174,7 @@ class LiveExchangesServiceTest {
         }
 
         verify(inflightRepository).browse(eq(1), eq(true));
-        verify(propertiesService).getRuntimeProperties(exchange);
+        verify(configurationService).getRuntimeConfiguration(exchange);
     }
 
     @Test

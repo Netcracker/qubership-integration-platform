@@ -72,7 +72,6 @@ export interface ChainFile {
     labels?: string[];
     elements: ChainElement[];
     dependencies: { from: string; to: string }[];
-    maskedFields?: { id: string; name: string }[];
   };
 }
 

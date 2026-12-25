@@ -27,7 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.qubership.integration.platform.engine.model.constants.BusinessIds;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.util.MDCUtil;
 import org.slf4j.MDC;
@@ -57,17 +57,17 @@ public class LogRecordProcessor implements Processor {
 
     private final SimpleLanguage simpleInterpreter;
 
-    private final ChainRuntimePropertiesService propertiesService;
+    private final ChainRuntimeConfigurationService configurationService;
 
     @Inject
     public LogRecordProcessor(
             AbstractChainLogger chainLogger,
             SimpleLanguage simpleInterpreter,
-            ChainRuntimePropertiesService propertiesService
+            ChainRuntimeConfigurationService configurationService
     ) {
         this.chainLogger = chainLogger;
         this.simpleInterpreter = simpleInterpreter;
-        this.propertiesService = propertiesService;
+        this.configurationService = configurationService;
     }
 
     @Override
@@ -97,7 +97,7 @@ public class LogRecordProcessor implements Processor {
             MDCUtil.setBusinessIds(businessIdentifiers);
         }
 
-        LogLoggingLevel chainLogLevel = propertiesService.getRuntimeProperties(exchange).getLogLoggingLevel();
+        LogLoggingLevel chainLogLevel = configurationService.getRuntimeConfiguration(exchange).getLogLoggingLevel();
         switch (logLevel) {
             case ERROR -> chainLogger.error(logRecordMessage);
             case WARNING -> {

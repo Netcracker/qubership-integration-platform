@@ -16,7 +16,8 @@ import org.qubership.integration.platform.engine.routes.entrypoint.execution.Sna
 import org.qubership.integration.platform.engine.service.CheckpointSessionService;
 import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
-import org.qubership.integration.platform.engine.service.debugger.ChainRuntimePropertiesService;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationCombiner;
+import org.qubership.integration.platform.engine.service.debugger.ChainRuntimeConfigurationService;
 import org.qubership.integration.platform.engine.service.debugger.kafkareporting.SessionsKafkaReportingService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.masking.MaskingService;
@@ -168,15 +169,15 @@ class HttpDeadlineSnapshotFixtureProvider implements SnapshotFixtureProvider {
             VariablesService variables = container.select(VariablesService.class).get();
             CamelExchangeContextPropagation propagation = container.select(CamelExchangeContextPropagation.class).get();
             ObjectMapper objectMapper = ObjectMappers.getObjectMapper();
-            ChainRuntimePropertiesService properties = new ChainRuntimePropertiesService();
-            PayloadExtractor payload = new PayloadExtractor(new MaskingService(objectMapper), objectMapper, properties, propagation);
-            SessionsService sessions = new SessionsService(payload, mock(OpenSearchWriter.class), engineInfo, properties);
-            JsonSessionStepCoordinator coordinator = new JsonSessionStepCoordinator(sessions, payload, engineInfo, properties);
+            ChainRuntimeConfigurationService configurationService = new ChainRuntimeConfigurationService(new ChainRuntimeConfigurationCombiner());
+            PayloadExtractor payload = new PayloadExtractor(new MaskingService(objectMapper), objectMapper, configurationService, propagation);
+            SessionsService sessions = new SessionsService(payload, mock(OpenSearchWriter.class), engineInfo, configurationService);
+            JsonSessionStepCoordinator coordinator = new JsonSessionStepCoordinator(sessions, payload, engineInfo, configurationService);
             Instance<SessionsKafkaReportingService> reporting = mock(Instance.class);
             when(reporting.stream()).thenAnswer(ignored -> Stream.empty());
             return new CamelDebugger(engineInfo, mock(TracingService.class), mock(CheckpointSessionService.class),
                     mock(MetricsService.class), mock(AbstractChainLogger.class), reporting, sessions, payload, variables,
-                    properties, propagation, new ExchangePropertyAutoConfiguration().defaultExchangePropertyService(), coordinator);
+                    configurationService, propagation, new ExchangePropertyAutoConfiguration().defaultExchangePropertyService(), coordinator);
         }
     }
 }

@@ -1,0 +1,38 @@
+.page-wrapper {
+  --settings-border: var(--ant-line-width) var(--ant-line-type) var(--vscode-editorGroup-border, var(--vscode-border));
+
+  background: var(--vscode-editor-background, #fff);
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.logging-properties-wrapper {
+  height: 0;
+  flex-shrink: 1;
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-right: var(--settings-border);
+}
+
+.masked-fields-wrapper {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+
+.source-switch-wrapper {
+  padding: 16px;
+  border-bottom: var(--settings-border);
+}
+
+.zero-bottom-margin {
+  margin-bottom: 0;
+}

@@ -61,6 +61,25 @@ the CIP namespace, `http://qubership.org/schemas/product/qip/<type>`.
 Configuration can be overridden with values stored in Consul.
 The ```config/${NAMESPACE}``` prefix is used.
 
+On standalone startup, Flyway migrates existing chain masked fields from PostgreSQL to Consul. Set
+`cip.migrations.masked-fields-to-consul.enabled` to `false` in `application.yml` to defer this migration.
+It defaults to `true`. If deferred, the migration runs on a later startup with the property enabled.
+
+**Warning:** The classic engine and the micro-engine read masked field names from Consul.
+If you defer migration, neither engine masks fields listed only in PostgreSQL until the migration completes.
+
+If you roll back to a version that predates the migration, Runtime Catalog reads masked fields from PostgreSQL again.
+Changes made in Consul after migration do not sync back to PostgreSQL.
+
+`cip.export.include-masked-fields-in-chain` defaults to `false`. Set it to `true` to export the chain's
+masked fields from Consul as `content.maskedFields`. Each entry contains only `name`. If the chain has
+no masked fields of its own, Runtime Catalog exports an empty list.
+
+`cip.import.update-masked-fields-in-consul` defaults to `true`. After the chain import commits, Runtime Catalog
+replaces the chain's masked fields in Consul with the archive's `content.maskedFields` list.
+An empty list clears the masked fields. Omitting `content.maskedFields` preserves them.
+Set the property to `false` to preserve the chain's masked fields on every import.
+
 Application has 'development' Spring profile to run service locally with minimum dependencies.
 
 ## Dependencies
