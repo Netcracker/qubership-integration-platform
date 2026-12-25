@@ -20,7 +20,7 @@
 
   <properties>
     <revision>1.10.0</revision>
-    <changelist>-sds-fix-3-SNAPSHOT</changelist>
+    <changelist>-SNAPSHOT</changelist>
 
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
