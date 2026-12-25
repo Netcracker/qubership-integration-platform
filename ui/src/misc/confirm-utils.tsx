@@ -27,7 +27,6 @@ export function confirmAndRun({ onOk, ...props }: ConfirmAndRunOptions) {
     centered: true,
     icon: (
       <ExclamationCircleFilled
-        className="foo"
         style={{ color: "var(--ant-color-error)" }}
       />
     ),
