@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Flex } from "antd";
-import { message } from "../../../misc/antd-app.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import styles from "../CommonStyle.module.css";
 import ImportVariablesModal from "./ImportVariablesModal.tsx";
 import { useModalsContext } from "../../../Modals.tsx";
@@ -17,6 +16,7 @@ import { usePermissions } from "../../../permissions/usePermissions.tsx";
 import { AdminToolsHeader } from "../AdminToolsHeader.tsx";
 import { TableToolbar } from "../../table/TableToolbar.tsx";
 import { useVariableFilter } from "../../../hooks/filter/useVariableFilter.ts";
+import { AddVariableDialog } from "./AddVariableDialog.tsx";
 
 async function getVariables(): Promise<ApiResponse<Variable[]>> {
   return api.getCommonVariables();
@@ -31,18 +31,19 @@ function variableMatchesSearch(v: Variable, term: string): boolean {
 export const CommonVariables = () => {
   const { showModal } = useModalsContext();
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const notificationService = useNotificationService();
   const permissions = usePermissions();
   const { filterButton, matchFilters } = useVariableFilter();
 
   const {
     variables,
+    selectedRowKeys,
+    setSelectedRowKeys,
+    removeVariables,
     isAddingNew,
     isLoading,
     editingKey,
     editingValue,
-    setIsAddingNew,
     onStartEditing,
     onChangeEditingValue,
     onCancelEditing,
@@ -79,15 +80,14 @@ export const CommonVariables = () => {
     try {
       const success = await api.deleteCommonVariables(selectedRowKeys);
       if (success) {
-        message.success("Deleted selected variables");
-        setSelectedRowKeys([]);
-        await fetchVariables();
+        notificationService.info("Deleted selected variables");
+        removeVariables(selectedRowKeys);
       } else {
-        message.error("Failed to delete selected variables");
+        notificationService.error("Failed to delete selected variables");
       }
     } catch (error) {
       console.error("Error deleting selected variables:", error);
-      message.error("Failed to delete selected variables");
+      notificationService.error("Failed to delete selected variables");
     }
   };
 
@@ -106,30 +106,11 @@ export const CommonVariables = () => {
             search={{
               value: searchTerm,
               onChange: setSearchTerm,
-              placeholder: "Search variables...",
+              placeholder: "Search variables",
             }}
             filterButton={filterButton}
             actions={
               <>
-                <ProtectedButton
-                  require={{ commonVariable: ["delete"] }}
-                  tooltipProps={{
-                    title: "Delete selected variables",
-                    placement: "bottom",
-                  }}
-                  buttonProps={{
-                    iconName: "delete",
-                    onClick: () => {
-                      if (!selectedRowKeys.length) return;
-                      confirmAndRun({
-                        title: `Delete ${selectedRowKeys.length} selected variable(s)?`,
-                        content: `Are you sure you want to delete ${selectedRowKeys.length} variables(s)?`,
-                        onOk: onDeleteSelected,
-                      });
-                    },
-                    disabled: !selectedRowKeys.length,
-                  }}
-                />
                 <ProtectedButton
                   require={{ commonVariable: ["export"] }}
                   tooltipProps={{
@@ -164,13 +145,40 @@ export const CommonVariables = () => {
                   }}
                 />
                 <ProtectedButton
+                  require={{ commonVariable: ["delete"] }}
+                  tooltipProps={{
+                    title: "Delete selected variables",
+                    placement: "bottom",
+                  }}
+                  buttonProps={{
+                    iconName: "delete",
+                    onClick: () => {
+                      if (!selectedRowKeys.length) return;
+                      confirmAndRun({
+                        title: `Delete ${selectedRowKeys.length} selected variable(s)?`,
+                        content: `Are you sure you want to delete ${selectedRowKeys.length} variables(s)?`,
+                        onOk: onDeleteSelected,
+                        okText: "Delete",
+                      });
+                    },
+                    disabled: !selectedRowKeys.length,
+                  }}
+                />
+                <ProtectedButton
                   require={{ commonVariable: ["create"] }}
-                  tooltipProps={{ title: "Add variable", placement: "bottom" }}
+                  tooltipProps={{}}
                   buttonProps={{
                     type: "primary",
-                    iconName: "plus",
+                    children: "Add Variable",
                     "data-testid": "common-variables-add",
-                    onClick: () => setIsAddingNew(true),
+                    onClick: () =>
+                      showModal({
+                        component: (
+                          <AddVariableDialog
+                            onSubmit={(kv) => onAdd(kv.key, kv.value)}
+                          />
+                        ),
+                      }),
                   }}
                 />
               </>
@@ -190,7 +198,7 @@ export const CommonVariables = () => {
         onStartEditing={onStartEditing}
         onChangeEditingValue={onChangeEditingValue}
         onCancelEditing={onCancelEditing}
-        onConfirmEdit={(key, value) => void onConfirmEdit(key, value)}
+        onConfirmEdit={onConfirmEdit}
         onDelete={(key) => void onDelete(key)}
         onAdd={(key, value) => void onAdd(key, value)}
         enableKeySort

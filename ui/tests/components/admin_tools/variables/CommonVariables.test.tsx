@@ -3,7 +3,13 @@
  */
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import "@testing-library/jest-dom";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+  within,
+} from "@testing-library/react";
 
 // --- API ---
 const mockApi = {
@@ -22,7 +28,6 @@ const mockApi = {
 };
 jest.mock("../../../../src/api/api", () => ({ api: mockApi }));
 
-// --- confirmAndRun: run the onOk callback immediately so line 115 executes ---
 const mockConfirmAndRun = jest.fn<
   (opts: {
     title: unknown;
@@ -36,51 +41,12 @@ jest.mock("../../../../src/misc/confirm-utils", () => ({
   confirmAndRun: mockConfirmAndRun,
 }));
 
-// --- context-aware message wrapper ---
-const mockMessage = { success: jest.fn(), error: jest.fn() };
-jest.mock("../../../../src/misc/antd-app", () => ({
-  message: mockMessage,
-  modal: { confirm: jest.fn() },
-}));
-
 // --- antd (real, but with a lightweight Table) ---
 jest.mock("antd", () =>
   require("tests/helpers/antdMockWithLightweightTable").antdMockWithLightweightTable(),
 );
 
 // --- child components ---
-jest.mock(
-  "../../../../src/components/admin_tools/variables/VariablesTable",
-  () => ({
-    __esModule: true,
-    default: ({
-      variables,
-      selectedKeys,
-      onSelectedChange,
-    }: {
-      variables?: { key: string; value: string }[];
-      selectedKeys?: string[];
-      onSelectedChange?: (keys: string[]) => void;
-    }) => (
-      <div data-testid="variables-table">
-        <div data-testid="variables-count">{variables?.length ?? 0}</div>
-        {variables?.map((v) => (
-          <div key={v.key} data-testid={`row-${v.key}`}>
-            {v.key}
-          </div>
-        ))}
-        <button
-          data-testid="mock-select-rows"
-          onClick={() => onSelectedChange?.(["ALPHA"])}
-        >
-          Select rows
-        </button>
-        <div data-testid="selected-keys">{JSON.stringify(selectedKeys)}</div>
-      </div>
-    ),
-  }),
-);
-
 jest.mock(
   "../../../../src/components/admin_tools/variables/ImportVariablesModal",
   () => ({
@@ -103,7 +69,12 @@ jest.mock("../../../../src/permissions/ProtectedButton", () => ({
     buttonProps: Record<string, unknown>;
     tooltipProps: { title?: unknown };
   }) => {
-    const { iconName: _icon, icon: _iconNode, ...rest } = buttonProps;
+    const {
+      iconName: _icon,
+      icon: _iconNode,
+      loading: _loading,
+      ...rest
+    } = buttonProps;
     return (
       <button
         type="button"
@@ -118,7 +89,7 @@ jest.mock("../../../../src/permissions/ProtectedButton", () => ({
 const mockNotificationService = {
   requestFailed: jest.fn(),
   info: jest.fn(),
-  success: jest.fn(),
+  error: jest.fn(),
 };
 jest.mock("../../../../src/hooks/useNotificationService", () => ({
   useNotificationService: () => mockNotificationService,
@@ -134,15 +105,19 @@ jest.mock("../../../../src/permissions/funcs", () => ({
   hasPermissions: () => true,
 }));
 
-jest.mock("../../../../src/Modals", () => ({
-  useModalsContext: () => ({ showModal: jest.fn(), closeModal: jest.fn() }),
-}));
+jest.mock("antd/es/input/TextArea", () => require("antd").Input.TextArea);
+import { Modals } from "../../../../src/Modals";
 
 jest.mock("../../../../src/misc/download-utils", () => ({
   downloadFile: jest.fn(),
 }));
 
 import { CommonVariables } from "../../../../src/components/admin_tools/variables/CommonVariables";
+
+async function selectAlpha() {
+  const key = await screen.findByText("ALPHA");
+  fireEvent.click(within(key.closest("tr")!).getByRole("checkbox"));
+}
 
 describe("CommonVariables", () => {
   beforeEach(() => {
@@ -160,28 +135,137 @@ describe("CommonVariables", () => {
   });
 
   it("should render the header and variable rows when the API returns variables", async () => {
-    render(<CommonVariables />);
+    render(<CommonVariables />, { wrapper: Modals });
 
     expect(screen.getByText("Common Variables")).toBeInTheDocument();
 
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-    expect(screen.getByTestId("row-ALPHA")).toBeInTheDocument();
+    await screen.findByText("ALPHA");
+    expect(screen.getByText("BETA")).toBeInTheDocument();
     expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
-  it("should confirm and delete selected variables when the delete action is triggered", async () => {
-    render(<CommonVariables />);
+  function submitVariable(key: string, value: string) {
+    fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: key },
+    });
+    fireEvent.change(screen.getByLabelText("Value"), {
+      target: { value },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  }
+
+  async function addVariable(key: string, value: string) {
+    submitVariable(key, value);
+    await screen.findByText(value);
+  }
+
+  it("keeps the common variable for retry after a failed create", async () => {
+    mockApi.createCommonVariable.mockResolvedValueOnce({ success: false });
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    submitVariable("zone", "west");
 
     await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
+      expect(mockNotificationService.requestFailed).toHaveBeenCalledTimes(1),
     );
+    expect(screen.getByLabelText("Name")).toHaveValue("zone");
+    expect(screen.getByLabelText("Value")).toHaveValue("west");
+    expect(screen.queryByText("zone")).not.toBeInTheDocument();
 
-    // Select a row so the delete action is enabled.
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await screen.findByText("zone");
+    expect(mockApi.createCommonVariable).toHaveBeenNthCalledWith(2, {
+      key: "zone",
+      value: "west",
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 
-    // Trigger the delete action -> executes confirmAndRun({...}) (line 115).
+  it("shows new variables first until the user refreshes", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    await addVariable("api-url", "https://example.org");
+    expect(mockApi.createCommonVariable).toHaveBeenCalledWith({
+      key: "api-url",
+      value: "https://example.org",
+    });
+    expect(mockNotificationService.info).toHaveBeenCalledWith("Variable added");
+    await addVariable("zone", "west");
+    expect(
+      screen
+        .getAllByText(/^(zone|api-url|ALPHA|BETA)$/)
+        .map((node) => node.textContent),
+    ).toEqual(["zone", "api-url", "ALPHA", "BETA"]);
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(screen.queryByText("zone")).not.toBeInTheDocument(),
+    );
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2);
+  });
+
+  it("replaces an existing key when added again", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await screen.findByText("ALPHA");
+    await addVariable("zone", "west");
+    await addVariable("zone", "east");
+    expect(screen.getAllByText("zone")).toHaveLength(1);
+    expect(screen.queryByText("west")).not.toBeInTheDocument();
+  });
+
+  it("updates the value without moving the row", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    fireEvent.click(await screen.findByText("two"));
+    const input = within(screen.getByText("BETA").closest("tr")!).getByRole(
+      "textbox",
+    );
+    fireEvent.change(input, { target: { value: "edited" } });
+    fireEvent.blur(input);
+    await screen.findByText("edited");
+    expect(
+      screen.getAllByText(/^(one|edited)$/).map((node) => node.textContent),
+    ).toEqual(["one", "edited"]);
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a deleted row from the table and selection", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+    await selectAlpha();
+    fireEvent.click(
+      within(screen.getByText("ALPHA").closest("tr")!).getByTestId(
+        "icon-delete",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("ALPHA")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("Delete selected variables")).toBeDisabled();
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the edited value when the update fails", async () => {
+    mockApi.updateCommonVariable.mockResolvedValueOnce({ success: false });
+    render(<CommonVariables />, { wrapper: Modals });
+    fireEvent.click(await screen.findByText("one"));
+    const row = within(screen.getByText("ALPHA").closest("tr")!);
+    const input = row.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "edited" } });
+    fireEvent.blur(input);
+
+    await waitFor(() =>
+      expect(mockNotificationService.requestFailed).toHaveBeenCalled(),
+    );
+    expect(row.getByRole("textbox")).toHaveValue("edited");
+    expect(input).toBeEnabled();
+  });
+
+  it("should confirm and delete selected variables when the delete action is triggered", async () => {
+    render(<CommonVariables />, { wrapper: Modals });
+
+    await selectAlpha();
+
     fireEvent.click(screen.getByTestId("Delete selected variables"));
 
     expect(mockConfirmAndRun).toHaveBeenCalledTimes(1);
@@ -192,46 +276,34 @@ describe("CommonVariables", () => {
       }),
     );
 
-    // confirmAndRun runs onOk immediately -> onDeleteSelected. Wait for the
-    // whole async chain (delete -> success toast -> variables reload) to settle
-    // inside act(): the toast and the reload run AFTER the awaited delete, so
-    // asserting them outside waitFor would race and leave setState unguarded.
     await waitFor(() =>
       expect(mockApi.deleteCommonVariables).toHaveBeenCalledWith(["ALPHA"]),
     );
     await waitFor(() =>
-      expect(mockMessage.success).toHaveBeenCalledWith(
+      expect(mockNotificationService.info).toHaveBeenCalledWith(
         "Deleted selected variables",
       ),
     );
-    await waitFor(() =>
-      expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(2),
-    );
+    expect(screen.queryByText("ALPHA")).not.toBeInTheDocument();
+    expect(screen.getByText("BETA")).toBeInTheDocument();
+    expect(mockApi.getCommonVariables).toHaveBeenCalledTimes(1);
   });
 
   it("should report success when the export succeeds", async () => {
-    render(<CommonVariables />);
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    render(<CommonVariables />, { wrapper: Modals });
+    await selectAlpha();
     fireEvent.click(screen.getByTestId("Export selected variables"));
 
     await waitFor(() =>
-      expect(mockMessage.success).toHaveBeenCalledWith("Exported"),
+      expect(mockNotificationService.info).toHaveBeenCalledWith("Exported"),
     );
     expect(mockNotificationService.requestFailed).not.toHaveBeenCalled();
   });
 
   it("should report only the failure when the export fails", async () => {
     mockApi.exportVariables.mockRejectedValue(new Error("404"));
-    render(<CommonVariables />);
-    await waitFor(() =>
-      expect(screen.getByTestId("variables-count")).toHaveTextContent("2"),
-    );
-
-    fireEvent.click(screen.getByTestId("mock-select-rows"));
+    render(<CommonVariables />, { wrapper: Modals });
+    await selectAlpha();
     fireEvent.click(screen.getByTestId("Export selected variables"));
 
     await waitFor(() =>
@@ -240,6 +312,6 @@ describe("CommonVariables", () => {
         expect.any(Error),
       ),
     );
-    expect(mockMessage.success).not.toHaveBeenCalled();
+    expect(mockNotificationService.info).not.toHaveBeenCalled();
   });
 });

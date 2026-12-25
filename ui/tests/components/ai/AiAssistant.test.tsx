@@ -132,7 +132,7 @@ jest.mock("../../../src/components/modal/ExportChains.tsx", () => ({
     </button>
   ),
 }));
-jest.mock("../../../src/misc/confirm-utils.ts", () => ({
+jest.mock("../../../src/misc/confirm-utils.tsx", () => ({
   confirmAndRun: ({ onOk }: { onOk: () => void }) => onOk(),
 }));
 

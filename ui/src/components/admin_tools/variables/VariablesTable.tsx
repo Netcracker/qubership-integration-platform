@@ -1,10 +1,10 @@
 import React, { useRef, useEffect } from "react";
-import { Input, Button, Popconfirm, Table, TableProps } from "antd";
-import type { GetRef, InputRef } from "antd";
+import { Input, Button, Table, TableProps } from "antd";
+import type { InputRef } from "antd";
 import "./Resizable.css";
 import { NEW_VARIABLE_KEY } from "./useVariablesState";
 import styles from "./VariablesTable.module.css";
-import type { Variable } from "../../../api/apiTypes.ts";
+import { Variable } from "../../../api/apiTypes.ts";
 import { OverridableIcon } from "../../../icons/IconProvider.tsx";
 import { attachResizeToColumns } from "../../table/useTableColumnResize.tsx";
 import { useTableConfiguration } from "../../table/useTableConfiguration.tsx";
@@ -12,6 +12,10 @@ import {
   createActionsSizing,
   DEFAULT_ACTIONS_COLUMN_WIDTH,
 } from "../../table/actionsColumn.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
+import { ProtectedButton } from "../../../permissions/ProtectedButton.tsx";
+import { InlineEdit } from "../../InlineEdit.tsx";
+import { TextAreaValueEdit } from "../../table/TextAreaValueEdit.tsx";
 
 interface VariablesTableProps {
   variables: Variable[];
@@ -19,6 +23,8 @@ interface VariablesTableProps {
   onSelectedChange: (keys: string[]) => void;
   isValueHidden: boolean;
   isAddingNew: boolean;
+  enableCreate?: boolean;
+  onCreate?: () => void;
   onAdd: (key: string, value: string) => void;
   onDelete: (key: string) => void;
   onStartEditing: (key: string, value: string) => void;
@@ -26,7 +32,7 @@ interface VariablesTableProps {
   editingKey: string | null;
   editingValue: string;
   onChangeEditingValue: (value: string) => void;
-  onConfirmEdit: (key: string, newValue: string) => void;
+  onConfirmEdit: (key: string, newValue: string) => Promise<void> | void;
   enableKeySort?: boolean;
   enableValueSort?: boolean;
   calculateScrollHeight?: () => number;
@@ -37,19 +43,27 @@ interface VariablesTableProps {
   loading?: boolean;
 }
 
+const VariableValue: React.FC<{ hidden: boolean; value?: string }> = ({
+  hidden,
+  value,
+}) => (
+  <div className={styles["value-text"]}>
+    {hidden
+      ? "*****"
+      : `${value?.split("\n")[0]}${value?.includes("\n") || (value?.length ?? 0) > 40 ? "..." : ""}`}
+  </div>
+);
+
 const VariablesTable: React.FC<VariablesTableProps> = ({
   variables,
   selectedKeys,
   onSelectedChange,
   isValueHidden,
   isAddingNew,
+  enableCreate,
+  onCreate,
   onAdd,
   onDelete,
-  onStartEditing,
-  onCancelEditing,
-  editingKey,
-  editingValue,
-  onChangeEditingValue,
   onConfirmEdit,
   enableKeySort,
   enableValueSort,
@@ -60,7 +74,6 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
   storageKey = "commonVariablesTable",
 }) => {
   const newKeyInputRef = useRef<InputRef>(null);
-  const newValueInputRef = useRef<GetRef<typeof Input.TextArea>>(null);
 
   const newRecord = useRef<{ key: string; value: string }>({
     key: "",
@@ -137,128 +150,67 @@ const VariablesTable: React.FC<VariablesTableProps> = ({
         ? (a: Variable, b: Variable) => a.value.localeCompare(b.value)
         : undefined,
       render: (_: string, record: Variable) => {
-        const isEditing = enableEdit && editingKey === record.key;
-
-        if (isEditing) {
-          const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              onCancelEditing();
-            } else if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              onConfirmEdit(record.key, editingValue);
-            }
-          };
-
-          return (
-            <div className={styles["editing-wrapper"]}>
-              <Input.TextArea
-                autoFocus
-                placeholder={isValueHidden ? "*****" : undefined}
-                value={editingValue}
-                onChange={(e) => onChangeEditingValue(e.target.value)}
-                onKeyDown={onKeyDown}
-                rows={isValueHidden ? 1 : 3}
+        const initialValue = isValueHidden ? "" : record.value;
+        return enableEdit ? (
+          <InlineEdit<{ value: string }>
+            values={{ value: initialValue }}
+            editor={
+              <TextAreaValueEdit
+                name="value"
+                inputProps={{ autoSize: { minRows: 1, maxRows: 5 } }}
               />
-              <div className={styles["editing-buttons"]}>
-                <Button
-                  icon={<OverridableIcon name="check" />}
-                  type="text"
-                  onClick={() => onConfirmEdit(record.key, editingValue)}
-                />
-                <Button
-                  icon={<OverridableIcon name="close" />}
-                  type="text"
-                  onClick={onCancelEditing}
-                />
-              </div>
-            </div>
-          );
-        }
-
-        if (record.key === NEW_VARIABLE_KEY) {
-          const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              addVariable();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              onCancelEditing();
             }
-          };
-
-          return (
-            <div className={styles["editing-wrapper"]}>
-              <Input.TextArea
-                ref={newValueInputRef}
-                autoFocus
-                placeholder="Value"
-                defaultValue={record.value}
-                onChange={(e) => (newRecord.current.value = e.target.value)}
-                onKeyDown={onKeyDown}
-                rows={isValueHidden ? 1 : 3}
-              />
-              <div className={styles["editing-buttons"]}>
-                <Button
-                  icon={<OverridableIcon name="check" />}
-                  type="text"
-                  onClick={addVariable}
-                />
-                <Button
-                  icon={<OverridableIcon name="close" />}
-                  type="text"
-                  onClick={onCancelEditing}
-                />
-              </div>
-            </div>
-          );
-        }
-
-        return (
-          <div
-            className={styles["editable-cell-wrapper"]}
-            onClick={() =>
-              enableEdit && onStartEditing(record.key, record.value)
+            viewer={
+              <VariableValue hidden={isValueHidden} value={record.value} />
             }
-          >
-            <div className={styles["value-text"]}>
-              {isValueHidden
-                ? "*****"
-                : `${record.value.split("\n")[0]}${record.value.includes("\n") || record.value.length > 40 ? "..." : ""}`}
-            </div>
-            {record.value.includes("\n") && (
-              <OverridableIcon
-                name="fileText"
-                className={`${styles["inline-icon"]} ${styles["multiline-icon"]}`}
-              />
-            )}
-            {enableEdit && (
-              <OverridableIcon name="edit" className={styles["inline-icon"]} />
-            )}
-          </div>
+            onSubmit={({ value }) => {
+              if (value !== initialValue) {
+                return onConfirmEdit(record.key, value);
+              }
+            }}
+          />
+        ) : (
+          <VariableValue hidden={isValueHidden} value={record.value} />
         );
       },
     },
     {
-      title: "",
+      title: enableCreate && (
+        <ProtectedButton
+          require={{ securedVariable: ["create"] }}
+          tooltipProps={{
+            placement: "topRight",
+            title: "Add variable",
+          }}
+          buttonProps={{
+            iconName: "plus",
+            "data-testid": "variable-create",
+            size: "small",
+            type: "text",
+            onClick: () => onCreate?.(),
+          }}
+        />
+      ),
       key: "actions",
       align: "right" as const,
       ...createActionsSizing<Variable>(),
       render: (_: unknown, record: Variable) =>
         record.key !== NEW_VARIABLE_KEY &&
         enableDelete && (
-          <Popconfirm
-            title="Delete variable?"
-            placement="topLeft"
-            onConfirm={() => onDelete(record.key)}
-          >
-            <Button
-              icon={<OverridableIcon name="delete" />}
-              size="small"
-              type="text"
-              className={styles["delete-button"]}
-            />
-          </Popconfirm>
+          <Button
+            icon={<OverridableIcon name="delete" />}
+            size="small"
+            type="text"
+            className={styles["delete-button"]}
+            onClick={() =>
+              confirmAndRun({
+                title: "Delete key",
+                content: "Are you sure to delete a key?",
+                onOk: () => onDelete(record.key),
+                okText: "Delete",
+              })
+            }
+          />
         ),
     },
   ];

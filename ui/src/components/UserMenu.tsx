@@ -3,7 +3,7 @@ import React, { useContext, useEffect, useState } from "react";
 import styles from "./UserMenu.module.css";
 import { getConfig, onConfigChange, UserInfo } from "../appConfig.ts";
 import { OverridableIcon } from "../icons/IconProvider.tsx";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 import { ThemeContext } from "../theme/context.tsx";
 import { ThemeSwitcher } from "./ThemeSwitcher.tsx";
 

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import type { ModalFuncProps } from "antd";
 import { modal } from "./antd-app.ts";
+import { ExclamationCircleFilled } from "@ant-design/icons";
 
 type ConfirmAndRunOptions = Pick<
   ModalFuncProps,
   | "content"
+  | "closable"
   | "okText"
   | "cancelText"
   | "okType"
@@ -21,7 +23,13 @@ type ConfirmAndRunOptions = Pick<
 
 export function confirmAndRun({ onOk, ...props }: ConfirmAndRunOptions) {
   modal.confirm({
+    closable: true,
     centered: true,
+    icon: (
+      <ExclamationCircleFilled
+        style={{ color: "var(--ant-color-error)" }}
+      />
+    ),
     ...props,
     onOk: async () => onOk(),
   });

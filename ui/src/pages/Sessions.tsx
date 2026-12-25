@@ -34,7 +34,7 @@ import { useNotificationService } from "../hooks/useNotificationService.tsx";
 import { TablePageLayout } from "../components/TablePageLayout.tsx";
 import { toStringIds } from "../misc/selection-utils.ts";
 import { ChainHeaderActions } from "./ChainHeaderActionsContext.tsx";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 import { ProtectedButton } from "../permissions/ProtectedButton.tsx";
 import {
   ColumnsTypeWithSettings,

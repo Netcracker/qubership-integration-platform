@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { message } from "../../../misc/antd-app.ts";
 import { useNotificationService } from "../../../hooks/useNotificationService";
 import { ApiResponse, Variable } from "../../../api/apiTypes.ts";
 
@@ -21,6 +20,7 @@ export const useVariablesState = ({
   exportVariables,
 }: UseVariablesStateParams) => {
   const [variables, setVariables] = useState<Variable[]>([]);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -66,33 +66,41 @@ export const useVariablesState = ({
 
   const confirmEdit = useCallback(
     async (key: string, newValue: string) => {
+      let response: ApiResponse<Variable>;
       try {
-        const variableToUpdate = { key, value: newValue };
-        const response = await updateVariable(variableToUpdate);
-        if (response.success) {
-          message.success("Variable updated");
-          cancelEditing();
-          await fetchVariables();
-        } else {
-          const errorMessage =
-            response.error?.responseBody.errorMessage ||
-            "Failed to update variable";
-          notificationService.requestFailed(errorMessage, response.error);
-        }
+        response = await updateVariable({ key, value: newValue });
       } catch (error) {
         notificationService.requestFailed("Failed to update variable", error);
+        throw error;
       }
+      if (!response.success) {
+        const errorMessage =
+          response.error?.responseBody.errorMessage ||
+          "Failed to update variable";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
+      }
+      notificationService.info("Variable updated");
+      cancelEditing();
+      setVariables((prev) =>
+        prev.map((v) => (v.key === key ? { key, value: newValue } : v)),
+      );
     },
-    [cancelEditing, fetchVariables, notificationService, updateVariable],
+    [cancelEditing, notificationService, updateVariable],
   );
+
+  const removeVariables = useCallback((keys: string[]) => {
+    setVariables((prev) => prev.filter((v) => !keys.includes(v.key)));
+    setSelectedRowKeys((prev) => prev.filter((key) => !keys.includes(key)));
+  }, []);
 
   const deleteVariable = useCallback(
     async (key: string) => {
       try {
         const success = await deleteVariables([key]);
         if (success) {
-          message.success(`Deleted ${key}`);
-          await fetchVariables();
+          notificationService.info(`Deleted ${key}`);
+          removeVariables([key]);
         } else {
           notificationService.requestFailed(`Failed to delete ${key}`, {
             message: "Operation failed",
@@ -102,7 +110,7 @@ export const useVariablesState = ({
         notificationService.requestFailed(`Failed to delete ${key}`, error);
       }
     },
-    [deleteVariables, fetchVariables, notificationService],
+    [deleteVariables, removeVariables, notificationService],
   );
 
   const addVariable = useCallback(
@@ -114,23 +122,27 @@ export const useVariablesState = ({
         );
         return;
       }
+      let response: ApiResponse<string[]>;
       try {
-        const response = await createVariable({ key, value: value });
-        if (response.success) {
-          message.success("Variable added");
-          setIsAddingNew(false);
-          await fetchVariables();
-        } else {
-          const errorMessage =
-            response.error?.responseBody.errorMessage ||
-            "Failed to add variable";
-          notificationService.requestFailed(errorMessage, response.error);
-        }
+        response = await createVariable({ key, value });
       } catch (error) {
         notificationService.requestFailed("Failed to add variable", error);
+        throw error;
       }
+      if (!response.success) {
+        const errorMessage =
+          response.error?.responseBody.errorMessage || "Failed to add variable";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
+      }
+      notificationService.info("Variable added");
+      setIsAddingNew(false);
+      setVariables((prev) => [
+        { key, value },
+        ...prev.filter((v) => v.key !== key),
+      ]);
     },
-    [createVariable, fetchVariables, notificationService],
+    [createVariable, notificationService],
   );
 
   const handleExport = useCallback(
@@ -138,7 +150,7 @@ export const useVariablesState = ({
       if (!exportVariables) return;
       try {
         if (await exportVariables(keys)) {
-          message.success("Exported");
+          notificationService.info("Exported");
         }
       } catch (error) {
         notificationService.requestFailed("Failed to export", error);
@@ -149,6 +161,9 @@ export const useVariablesState = ({
 
   return {
     variables,
+    selectedRowKeys,
+    setSelectedRowKeys,
+    removeVariables,
     editingKey,
     editingValue,
     isAddingNew,

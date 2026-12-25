@@ -1,7 +1,7 @@
 import { Table } from "antd";
 import { Breadcrumb, Button, Flex } from "antd";
 import { message, modal } from "../misc/antd-app.ts";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 import { useNavigate, useSearchParams } from "react-router";
 import { useModalsContext } from "../Modals.tsx";
 import {
