@@ -61,6 +61,16 @@ function chainWithUpdatedReferences(filename: string): string {
   );
 }
 
+function resourcePaths() {
+  const [script, loop] = parse(workspaceTree()[CHAIN]).content.elements;
+  const { before, after } = loop.children[0].properties;
+  return [
+    script.properties.propertiesFilename,
+    before.propertiesFilename,
+    after[0].propertiesFilename,
+  ];
+}
+
 beforeEach(() => {
   resetWorkspace();
   seedWorkspace({ [CHAIN]: SCRIPT_CHAIN });
@@ -95,6 +105,53 @@ test.each(["docs", "docs/scripts"])(
     );
   },
 );
+
+test.each([
+  ["docs", "scripts"],
+  ["assets/docs", "assets/scripts"],
+])(
+  "updates only paths under %s when Explorer renames the folder",
+  async (folder, renamedFolder) => {
+    const chain = SCRIPT_CHAIN.replace("old.groovy", `${folder}/custom.groovy`)
+      .replace("'old.groovy'", `'${folder}/nested/before.groovy'`)
+      .replace('"old.groovy"', `"${folder}-backup/after.groovy"`);
+    seedWorkspace({
+      [CHAIN]: chain,
+      [`chains/rename/${renamedFolder}/custom.groovy`]: "println 'custom'",
+      [`chains/rename/${renamedFolder}/nested/before.groovy`]:
+        "println 'before'",
+      [`chains/rename/${folder}-backup/after.groovy`]: "println 'after'",
+    });
+
+    await renamed(`chains/rename/${folder}`, `chains/rename/${renamedFolder}`);
+
+    expect(resourcePaths()).toEqual([
+      `${renamedFolder}/custom.groovy`,
+      `${renamedFolder}/nested/before.groovy`,
+      `${folder}-backup/after.groovy`,
+    ]);
+  },
+);
+
+test("updates bare and explicit paths in resources but keeps sibling references", async () => {
+  seedWorkspace({
+    [CHAIN]: SCRIPT_CHAIN.replace(
+      "'old.groovy'",
+      "resources/old.groovy",
+    ).replace('"old.groovy"', "sibling.groovy"),
+    "chains/rename/scripts/old.groovy": "println 'old'",
+    "chains/rename/scripts/sibling.groovy": "println 'shadowed'",
+    "chains/rename/sibling.groovy": "println 'sibling'",
+  });
+
+  await renamed("chains/rename/resources", "chains/rename/scripts");
+
+  expect(resourcePaths()).toEqual([
+    "scripts/old.groovy",
+    "scripts/old.groovy",
+    "sibling.groovy",
+  ]);
+});
 
 test.each([
   { sibling: "unrelated.groovy", reference: "new.groovy" },

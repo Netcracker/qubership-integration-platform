@@ -62,7 +62,9 @@ function* resourceFilenames(elements: unknown): Iterable<Scalar> {
   }
 }
 
-function filenameEdits(text: string, names: ReadonlyMap<string, string>) {
+type RenameResource = (filename: string) => string | undefined;
+
+function filenameEdits(text: string, rename: RenameResource) {
   const chain = parseDocument(text);
   if (chain.errors.length > 0) {
     return [];
@@ -76,7 +78,7 @@ function filenameEdits(text: string, names: ReadonlyMap<string, string>) {
       continue;
     }
 
-    const replacement = names.get(filename.value);
+    const replacement = rename(filename.value);
     if (replacement !== undefined) {
       const [start, valueEnd] = filename.range;
       const end = start + text.slice(start, valueEnd).trimEnd().length;
@@ -88,13 +90,13 @@ function filenameEdits(text: string, names: ReadonlyMap<string, string>) {
 
 async function rewriteChain(
   uri: vscode.Uri,
-  names: ReadonlyMap<string, string>,
+  rename: RenameResource,
 ): Promise<boolean> {
   const document = vscode.workspace.textDocuments.find(
     (each) => each.uri.toString() === uri.toString(),
   );
   if (document?.isDirty) {
-    const edits = filenameEdits(document.getText(), names);
+    const edits = filenameEdits(document.getText(), rename);
     if (edits.length === 0) {
       return false;
     }
@@ -120,7 +122,7 @@ async function rewriteChain(
 
   const bytes = await vscode.workspace.fs.readFile(uri);
   const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
-  const edits = filenameEdits(text, names);
+  const edits = filenameEdits(text, rename);
   if (edits.length === 0) {
     return false;
   }
@@ -166,32 +168,49 @@ export async function relinkMissingResource(
   }
 
   const replacement = resource.path.slice(prefix.length);
-  return rewriteChain(chainUri, new Map([[filename, replacement]]));
+  return rewriteChain(chainUri, (name) =>
+    name === filename ? replacement : undefined,
+  );
 }
 
 async function updateChainDirectory(
   directory: vscode.Uri,
   oldName: string,
   newName: string,
+  isFolder: boolean,
   prefix = "",
 ): Promise<void> {
-  const entries = await vscode.workspace.fs.readDirectory(directory);
+  const entries = new Map(await vscode.workspace.fs.readDirectory(directory));
+  const oldPath = prefix + oldName;
   const newPath = prefix + newName;
-  const names = new Map([[prefix + oldName, newPath]]);
-  if (prefix === RESOURCES_FOLDER + "/") {
-    // A bare filename resolves next to the chain YAML before looking in resources/.
-    if (!entries.some(([name]) => name === oldName)) {
-      names.set(
-        oldName,
-        entries.some(([name]) => name === newName) ? newPath : newName,
-      );
+  const names = new Map<string, string>();
+
+  // A bare filename resolves next to the chain YAML before looking in resources/.
+  if (isFolder && oldPath === RESOURCES_FOLDER) {
+    const children = await vscode.workspace.fs.readDirectory(
+      vscode.Uri.joinPath(directory, newName),
+    );
+    for (const [name, type] of children) {
+      if ((type & vscode.FileType.File) !== 0 && !entries.has(name)) {
+        names.set(name, newPath + "/" + name);
+      }
+    }
+  } else if (!isFolder) {
+    names.set(oldPath, newPath);
+    if (prefix === RESOURCES_FOLDER + "/" && !entries.has(oldName)) {
+      names.set(oldName, entries.has(newName) ? newPath : newName);
     }
   }
+
+  const rename = (filename: string) =>
+    isFolder && filename.startsWith(oldPath + "/")
+      ? newPath + filename.slice(oldPath.length)
+      : names.get(filename);
 
   for (const [name, type] of entries) {
     const isFile = (type & vscode.FileType.File) !== 0;
     if (isFile && name.endsWith(FILE_EXTENSIONS.chain) && name !== newPath) {
-      await rewriteChain(vscode.Uri.joinPath(directory, name), names);
+      await rewriteChain(vscode.Uri.joinPath(directory, name), rename);
     }
   }
 }
@@ -207,14 +226,16 @@ export async function updateRenamedResourceReferences(
 
     const oldName = extractFilename(oldUri);
     const newName = extractFilename(newUri);
-    await updateChainDirectory(directory, oldName, newName);
+    const { type } = await vscode.workspace.fs.stat(newUri);
+    const isFolder = type === vscode.FileType.Directory;
+    await updateChainDirectory(directory, oldName, newName, isFolder);
 
     const root = vscode.workspace.getWorkspaceFolder(directory)?.uri;
     let prefix = "";
     while (root && directory.path.length > root.path.length) {
       prefix = extractFilename(directory) + "/" + prefix;
       directory = vscode.Uri.joinPath(directory, "..");
-      await updateChainDirectory(directory, oldName, newName, prefix);
+      await updateChainDirectory(directory, oldName, newName, isFolder, prefix);
     }
   }
 }
