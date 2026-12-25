@@ -1,6 +1,7 @@
 package org.qubership.integration.platform.engine.camel.listeners.actions.routes.started;
 
 import io.quarkus.arc.properties.IfBuildProperty;
+import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,8 @@ import org.qubership.integration.platform.engine.service.SdsService;
 import java.util.List;
 
 @Slf4j
+// Runs after CommitSchedulerJobsAction so an SDS failure cannot skip scheduled Quartz jobs.
+@Priority(-100)
 @OnRouteStarted
 @ApplicationScoped
 @IfBuildProperty(name = "cip.sds.enabled", stringValue = "true")
