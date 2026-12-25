@@ -375,6 +375,7 @@ class IntegrationRuntimeServiceTest {
         }).when(deploymentExecutor).execute(any());
 
         String xml = "<routes xmlns=\"http://camel.apache.org/schema/spring\"/>";
+        variablesService.updateCommonVariables(Map.of());
         when(maasService.resolveDeploymentMaasParameters(any(), any())).thenReturn(xml);
 
         DeploymentUpdate update = DeploymentUpdate.builder()
