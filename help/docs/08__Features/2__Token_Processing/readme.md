@@ -5,7 +5,7 @@
 Token mechanism allows secured communications between services and mitigates the risk of unrestricted access to the data. Each token that comes with the authentication request from service is going to be verified on two levels:
 
 - **Engine Level:** on this level token is being validated via internal core libraries. This validation will ensure that token is correct and request is trusted. Only if authentication is successful, request is able to reach the chain (specifically the trigger element).
-- **Trigger Level:** on this level tokenized request is being validated against the specified list of allowed roles (if any). This list could be filled under trigger's parameter tab.
+- **Trigger Level:** on this level tokenized request is being validated against the specified list of allowed roles (if any). For an HTTP Trigger, configure this list on its **Access Control** tab.
 
 The engine accepts a token issued by the Identity Provider (IDP). When the environment enables Kubernetes M2M authentication, it also accepts a Kubernetes service account token issued in its own namespace or in another namespace of the same composite deployment.
 
