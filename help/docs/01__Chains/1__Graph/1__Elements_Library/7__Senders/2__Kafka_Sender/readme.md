@@ -40,6 +40,11 @@ The following parameters are common for all cases:
 | Name        | M         | String    | Name of the element.                                       | Kafka Sender                                                  |
 | Description | O         | String    | Free text field, that contains description of the element. | This element passes notification messages to the mobile users |
 
+## Message headers
+
+---
+> ⚠️ By default, the sender ignores the old `kafka.OVERRIDE_TOPIC` and `kafka.PARTITION_KEY` header names. Set `CamelKafkaOverrideTopic` and `CamelKafkaPartitionKey` instead.
+
 ## Constraints
 
 ---
