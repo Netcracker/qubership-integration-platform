@@ -31,4 +31,5 @@ public class KubePod {
     private PodRunningStatus runningStatus;
     private boolean ready;
     private String namespace;
+    private int restartCount;
 }

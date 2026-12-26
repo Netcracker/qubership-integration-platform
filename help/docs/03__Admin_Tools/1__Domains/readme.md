@@ -73,6 +73,7 @@ The engines table has the following columns:
 - **Pod status** - whether the pod is ready:
   - 🟢 **Ready**
   - 🟡 **Not Ready**
+- **Restarts** - the total number of container restarts in the pod.
 
 If the engines fail to load, the row shows **"Error while loading list of engines"**. Click **Retry** to load them again.
 

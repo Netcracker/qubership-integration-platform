@@ -44,6 +44,7 @@ import org.springframework.http.HttpStatus;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static java.util.Objects.isNull;
 import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeUtil.getName;
@@ -133,19 +134,25 @@ public class KubeOperator {
 
             return list.getItems().stream()
                     .map(item -> {
+                        V1PodStatus status = Objects.requireNonNull(item.getStatus());
+                        List<V1ContainerStatus> containerStatuses = status.getContainerStatuses();
+                        int restartCount = Stream.of(status.getInitContainerStatuses(), containerStatuses)
+                                .filter(Objects::nonNull)
+                                .flatMap(Collection::stream)
+                                .mapToInt(V1ContainerStatus::getRestartCount)
+                                .sum();
                         boolean ready = false;
-                        if (item.getStatus() != null
-                                && item.getStatus().getContainerStatuses() != null
-                                && !item.getStatus().getContainerStatuses().isEmpty()) {
-                            ready = item.getStatus().getContainerStatuses().get(0).getReady();
+                        if (containerStatuses != null && !containerStatuses.isEmpty()) {
+                            ready = containerStatuses.get(0).getReady();
                         }
 
                         return KubePod.builder()
                                 .name(Objects.requireNonNull(item.getMetadata().getName()))
-                                .runningStatus(PodRunningStatus.get(Objects.requireNonNull(item.getStatus()).getPhase()))
+                                .runningStatus(PodRunningStatus.get(status.getPhase()))
                                 .ready(ready)
-                                .ip(item.getStatus().getPodIP())
+                                .ip(status.getPodIP())
                                 .namespace(namespace)
+                                .restartCount(restartCount)
                                 .build();
                     })
                     .collect(Collectors.toList());

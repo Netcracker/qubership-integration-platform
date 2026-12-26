@@ -298,6 +298,7 @@ export interface EnginePodView {
   runningStatus: string;
   ready: boolean;
   namespace: string;
+  restartCount: number;
 }
 
 /** One row of `GET /v1/catalog/domains/{d}/engines/{host}/deployments`. */
