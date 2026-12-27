@@ -47,6 +47,7 @@ type fixture struct {
 	check         string
 	annotation    string
 	pendingStatus bool
+	advanceBaseOn string
 	moveOnRead    int
 	pullReads     int
 	lastDispatch  map[string]string
@@ -98,7 +99,11 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	send := func(data any) { _ = json.NewEncoder(w).Encode(data) }
 	p := strings.TrimPrefix(r.URL.Path, "/repos/org/repo")
-	switch r.Method + " " + p {
+	request := r.Method + " " + p
+	if request == f.advanceBaseOn {
+		f.pr.Base.SHA = nextSHA
+	}
+	switch request {
 	case "GET ":
 		send(f.pr.Base.Repo)
 	case "GET /users/github-actions[bot]":
@@ -331,6 +336,48 @@ func TestRecoversUndeliveredRequestAndStopsAfterUncertainWrite(t *testing.T) {
 	}
 }
 
+func TestDeliveryWarningPreventsRedispatchAfterGracePeriod(t *testing.T) {
+	f := newFixture(t)
+	f.review(21, f.reviewer, "CHANGES_REQUESTED", headSHA, time.Now().UTC().Add(-time.Hour))
+	f.dropDispatch = true
+	report, err := f.reconcile()
+	if err == nil || report.Status != "delivery-uncertain" || len(f.comments) != 2 || f.dispatches != 1 {
+		t.Fatalf("initial delivery = %q, %v, %d comments, %d dispatches, want delivery-uncertain with an error, 2 comments and 1 dispatch",
+			report.Status, err, len(f.comments), f.dispatches)
+	}
+
+	f.dropDispatch = false
+	stamp := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339)
+	for i := range f.comments {
+		f.comments[i].CreatedAt, f.comments[i].UpdatedAt = stamp, stamp
+	}
+	report, err = f.reconcile()
+	if err != nil || report.Status != "unchanged" || f.dispatches != 1 || len(f.comments) != 2 {
+		t.Errorf("follow-up after delivery warning = %q, %v, %d dispatches, %d comments, want unchanged with 1 dispatch and 2 comments",
+			report.Status, err, f.dispatches, len(f.comments))
+	}
+}
+
+func TestRevisionFailureBeforeAdmissionAsksForHelpOnce(t *testing.T) {
+	f := newFixture(t)
+	f.review(21, f.reviewer, "CHANGES_REQUESTED", headSHA, time.Now().UTC())
+	if report, err := f.reconcile(); err != nil || len(f.runs) != 1 {
+		t.Fatalf("initial revision = %q, %v, %d runs, want one run", report.Status, err, len(f.runs))
+	}
+	f.runs[0].Status, f.runs[0].Conclusion = "completed", "failure"
+
+	for pass := 1; pass <= 2; pass++ {
+		report, err := f.reconcile()
+		if err != nil || report.Status != "needs-human" || f.dispatches != 1 || len(f.comments) != 2 {
+			t.Fatalf("follow-up %d = %q, %v, %d dispatches, %d comments, want needs-human with 1 dispatch and 2 comments",
+				pass, report.Status, err, f.dispatches, len(f.comments))
+		}
+		if body := f.comments[1].Body; !strings.Contains(body, "/actions/runs/501") {
+			t.Errorf("revision warning = %q, want a link to run 501", body)
+		}
+	}
+}
+
 func TestManualRevisionDefersFollowUpAndLateReviewNeedsReconfirmation(t *testing.T) {
 	f := newFixture(t)
 	now := time.Now().UTC()
@@ -403,6 +450,28 @@ func TestRejectsMovedHeadBeforePostingARequest(t *testing.T) {
 	}
 }
 
+func TestBaseChangeStopsAutomaticRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		advanceBaseOn string
+		wantComments  int
+	}{
+		{"before posting the request", "GET /pulls/2/reviews", 0},
+		{"between the request and dispatch", "POST /issues/2/comments", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.advanceBaseOn = tc.advanceBaseOn
+			f.review(21, f.reviewer, "CHANGES_REQUESTED", headSHA, time.Now().UTC())
+			report, err := f.reconcile()
+			if err != nil || report.Status != "stale" || f.dispatches != 0 || len(f.comments) != tc.wantComments {
+				t.Errorf("follow-up = %q, %v, %d dispatches, %d comments, want stale with no dispatch and %d comments",
+					report.Status, err, f.dispatches, len(f.comments), tc.wantComments)
+			}
+		})
+	}
+}
+
 func TestPendingCIAndReviewCoalesceWhenChecksSettle(t *testing.T) {
 	f := newFixture(t)
 	f.check, f.annotation = "failure", "src/nav.ts(15,3): error TS2322: incompatible type"
@@ -422,14 +491,22 @@ func TestPendingCIAndReviewCoalesceWhenChecksSettle(t *testing.T) {
 	}
 }
 
-func TestPendingCIDoesNotStarveOldReview(t *testing.T) {
+func TestReviewWaitsUpToTenMinutesForPendingCI(t *testing.T) {
 	f := newFixture(t)
 	f.check, f.annotation = "failure", "src/nav.ts(15,3): error TS2322: incompatible type"
 	f.pendingStatus = true
-	f.review(21, f.reviewer, "CHANGES_REQUESTED", headSHA, time.Now().UTC().Add(-time.Hour))
+	f.review(21, f.reviewer, "CHANGES_REQUESTED", headSHA, time.Now().UTC().Add(-9*time.Minute))
 	report, err := f.reconcile()
-	if err != nil || report.Status != "dispatched" || len(report.Reviews) != 1 || len(report.Failures) != 0 || len(f.comments) != 1 {
-		t.Fatalf("review after waiting for CI = %+v, %v", report, err)
+	if err != nil || report.Status != "waiting-ci" || len(report.Reviews) != 1 || f.dispatches != 0 || len(f.comments) != 0 {
+		t.Fatalf("nine-minute review = %q, %v, %d dispatches, %d comments, want waiting-ci without a request or dispatch",
+			report.Status, err, f.dispatches, len(f.comments))
+	}
+
+	f.reviews[0].Time = time.Now().UTC().Add(-11 * time.Minute)
+	report, err = f.reconcile()
+	if err != nil || report.Status != "dispatched" || len(report.Reviews) != 1 || len(report.Failures) != 0 || len(f.comments) != 1 || f.dispatches != 1 {
+		t.Errorf("eleven-minute review = %+v, %v, %d dispatches, %d comments, want one dispatch with only the review",
+			report, err, f.dispatches, len(f.comments))
 	}
 }
 
