@@ -5,79 +5,95 @@
 ## Description
 
 ---
-**Diagnostic** page provides an ability to identify common issues in the system, present them in the table and provide clear instructions for their resolution. There are several native validations supplied with Cloud Integration Platform, but it is also possible to upload new ones via smartplug.
+The **Diagnostic** page runs validations that find common configuration issues in chains and deployments. It lists the issues each validation finds and gives a hint on how to fix them. Cloud Integration Platform ships a set of built-in validations, and you can add custom ones through a smartplug.
 
 ## Process Initialization
 
 ---
 
-Current page is available under the "Dev Tools" section.
+Open **Dev Tools** and select **Diagnostic**.
 
 ## User Interface
 
 ---
 ### View Diagnostic Rules
 
-"Diagnostic" page shows the table with last diagnostic run's results. The following columns and elements are present:
+The page shows a table with the results of the last diagnostic run. An information banner below the toolbar states that the page is intended for test environments and that data created on it is not exported with the chains.
 
-- **Title** - clickable validation name. When clicked, system opens pop-up with detailed explanation of the validation.
-  - **ID** - unique identifier of validation.
-  - **Name** - exact validation name, as presented in the table.
-  - **Description** - short validation description.
-  - **Hint** - contains basic instructions to resolve the issues, found as a result of particular validation.
-  - **Source** - specifies source of validations. Native validations are marked as "Built-in", others have "Custom" source.
-  - **Severity** - shows if found issues shall be considered as Errors or Warnings.
-  - **Alerts** - shows current number of alerts.
-  - **Parameters** - section, that optionally contains additional parameters, available for validation.
-- **Status** - shows current status of each particular validation:
-  - ⚫ **Not Started** - validation has never been executed.
-  - 🔵 **In Progress** - validation is in progress.
-  - 🔴 **Failed** - validation failed.
-  - 🟢 **Finished** - validation finished successfully.
-- **Alerts** - counter, indicates the quantity of found errors, that must be fixed promptly or warnings, indicating that issues may affect chain processing, but not require immediate resolution.
-- **Hint** - allows to see a hint for detected issue's root cause and provide short recommendation for fix. Click to display tooltip with suggestions.
-- **Start Time** - timestamp of last validation run.
+The table has the following columns:
 
-**Control panel**
+- **Title**: the name of a validation, chain, or chain element. The icon beside it shows the row type: ![Validation](img/bar-chart.svg) for a validation, ![Chain](img/node-index.svg) for a chain, and the element type icon for a chain element. Hover over a validation name to see its description.
+- **Status**: the state of the validation's last run:
+  - ⚫ **Not Started**: the validation has never run.
+  - 🔵 **In Progress**: the validation is running.
+  - 🔴 **Failed**: the validation stopped with an unexpected error, so its results are not updated.
+  - 🟢 **Finished**: the validation completed. Any issues it found are counted in **Alerts**.
+- **Alerts**: the number of issues found, shown as an outlined chip. On a chain row, the chip counts the chain elements with issues. If a validation reports an issue on the chain itself rather than on its elements, the chain row has no chip. The chip color shows the severity:
+  - ![Errors](img/alerts-error.svg) **Red**: errors, which must be fixed promptly.
+  - ![Warnings](img/alerts-warning.svg) **Gold**: warnings, which may affect chain processing but do not need immediate action.
+  - ![No issues](img/alerts-none.svg) **Neutral**: no issues found. This chip always shows `0`.
+- **Hint**: hover over ![Hint](img/bulb.svg) to see the likely cause of the issues and a recommended fix.
+- **Start Time**: the time the validation last started.
 
-At the top of the table the following options are available:
-  - **Search** field - allows to find validation or validated entity by its name.
-  - ![filter](img/filter.svg) - opens filter pop-up.
-  - ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except Name.
-  - Button **"Run Diagnostic"** - starts validation process by selected items.
+**Toolbar**
+
+The toolbar above the table has the following controls:
+
+- **Search validations**: shows validations whose name, or the name or type of an affected chain or chain element, contains the entered text.
+- ![Filter](img/filter.svg): opens the filter pop-up. You can filter by chain ID, chain name, chain element ID, chain element name, chain element type, and validation severity.
+- ![Settings](img/setting.svg): opens the column settings, where you can show, hide, and reorder every column except **Title**.
+- **Run Diagnostic**: runs the selected validations, as described in **Run Validations** below.
+
+### View Validation Details
+
+Click a validation name or its row to open the **Validation Details** side panel. It contains the following information:
+
+- **ID**: the unique identifier of the validation.
+- **Name**: the validation name, as shown in the table.
+- **Description**: what the validation checks.
+- **Hint**: how to resolve the issues the validation finds.
+- **Source**: **Built-in** for a validation shipped with the platform, **Custom** for one added through a smartplug.
+- **Severity**: **Error** or **Warning**, which applies to every issue the validation finds.
+- **Alerts**: the number of issues found in the last run.
+- **Parameters**: the thresholds and settings the validation uses, if it has any.
 
 ### View Diagnostic Results
-When diagnostic results are available and issues found, each executed validation, that has counter, may be expanded with ![right](img/right.svg) icon near its name. After its expanded, system shows chains and elements, that contain found issues and require attention.
+
+A validation that found issues has the ![Expand](img/right.svg) icon beside its name. Click it to list the affected chains. A chain whose issues are in specific elements expands the same way to list those elements. Click a chain or chain element name to open it in a new browser tab.
 
 ### Run Validations
-Navigate to Admin Tools and then "Diagnostic page" tab. Select required validations from the table via checkboxes and click "Run Validation" button. Next validations are available for execution:
 
-- **Access control settings are not specified for HTTP Triggers** - rule allows to check if RBAC or ABAC settings are defined under HTTP Triggers.
-- **Chain reference has no target sub-chain** - rule allows to find chains without reference to the target sub-chain.
-- **Deployment has excessive logging settings** - rule allows to detect chains, deployed with "Debug" session level of logging.
-- **Deprecated elements found in the chain** - rule allows to find chains with deprecated elements.
-- **Large number of snapshots** - rule allows to check the number of snapshots that older than configured value.
-- **Multiple async consumers found in the chain** - rule allows to detect chains with identical asynchronous consumers (2 or more). Duplication check is performing by following parameters of Kafka/RabbitMQ/AsyncAPI Trigger according to chosen protocol and connection source type:
-  - Kafka (manual) - combination of *Topic* & *Group ID* is equal in the chains.
-  - RabbitMQ (manual) - *Queue(s) Name* is equal in the chains.
-  - Kafka (MaaS) - combination of *Topic Classifier Name*, *Classifier Namespace* and *Group ID* is equal in the chains.
-  - RabbitMQ (MaaS) - combination of *Vhost Maas Classifier Name*, *Classifier Namespace* and *Queue(s) Name* is equal in the chains.
-- **Scripting found in the chain** - rule allows to find chains and chain elements which contain scripting.
-- **Sub-chain is used by single chain or not used at all** - rule allows to find chains which were not used in other chains, or they were used only once.
-- **Timeout is empty** - rule allows to find chain elements with empty timeout value.
-- **Unsupported elements found in the chain** - rule allows to find chains with elements that are no longer supported by the system.
+1. Open **Dev Tools** and select **Diagnostic**.
+2. Select the validations to run with the checkboxes. To run all validations, leave every checkbox clear.
+3. Click **Run Diagnostic**.
 
-> ℹ️ **Each validation performed on chain element data relies solely on the current design-time chain configuration.** Chain snapshots or deployments do not affect the results of these validations.
+The platform shows a **Diagnostic started** notification, and each selected validation changes to **In Progress**. The table refreshes until every validation completes, then the platform shows a **Diagnostic finished** notification. **Run Diagnostic** is unavailable while a diagnostic is running.
+
+The following built-in validations are available:
+
+| Validation                                                      | Severity | What it finds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+|-----------------------------------------------------------------|----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Access control settings are not specified for HTTP Triggers** | Error    | HTTP Triggers that have no RBAC or ABAC settings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Chain reference has no target sub-chain**                     | Error    | Chain references that point to no target sub-chain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Deployment has excessive logging settings**                   | Warning  | Chains whose [custom logging settings](../../01__Chains/5__Logging/readme.md) set **Session level** to `DEBUG`, whether or not the chains are deployed. Chains that use the default settings are not checked.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| **Deprecated elements found in the chain**                      | Error    | Chains that contain deprecated elements.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Large number of snapshots**                                   | Warning  | Chains with 50 or more snapshots older than 7 days. The **Parameters** section of the validation shows both thresholds.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Multiple async consumers found in the chain**                 | Warning  | Two or more triggers that consume from the same source, in the same chain or in different chains.<br><br>ℹ️ Two triggers are duplicates when the following properties are equal:<br>- Kafka Trigger with a manual connection: *Topics* and *Group ID*.<br>- Kafka Trigger with a MaaS connection: *Topic Classifier Name*, *Classifier Namespace*, and *Group ID*.<br>- RabbitMQ Trigger with either connection type: *Vhost MaaS Classifier Name*, *Classifier Namespace*, and *Queue(s) Name*.<br>- AsyncAPI Trigger: the MaaS classifier name and namespace, plus the topic and *Group ID* for Kafka, or the queue names for AMQP. |
+| **Scripting found in the chain**                                | Warning  | Chains and chain elements that contain scripts.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| **Sub-chain is used by single chain or not used at all**        | Error    | Sub-chains that fewer than two chains reference.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| **Timeout is empty**                                            | Error    | Chain elements with an empty timeout value.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| **Unsupported elements found in the chain**                     | Error    | Chains with elements that the platform no longer supports.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+> ℹ️ Built-in validations that report issues on chain elements (all except the ***Large number of snapshots*** and ***Deployment has excessive logging settings*** validations) read the current design-time chain configuration. Chain snapshots and deployments do not affect their results.
 
 ## Data Storage
 
 ---
 
-Validation results are stored in CIP DB.
+Validation results are stored in the CIP DB.
 
 ## Configuration
 
 ---
 
-Default set of validations is being delivered as part of OOB, custom ones can be uploaded via smartplug.
-
+The built-in validations are delivered with the platform. Custom validations can be added through a smartplug.

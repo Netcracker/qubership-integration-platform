@@ -293,14 +293,10 @@ export function loadConfigFromEnv(): Partial<AppConfig> {
     }
   }
 
-  // Only "true" turns it on. A value the installation misspelled leaves the
-  // flag absent, and the services it talks to are asked instead, rather than
-  // the front end deciding on a string it did not understand.
-  const productionMode = import.meta.env.VITE_PRODUCTION_MODE as
-    | string
-    | undefined;
+  const productionMode = (import.meta.env.VITE_PRODUCTION_MODE ??
+    import.meta.env.PRODUCTION_MODE) as string | undefined;
   if (productionMode !== undefined && productionMode !== "") {
-    config.productionMode = productionMode === "true";
+    config.productionMode = productionMode.toLowerCase() === "true";
   }
 
   const opensearchKafkaEnabled = import.meta.env

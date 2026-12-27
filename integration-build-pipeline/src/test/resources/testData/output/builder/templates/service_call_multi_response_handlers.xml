@@ -15,6 +15,9 @@
         <setProperty name="serviceCallSkipEmptyQueryParams">
             <simple>false</simple>
         </setProperty>
+        <setProperty name="serviceCallParameter_okStatusCodeRange">
+            <simple>200-299,304</simple>
+        </setProperty>
 
 
 
@@ -66,7 +69,7 @@
 
                     <process ref="queryParameterFilterProcessor"/>
                     <process ref="httpSenderProcessor"/>
-                    <toD uri="http:stub?httpClientConfigurer=#8ff3584f-3666-4c75-ba40-a3c8955c44e8&amp;followRedirects=true" allowOptimisedComponents="false"/>
+                    <toD uri="http:stub?okStatusCodeRange=200-299,304&amp;httpClientConfigurer=#8ff3584f-3666-4c75-ba40-a3c8955c44e8&amp;followRedirects=true" allowOptimisedComponents="false"/>
 
 
 

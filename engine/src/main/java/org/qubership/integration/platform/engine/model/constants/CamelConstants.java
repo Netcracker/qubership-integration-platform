@@ -152,6 +152,7 @@ public final class CamelConstants {
         public static final String SDS_EXECUTION_ID_PROP = INTERNAL_PROPERTY_PREFIX + "sdsExecutionId";
 
         public static final String SESSION_ACTIVE_THREAD_COUNTER = INTERNAL_PROPERTY_PREFIX + "sessionActiveThreadCounter";
+        public static final String SPLIT_ASYNC_BRANCH = INTERNAL_PROPERTY_PREFIX + "splitAsyncBranch";
         public static final String THREAD_SESSION_STATUSES = INTERNAL_PROPERTY_PREFIX + "threadSessionStatuses";
         public static final String RESPONSE_FILTER = INTERNAL_PROPERTY_PREFIX + "responseFilter";
         public static final String RESPONSE_FILTER_EXCLUDE_FIELDS = INTERNAL_PROPERTY_PREFIX + "responseFilterExclude";

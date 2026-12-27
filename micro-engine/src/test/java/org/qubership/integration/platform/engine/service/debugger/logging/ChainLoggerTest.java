@@ -28,8 +28,12 @@ import org.apache.camel.spi.Registry;
 import org.apache.camel.tracing.ActiveSpanManager;
 import org.apache.camel.tracing.SpanAdapter;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
+import org.qubership.integration.platform.engine.logging.ExtendedErrorLogger;
+import org.qubership.integration.platform.engine.logging.ExtendedErrorLoggerFactory;
 import org.qubership.integration.platform.engine.metadata.ChainInfo;
 import org.qubership.integration.platform.engine.metadata.DeploymentInfo;
 import org.qubership.integration.platform.engine.metadata.ElementInfo;
@@ -762,6 +766,80 @@ class ChainLoggerTest {
                     chainRuntimePropertiesService, variablesService);
 
             logger.logHTTPExchangeFinished(ex, null, 10, null);
+        }
+    }
+
+    @Nested
+    class SplitAsyncLogging {
+        private final Exchange exchange = mock(Exchange.class);
+        private final String threadName = Thread.currentThread().getName();
+        private final ExtendedErrorLogger extendedErrorLogger = mock(ExtendedErrorLogger.class);
+        private final ChainRuntimePropertiesService properties = mock(ChainRuntimePropertiesService.class);
+        private ChainLogger chainLogger;
+
+        @BeforeEach
+        void setUp() {
+            TracingService tracing = mock(TracingService.class);
+            @SuppressWarnings("unchecked")
+            Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
+            PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
+            VariablesService variablesService = mock(VariablesService.class);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(true);
+            setLevel(LogLoggingLevel.INFO);
+            try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
+                 MockedStatic<ExtendedErrorLoggerFactory> factory = mockStatic(ExtendedErrorLoggerFactory.class)) {
+                inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
+                factory.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
+                        .thenReturn(extendedErrorLogger);
+                chainLogger = new ChainLogger(tracing, inst, payloadExtractor, properties, variablesService);
+            }
+        }
+
+        private void setLevel(LogLoggingLevel level) {
+            when(properties.getRuntimeProperties(exchange))
+                    .thenReturn(ChainRuntimeProperties.builder().logLoggingLevel(level).build());
+        }
+
+        @Test
+        void shouldLogSchedulingAttempt() {
+            chainLogger.logSplitAsyncBranchScheduled(exchange, 2);
+
+            verify(extendedErrorLogger).info(
+                    "Scheduling Split Async branch (thread '{}', unfinished flows: {}).", threadName, 2);
+        }
+
+        @Test
+        void shouldLogStartedBranch() {
+            chainLogger.logSplitAsyncBranchStarted("branch-1", 2);
+
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' started (thread '{}', unfinished flows: {}).", "branch-1", threadName, 2);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+            "COMPLETED_NORMALLY, COMPLETED NORMALLY",
+            "COMPLETED_WITH_WARNINGS, COMPLETED WITH WARNINGS",
+            "COMPLETED_WITH_ERRORS, COMPLETED WITH ERRORS"
+        })
+        void shouldLogBranchOutcome(ExecutionStatus status, String expected) {
+            chainLogger.logSplitAsyncBranchFinished("branch-2", status, 1);
+
+            verify(extendedErrorLogger).info(
+                    "Split Async branch '{}' finished with status {} (thread '{}', unfinished flows: {}).",
+                    "branch-2", expected, threadName, 1);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"WARN, true", "INFO, false"})
+        void shouldSkipSchedulingWhenInfoIsDisabled(LogLoggingLevel level, boolean loggerEnabled) {
+            setLevel(level);
+            when(extendedErrorLogger.isInfoEnabled()).thenReturn(loggerEnabled);
+
+            chainLogger.logSplitAsyncBranchScheduled(exchange, 2);
+
+            verifyNoInteractions(exchange);
+            verify(extendedErrorLogger, never()).info(any(String.class), any(), any());
         }
     }
 }

@@ -588,10 +588,50 @@ export function activate(context: ExtensionContext): void {
     }),
   );
 
+  async function exportWorkspaceImages() {
+    try {
+      const folders = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        title: "Select folder for exported chain PNG files",
+        openLabel: "Select output folder",
+      });
+      if (!folders?.[0]) {
+        return;
+      }
+
+      const outputDir = folders[0].toString();
+      const targets = await listChainExportTargets();
+
+      if (targets.length === 0) {
+        await vscode.window.showInformationMessage(
+          "No chain files were found in the workspace.",
+        );
+        return;
+      }
+
+      const payload = buildExportImagesStartupPayload(
+        undefined,
+        { outputDir },
+        targets,
+      );
+      await openExportImagesWebview(context, payload);
+    } catch (error) {
+      console.error("CIP workspace image export failed:", error);
+      await vscode.window.showErrorMessage(
+        `CIP workspace image export failed: ${error}`,
+      );
+    }
+  }
+
   context.subscriptions.push(
     vscode.commands.registerCommand(
       "cip.exportImages",
       async (filePath?: string | Uri, config?: ExportImagesCommandConfig) => {
+        if (filePath === undefined && config === undefined) {
+          return exportWorkspaceImages();
+        }
         try {
           await exportImagesHandler(context, filePath, config);
         } catch (error) {
@@ -605,42 +645,10 @@ export function activate(context: ExtensionContext): void {
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand("cip.exportImagesFromExplorer", async () => {
-      try {
-        const folders = await vscode.window.showOpenDialog({
-          canSelectFiles: false,
-          canSelectFolders: true,
-          canSelectMany: false,
-          title: "Select folder for exported chain PNG files",
-          openLabel: "Select output folder",
-        });
-        if (!folders?.[0]) {
-          return;
-        }
-
-        const outputDir = folders[0].toString();
-        const targets = await listChainExportTargets();
-
-        if (targets.length === 0) {
-          await vscode.window.showInformationMessage(
-            "No chain files were found in the workspace.",
-          );
-          return;
-        }
-
-        await vscode.commands.executeCommand("cip.exportImages", undefined, {
-          outputDir,
-          filePaths: targets.flatMap((target) =>
-            target.filePath ? [target.filePath] : [],
-          ),
-        } satisfies ExportImagesCommandConfig);
-      } catch (error) {
-        console.error("CIP export from explorer failed:", error);
-        await vscode.window.showErrorMessage(
-          `CIP export from explorer failed: ${error}`,
-        );
-      }
-    }),
+    vscode.commands.registerCommand(
+      "cip.exportImagesFromExplorer",
+      exportWorkspaceImages,
+    ),
   );
 
   context.subscriptions.push(

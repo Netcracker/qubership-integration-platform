@@ -17,6 +17,7 @@ import java.util.Collections;
 import java.util.List;
 
 import static java.util.Objects.isNull;
+import static org.qubership.integration.platform.runtime.catalog.kubernetes.KubeApiErrorHandler.withOperation;
 
 @Component
 @ConditionalOnProperty(prefix = "cip.deploy.classic", name = "enabled", havingValue = "true")
@@ -38,7 +39,7 @@ public class ClassicDomainSource implements EngineDomainSource {
 
     @Override
     public List<EngineDomain> getDomains() throws KubeApiException {
-        return getDeployments()
+        return withOperation("discover classic domains", this::getDeployments)
                 .stream()
                 .map(deployment -> EngineDomain.builder()
                         .id(deployment.getId())
@@ -53,10 +54,12 @@ public class ClassicDomainSource implements EngineDomainSource {
 
     @Override
     public List<KubePod> getDomainPods(String domainName) throws KubeApiException {
-        String name = getActiveKubeDeploymentNameByDomain(domainName);
+        String name = withOperation("find the deployment for classic domain '" + domainName + "'",
+                () -> getActiveKubeDeploymentNameByDomain(domainName));
         return isNull(name)
                 ? Collections.emptyList()
-                : operator.getPodsByLabel(ENGINE_NAME_LABEL, name);
+                : withOperation("list engine pods for classic domain '" + domainName + "'",
+                        () -> operator.getPodsByLabel(ENGINE_NAME_LABEL, name));
     }
 
     private List<KubeDeployment> getDeployments() throws KubeApiException {

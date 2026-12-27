@@ -1,14 +1,25 @@
 package org.qubership.integration.platform.runtime.catalog.cr;
 
+import io.kubernetes.client.openapi.ApiException;
+import io.kubernetes.client.openapi.apis.CoreV1Api;
+import io.kubernetes.client.openapi.models.V1ConfigMap;
+import io.kubernetes.client.openapi.models.V1ObjectMeta;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.qubership.integration.platform.runtime.catalog.exception.exceptions.kubernetes.KubeApiConflictException;
+import org.qubership.integration.platform.runtime.catalog.kubernetes.KubeOperator;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ConflictRetryTest {
 
@@ -36,15 +47,38 @@ class ConflictRetryTest {
         assertEquals(2, attempts.get());
     }
 
-    @DisplayName("Rethrows the same conflict once the budget is exhausted")
     @Test
-    void rethrowsTheSameConflictAfterTheBudgetIsExhausted() {
+    void retriesTheWriteWhenTheConflictResponseHasANullKind() throws ApiException {
+        KubeOperator operator = new KubeOperator();
+        CoreV1Api api = mock(CoreV1Api.class);
+        ReflectionTestUtils.setField(operator, "coreApi", api);
+        ReflectionTestUtils.setField(operator, "namespace", "cip");
+        V1ConfigMap config = new V1ConfigMap().metadata(new V1ObjectMeta().name("orders"));
+        var read = mock(CoreV1Api.APIreadNamespacedConfigMapRequest.class);
+        when(api.readNamespacedConfigMap("orders", "cip")).thenReturn(read);
+        when(read.execute()).thenReturn(config);
+        var replace = mock(CoreV1Api.APIreplaceNamespacedConfigMapRequest.class);
+        when(api.replaceNamespacedConfigMap("orders", "cip", config)).thenReturn(replace);
+        when(replace.execute()).thenThrow(new ApiException(409, "Conflict", Map.of(), """
+                {"kind":null,"message":"Conflict in namespace cip"}
+                """)).thenReturn(config);
+
+        ConflictRetry.run("Deploy", () -> operator.createOrUpdateResource(config));
+
+        verify(replace, times(2)).execute();
+    }
+
+    @DisplayName("Rethrows the last conflict unchanged after all attempts")
+    @Test
+    void rethrowsTheLastConflictAfterTheBudgetIsExhausted() {
         KubeApiConflictException conflict = new KubeApiConflictException("conflict", null);
         AtomicInteger attempts = new AtomicInteger();
 
         KubeApiConflictException thrown = assertThrows(KubeApiConflictException.class,
                 () -> ConflictRetry.run("Deploy", () -> {
-                    attempts.incrementAndGet();
+                    if (attempts.incrementAndGet() < ConflictRetry.MAX_ATTEMPTS) {
+                        throw new KubeApiConflictException("earlier conflict", null);
+                    }
                     throw conflict;
                 }));
 

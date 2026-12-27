@@ -42,6 +42,11 @@ const restColumns: ColumnsType<Engine> = [
       return <PodStatusValue ready={ready} />;
     },
   },
+  {
+    title: "Restarts",
+    dataIndex: "restartCount",
+    key: "restartCount",
+  },
 ];
 
 const DeploymentsForEngine: React.FC<{
@@ -113,6 +118,7 @@ export const EngineTable: React.FC<Props> = ({
       host: 200,
       runningStatus: 160,
       ready: 140,
+      restartCount: 120,
     },
     {},
     "enginesTable",

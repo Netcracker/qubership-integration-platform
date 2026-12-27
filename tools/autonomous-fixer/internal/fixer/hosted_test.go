@@ -363,6 +363,9 @@ func TestHostedFailedJobRerunGetsFreshCheckpoint(t *testing.T) {
 	if len(api.Runs) != 3 {
 		t.Fatalf("expected one replacement dispatch, got %d run records", len(api.Runs))
 	}
+	if got := actionReadState(t, api).Attempt.Number; got != 2 {
+		t.Errorf("attempt after duplicate rerun notification = %d, want 2", got)
+	}
 	cfg, retry := actionHostedWorker(t, api, cfg)
 	if retry.Run.RunID == first.Run.RunID || retry.ExecutionID == first.ExecutionID || retry.AttemptID == first.AttemptID {
 		t.Fatal("replacement reused the failed admission", retry)

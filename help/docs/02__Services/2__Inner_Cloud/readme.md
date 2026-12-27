@@ -35,18 +35,18 @@ Table with Inner Cloud services is accessible by navigating to **Services** → 
 - **Modified At** - datetime of entity modifying (hidden by default).
 - **Modified By** - shows the user, who modified an entity (hidden by default).
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu under each service. Contains next operations:
-  - **Edit** ![edit](img/edit.svg) - opens pop-up to change service name, description or set of **custom** labels.
-  - **Delete** ![delete](img/delete.svg) - deletes entity.
-  - **Add Specification Group** ![plus](img/plus.svg) - allows to add a specification group.
-  - **Expand All** ![column-height](img/column-height.svg) - fully expands the entity.
-  - **Collapse All** ![vertical-align-middle](img/vertical-align-middle.svg) - fully collapses the entity.
-  - **Export** ![cloud-download](img/cloud-download.svg) - allows to export the entity.
+  - **Edit** - opens pop-up to change service name, description or set of **custom** labels.
+  - **Delete** - deletes entity.
+  - **Add Specification Group** - allows to add a specification group.
+  - **Expand All** - fully expands the entity.
+  - **Collapse All** - fully collapses the entity.
+  - **Export** - allows to export the entity.
 
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search field** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/refresh.svg) - reloads the table.
+  - **Search services** - search box, provides ability to find respective data in the table.
+  - ![refresh](img/sync.svg) - reloads the table.
   - ![cloud-sync](img/cloud-sync.svg) - Service Discovery.
   - ![filter](img/filter.svg) - opens filter pop-up.
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
@@ -97,9 +97,9 @@ When service is clicked, the system shows the table with all specification group
 Column visibility and order can be adjusted using the ![setting](img/setting.svg) button located above the table in the top-right corner of the page.
 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
-- **Expand** ![down](img/down.svg) / **Collapse** ![up](img/up.svg) - fully expands or collapses the entity.
-- **Add Specification** ![plus](img/plus.svg) - allows to add a new specification to the group.
-- **Delete** ![delete](img/delete.svg) - deletes the specification group, all specifications in the group, and their imported API definition files.
+- **Expand** / **Collapse** - fully expands or collapses the entity.
+- **Add Specification** - allows to add a new specification to the group.
+- **Delete** - deletes the specification group, all specifications in the group, and their imported API definition files.
 
 **Control panel**
 
@@ -137,13 +137,13 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 - **Modified By** - shows the user, who modified an entity.
 
 **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains the following operations:
-- ![down](img/down.svg) / ![up](img/up.svg) - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
-- ![stop](img/stop.svg) - deprecates the specification, that makes it unavailable for newly added chain elements.
-- ![delete](img/delete.svg) - deletes the specification and its imported API definition files.
+- **Expand** / **Collapse** - expands the specification and shows all operations under it or collapses the specification and hides operations under it.
+- **Deprecate** - deprecates the specification, that makes it unavailable for newly added chain elements.
+- **Delete** - deletes the specification and its imported API definition files.
 
   > ℹ️ The **"Delete"** action is available only for deprecated specifications.
 
-- ![cloud-download](img/cloud-download.svg) - exports the specification.
+- **Export** - exports the specification.
 
 **Control panel**
 
@@ -152,7 +152,7 @@ At the right top the following operations are available:
 - ![cloud-download](img/cloud-download.svg) - exports the specification (available only for <ins>Web UI</ins>).
 
 ### View Operations
-When specification is clicked, the system opens new page with the table of available operations for clicked specifications. Next columns and elements are available for the table:
+When specification is clicked, the system opens new page with the table of available operations for clicked specifications. In the Web UI, operations are listed by URL, then by method, and then by name. Next columns and elements are available for the table:
 
 - **Name** - Clickable short operation name. If the name has not been found in the initial specification, CIP generates its own name by concatenating **method** with the first found **entity**,
 identified in the **path** (parameters, mentioned in the **{ }** are ignored). Resulted name will be put in square brackets (e.g. for method **GET** and path **/api/v1/test/config**, the name will be [getConfig]). When clicked, the system shows **"Operation info"** window with available details for specification and request/response schemes.
@@ -167,7 +167,7 @@ identified in the **path** (parameters, mentioned in the **{ }** are ignored). R
 
 At the top of the table the following options are available:
   - **To Specifications** - returns to the list of specifications in the current group.
-  - **Search field** - filters operations by name, method, or path. Search is case-insensitive, and every space-separated term must match. For example, `GET /users` matches operations containing both terms.
+  - **Search operations** - filters operations by name, method, or path. Search is case-insensitive, and every space-separated term must match. For example, `GET /users` matches operations containing both terms.
 
     > ℹ️ In the Web UI, `%` matches any number of characters and `_` matches one character. The VS Code Extension treats both as literal characters.
 
@@ -184,7 +184,9 @@ To find all available Inner Services, there is a specific button ![cloud-sync](i
 - **New Specification** under the existing service - if there is a new specification found for existing inner service.
 - **Metamodel** - if metadata has been fetched from Metamodel Provider Backend.
 
-For inner services, that are discovered in K8S namespace, system uses their names as unique IDs.
+Specifications added by discovery show **Discovered** in the **Source** column.
+
+For inner cloud services discovered in the K8S namespace, the service name is used as the unique ID.
 
 > ℹ️ Depending on the capacity, network and environment state, Discovery process might take some time to complete.
 
@@ -278,16 +280,16 @@ Default properties are unique for different protocols and described below:
 
 #### kafka
 
-| Parameter               | Data Type | Description                                                                                                                                                                                                                                                                                                                                                                            | Sample                                                                                              |
-|-------------------------|:----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
-| key                     | String    | The record key (or null if no key is specified). If this option has been configured, then it takes precedence over header KafkaConstants#KEY.                                                                                                                                                                                                                                          | key_sample                                                                                          |
-| sslProtocol             | String    | The SSL protocol used to generate the SSLContext. Default setting is TLS, which is used for most of the cases. Allowed values in recent JVMs are TLS, TLSv1.1 and TLSv1.2. SSL, SSLv2 and SSLv3 may be supported in older JVMs, but their usage is discouraged due to known security vulnerabilities.                                                                                  | TLSv1.2                                                                                             |
-| saslMechanism           | String    | The Simple Authentication and Security Layer (SASL) Mechanism used. For the valid values see [valid SASL mechanism values](http://www.iana.org/assignments/sasl-mechanisms/sasl-mechanisms.xhtml).                                                                                                                                                                                     | GSSAPI                                                                                              |
-| saslJaasConfig          | String    | Expose Kafka sasl.jaas.config parameter.                                                                                                                                                                                                                                                                                                                                               | org.apache.kafka.common.security.plain.PlainLoginModule required username=example password=example; |
-| securityProtocol        | String    | Protocol used to communicate with brokers. Possible values: SASL_PLAINTEXT, PLAINTEXT, SASL_SSL, SSL                                                                                                                                                                                                                                                                                   | PLAINTEXT                                                                                           |
+| Parameter               | Data Type | Description                                                                                                                                                                                                                                                                                                                                                                           | Sample                                                                                              |
+|-------------------------|:----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| key                     | String    | The record key (or null if no key is specified). If this option has been configured, then it takes precedence over header KafkaConstants#KEY.                                                                                                                                                                                                                                         | key_sample                                                                                          |
+| sslProtocol             | String    | The SSL protocol used to generate the SSLContext. Default setting is TLS, which is used for most of the cases. Allowed values in recent JVMs are TLS, TLSv1.1 and TLSv1.2. SSL, SSLv2 and SSLv3 may be supported in older JVMs, but their usage is discouraged due to known security vulnerabilities.                                                                                 | TLSv1.2                                                                                             |
+| saslMechanism           | String    | The Simple Authentication and Security Layer (SASL) Mechanism used. For the valid values see [valid SASL mechanism values](http://www.iana.org/assignments/sasl-mechanisms/sasl-mechanisms.xhtml).                                                                                                                                                                                    | GSSAPI                                                                                              |
+| saslJaasConfig          | String    | Expose Kafka sasl.jaas.config parameter.                                                                                                                                                                                                                                                                                                                                              | org.apache.kafka.common.security.plain.PlainLoginModule required username=example password=example; |
+| securityProtocol        | String    | Protocol used to communicate with brokers. Possible values: SASL_PLAINTEXT, PLAINTEXT, SASL_SSL, SSL                                                                                                                                                                                                                                                                                  | PLAINTEXT                                                                                           |
 | consumerConsistencyMode | String    | Blue-green specific parameter. Possible values: EVENTUAL – Default option when blue-green is supported. Consumers offset for candidate during promotion stays the same; GUARANTEE_CONSUMPTION - consumers offset for candidate during promotion is copied from lowest offset for this group of consumers. <br>ℹ️ This parameter and its value should be entered manually if required. | EVENTUAL                                                                                            |
-| sslEnabledProtocols     | String    | The list of protocols enabled for SSL connections. The default is TLSv1.2,TLSv1.3 when running with Java 11 or newer, TLSv1.2 otherwise. With the default value for Java 11, clients and servers will prefer TLSv1.3 if both support it and fallback to TLSv1.2 otherwise (assuming both support at least TLSv1.2). This default should be fine for most cases.                        | TLSv1,TLSv1.1,TLSv1.2                                                                               |
-| sslEndpointAlgorithm    | String    | The endpoint identification algorithm to validate server hostname using server certificate.                                                                                                                                                                                                                                                                                            | HTTPS                                                                                               |
+| sslEnabledProtocols     | String    | The list of protocols enabled for SSL connections. The default is TLSv1.2,TLSv1.3 when running with Java 11 or newer, TLSv1.2 otherwise. With the default value for Java 11, clients and servers will prefer TLSv1.3 if both support it and fallback to TLSv1.2 otherwise (assuming both support at least TLSv1.2). This default should be fine for most cases.                       | TLSv1,TLSv1.1,TLSv1.2                                                                               |
+| sslEndpointAlgorithm    | String    | The endpoint identification algorithm to validate server hostname using server certificate.                                                                                                                                                                                                                                                                                           | HTTPS                                                                                               |
 
 > ℹ️ When message processing is slow, it could lead to interruption due to reached timeout.
 > In such cases, it is recommended to specify parameter **maxPollIntervalMs**

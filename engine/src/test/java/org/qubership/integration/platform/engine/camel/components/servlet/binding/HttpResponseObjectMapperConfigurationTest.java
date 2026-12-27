@@ -56,7 +56,7 @@ class HttpResponseObjectMapperConfigurationTest {
             MockHttpServletResponse response = new MockHttpServletResponse();
             context.getBean(HandlingHttpBinding.class).writeResponse(exchange, response);
 
-            assertEquals("{\n  \"locale\" : \"en_US\"\n}", response.getContentAsString());
+            assertEquals("{%n  \"locale\" : \"en_US\"%n}".formatted(), response.getContentAsString());
         }
     }
 }

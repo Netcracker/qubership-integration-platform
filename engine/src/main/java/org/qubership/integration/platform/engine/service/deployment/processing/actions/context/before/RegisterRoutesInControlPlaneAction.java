@@ -29,7 +29,6 @@ import org.qubership.integration.platform.engine.model.deployment.update.Deploym
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentRouteUpdate;
 import org.qubership.integration.platform.engine.model.deployment.update.RouteType;
-import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.deployment.processing.DeploymentProcessingAction;
 import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnBeforeDeploymentContextCreated;
 import org.qubership.integration.platform.engine.util.SimpleHttpUriUtils;
@@ -45,19 +44,16 @@ import static java.util.Objects.nonNull;
 @Component
 @OnBeforeDeploymentContextCreated
 public class RegisterRoutesInControlPlaneAction implements DeploymentProcessingAction {
-    private final VariablesService variablesService;
     private final ControlPlaneService controlPlaneService;
     private final ApplicationAutoConfiguration applicationConfiguration;
     private final ChainRouteRegistry chainRouteRegistry;
 
     @Autowired
     public RegisterRoutesInControlPlaneAction(
-        VariablesService variablesService,
         ControlPlaneService controlPlaneService,
         ApplicationAutoConfiguration applicationConfiguration,
         ChainRouteRegistry chainRouteRegistry
     ) {
-        this.variablesService = variablesService;
         this.controlPlaneService = controlPlaneService;
         this.applicationConfiguration = applicationConfiguration;
         this.chainRouteRegistry = chainRouteRegistry;
@@ -69,8 +65,6 @@ public class RegisterRoutesInControlPlaneAction implements DeploymentProcessingA
         DeploymentInfo deploymentInfo,
         DeploymentConfiguration deploymentConfiguration
     ) {
-        variablesService.resolveVariablesInRoutes(deploymentConfiguration);
-
         // external triggers routes
         List<DeploymentRouteUpdate> gatewayTriggersRoutes = deploymentConfiguration
             .getRoutes().stream()

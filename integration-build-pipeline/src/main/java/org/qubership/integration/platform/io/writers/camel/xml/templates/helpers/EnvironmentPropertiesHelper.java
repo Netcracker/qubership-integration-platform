@@ -62,20 +62,17 @@ public class EnvironmentPropertiesHelper {
         return null;
     }
 
-    /**
-     * Handlebars helper, that returns environment properties in json format
-     */
     @SuppressWarnings("unused")
-    public CharSequence environmentPropertiesJson(Element element) {
+    public CharSequence httpServiceCallPropertiesJson(Element element) {
         Map<String, Object> props = environmentProperties(element);
         if (props == null) {
-            return StringUtils.EMPTY;
+            props = new HashMap<>();
         }
+        props.putIfAbsent("okStatusCodeRange", "200-399");
         try {
             return OBJECT_MAPPER.writeValueAsString(props);
         } catch (JacksonException e) {
-            throw new RuntimeException(
-                    "Error processing json in environmentPropertiesJson helper", e);
+            throw new RuntimeException("Failed to serialize HTTP Service Call parameters", e);
         }
     }
 

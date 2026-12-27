@@ -34,6 +34,7 @@ import org.codehaus.groovy.control.CompilationFailedException;
 import org.jetbrains.annotations.NotNull;
 import org.qubership.integration.platform.engine.camel.CipCustomClassResolver;
 import org.qubership.integration.platform.engine.camel.CustomResilienceReifier;
+import org.qubership.integration.platform.engine.camel.ErrorLoggingExecutorServiceManager;
 import org.qubership.integration.platform.engine.camel.components.rabbitmq.RabbitMqSnapshotRetryCompatibility;
 import org.qubership.integration.platform.engine.camel.components.sftp.SftpConsumerLifecycleStrategy;
 import org.qubership.integration.platform.engine.camel.context.propagation.ChannelRequestIdSendInterceptor;
@@ -430,7 +431,10 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
     private DeploymentStatus update(DeploymentUpdate deployment) throws Exception {
         DeploymentInfo deploymentInfo = deployment.getDeploymentInfo();
         String deploymentId = deploymentInfo.getDeploymentId();
-        DeploymentConfiguration configuration = deployment.getConfiguration();
+        DeploymentConfiguration original = deployment.getConfiguration();
+        DeploymentConfiguration configuration = original.toBuilder()
+            .routes(original.getRoutes().stream().map(route -> route.toBuilder().build()).toList())
+            .build();
         String configurationXml = preprocessDeploymentConfigurationXml(configuration);
 
         deploymentProcessingService.processBeforeContextCreated(deploymentInfo, configuration);
@@ -567,6 +571,7 @@ public class IntegrationRuntimeService implements ApplicationContextAware {
         String configurationXml
     ) throws Exception {
         SpringCamelContext context = new SpringCamelContext(applicationContext);
+        ErrorLoggingExecutorServiceManager.install(context);
         context.addLifecycleStrategy(new SftpConsumerLifecycleStrategy());
         context.getCamelContextExtension().addInterceptStrategy(new ChannelRequestIdSendInterceptor());
 

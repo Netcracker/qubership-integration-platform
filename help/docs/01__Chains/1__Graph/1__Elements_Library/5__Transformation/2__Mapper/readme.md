@@ -27,25 +27,24 @@ Variables are also available to use for "**Constants**" and "**Properties**" sec
 Default View for Mapper. The window is divided into two parts, where left part represents the source message structure, and the right part represents the target message structure. When attributes are mapped, there will be connection arrows presented between them.
 To see the tooltip with detailed information about transformation type and transformation description, hover the mouse over connection circle for target attribute.
 
-Structure's sections, mentioned above, are supplied with control buttons under ![More options icon](img/more.svg) for each section:
-- ![Plus circle|20](img/plus-circle.svg) - allows to add a new entity (constant, header, property or body parameter). For Headers and Properties, while specifying name, it will be possible to see suggestions with matching names of parameters already existing in the chain.
+Structure's sections, mentioned above, are supplied with a menu under ![More options icon](img/more.svg) for each section:
+- **Add** - allows to add a new entity (constant, header, property or body parameter). For Headers and Properties, while specifying name, it will be possible to see suggestions with matching names of parameters already existing in the chain.
   The list of suggestions won't contain nested properties. When data is created from suggestion it will preserve its type and structure. It is also possible to set "Required" flag, while creating new entity under any sections except Constant, to define if the attribute is mandatory.
-- ![Close|20](img/clear.svg) - allows to fully clear a specific section.
-- ![Upload|20](img/cloud-upload.svg) - allows to upload or specify a body scheme.
-- ![Download|20](img/cloud-download.svg) - allows to download existing body scheme in JSON format.
+- **Clear** - allows to fully clear a specific section.
+- **Load** - allows to upload or specify a body scheme.
+- **Export** - allows to download existing body scheme in JSON format.
 
 #### Switch to Table View
 This view is accessible by "**Table**" sub-tab and specifically designed to allow working with large schemes via table.
 
 There are next control elements available on the view:
 - **Source/Target** switcher - represent type of scheme current table refers to.
-- ![Filter|20](img/filter.svg) - opens filter pop-up. It's also available by clicking table column names.
+- **Search attributes** - search box, provides ability to find particular parameter(s) by name value, targets/sources value, description value, transformation value.
 - ![Settings|20](img/setting.svg) - opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Name**.
-- **Full text search** - search box, provides ability to find particular parameter(s) by name value, targets/sources value, description value, transformation value.
 - ![20](img/more.svg) - allows to choose the following options:
-  - ![Markdown file|20](img/file-markdown.svg) - downloads target message structure in Markdown.
-  - ![Clear|20](img/clear.svg) - clears filters.
-  - ![Clear|20](img/clear.svg) - clears sorters.
+  - **Save as Markdown** - downloads message structure in Markdown.
+  - **Clear filters** - clears filters.
+  - **Clear sorters** - clears sorters.
 
 Mapper Table contains following columns:
 - **Name** - name of the attribute. Free text field.
@@ -64,13 +63,14 @@ Mapper Table contains following columns:
   - P - property
 - **Transformation** - available only when switcher is in "**Target**" position. Allows to specify transformation rules.
 - **Transformation Description** - hidden by default. Short description for transformation. Free text field.
-- ![20](img/more.svg) - column with control buttons:
-  - ![Plus circle|20](img/plus-circle.svg) - allows to add a new entity. Available for main sections and for nested attributes of "object" and "array of objects" types.
+- ![20](img/more.svg) - column with a menu of the following options:
+  - **Add** - allows to add a new entity. Available for main sections and for nested attributes of "object" and "array of objects" types.
     For Headers and Properties, while specifying name, it will be possible to see suggestions with matching names of parameters already existing in the chain. The list of suggestions won't contain nested properties. When data is created from suggestion it will preserve its type and structure.
-  - ![Clear|20](img/clear.svg) - allows to fully clear a specific section. Available for main sections and for nested attributes of "object" and "array of objects" types.
-  - ![Upload|20](img/cloud-upload.svg) - allows to set global message scheme or specific attribute's scheme. Available for main sections and for nested attributes of "object" and "array of objects" types.
-  - ![Download|20](img/cloud-download.svg) - allows to download global message scheme or specific attribute's scheme in JSON format. Available for main sections and for nested attributes of "object" and "array of objects" types.
-  - ![Delete|20](img/delete.svg) - allows to remove an entity. Available for particular attribute only.
+  - **Clear** - allows to fully clear a specific section. Available for main sections and for nested attributes of "object" and "array of objects" types.
+  - **Load** - allows to set global message scheme or specific attribute's scheme. Available for the Body section and for nested attributes of "object" and "array of objects" types.
+  - **Export** - allows to download global message scheme or specific attribute's scheme in JSON format. Available for nested attributes of "object" and "array of objects" types, and for the Body section when it holds an object or an array of objects.
+  - **Namespaces** - allows to edit the XML namespaces of an attribute. Available for nested attributes of "object" and "array of objects" types when the message body is XML.
+  - **Delete** - allows to remove an entity. Available for particular attribute only.
 
 #### Switch to Text View
 
@@ -116,7 +116,7 @@ There are next possible positions supported by Mapper:
 Added rules via "code" mapper editor are fully compatible with UI editor (e.g. added parameters and/or relations are visible in both edit modes).
 
 #### Upload Body Structure
-For both **Graph** and **Table** views it is possible to upload the structure to the source or target part, by clicking the ![Upload|20](img/cloud-upload.svg) icon under Body section. There are **"Schema"**, **"File"**, **"Metamodel"** and **"Code"** tabs available to be used, depending on the available data.
+For both **Graph** and **Table** views it is possible to upload the structure to the source or target part, by selecting **Load** in the ![More options icon](img/more.svg) menu of the Body section. There are **"Schema"**, **"File"**, **"Metamodel"** and **"Code"** tabs available to be used, depending on the available data.
 
 Supported formats and data:
 - JSON data sample
@@ -215,16 +215,16 @@ Supported formats and data:
 > - Changing a field's data type or its 'Required' flag will not break the mapping.
 
 #### Edit Body Structure
-There are control buttons, available under (![20](img/more.svg)) expandable menu in **Graph View**. This menu becomes visible after hovering the mouse on the desirable attribute. For **Table View** access control buttons with similar functionality exist and they are hidden by default. To display the buttons, hover the mouse on desired attribute or attribute value for its modification.
+There are options, available under (![20](img/more.svg)) expandable menu in **Graph View**. This menu becomes visible after hovering the mouse on the desirable attribute. For **Table View** access control buttons with similar functionality exist and they are hidden by default. To display the buttons, hover the mouse on desired attribute or attribute value for its modification.
 
-It is possible to add new body parameter(s) via ![20](img/plus-circle.svg) button and edit exact parameter with ![20](img/edit.svg) button in **Graph View** or to click on the name of the field in **Table View**. In both cases, next attribute's data types are available:
+It is possible to add new body parameter(s) via the **Add** option and edit exact parameter with the **Edit** option in **Graph View** or to click on the name of the field in **Table View**. In both cases, next attribute's data types are available:
 - **Number**
 - **String**
 - **Boolean**
 - **Object**
 - **Array of objects/primitives**
 
-It is also possible to upload the structure under existing object or array of objects via ![20](img/cloud-upload.svg) button or download it via ![20](img/cloud-download.svg) button, remove any attribute with ![20](img/delete.svg) button and clean up structure under existing object, array of objects or Body section itself via ![20](img/clear.svg) button.
+It is also possible to upload the structure under existing object or array of objects via the **Load** option or download it via the **Export** option, remove any attribute with the **Delete** option and clean up structure under existing object, array of objects or Body section itself via the **Clear** option.
 
 > ℹ️ To add *attribute* for your XML element, please specify "@" prefix. Otherwise, it will be considered as a simple field.
 
@@ -303,7 +303,7 @@ Please refer to the ["Data Transformation via Mapper"](1__Transformation/readme.
 
 #### Remove Connection
 To remove the connection between source and target field in **Graph View**, it is required to right-click on the arrow to open small dialog window and select "**Delete**" option. To remove multiple connections at once, select them with **Ctrl** button and then choose "**Delete**" option from dialog window, requested via right-click. In **Table View** select one of three variants:
-- Simply click delete ![Delete|20](img/delete.svg) button for the attribute to fully delete related row.
+- Select **Delete** in the ![More options icon](img/more.svg) menu of the attribute to fully delete related row.
 - Unselect undesired attributes via "**Edit**" pop-up available for values in "**Sources**"/"**Targets**" column.
 - Hover the mouse over the field and click ![Close|20](img/close.svg).
 

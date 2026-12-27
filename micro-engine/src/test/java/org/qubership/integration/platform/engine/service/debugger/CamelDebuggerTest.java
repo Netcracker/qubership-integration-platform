@@ -54,6 +54,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
@@ -892,6 +893,37 @@ class CamelDebuggerTest {
             assertNotNull(exchange.getProperty(Properties.SESSION_ID));
             verify(tracingService, times(2)).isTracingEnabled();
             verify(tracingService).addChainTracingTags(any(Exchange.class));
+        }
+    }
+
+    @Test
+    void exchangeCreatedShouldInitializeConcurrentCollectionsForSharedAsyncState() {
+        Exchange exchange = createExchange();
+        Session session = mock(Session.class);
+        when(session.getId()).thenReturn(SESSION_ID);
+        when(sessionsService.startSession(any(), any(), any(), any())).thenReturn(session);
+        when(sessionsService.sessionShouldBeLogged()).thenReturn(true);
+        try (var checkpointUtilsMock = mockStatic(CheckpointUtils.class);
+             var metadataMock = mockStatic(MetadataUtil.class)) {
+            checkpointUtilsMock.when(() -> CheckpointUtils.extractTriggeredCheckpointInfo(any()))
+                    .thenReturn(null);
+            DeploymentInfo deploymentInfo = DeploymentInfo.builder()
+                    .chain(ChainInfo.builder().id("chain-1").name("chain").build())
+                    .snapshot(SnapshotInfo.builder().id("snap-1").name("snap").build())
+                    .build();
+            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(DeploymentInfo.class)))
+                    .thenReturn(deploymentInfo);
+            metadataMock.when(() -> MetadataUtil.getBean(any(Exchange.class), eq(MaskedFields.class)))
+                    .thenReturn(new MaskedFields());
+            metadataMock.when(() -> MetadataUtil.getElementsInfo(any(Exchange.class))).thenReturn(Stream.empty());
+
+            debugger.onEvent(exchange, mock(ExchangeCreatedEvent.class));
+
+            Object threadStatuses = exchange.getProperty(Properties.THREAD_SESSION_STATUSES);
+            Object contextMarkers = exchange.getProperty(Properties.CONTEXT_INIT_MARKERS);
+            assertInstanceOf(ConcurrentMap.class, threadStatuses, "THREAD_SESSION_STATUSES must be thread-safe");
+            assertInstanceOf(ConcurrentHashMap.KeySetView.class, contextMarkers,
+                    "CONTEXT_INIT_MARKERS must be thread-safe");
         }
     }
 

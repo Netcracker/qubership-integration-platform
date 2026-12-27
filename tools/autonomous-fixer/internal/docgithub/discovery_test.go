@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -73,7 +74,12 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.Unmarshal(body, &query)
 		if strings.Contains(query.Query, "pullRequest(number:$number)") && a.mergedPR != nil {
-			graph(map[string]any{"repository": map[string]any{"pullRequest": a.mergedPR}})
+			pr := a.mergedPR
+			if !strings.Contains(query.Query, "mergeCommit{message}") {
+				pr = maps.Clone(pr)
+				delete(pr, "mergeCommit")
+			}
+			graph(map[string]any{"repository": map[string]any{"pullRequest": pr}})
 			return
 		}
 		if strings.Contains(query.Query, "items(first:100,after:") {
@@ -824,5 +830,37 @@ func TestDiscoverMergedOnlyReviewsIssuesImplementedByThisPR(t *testing.T) {
 	pr.Head.Ref = "agent/docs/1/0123456789ab"
 	if _, err := DiscoverMerged(t.Context(), c, c.API, 12, event); err == nil {
 		t.Fatal("treated a documentation publication as an implementation")
+	}
+}
+
+func TestDiscoverMergedReadsClosingReferenceFromSquashMessage(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	event := DocumentationMergeEvent{Action: "closed", Repository: fixer.Repository{FullName: c.Repository, DefaultBranch: "main"}}
+	pr := &event.PullRequest
+	pr.Number, pr.Merged = 2, true
+	pr.Base.Repo.FullName, pr.Base.Ref, pr.Head.SHA = c.Repository, "main", strings.Repeat("a", 40)
+	api.mergedPR = map[string]any{
+		"number": 2, "merged": true, "baseRefName": "main", "headRefOid": pr.Head.SHA,
+		"commits":     map[string]any{"totalCount": 1, "nodes": []any{map[string]any{"commit": map[string]string{"message": "Update the form"}}}},
+		"mergeCommit": map[string]string{"message": "Update the form (#2)\n\nFixes #1, fixes other/repo#9\nSee #8\n\nSigned-off-by: Example"},
+	}
+	report, err := DiscoverMerged(t.Context(), c, c.API, 12, event)
+	want := []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}
+	if err != nil || !reflect.DeepEqual(report.Eligible, want) || len(report.Skipped) != 0 {
+		t.Fatalf("DiscoverMerged() = %+v, %v, want only issue #1", report, err)
+	}
+}
+
+func TestMergeIssuesKeepsEachLocalClosingReference(t *testing.T) {
+	c, api, _ := scheduleFixture(t)
+	hook := pullRequest{Number: 2}
+	hook.Base.Ref, hook.Head.SHA = "main", strings.Repeat("a", 40)
+	api.mergedPR = map[string]any{
+		"number": 2, "merged": true, "baseRefName": "main", "headRefOid": hook.Head.SHA,
+		"mergeCommit": map[string]string{"message": "Update the form (#2)\n\nFixes #1, resolves org/repo#4, CLOSES: other/repo#9\nCloses #1, #3\nRefs #6, fixes other/repo#8\nRefs #7, closes #5\nSee #8"},
+	}
+	got, err := c.mergeIssues(t.Context(), hook)
+	if err != nil || !slices.Equal(got, []int{1, 3, 4, 5}) {
+		t.Fatalf("mergeIssues() = %v, %v, want issues 1, 3, 4, and 5", got, err)
 	}
 }

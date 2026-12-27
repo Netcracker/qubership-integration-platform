@@ -15,6 +15,7 @@ import org.qubership.integration.platform.engine.service.debugger.util.PayloadEx
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static io.quarkiverse.loggingjson.providers.KeyValueStructuredArgument.kv;
@@ -138,14 +139,22 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     private List<StructuredArgument> buildExchangeArguments(LoggedPayloadValues loggedPayloadValues) {
+        String headers = formatHeaders(loggedPayloadValues.getHeaders());
+        String properties = formatProperties(loggedPayloadValues.getProperties());
         if (logExchangeMarkers != null) {
-            return logExchangeMarkers.buildExchangeMarkers(loggedPayloadValues);
+            return logExchangeMarkers.buildExchangeMarkers(loggedPayloadValues.getBody(), headers, properties);
         }
         List<StructuredArgument> result = new ArrayList<>();
-        result.add(kv("exchange_properties", truncateValue(loggedPayloadValues.getProperties())));
-        result.add(kv("exchange_headers", truncateValue(loggedPayloadValues.getHeaders())));
+        result.add(kv("exchange_properties", truncateValue(properties)));
+        result.add(kv("exchange_headers", truncateValue(headers)));
         result.add(kv("exchange_body", truncateValue(loggedPayloadValues.getBody())));
         return result;
+    }
+
+    @Override
+    protected String formatMap(Map<?, ?> value) {
+        String json = payloadExtractor.convertToJson(value);
+        return json == null ? value.toString() : json;
     }
 
     private Optional<ErrorCode> getErrorCode(Exception exception) {

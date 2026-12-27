@@ -1,9 +1,13 @@
 package docpacket
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"os/exec"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -11,6 +15,7 @@ import (
 
 type retrievalResult struct {
 	docs, sources, evidence, limitations []string
+	extraSources                         []string
 	localLinksCapped                     bool
 }
 type rankedPage struct {
@@ -20,10 +25,45 @@ type rankedPage struct {
 }
 
 const localLinkPageLimit = 20
+const sourceFileLimit = 20
 
 var words = regexp.MustCompile(`[A-Za-z][A-Za-z0-9]{3,}`)
 var links = regexp.MustCompile(`\]\(([^)#?]+)(?:[?#][^)]*)?\)`)
 var stopWords = map[string]bool{"this": true, "that": true, "with": true, "from": true, "when": true, "then": true, "into": true, "have": true, "should": true, "using": true, "user": true, "issue": true, "change": true, "changes": true, "the": true, "file": true, "src": true, "components": true, "component": true, "schemas": true, "runtime": true, "catalog": true, "help": true, "docs": true, "readme": true, "main": true, "java": true, "tsx": true, "json": true, "typescript": true, "function": true, "const": true, "return": true, "import": true, "export": true, "class": true, "public": true, "private": true, "string": true, "boolean": true, "false": true, "true": true}
+
+func IsHelpPage(name string) bool {
+	if !strings.HasPrefix(name, "help/docs/") {
+		return false
+	}
+	ext := path.Ext(name)
+	return strings.EqualFold(ext, ".md") || strings.EqualFold(ext, ".mdx")
+}
+
+func ChangedHelpLinks(page, patch string) []string {
+	var targets []string
+	for line := range strings.SplitSeq(patch, "\n") {
+		if isPatchChange(line) {
+			targets = append(targets, LocalHelpLinks(page, line[1:])...)
+		}
+	}
+	return targets
+}
+
+func LocalHelpLinks(page, text string) []string {
+	var targets []string
+	for _, m := range links.FindAllStringSubmatch(text, -1) {
+		target := m[1]
+		if strings.Contains(target, ":") || strings.HasPrefix(target, "/") {
+			continue
+		}
+		target = path.Clean(path.Join(path.Dir(page), target))
+		if !IsHelpPage(target) {
+			continue
+		}
+		targets = append(targets, target)
+	}
+	return targets
+}
 
 func splitIdentifierWords(s string) string {
 	// Split identifiers as well as path and prose words.
@@ -70,7 +110,7 @@ func isPatchChange(line string) bool {
 }
 
 // retrieve searches only Git objects at the documentation revision.
-func retrieve(git func(...string) ([]byte, error), sha string, changed []string, issue Issue, diff string) (retrievalResult, error) {
+func retrieve(git func(...string) ([]byte, error), sha string, changed []string, issue Issue, diff string, priority map[string]int) (retrievalResult, error) {
 	var result retrievalResult
 	if buildOnly(changed) {
 		result.evidence = append(result.evidence, "Only build and infrastructure paths changed; no product help search is required by the retrieval plan.")
@@ -82,7 +122,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 	}
 	var pages []string
 	for _, p := range strings.Split(string(tree), "\x00") {
-		if strings.HasSuffix(strings.ToLower(p), ".md") || strings.HasSuffix(strings.ToLower(p), ".mdx") {
+		if IsHelpPage(p) {
 			pages = append(pages, p)
 		}
 	}
@@ -168,15 +208,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 		if e != nil {
 			return result, e
 		}
-		for _, m := range links.FindAllStringSubmatch(string(b), -1) {
-			target := m[1]
-			if strings.Contains(target, ":") || strings.HasPrefix(target, "/") {
-				continue
-			}
-			target = path.Clean(path.Join(path.Dir(p), target))
-			if !strings.HasPrefix(target, "help/docs/") || !(strings.HasSuffix(strings.ToLower(target), ".md") || strings.HasSuffix(strings.ToLower(target), ".mdx")) {
-				continue
-			}
+		for _, target := range LocalHelpLinks(p, string(b)) {
 			if seen[target] {
 				result.evidence = append(result.evidence, fmt.Sprintf("Selected local link %s from %s (already selected).", target, p))
 				continue
@@ -225,7 +257,13 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 			return 4
 		}
 	}
-	sort.SliceStable(sourceCandidates, func(i, j int) bool { return rankSource(sourceCandidates[i]) < rankSource(sourceCandidates[j]) })
+	sort.SliceStable(sourceCandidates, func(i, j int) bool {
+		a, b := sourceCandidates[i], sourceCandidates[j]
+		if priority[a] != priority[b] {
+			return priority[a] > priority[b]
+		}
+		return rankSource(a) < rankSource(b)
+	})
 	for _, p := range sourceCandidates {
 		if strings.HasPrefix(p, "help/") || compressed(p) || npmLockfile(p) {
 			continue
@@ -234,60 +272,105 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 			result.evidence = append(result.evidence, fmt.Sprintf("Current source omitted: %s is absent at %s.", p, sha))
 			continue
 		}
-		if len(result.sources) >= 20 {
-			result.evidence = append(result.evidence, fmt.Sprintf("Current source omitted: %s exceeds the 20-file candidate limit.", p))
+		if len(result.sources) >= sourceFileLimit {
+			result.evidence = append(result.evidence, fmt.Sprintf("Current source omitted: %s exceeds the %d-file candidate limit.", p, sourceFileLimit))
 			result.limitations = append(result.limitations, "Current sources exceeded the file limit.")
 			continue
 		}
 		result.sources = append(result.sources, p)
 		result.evidence = append(result.evidence, fmt.Sprintf("Selected current source %s because its production path changed.", p))
 	}
-	// Find other production files that name a changed type or component.
-	identifiers := map[string]bool{}
+	seenSources := map[string]bool{}
+	for _, p := range result.sources {
+		seenSources[p] = true
+	}
+	// Search AI service types last so they cannot displace existing consumers.
+	var identifiers, aiTypes []string
 	for _, p := range changed {
 		if path.Base(p) == "package.json" {
 			continue
 		}
 		base := strings.TrimSuffix(path.Base(p), path.Ext(p))
 		if len(base) >= 5 && base != "index" && base != "readme" && base != "schema" && !strings.ContainsAny(base, " .-") {
-			identifiers[base] = true
+			identifiers = append(identifiers, base)
+			if strings.HasPrefix(p, "ai-service/src/main/") && path.Ext(p) == ".java" {
+				aiTypes = append(aiTypes, base)
+			}
 		}
 	}
-	var names []string
-	for name := range identifiers {
-		names = append(names, name)
-	}
+	consumers := result.findConsumers(git, sha, seenSources, identifiers, "UI, schemas, and runtime modules",
+		"ui/src", "schemas", "runtime-catalog/src/main", "engine/src/main", "micro-engine/src/main",
+		"integration-build-pipeline/src/main", "testing-service/internal")
+	result.sources = append(result.sources, consumers...)
+	result.extraSources = result.findConsumers(git, sha, seenSources, aiTypes, "ai-service", "ai-service/src/main")
+	return result, nil
+}
+
+func (result *retrievalResult) findConsumers(git func(...string) ([]byte, error), sha string, seenSources map[string]bool, names []string, scope string, dirs ...string) []string {
+	var selected []string
 	sort.Strings(names)
-	seenSources := map[string]bool{}
-	for _, p := range result.sources {
-		seenSources[p] = true
-	}
-	for _, name := range names {
-		result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search at %s: fixed identifier %q in UI, schemas, and runtime modules.", sha, name))
-		found, err := git("grep", "-l", "-z", "-F", "-e", name, sha, "--", "ui/src", "schemas", "runtime-catalog/src/main", "engine/src/main", "micro-engine/src/main", "integration-build-pipeline/src/main", "testing-service/internal")
+	names = slices.Compact(names)
+	for batch := range slices.Chunk(names, 64) {
+		matches, err := sourceConsumers(git, sha, batch, dirs)
 		if err != nil {
-			if strings.Contains(err.Error(), "exit status 1:") {
-				result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search for %q returned no results.", name))
-			} else {
-				result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search for %q failed: %v.", name, err))
-				result.limitations = append(result.limitations, fmt.Sprintf("Source consumer search failed for %q.", name))
-			}
+			result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search for %q failed: %v.", batch, err))
+			result.limitations = append(result.limitations, "Source consumer search failed.")
 			continue
 		}
-		for _, entry := range strings.Split(string(found), "\x00") {
-			p := strings.TrimPrefix(entry, sha+":")
-			if p == "" || seenSources[p] || compressed(p) || npmLockfile(p) {
-				continue
+		for _, name := range batch {
+			result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search at %s: fixed identifier %q in %s.", sha, name, scope))
+			if len(matches[name]) == 0 {
+				result.evidence = append(result.evidence, fmt.Sprintf("Source consumer search for %q returned no results.", name))
 			}
-			seenSources[p] = true
-			if len(result.sources) >= 20 {
-				result.evidence = append(result.evidence, fmt.Sprintf("Source consumer %s omitted: 20-file candidate limit (identifier %q).", p, name))
-				result.limitations = append(result.limitations, "Source consumers exceeded the file limit.")
-				continue
+			for _, p := range matches[name] {
+				if seenSources[p] || compressed(p) || npmLockfile(p) {
+					continue
+				}
+				seenSources[p] = true
+				if len(seenSources) > sourceFileLimit {
+					result.evidence = append(result.evidence, fmt.Sprintf("Source consumer %s omitted: %d-file candidate limit (identifier %q).", p, sourceFileLimit, name))
+					result.limitations = append(result.limitations, "Source consumers exceeded the file limit.")
+					continue
+				}
+				selected = append(selected, p)
+				result.evidence = append(result.evidence, fmt.Sprintf("Selected source consumer %s: fixed identifier %q.", p, name))
 			}
-			result.sources = append(result.sources, p)
-			result.evidence = append(result.evidence, fmt.Sprintf("Selected source consumer %s: fixed identifier %q.", p, name))
 		}
 	}
-	return result, nil
+	return selected
+}
+
+func sourceConsumers(git func(...string) ([]byte, error), sha string, names, dirs []string) (map[string][]string, error) {
+	args := []string{"grep", "-a", "-z", "-F"}
+	for _, name := range names {
+		args = append(args, "-e", name)
+	}
+	args = append(args, sha, "--")
+	args = append(args, dirs...)
+	out, err := git(args...)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return nil, nil
+		}
+		return nil, err
+	}
+	// A line can match several identifiers, including one that is a prefix of another.
+	found := make(map[string][]string)
+	for len(out) > 0 {
+		entry, rest, ok := bytes.Cut(out, []byte{0})
+		if !ok {
+			return nil, fmt.Errorf("missing file name delimiter in git grep output")
+		}
+		line, tail, _ := bytes.Cut(rest, []byte{'\n'})
+		out = tail
+		file := strings.TrimPrefix(string(entry), sha+":")
+		for _, name := range names {
+			files := found[name]
+			if (len(files) == 0 || files[len(files)-1] != file) && bytes.Contains(line, []byte(name)) {
+				found[name] = append(files, file)
+			}
+		}
+	}
+	return found, nil
 }

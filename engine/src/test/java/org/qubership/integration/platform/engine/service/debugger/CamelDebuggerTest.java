@@ -49,6 +49,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -660,6 +661,26 @@ class CamelDebuggerTest {
             debugger.onEvent(exchange, event);
 
             verify(chainLogger).setLoggerContext(exchange, dbgProperties, null, true);
+        }
+    }
+
+    @Test
+    void exchangeCreatedShouldInitializeConcurrentCollectionsForSharedAsyncState() {
+        Exchange exchange = createExchange();
+        Session session = mock(Session.class);
+        lenient().when(sessionsService.startSession(any(), any(), anyString(), any(), anyString(), anyString(),
+                anyString())).thenReturn(session);
+        try (var checkpointUtilsMock = mockStatic(CheckpointUtils.class)) {
+            checkpointUtilsMock.when(() -> CheckpointUtils.extractTriggeredCheckpointInfo(any()))
+                    .thenReturn(null);
+
+            debugger.onEvent(exchange, mock(ExchangeCreatedEvent.class));
+
+            Object threadStatuses = exchange.getProperty(Properties.THREAD_SESSION_STATUSES);
+            Object contextMarkers = exchange.getProperty(Properties.CONTEXT_INIT_MARKERS);
+            assertInstanceOf(ConcurrentMap.class, threadStatuses, "THREAD_SESSION_STATUSES must be thread-safe");
+            assertInstanceOf(ConcurrentHashMap.KeySetView.class, contextMarkers,
+                    "CONTEXT_INIT_MARKERS must be thread-safe");
         }
     }
 

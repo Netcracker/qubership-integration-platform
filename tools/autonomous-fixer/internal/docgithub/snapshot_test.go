@@ -73,10 +73,7 @@ func TestSnapshotRejectsTrackedFileUnderEscapingParentLink(t *testing.T) {
 	ctx := context.Background()
 	driver, source, base := prepareSnapshotFixture(t)
 	parent := filepath.Join(source, "help", "docs")
-	if err := os.Remove(filepath.Join(parent, "readme.md")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(parent); err != nil {
+	if err := os.RemoveAll(parent); err != nil {
 		t.Fatal(err)
 	}
 	target := t.TempDir()

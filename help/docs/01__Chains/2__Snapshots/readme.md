@@ -29,16 +29,16 @@ There is a **"Snapshots"** tab, available for each particular chain. By navigati
 - **Modified By** - username of snapshot modification.
 - **Modified At** - the datetime of snapshot modification.
 - **Actions menu** - list of operations, accessed via ![more](img/more.svg) menu. Contains next operations:
-  - ![delete](img/delete.svg) **Delete** - deletes snapshot(s).
-  - ![rollback](img/rollback.svg)**Revert to** - reverts to the selected snapshot version.
-  - ![file-text](img/file-text.svg)**Show XML** - opens pop-up with XML definition for the snapshot.
-  - ![column-width](img/column-width.svg) **Show Diagram** - opens snapshot sequence diagram.
+  - **Delete** - deletes snapshot(s).
+  - **Revert to** - reverts to the selected snapshot version.
+  - **Show XML** - opens pop-up with XML definition for the snapshot.
+  - **Show diagram** - opens snapshot sequence diagram.
 
 **Control panel**
 
 Placed on the top of the table. Provides next capabilities:
   - **Search snapshots** - search box, provides ability to find respective data in the table. To find a particular snapshot use search field at the top of the screen and a lens icon ![search](img/search.svg).
-  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![refresh](img/sync.svg) - reloads the table.
   - ![plus](img/plus.svg) - allows to create new snapshot.
   - ![delete](img/delete.svg) - deletes the snapshot(s), selected via checkbox.
   - ![diff](img/diff.svg) - compares selected snapshots.

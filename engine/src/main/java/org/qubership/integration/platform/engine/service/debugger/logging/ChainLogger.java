@@ -18,12 +18,14 @@ package org.qubership.integration.platform.engine.service.debugger.logging;
 
 import org.apache.camel.http.base.HttpOperationFailedException;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
 import java.util.Optional;
 
 @Component
@@ -38,84 +40,85 @@ public class ChainLogger extends AbstractChainLogger {
     }
 
     @Override
-    public void logExchange(String message, String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging) {
+    public void logExchange(String message, String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         if (chainLogger.isInfoEnabled()) {
             chainLogger.info(
                     "{} " + LOG_EXCHANGE_FORMAT,
                     message,
-                    truncateValue(headersForLogging.toString()),
+                    truncateValue(formatHeaders(headersForLogging)),
                     truncateValue(bodyForLogging),
-                    truncateValue(exchangePropertiesForLogging.toString()));
+                    truncateValue(formatProperties(exchangePropertiesForLogging)));
         }
     }
 
     @Override
-    public void logError(String message, Exception exception, String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging) {
+    public void logError(String message, Exception exception, String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         chainLogger.error(ErrorCode.match(exception),
                 "{} {} " + LOG_EXCHANGE_FORMAT,
                 message,
                 exception.getMessage(),
-                headersForLogging,
+                formatHeaders(headersForLogging),
                 bodyForLogging,
-                exchangePropertiesForLogging);
+                formatProperties(exchangePropertiesForLogging));
     }
 
     @Override
     public void logErrorWithHttpParams(String message, ErrorCode errorCode, HttpLogParameters params,
-            String bodyForLogging, Object headersForLogging, Object exchangePropertiesForLogging) {
+            String bodyForLogging, Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         chainLogger.error(errorCode, "{} {} " + LOG_EXCHANGE_FORMAT,
                 params.toString(),
                 message,
-                headersForLogging,
+                formatHeaders(headersForLogging),
                 bodyForLogging,
-                exchangePropertiesForLogging);
+                formatProperties(exchangePropertiesForLogging));
     }
 
     @Override
     public void logHttpParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging, Object exchangePropertiesForLogging) {
+            Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging) {
         logExchange(String.format("%s %s", params.toString(), message), bodyForLogging, headersForLogging,
                 exchangePropertiesForLogging);
     }
 
     @Override
-    public void logFailedHttpOperation(String bodyForLogging, Object headersForLogging,
-            Object exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration) {
+    public void logFailedHttpOperation(String bodyForLogging, Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging, HttpOperationFailedException httpException, long duration) {
         chainLogger.error(ErrorCode.match(httpException),
                 "{} HTTP request failed. " + LOG_EXCHANGE_FORMAT,
                 HttpLogParameters.createErrorResponse(httpException, duration).toString(),
-                headersForLogging,
+                formatHeaders(headersForLogging),
                 bodyForLogging,
-                exchangePropertiesForLogging);
+                formatProperties(exchangePropertiesForLogging));
     }
 
     @Override
-    public void logFailedOperation(String bodyForLogging, Object headersForLogging, Object exchangePropertiesForLogging,
+    public void logFailedOperation(String bodyForLogging, Map<String, String> headersForLogging, Map<String, SessionElementProperty> exchangePropertiesForLogging,
             Exception exception, long duration) {
         chainLogger.error(ErrorCode.match(exception),
                 "{} HTTP request failed. " + LOG_EXCHANGE_FORMAT,
                 HttpLogParameters.createResponse(duration).toString(),
-                headersForLogging,
+                formatHeaders(headersForLogging),
                 bodyForLogging,
-                exchangePropertiesForLogging);
+                formatProperties(exchangePropertiesForLogging));
     }
 
     @Override
     public void logExternalServiceParams(String message, HttpLogParameters params, String bodyForLogging,
-            Object headersForLogging,
-            Object exchangePropertiesForLogging,
+            Map<String, String> headersForLogging,
+            Map<String, SessionElementProperty> exchangePropertiesForLogging,
             String externalServiceEnvName,
             String externalServiceAddress) {
         chainLogger.info(
                 "{}{} " + LOG_EXCHANGE_FORMAT + ", external service environment name: {}, external service address: {}",
                 params == null ? "" : params.toString() + " ",
                 message,
-                headersForLogging,
+                formatHeaders(headersForLogging),
                 bodyForLogging,
-                exchangePropertiesForLogging,
+                formatProperties(exchangePropertiesForLogging),
                 externalServiceEnvName,
                 externalServiceAddress);
     }
+
 }

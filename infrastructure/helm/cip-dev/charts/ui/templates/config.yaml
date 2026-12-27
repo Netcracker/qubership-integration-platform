@@ -89,6 +89,12 @@ data:
       }
       {{- end }}
 
+      # The UI requests its configuration relative to the current page, including deep links.
+      location ~ /cip-ui-config\.json$ {
+        default_type application/json;
+        return 200 '{"productionMode":{{ .Values.global.qip.production }}}';
+      }
+
       # Through a variable on purpose. nginx resolves a literally named upstream while
       # reading the config and refuses to start when the name is missing, and this one
       # is a developer's own machine: on kind and minikube host.docker.internal does

@@ -11,7 +11,6 @@ import org.qubership.integration.platform.engine.model.deployment.update.Deploym
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentRouteUpdate;
 import org.qubership.integration.platform.engine.model.deployment.update.RouteType;
-import org.qubership.integration.platform.engine.service.VariablesService;
 import org.qubership.integration.platform.engine.service.deployment.processing.actions.context.before.RegisterRoutesInControlPlaneAction;
 
 import java.util.List;
@@ -136,9 +135,8 @@ class RemoveRoutesFromControlPlaneActionTest {
         // Reproduces the real IntegrationRuntimeService.update() ordering: the new deployment
         // registers first (via the real RegisterRoutesInControlPlaneAction, sharing this same
         // registry), then the old deployment's stop action runs.
-        VariablesService variablesService = mock(VariablesService.class);
         RegisterRoutesInControlPlaneAction registerAction = new RegisterRoutesInControlPlaneAction(
-                variablesService, controlPlaneService, applicationConfiguration, chainRouteRegistry);
+                controlPlaneService, applicationConfiguration, chainRouteRegistry);
 
         DeploymentRouteUpdate sameTriggerPath = route("/chain-1", RouteType.EXTERNAL_TRIGGER);
         DeploymentConfiguration configuration = DeploymentConfiguration.builder()

@@ -26,6 +26,8 @@ Please refer to the syntax sample below for design time variables:
 #{secret_name:variable_name} //only for secured variables, stored in non-default secrets.
 ```
 
+> ℹ️ **Note:** Recursive variables are not supported. If a variable's value contains a `#{...}` reference, the engine keeps that text as a literal string and does not resolve it.
+
 ### Runtime Variables
 It is possible to configure **runtime variables**, so the chain will always pick up the actual variable value during processing. Redeploying the chain is not required when the variable is configured using the syntax described below:
 
@@ -79,7 +81,7 @@ After navigation to "Variables" tab, the table with common variables will be ini
 
 At the top of the table the following options are available:
   - **Search variables** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![refresh](img/sync.svg) - reloads the table.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter common variables by **Key** and **Value**.
   - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
   - ![cloud-download](img/cloud-download.svg) - exports variables, selected via checkbox. If no specific variables were selected before clicking, then system will export all of them at once.
@@ -94,7 +96,7 @@ Click "**Secured**" sub-tab in the menu on the right to open secured variables t
   - **Value** - editable variable's value, masked with dots.
 - **Control panel** - panel, placed on the right top of the table. Provides next capabilities:
   - **Search secrets** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![refresh](img/sync.svg) - reloads the table.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter secured variables by **Key**.
   - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
   - ![plus](img/plus.svg) - allows to create a new secret.

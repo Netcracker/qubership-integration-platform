@@ -27,7 +27,7 @@ The table of masking fields consists of the following columns and elements:
 **Control panel**
 
 At the top of the table the following options are available:
-- **Search masked field** - search box, provides ability to find respective data in the table.
+- **Search masked fields** - search box, provides ability to find respective data in the table.
 - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
 - ![delete](img/delete.svg) - deletes selected masked fields.
 - ![plus](img/plus.svg) - allows to add masked field.

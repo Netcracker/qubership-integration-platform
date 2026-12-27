@@ -1,11 +1,6 @@
 /**
- * Outbound calls that fail on the first try: a service call that retries a 500, and an HTTP sender
- * whose timeout ends a call the target holds open.
- *
- * Both chains call another seeded chain on the engine's own port. A call carrying the correlation
- * header is a test-case run, and the engine sends its outbound calls to the testing service's mocks,
- * so these calls carry none. Each session is found among the chain's new sessions and tied to its
- * call by the context id or the hold header the trigger received.
+ * The 300 case sends the correlation header to reach a mock that omits Location.
+ * The 500 and timeout cases omit it to reach the seeded chains on the engine's own port.
  *
  * - `service-call-retry` calls `retry-target`, which counts its calls under the `e2e-context-id`
  *   header in the context service and throws on the first two, so the trigger answers 500. With
@@ -15,11 +10,14 @@
  *   also sets as `soTimeout` and `responseTimeout`, and the call asks for a 5000 ms hold. The case
  *   fails once `connectTimeout` is dropped: the default of 120000 ms outlasts the hold, and the call
  *   answers 200.
+ *
+ * Shown failing: with Camel's default success range, a 300 led to three failed attempts
+ * and a session marked COMPLETED_WITH_ERRORS.
  */
 import { test, expect } from "../../support/fixtures.js";
 import { readCorpusState, seedChain } from "../../support/corpus.js";
-import { callToken } from "../../support/run.js";
-import { elementNames, HTTP_TRIGGER_STEPS, trace } from "../../support/sessions.js";
+import { callToken, tokenized } from "../../support/run.js";
+import { callChain, elementNames, failedElements, HTTP_TRIGGER_STEPS, trace } from "../../support/sessions.js";
 import { coversBehavior } from "../../registry/covers.js";
 
 const CONTEXT_ID_HEADER = "e2e-context-id";
@@ -28,6 +26,22 @@ const HOLD_MS = "5000";
 const ATTEMPT = "Request attempt";
 
 test.describe("sender retry and timeout", { tag: ["@engine", "@sessions"] }, () => {
+  test("service-call returns a 300 in one successful attempt", { tag: ["@testing-service"] }, async ({ request, env, sessions, testingService, run }) => {
+    coversBehavior("service-call", "retry");
+    const chain = seedChain(readCorpusState(), "service-call-retry");
+    const reference = { chainId: chain.id, elementId: chain.elements["Service Call"] };
+    const response = { status: 300, body: '{"choices":["a","b"]}' };
+    await testingService.withMock({ name: tokenized(run, "service-call-300"), reference, response }, async () => {
+      const call = await callChain(request, env.chainUrl(chain.contextPath), { data: {} });
+      expect(call.response.status()).toBe(300);
+      expect(await call.response.text()).toBe(response.body);
+      const session = await sessions.byExternalId(call.token, { elements: HTTP_TRIGGER_STEPS.length + 2 });
+      expect(session.executionStatus).toBe("COMPLETED_NORMALLY");
+      expect(failedElements(session).map((each) => each.elementName)).toEqual([]);
+      expect(elementNames(session)).toEqual([...HTTP_TRIGGER_STEPS, "Service Call", ATTEMPT]);
+    });
+  });
+
   test("service-call retries a 500 until the third attempt", async ({ request, env, sessions }) => {
     coversBehavior("service-call", "retry");
     const chain = seedChain(readCorpusState(), "service-call-retry");
@@ -40,7 +54,7 @@ test.describe("sender retry and timeout", { tag: ["@engine", "@sessions"] }, () 
     expect(response.status(), body).toBe(200);
     expect(JSON.parse(body), "the target counted three calls under one context id").toEqual({ attempts: 3 });
 
-    const session = await sessions.onlyOf(chain.id, HTTP_TRIGGER_STEPS.length + 4, (each) => !before.has(each.id));
+    const session = await sessions.onlyOf(chain.id, HTTP_TRIGGER_STEPS.length + 4, (each) => each.externalSessionCipId === null && !before.has(each.id));
     expect(trace(session)[0].headersBefore?.[CONTEXT_ID_HEADER]).toBe(contextId);
     expect(session.executionStatus).toBe("COMPLETED_NORMALLY");
     expect(elementNames(session)).toEqual([...HTTP_TRIGGER_STEPS, "Service Call", ATTEMPT, ATTEMPT, ATTEMPT]);

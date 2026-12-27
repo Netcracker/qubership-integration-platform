@@ -24,19 +24,16 @@ import org.apache.camel.Processor;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
 import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
-import org.qubership.integration.platform.engine.model.logging.LogPayload;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebugger;
 import org.qubership.integration.platform.engine.service.debugger.CamelDebuggerPropertiesService;
 import org.qubership.integration.platform.engine.service.debugger.logging.AbstractChainLogger;
 import org.qubership.integration.platform.engine.service.debugger.metrics.MetricsService;
-import org.qubership.integration.platform.engine.service.debugger.util.MaskedFieldUtils;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
 @Slf4j
 @Component
@@ -98,30 +95,10 @@ public class HttpTriggerFinishProcessor implements Processor {
                 .map(NamedNode::getId)
                 .orElse(null);
 
-        String bodyForLogging = "<body not logged>";
-        String headersForLogging = payloadExtractor.extractHeadersForLogging(exchange,
-                MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled()).toString();
-        String exchangePropertiesForLogging = payloadExtractor.extractExchangePropertiesForLogging(
-                exchange, MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled()).toString();
+        PayloadExtractor.LoggingPayload payload = payloadExtractor.extractLoggingPayload(exchange, runtimeProperties, dbgProperties);
 
-        if (runtimeProperties.isLogPayloadEnabled()) {     //Deprecated since 24.4
-            bodyForLogging = payloadExtractor.extractBodyForLogging(exchange,
-                    MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), runtimeProperties.isMaskingEnabled());
-        }
-
-        if (runtimeProperties.getLogPayload() != null) {
-            Set<LogPayload> logPayloadSettings = runtimeProperties.getLogPayload();
-            headersForLogging = logPayloadSettings.contains(LogPayload.HEADERS) ? headersForLogging : "<headers not logged>";
-
-            exchangePropertiesForLogging = logPayloadSettings.contains(LogPayload.PROPERTIES) ? exchangePropertiesForLogging : "<properties not logged>";
-
-            bodyForLogging = logPayloadSettings.contains(LogPayload.BODY) ? payloadExtractor.extractBodyForLogging(exchange,
-                    MaskedFieldUtils.getMaskedFields(exchange.getProperty(CamelConstants.Properties.MASKED_FIELDS_PROPERTY)), dbgProperties.getRuntimeProperties(exchange)
-                            .isMaskingEnabled()) : "<body not logged>";
-        }
-
-        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, bodyForLogging, headersForLogging,
-                exchangePropertiesForLogging, nodeId, duration, exception);
+        chainLogger.logHTTPExchangeFinished(exchange, dbgProperties, payload.body(), payload.headers(),
+                payload.properties(), nodeId, duration, exception);
     }
 
     private CamelDebuggerProperties getCamelDebuggerProperties(Exchange exchange) {

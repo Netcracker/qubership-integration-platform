@@ -40,7 +40,7 @@ When Cloud Integration Platform receives a request to start a particular chain, 
 ## User Interface
 
 ---
-To make **Cloud Integration Platform** validating called resource against policies, stored in **Access Control**, it is required to select **"ABAC"** option and populate corresponding fields that identifies the resource for [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) (Parameters tab). Policies shall be manually configured directly in Access Control.
+To validate a requested resource against policies stored in **Access Control**, select **"ABAC"** and populate the resource fields on the HTTP Trigger's **Access Control** tab. Configure the policies directly in Access Control.
 
 ## Data Storage
 

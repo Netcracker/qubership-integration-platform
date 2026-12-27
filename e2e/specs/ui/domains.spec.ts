@@ -13,25 +13,26 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { test, expect } from "../../support/page-guard.js";
-import type { Catalog } from "../../support/catalog.js";
+import type { Catalog, EnginePodView } from "../../support/catalog.js";
 import { DEFAULT_DOMAIN } from "../../support/catalog-types.js";
 import { DEPLOY_TIMEOUT } from "../../support/corpus.js";
 import { tokenizedChain } from "../../support/deployable.js";
 import { callToken } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
 
-/** Expands the `default` domain and returns its engine row, once the page has the engine listing. */
-async function expandDefaultDomain(page: Page, host: string): Promise<Locator> {
+async function expandDefaultDomain(page: Page, host: string): Promise<{ engineRow: Locator; pods: EnginePodView[] }> {
   const engines = page.waitForResponse((response) => response.url().endsWith(`/domains/${DEFAULT_DOMAIN}/engines`));
   await page.goto("/admintools/domains");
   // The domain cell also holds the expand button and an icon, so the row is found by the name's text.
   await page.getByRole("row").filter({ has: page.getByText(DEFAULT_DOMAIN, { exact: true }) }).getByRole("button", { name: "Expand row" }).click();
-  expect((await engines).ok()).toBe(true);
-  return rowOf(page, host);
+  const response = await engines;
+  expect(response.ok()).toBe(true);
+  return { engineRow: engineRowOf(page, host), pods: (await response.json()) as EnginePodView[] };
 }
 
-function rowOf(page: Page, text: string): Locator {
-  return page.getByRole("row").filter({ has: page.getByRole("cell", { name: text, exact: true }) });
+function engineRowOf(page: Page, host: string): Locator {
+  const engineTable = page.getByRole("table").getByRole("table");
+  return engineTable.getByRole("row").filter({ has: page.getByRole("cell", { name: host, exact: true }) });
 }
 
 async function defaultEngineHost(catalog: Catalog): Promise<string> {
@@ -41,11 +42,17 @@ async function defaultEngineHost(catalog: Catalog): Promise<string> {
 }
 
 test.describe("domains", () => {
-  test("the default domain shows the engine pods its source lists", async ({ page, catalog, env }) => {
+  test("the default domain shows each engine's restart count", async ({ page, catalog, env }) => {
     const host = await defaultEngineHost(catalog);
-    const engine = await expandDefaultDomain(page, host);
-    // The expanded domain row holds the engine table, so it matches the engine row's filter too.
-    await expect(engine.getByRole("cell", { name: host, exact: true })).toHaveCount(env.domainFacts().listsEnginePods ? 1 : 0);
+    const { engineRow, pods } = await expandDefaultDomain(page, host);
+    await expect(page.getByRole("columnheader", { name: "Restarts", exact: true })).toBeVisible();
+    const listsEnginePods = env.domainFacts().listsEnginePods;
+    await expect(engineRow.getByRole("cell", { name: host, exact: true })).toHaveCount(listsEnginePods ? 1 : 0);
+    if (listsEnginePods) {
+      for (const pod of pods) {
+        await expect(engineRowOf(page, pod.host).getByRole("cell", { name: String(pod.restartCount), exact: true })).toBeVisible();
+      }
+    }
   });
 
   test("an engine row shows a deployed chain and drops it in place", async ({ page, catalog, env, folder, run }) => {
@@ -56,9 +63,9 @@ test.describe("domains", () => {
     const host = await defaultEngineHost(catalog);
     const listed = page.getByRole("link", { name: chain.name, exact: true });
 
-    const engine = await expandDefaultDomain(page, host);
+    const { engineRow } = await expandDefaultDomain(page, host);
     const deployments = page.waitForResponse((response) => response.url().endsWith(`/engines/${host}/deployments`));
-    await engine.getByRole("button", { name: "Expand row" }).click();
+    await engineRow.getByRole("button", { name: "Expand row" }).click();
     expect((await deployments).ok()).toBe(true);
     await expect(listed).toHaveCount(0);
 

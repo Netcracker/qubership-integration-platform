@@ -49,7 +49,7 @@ Under the chain it is possible to navigate on "**Deployments**" tab. The followi
 
 At the top of the table the following options are available:
   - **Search deployments** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/refresh.svg) - reloads the table.
+  - ![refresh](img/sync.svg) - reloads the table.
   - ![setting](img/setting.svg) - opens pop-up with table properties that allows adjusting visibility and order of the columns.
   - ![plus](img/plus.svg) - opens the **Create deployment** dialog.
 

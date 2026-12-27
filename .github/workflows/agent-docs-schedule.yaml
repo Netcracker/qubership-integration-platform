@@ -197,7 +197,16 @@ jobs:
           {
             printf '## Documentation queue\n\n'
             if [[ "$APPLY" == true ]]; then printf 'Apply mode. Batch size %s.\n\n' "$BATCH_SIZE"; else printf 'Preview mode.\n\n'; fi
-            jq -r '"Eligible issues (\(.eligible | length))\n", (.eligible[] | "- #\(.issue)"), "\nSkipped items (\(.skipped | length))\n", (.skipped | group_by(.reason)[] | "- \(.[0].reason) (\(length))"), "\nDownload the discovery artifact for per-item reasons."' "$report"
+            jq -r --arg repo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" '
+              "Eligible issues (\(.eligible | length))\n",
+              (.eligible[] | "- #\(.issue)"),
+              "\nSkipped items (\(.skipped | length))\n",
+              (.skipped | group_by(.reason)[] | "- \(.[0].reason) (\(length))"),
+              (.skipped[] | select(.reason == "shared-implementation-pr") |
+                .issue as $issue | .related.pull_requests[] |
+                "- [Issue #\($issue)](\($repo)/issues/\($issue)) is waiting for [documentation PR #\(.)](\($repo)/pull/\(.))"),
+              "\nDownload the discovery artifact for per-item reasons."
+            ' "$report"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Save the documentation agent
         id: binary

@@ -419,7 +419,8 @@ public class CamelDebugger extends DefaultDebugger {
                     exchange, session.getId(), originalSessionId, parentSessionId,
                     EventSourceType.SESSION_STARTED));
         }
-        exchange.setProperty(CamelConstants.Properties.THREAD_SESSION_STATUSES, new HashMap<Long, ExecutionStatus>());
+        exchange.setProperty(CamelConstants.Properties.THREAD_SESSION_STATUSES,
+                new ConcurrentHashMap<Long, ExecutionStatus>());
         return session;
     }
 
@@ -721,7 +722,7 @@ public class CamelDebugger extends DefaultDebugger {
                 CamelConstants.Properties.CONTEXT_INIT_MARKERS,
                 Set.class);
         if (contextInitMarkers == null) {
-            HashSet<Long> newSet = new HashSet<>();
+            Set<Long> newSet = ConcurrentHashMap.newKeySet();
             exchange.setProperty(CamelConstants.Properties.CONTEXT_INIT_MARKERS, newSet);
             contextInitMarkers = newSet;
         }

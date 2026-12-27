@@ -123,5 +123,9 @@ public class DebuggerUtils {
         if (overallStatusWarn != null) {
             overallStatusWarn.set(value);
         }
+        SplitAsyncBranch branch = SplitAsyncBranch.from(exchange);
+        if (branch != null) {
+            branch.setWarning(value);
+        }
     }
 }
