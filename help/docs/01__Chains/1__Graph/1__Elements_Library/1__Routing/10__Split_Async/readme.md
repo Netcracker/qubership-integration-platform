@@ -27,7 +27,9 @@
 
 ## Troubleshoot a missing branch
 
-Set the chain log level to `INFO` and run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages.
+Set **Log level** to **Info** on the chain's **Logging** tab. The engine's global service log level must also allow `INFO`; the chain setting cannot override it. If the global level filters out `INFO`, ask your system administrator to enable it. See [Logging settings](../../../../5__Logging/readme.md).
+
+Run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages.
 
 ```text
 Scheduling Split Async branch (thread 'main', unfinished flows: 2).
