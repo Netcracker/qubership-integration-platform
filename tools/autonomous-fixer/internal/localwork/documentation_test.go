@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -33,6 +34,15 @@ func TestDocumentationAuthorNoChangeExample(t *testing.T) {
 	normalized := normalizeDocumentationResponse(response, "candidate")
 	if response.Documentation == nil || response.Documentation.Decision != "no_change" || response.Documentation.IssueComment == "" || len(response.Checks) != 0 || len(normalized.Evidence) == 0 {
 		t.Fatalf("no-change example did not supply a nested issue comment and evidence: %s", line)
+	}
+	if response.Documentation.Reason != "already_covered" || len(response.Documentation.Claims) == 0 {
+		t.Fatal("expected an example of a covered scenario")
+	}
+	citation := regexp.MustCompile(`help/docs/[^:]+:[1-9][0-9]*(-[1-9][0-9]*)? "[^"]+"`)
+	for _, claim := range response.Documentation.Claims {
+		if !citation.MatchString(claim.Action) {
+			t.Errorf("example lacks the supporting help passage and its location: %q", claim.Action)
+		}
 	}
 	for _, text := range []string{`{"issue_comment":"..."}`, line + ` {}`} {
 		if err := Decode(strings.NewReader(text), &response); err == nil {

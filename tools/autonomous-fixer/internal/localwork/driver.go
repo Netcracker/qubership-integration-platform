@@ -14,6 +14,7 @@ import (
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docpacket"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcontext"
@@ -57,7 +58,7 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 	}
 	prompt := documentationPrompt(inv, stepEvidence, d.base)
 	if d.Config.Context.AttachmentsAsFiles {
-		prompt += fmt.Sprintf("\nTask attachment directory: %q. Read the selected attachments from this directory; they are complete files, not omitted evidence.\n", d.Config.TaskDirectory)
+		prompt += fmt.Sprintf("\nTask attachment directory: %q. Search the selected attachments here for relevant sections.\n", d.Config.TaskDirectory)
 	}
 	if err = os.WriteFile(filepath.Join(dir, "prompt.txt"), []byte(prompt), 0600); err != nil {
 		return response, err
@@ -187,7 +188,38 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 	if err = writeJSON(filepath.Join(dir, "evidence-sha256.json"), d.artifacts); err != nil {
 		return response, err
 	}
+	if inv.Stage == doccycle.AuthorStage && response.Question == nil && response.Documentation != nil && response.Documentation.Decision == "needed" {
+		page, err := d.addedHelpPage(ctx)
+		if err != nil {
+			return response, err
+		}
+		if page != "" {
+			response.Question = &workcycle.Question{
+				Kind:     "needs-human",
+				Text:     fmt.Sprintf("Where should the guidance proposed for %s go?", page),
+				Needed:   "Name an existing help page in the issue description or create the new page before retrying.",
+				Evidence: response.Evidence,
+			}
+		}
+	}
 	return response, nil
+}
+
+func (d *DocumentationRun) addedHelpPage(ctx context.Context) (string, error) {
+	added, err := git(ctx, d.Config.Workspace, "diff", "--no-renames", "--name-only", "--diff-filter=A", "-z", d.base, "--", "help/docs")
+	if err != nil {
+		return "", err
+	}
+	untracked, err := git(ctx, d.Config.Workspace, "ls-files", "-z", "--others", "--exclude-standard", "--", "help/docs")
+	if err != nil {
+		return "", err
+	}
+	for _, name := range strings.Split(string(added)+string(untracked), "\x00") {
+		if docpacket.IsHelpPage(name) {
+			return name, nil
+		}
+	}
+	return "", nil
 }
 
 func decodeDocumentationResponse(raw string) (workcycle.Response, error) {

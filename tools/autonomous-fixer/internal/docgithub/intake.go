@@ -13,11 +13,14 @@ import (
 )
 
 var (
-	errStaleBase        = errors.New("default branch changed; refresh documentation assessment")
-	errNoImplementation = errors.New("no unambiguous merged implementing pull request found")
-	errNotInDocReview   = errors.New("issue is not in In doc review")
-	errOutsideProject   = errors.New("issue is outside the configured documentation project")
-	errArchivedItem     = errors.New("documentation project item is archived")
+	errIncompleteClosingPRs  = errors.New("incomplete pull request associations for closing commit")
+	errAmbiguousClosingPRs   = errors.New("multiple pull requests merged closing commit")
+	errImplementationChanged = errors.New("implementing pull requests changed or require review")
+	errStaleBase             = errors.New("default branch changed; refresh documentation assessment")
+	errNoImplementation      = errors.New("no unambiguous merged implementing pull request found")
+	errNotInDocReview        = errors.New("issue is not in In doc review")
+	errOutsideProject        = errors.New("issue is outside the configured documentation project")
+	errArchivedItem          = errors.New("documentation project item is archived")
 )
 
 type Prepared struct {
@@ -153,6 +156,7 @@ func (c *Client) projectMembership(ctx context.Context, node, projectID string, 
 }
 
 type linkedPR struct {
+	closesIssue, shared     bool
 	ChangedFiles            int
 	Number                  int
 	Title                   string
@@ -160,7 +164,7 @@ type linkedPR struct {
 	Merged                  bool
 	State                   string
 	BaseRefName             string
-	MergeCommit             struct{ OID string }
+	MergeCommit             struct{ OID, Message string }
 	Repository              struct{ NameWithOwner string }
 	ClosingIssuesReferences struct {
 		Nodes    []struct{ ID string }
@@ -168,17 +172,102 @@ type linkedPR struct {
 	}
 }
 
-func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]linkedPR, map[int]bool, error) {
+func (pr linkedPR) mergedIntoMain(repository string) bool {
+	return pr.Number > 0 && pr.Merged && pr.BaseRefName == "main" && pr.Repository.NameWithOwner == repository
+}
+
+func (pr linkedPR) forIssue(id string, number int, closer bool) linkedPR {
+	pr.closesIssue = closer
+	pr.shared = pr.ClosingIssuesReferences.PageInfo.HasNextPage || len(pr.ClosingIssuesReferences.Nodes) > 1
+	for _, link := range pr.ClosingIssuesReferences.Nodes {
+		if link.ID != "" && link.ID == id {
+			pr.closesIssue = true
+		} else if id != "" {
+			pr.shared = true
+		}
+	}
+	// A squash message can name another issue even when GitHub only lists this one.
+	for _, n := range mergeClosingIssues(pr.MergeCommit.Message, pr.Repository.NameWithOwner) {
+		if n != number {
+			pr.shared = true
+		}
+	}
+	return pr
+}
+
+func (pr linkedPR) implementationScope(commits []string, sharedWithChild bool) docpacket.PR {
+	scope := docpacket.PR{Number: pr.Number, MergeSHA: pr.MergeCommit.OID, Target: pr.BaseRefName}
+	if !pr.closesIssue || pr.shared || sharedWithChild {
+		scope.Commits = commits
+	}
+	return scope
+}
+
+type issueCloser struct {
+	linkedPR
+	OID                    string
+	AssociatedPullRequests struct {
+		Nodes    []linkedPR
+		PageInfo struct{ HasNextPage bool }
+	}
+}
+
+func (closer issueCloser) implementingPR(repository string) (linkedPR, error) {
+	if closer.OID == "" {
+		return closer.linkedPR, nil
+	}
+	var match linkedPR
+	if closer.Repository.NameWithOwner != repository || !validCommitSHA.MatchString(closer.OID) {
+		return match, nil
+	}
+	if closer.AssociatedPullRequests.PageInfo.HasNextPage {
+		return match, fmt.Errorf("%w %s", errIncompleteClosingPRs, closer.OID)
+	}
+	for _, pr := range closer.AssociatedPullRequests.Nodes {
+		if !pr.mergedIntoMain(repository) || pr.MergeCommit.OID != closer.OID {
+			continue
+		}
+		if match.Number != 0 && match.Number != pr.Number {
+			return linkedPR{}, fmt.Errorf("%w %s", errAmbiguousClosingPRs, closer.OID)
+		}
+		match = pr
+	}
+	return match, nil
+}
+
+func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]linkedPR, error) {
 	cursor := any(nil)
 	refs := map[int]linkedPR{}
-	strong := map[int]bool{}
-	fields := `number title bodyText changedFiles merged state baseRefName repository{nameWithOwner} mergeCommit{oid} closingIssuesReferences(first:100){nodes{id} pageInfo{hasNextPage}}`
-	query := `query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){id timelineItems(first:100,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT,CLOSED_EVENT]){pageInfo{hasNextPage endCursor} nodes{... on CrossReferencedEvent{source{... on PullRequest{` + fields + `}}} ... on ClosedEvent{closer{... on PullRequest{` + fields + `}}}}}}}}`
+	// GitHub charges for nested PR connections on every requested timeline item.
+	const query = `query($owner:String!,$repo:String!,$number:Int!,$cursor:String){
+		repository(owner:$owner,name:$repo){issue(number:$number){
+			id
+			closedByPullRequestsReferences(first:100,includeClosedPrs:true){pageInfo{hasNextPage} nodes{...linkedPR}}
+			timelineItems(first:20,after:$cursor,itemTypes:[CROSS_REFERENCED_EVENT,CLOSED_EVENT]){
+				pageInfo{hasNextPage endCursor}
+				nodes{
+					... on CrossReferencedEvent{source{...linkedPR}}
+					... on ClosedEvent{closer{
+						...linkedPR
+						... on Commit{oid repository{nameWithOwner} associatedPullRequests(first:10){pageInfo{hasNextPage} nodes{...linkedPR}}}
+					}}
+				}
+			}
+		}}
+	}
+	fragment linkedPR on PullRequest {
+		number title bodyText changedFiles merged state baseRefName repository{nameWithOwner} mergeCommit{oid message}
+		closingIssuesReferences(first:100){nodes{id} pageInfo{hasNextPage}}
+	}`
 	for {
 		var data struct {
 			Repository struct {
 				Issue struct {
-					ID            string
+					ID                             string
+					ClosedByPullRequestsReferences struct {
+						PageInfo struct{ HasNextPage bool }
+						Nodes    []linkedPR
+					}
 					TimelineItems struct {
 						PageInfo struct {
 							HasNextPage bool
@@ -186,7 +275,7 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 						}
 						Nodes []struct {
 							Source linkedPR
-							Closer linkedPR
+							Closer issueCloser
 						}
 					}
 				}
@@ -194,41 +283,54 @@ func (c *Client) linkedReferences(ctx context.Context, number int) (map[int]link
 		}
 		parts := strings.Split(c.Repository, "/")
 		if err := c.GraphQL(ctx, query, map[string]any{"owner": parts[0], "repo": parts[1], "number": number, "cursor": cursor}, &data); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		items := data.Repository.Issue.TimelineItems
+		issue := data.Repository.Issue
+		if cursor == nil {
+			if issue.ClosedByPullRequestsReferences.PageInfo.HasNextPage {
+				return nil, fmt.Errorf("closing pull requests for issue #%d are incomplete", number)
+			}
+			// A closing commit can leave the PR out of both timeline event types.
+			for _, pr := range issue.ClosedByPullRequestsReferences.Nodes {
+				if !pr.mergedIntoMain(c.Repository) {
+					continue
+				}
+				pr = pr.forIssue(issue.ID, number, false)
+				if pr.closesIssue {
+					refs[pr.Number] = pr
+				} else if pr.ClosingIssuesReferences.PageInfo.HasNextPage {
+					return nil, fmt.Errorf("PR #%d closing references are incomplete", pr.Number)
+				}
+			}
+		}
+		items := issue.TimelineItems
 		for _, event := range items.Nodes {
-			pr := event.Source
-			isCloser := event.Closer.Number > 0
-			if isCloser {
-				pr = event.Closer
+			pr, err := event.Closer.implementingPR(c.Repository)
+			if err != nil {
+				return nil, err
+			}
+			isCloser := pr.Number > 0
+			if !isCloser {
+				pr = event.Source
 			}
 			if pr.Number <= 0 || pr.Repository.NameWithOwner != c.Repository {
 				continue
 			}
+			pr = pr.forIssue(issue.ID, number, isCloser || refs[pr.Number].closesIssue)
 			refs[pr.Number] = pr
-
-			if isCloser {
-				strong[pr.Number] = true
-			}
-			for _, i := range pr.ClosingIssuesReferences.Nodes {
-				if i.ID != "" && i.ID == data.Repository.Issue.ID {
-					strong[pr.Number] = true
-				}
-			}
-			if !strong[pr.Number] && pr.ClosingIssuesReferences.PageInfo.HasNextPage {
-				return nil, nil, fmt.Errorf("PR #%d closing references are incomplete", pr.Number)
+			if !pr.closesIssue && pr.ClosingIssuesReferences.PageInfo.HasNextPage {
+				return nil, fmt.Errorf("PR #%d closing references are incomplete", pr.Number)
 			}
 		}
 		if !items.PageInfo.HasNextPage {
 			break
 		}
 		if items.PageInfo.EndCursor == "" || items.PageInfo.EndCursor == cursor {
-			return nil, nil, fmt.Errorf("issue timeline pagination did not advance")
+			return nil, fmt.Errorf("issue timeline pagination did not advance")
 		}
 		cursor = items.PageInfo.EndCursor
 	}
-	return refs, strong, nil
+	return refs, nil
 }
 
 type implementationLinks struct {
@@ -240,7 +342,7 @@ type implementationLinks struct {
 }
 
 func (c *Client) classifyImplementationLinks(ctx context.Context, number int, related []docpacket.RelatedDocumentation) (implementationLinks, error) {
-	refs, strong, err := c.linkedReferences(ctx, number)
+	refs, err := c.linkedReferences(ctx, number)
 	if err != nil {
 		return implementationLinks{}, err
 	}
@@ -277,26 +379,21 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 		if !pr.Merged || pr.BaseRefName != "main" {
 			continue
 		}
-		match, hasScoped := scoped[n]
-		knownShared := shared[n] || len(pr.ClosingIssuesReferences.Nodes) > 1 || pr.ClosingIssuesReferences.PageInfo.HasNextPage
-		useScope := hasScoped && (!strong[n] || knownShared)
-		selectedPR := docpacket.PR{Number: n, MergeSHA: pr.MergeCommit.OID, Target: pr.BaseRefName}
-		if useScope {
-			selectedPR.Commits = match.Commits
-		}
+		selectedPR := pr.implementationScope(scoped[n].Commits, shared[n])
+		useScope := len(selectedPR.Commits) > 0
 		paths := []string{fmt.Sprintf("/pulls/%d/files", n)}
 		collection := ""
 		if useScope {
 			paths = nil
 			collection = "files"
-			for _, sha := range match.Commits {
+			for _, sha := range selectedPR.Commits {
 				paths = append(paths, "/commits/"+sha)
 			}
 		}
 		completeListing := pr.ChangedFiles > 0
 		production := false
 		includesTests := false
-		implementation := strong[n] || useScope
+		implementation := pr.closesIssue || useScope
 		agentOnly := true
 		for _, path := range paths {
 			files, err := c.API.List(ctx, path, collection)
@@ -320,8 +417,7 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 					isTest := strings.HasPrefix(name, "e2e/") || strings.Contains("/"+name, "/src/test/") || strings.Contains("/"+name, "/tests/")
 					includesTests = includesTests || isTest
 					nonProduct := strings.HasPrefix(name, "help/") || strings.HasSuffix(strings.ToLower(name), ".md") || isTest || strings.HasPrefix(name, ".apm/")
-					fixerMention := !implementation && (strings.HasPrefix(name, "tools/autonomous-fixer/") ||
-						strings.HasPrefix(name, ".github/workflows/agent-"))
+					fixerMention := !implementation && fixerPath(name)
 					if !nonProduct && !fixerMention {
 						production = true
 					}
@@ -353,7 +449,7 @@ func (c *Client) classifyImplementationLinks(ctx context.Context, number int, re
 	if len(excluded) > 0 || len(ambiguous) > 0 {
 		for _, unresolved := range [][]int{excluded, ambiguous} {
 			for _, n := range unresolved {
-				result.References = append(result.References, describePullRequest(refs[n], number, strong[n], mention))
+				result.References = append(result.References, describePullRequest(refs[n], number, mention))
 			}
 		}
 	}
@@ -493,12 +589,19 @@ func prepare(ctx context.Context, c *Client, number, projectNumber int, sha stri
 	return out, nil
 }
 func Revalidate(ctx context.Context, c *Client, p Plan) (Current, error) {
-	return revalidate(ctx, c, p, "")
+	return revalidate(ctx, c, p, func(head string) error {
+		if head != p.BaseSHA {
+			return errStaleBase
+		}
+		return nil
+	})
 }
 func RevalidateMerged(ctx context.Context, c *Client, p Plan, mergeSHA string) (Current, error) {
-	return revalidate(ctx, c, p, mergeSHA)
+	return revalidate(ctx, c, p, func(head string) error {
+		return c.verifyAncestor(ctx, mergeSHA, head)
+	})
 }
-func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Current, error) {
+func revalidate(ctx context.Context, c *Client, p Plan, checkHead func(string) error) (Current, error) {
 	var current Current
 	if err := p.Validate(); err != nil {
 		return current, err
@@ -536,14 +639,8 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 		return current, err
 	}
 	current.BaseSHA = sha
-	if ancestorSHA == "" {
-		if sha != p.BaseSHA {
-			return current, errStaleBase
-		}
-	} else {
-		if err := c.verifyAncestor(ctx, ancestorSHA, sha); err != nil {
-			return current, err
-		}
+	if err := checkHead(sha); err != nil {
+		return current, err
 	}
 	project.Number = p.Project.Number
 	relationships, err := c.reviewRelationships(ctx, issue, project, sha)
@@ -561,7 +658,7 @@ func revalidate(ctx context.Context, c *Client, p Plan, ancestorSHA string) (Cur
 		return current, nil
 	}
 	if !p.matchesSupplemental(relationships) || Digest(relationships.PRs) != Digest(p.ImplementingPRs) {
-		return current, fmt.Errorf("implementing pull requests changed or require review")
+		return current, errImplementationChanged
 	}
 	current.implementingPRs = implementationWithChildReviews(relationships.PRs, relationships.Children)
 	return current, nil

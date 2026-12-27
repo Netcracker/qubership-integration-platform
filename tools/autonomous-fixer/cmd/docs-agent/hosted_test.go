@@ -28,6 +28,7 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 type handoffScenario struct {
+	newPage                                  bool
 	question                                 string
 	route                                    string
 	patch, omitCheck, supplemental, lockOnly bool
@@ -54,6 +55,14 @@ func TestHostedDocumentationStopsWithoutHandoff(t *testing.T) {
 	}
 }
 
+func TestHostedDocumentationAsksBeforeAddingAPage(t *testing.T) {
+	output := checkHostedHandoff(t, handoffScenario{route: "docs-assess", newPage: true, question: "needs-human"})
+	var report workcycle.Report
+	if err := read(filepath.Join(output, "work", "report.json"), &report); err != nil || report.Question == nil || !strings.Contains(report.Question.Text, "help/docs/new.md") {
+		t.Fatalf("new page question = %+v, error %v, want the proposed page path", report.Question, err)
+	}
+}
+
 func TestHostedDocumentationPreservesRejectedDiff(t *testing.T) {
 	checkHostedHandoff(t, handoffScenario{route: "docs-assess", patch: true, omitCheck: true})
 }
@@ -66,7 +75,7 @@ func TestLockfileOnlySupplementalPRSurvivesHandoff(t *testing.T) {
 	checkHostedHandoff(t, handoffScenario{route: "docs-assess", supplemental: true, lockOnly: true})
 }
 
-func checkHostedHandoff(t *testing.T, tc handoffScenario) {
+func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
@@ -142,6 +151,9 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	}
 	if tc.patch {
 		task = "Update the outdated instruction.\n"
+	}
+	if tc.newPage {
+		task = "Update the instructions and create a page.\n"
 	}
 	if tc.omitCheck {
 		task += "Omit a required check in the fixture response.\n"
@@ -230,7 +242,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		if notice == nil || notice.Reason != "rejected" || notice.Signature.Line() != "" {
 			t.Fatalf("stop notice exposed a credential: %+v", notice)
 		}
-		return
+		return output
 	}
 	if tc.question != "" {
 		if _, err := os.Lstat(handoff); !os.IsNotExist(err) {
@@ -240,7 +252,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 			if workErr == nil || !strings.Contains(workErr.Error(), tc.question) || stdout.Len() != 0 {
 				t.Fatalf("blocked work returned %q, %v, want only a verification error", stdout.String(), workErr)
 			}
-			return
+			return output
 		}
 	}
 	if workErr != nil {
@@ -260,7 +272,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 		t.Fatalf("work returned %v, want status %q and publishable=%t", result, wantStatus, tc.question == "")
 	}
 	if tc.question != "" {
-		return
+		return output
 	}
 	models := []string{jev.DefaultModel}
 	if tc.supplemental {
@@ -360,6 +372,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) {
 	if _, err := os.Lstat(rejected); !os.IsNotExist(err) {
 		t.Fatal("rejected handoff left transferable files", err)
 	}
+	return output
 }
 
 func checkRejectedDiff(t *testing.T, source, workspace, prepared, runDir, base string) {
@@ -523,6 +536,7 @@ assert Path(os.environ['DOCS_FETCH']) == Path.cwd() / 'ui/scripts/fetch-document
 docs = json.loads((scratch / '.documentation-config.json').read_text())['documentation']
 assert docs == {'source': 'local', 'path': str(Path.cwd() / 'help/docs')}
 assert 'DOCS_SCRATCH' in prompt and 'DOCS_EVIDENCE' in prompt
+assert 'markdownlint --config .github/linters/.markdownlint.json' in prompt
 assert 'If prior state can prevent an update' in prompt
 assert 'Complete the investigation, any needed edit, and your own final checks in this session.' in prompt
 assert 'one passing result for each required ID: diff_scope, source_facts, structure_links, documentation_index.' in prompt
@@ -561,6 +575,8 @@ doc = {'decision': 'needed', 'reason': 'stale_guidance', 'summary': 'Update the 
 response = {'evidence': refs}
 if invocation['request']['task'].startswith('Update'):
     Path('help/docs/readme.md').write_text('# Help\n\nUpdated instruction.\n')
+    if 'create a page' in invocation['request']['task']:
+        Path('help/docs/new.md').write_text('# New instructions\n')
     response['checks'] = [{'id': check['id'], 'outcome': 'pass', 'evidence': refs} for check in invocation['request']['required_checks']]
     if 'Omit a required check' in invocation['request']['task']:
         response['checks'].pop()

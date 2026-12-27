@@ -20,6 +20,9 @@ import (
 )
 
 type publicationAPI struct {
+	commitParents                                    []string
+	treeSource                                       string
+	mainFiles                                        []map[string]string
 	expectedProjectOption                            string
 	reviewRequests, reviewFailure                    int
 	labelRequests, labelFailure                      int
@@ -271,6 +274,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		a.branch = body["sha"]
 		write(map[string]any{"object": map[string]string{"sha": a.branch}})
 	case strings.HasPrefix(path, "/git/commits/"):
+		a.treeSource = strings.TrimPrefix(path, "/git/commits/")
 		write(map[string]any{"tree": map[string]string{"sha": strings.Repeat("a", 40)}})
 	case path == "/git/blobs":
 		write(map[string]string{"sha": strings.Repeat("b", 40)})
@@ -284,6 +288,12 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		write(map[string]string{"sha": strings.Repeat("c", 40)})
 	case path == "/git/commits" && r.Method == "POST":
+		var body struct{ Parents []string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		a.commitParents = body.Parents
 		write(map[string]string{"sha": strings.Repeat("d", 40)})
 	case path == "/issues/3/labels" && r.Method == "POST":
 		var body struct{ Labels []string }
@@ -359,7 +369,7 @@ func (a *publicationAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "/pulls/3":
 		write(a.pr)
 	case strings.HasPrefix(path, "/compare/"+strings.Repeat("d", 40)+"..."), strings.HasPrefix(path, "/compare/"+a.plan.BaseSHA+"..."):
-		write(map[string]string{"status": a.headComparison})
+		write(map[string]any{"status": a.headComparison, "files": a.mainFiles})
 	case strings.HasPrefix(path, "/compare/"):
 		write(map[string]string{"status": "ahead"})
 	default:
