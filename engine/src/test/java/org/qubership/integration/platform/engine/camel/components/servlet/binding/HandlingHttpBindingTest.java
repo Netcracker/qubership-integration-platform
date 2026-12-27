@@ -430,7 +430,7 @@ class HandlingHttpBindingTest {
 
         assertEquals("text/plain; charset=ISO-8859-1", response.getContentType());
         String responseText = new String(response.getContentAsByteArray(), StandardCharsets.UTF_8);
-        assertEquals("{\n  \"message\" : \"é\"\n}", responseText);
+        assertEquals("{%n  \"message\" : \"é\"%n}".formatted(), responseText);
         assertArrayEquals(responseText.getBytes(StandardCharsets.UTF_8), response.getContentAsByteArray());
     }
 
@@ -461,7 +461,7 @@ class HandlingHttpBindingTest {
         binding.writeResponse(exchange, response);
 
         assertEquals("text/plain; charset=ISO-8859-1", response.getContentType());
-        assertEquals("{\n  \"message\" : \"café\"\n}",
+        assertEquals("{%n  \"message\" : \"café\"%n}".formatted(),
                 new String(response.getContentAsByteArray(), StandardCharsets.UTF_8));
     }
 
@@ -481,7 +481,7 @@ class HandlingHttpBindingTest {
         assertEquals(0x1f, bytes[0] & 0xff);
         assertEquals(0x8b, bytes[1] & 0xff);
         try (java.util.zip.GZIPInputStream input = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(bytes))) {
-            assertEquals("{\n  \"message\" : \"café\"\n}", new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            assertEquals("{%n  \"message\" : \"café\"%n}".formatted(), new String(input.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
 
