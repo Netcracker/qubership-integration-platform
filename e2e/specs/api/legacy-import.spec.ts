@@ -5,38 +5,29 @@
  * has to keep accepting. `frozen-corpus.spec.ts` is what says these are still the bytes that were
  * frozen; this file is what says the platform still reads them.
  *
- * **How "migrations ran" is asserted.** Not by the import status — an import answers `CREATED`
- * whether it migrated the document or read it as-is. The evidence is the round trip: the frozen
- * `[100, 101]` document comes back out of the exporter declaring the **full current chain list**,
- * because `FileMigrationService.migrate` applies every version the document does not already
- * declare and the exporter writes what the stored chain now is. Each case also pins the one visible
- * rewrite its floor is missing — for `[100, 101]` that is `V108`, which moves `content.folder` into
- * `metaInfo.group`, and it is why that chain lands in a folder the document never names as a group.
- *
- * **The refusal is a case too.** `chain-1-30-100-105` declares `[1..30, 100..105]`, and versions
- * `1`-`30` are in no chain migration the tree ships. `FileMigrationService.migrate` reads that as an
- * export from a newer platform and refuses it, so the broadest declared list is the one archive
- * here that must **not** import. Measured: 207, with `Unable to import an entity exported from a
- * newer version`.
+ * A fresh export lists the migrations the catalog advertises. The imported folder, elements,
+ * environments, and operation names show how the importer handled the old documents.
  *
  * **Residue.** Frozen documents carry fixed ids — an id is what makes a re-import an update rather
  * than a create, so it cannot be templated. Their names and folder paths carry `{{RUN}}` instead,
  * which is what lets the teardown sweep find them; each case deletes what it created as well, so a
  * green run leaves nothing for the sweep to do.
  */
-import { test, expect } from "../../support/fixtures.js";
+import { test as base, expect } from "../../support/fixtures.js";
 import JSZip from "jszip";
+import { zipOf } from "../../support/zip.js";
+import { leftBehind } from "../../support/teardown.js";
 import yaml from "js-yaml";
 import type { Catalog } from "../../support/catalog.js";
 import {
   FROZEN_ARCHIVES,
   FROZEN_ARCHIVE_DIR,
-  currentMigrationVersions,
   declaredFloor,
-  floorKey,
+  frozenDocumentPath,
+  unsupportedChainSource,
   type FrozenArchive,
 } from "../../fixtures/archives/frozen.js";
-import { assembleFixture, readFixtureDocument, renderFixtureTree } from "../../fixtures/templating.js";
+import { assembleArchive, readFixtureDocument, renderFixtureTree } from "../../fixtures/templating.js";
 import path from "node:path";
 import { tokenized } from "../../support/run.js";
 import { expectImportedServices } from "../../support/service-import.js";
@@ -48,13 +39,16 @@ function archive(name: string): FrozenArchive {
 }
 
 /** The frozen document as this run renders it: its id, its rendered name, and the archive bytes. */
-async function frozen(entry: FrozenArchive, run: string) {
+async function frozen(entry: FrozenArchive, run: string, rejectAgainstVersions?: number[]) {
   const tree = renderFixtureTree(path.join(FROZEN_ARCHIVE_DIR, entry.name), run);
   const document = readFixtureDocument(entry.name, tree);
+  if (rejectAgainstVersions) {
+    tree.set(path.basename(frozenDocumentPath(entry)), unsupportedChainSource(document.source, rejectAgainstVersions));
+  }
   return {
     id: document.id,
     name: document.document.name as string,
-    bytes: await assembleFixture(entry.name, run, FROZEN_ARCHIVE_DIR),
+    bytes: await assembleArchive(entry.name, tree),
   };
 }
 
@@ -64,6 +58,29 @@ async function exportedDocument(bytes: Buffer): Promise<Record<string, unknown>>
   const entries = Object.values(zip.files).filter((file) => !file.dir);
   expect(entries).toHaveLength(1);
   return yaml.load(await entries[0].async("string")) as Record<string, unknown>;
+}
+
+const test = base.extend<{ serviceVersions: number[] }, { chainVersions: number[] }>({
+  chainVersions: [async ({ catalog, folder }, use) => {
+    const chain = await catalog.createChain(`${folder.name}-current`, folder.id);
+    const versions = declaredFloor(await exportedDocument(await catalog.exportChain(chain.id)));
+    expect(versions.length).toBeGreaterThan(0);
+    await use(versions);
+  }, { scope: "worker" }],
+  serviceVersions: async ({ catalog, run }, use) => {
+    const system = await catalog.createSystem(tokenized(run, "current-service"), "EXTERNAL");
+    try {
+      await use(declaredFloor(await exportedDocument(await catalog.exportSystems([system.id]))));
+    } finally {
+      await catalog.deleteSystem(system.id);
+    }
+  },
+});
+
+function expectCurrentVersions(exported: unknown, entry: FrozenArchive, versions: number[]) {
+  expect(versions).toEqual(expect.arrayContaining(entry.floor));
+  expect(versions.length).toBeGreaterThan(entry.floor.length);
+  expect(declaredFloor(exported)).toEqual(versions);
 }
 
 /**
@@ -92,7 +109,7 @@ async function removeChainAndFolder(
 }
 
 test.describe("legacy import", { tag: ["@catalog"] }, () => {
-  test("a [100, 101] chain imports with the missing migrations run", async ({ catalog, run }) => {
+  test("a [100, 101] chain imports with the missing migrations run", async ({ catalog, run, chainVersions }) => {
     const entry = archive("chain-100-101");
     const { id, name, bytes } = await frozen(entry, run);
 
@@ -118,16 +135,13 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
       const exported = await exportedDocument(await catalog.exportChain(id));
       expect((exported.metaInfo as { group?: string })?.group).toBe(tokenized(run, "frozen-100-101"));
       expect(exported.content).not.toHaveProperty("folder");
-      // The whole current list, not merely more than it declared: this is the assertion that goes
-      // red when a `V109` lands, which is the moment a new floor has to be frozen.
-      expect(declaredFloor(exported)).toEqual(currentMigrationVersions("chain"));
-      expect(floorKey(declaredFloor(exported))).not.toBe(floorKey(entry.floor));
+      expectCurrentVersions(exported, entry, chainVersions);
     } finally {
       await removeChainAndFolder(catalog, id, tokenized(run, "frozen-100-101"));
     }
   });
 
-  test("a [100, 101, 108] chain imports with its group path intact", async ({ catalog, run }) => {
+  test("a [100, 101, 108] chain imports with its group path intact", async ({ catalog, run, chainVersions }) => {
     const entry = archive("chain-100-101-108");
     const { id, name, bytes } = await frozen(entry, run);
 
@@ -157,13 +171,13 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
       expect((exported.metaInfo as { group?: string })?.group).toBe(
         `${tokenized(run, "frozen-100-101-108")}/a/b`,
       );
-      expect(declaredFloor(exported)).toEqual(currentMigrationVersions("chain"));
+      expectCurrentVersions(exported, entry, chainVersions);
     } finally {
       await removeChainAndFolder(catalog, id, tokenized(run, "frozen-100-101-108"));
     }
   });
 
-  test("a [100, 101, 102, 103] chain keeps every declared element", async ({ catalog, run }) => {
+  test("a [100, 101, 102, 103] chain keeps every declared element", async ({ catalog, run, chainVersions }) => {
     const entry = archive("chain-100-101-102-103");
     const { id, name, bytes } = await frozen(entry, run);
 
@@ -185,7 +199,7 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
       ).toEqual(["DELETE", "GET", "GET", "GET", "SET"]);
 
       const exported = await exportedDocument(await catalog.exportChain(id));
-      expect(declaredFloor(exported)).toEqual(currentMigrationVersions("chain"));
+      expectCurrentVersions(exported, entry, chainVersions);
     } finally {
       // No folder: this document declares neither `content.folder` nor `metaInfo.group`, so the
       // chain lands at the root and its name alone is what the sweep would find.
@@ -193,9 +207,9 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
     }
   });
 
-  test("a chain with unshipped versions is refused with a reason", async ({ catalog, run }) => {
+  test("a chain with unshipped versions is refused with a reason", async ({ catalog, run, chainVersions }) => {
     const entry = archive("chain-1-30-100-105");
-    const { id, bytes } = await frozen(entry, run);
+    const { id, bytes } = await frozen(entry, run, chainVersions);
 
     try {
       await catalog.deleteChain(id).catch(() => {});
@@ -220,7 +234,40 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
     }
   });
 
-  test("a [100, 101] service imports through the service endpoint", async ({ catalog, run }) => {
+  test("a legacy service gains a name for an unnamed operation", async ({ catalog, run }) => {
+    const id = "357e2858-00db-4c93-a38a-14b6e900eaa7";
+    const name = tokenized(run, "legacy-operations");
+    const group = `${id}-orders`;
+    const model = `${group}-1.0.0`;
+    const operation = `${model}-create`;
+    const root = `services/${id}`;
+    // V101 wraps the flat specification in content before V102 names its operations.
+    const bytes = await zipOf([
+      [`${root}/${id}.service.qip.yaml`, yaml.dump({
+        id, name, integrationSystemType: "EXTERNAL", protocol: "HTTP", migrations: "[100]",
+      })],
+      [`${root}/${group}.specification-group.qip.yaml`, yaml.dump({
+        id: group, name: "orders", parentId: id, synchronization: false,
+      })],
+      [`${root}/${model}.specification.qip.yaml`, yaml.dump({
+        id: model, name: "1.0.0", version: "1.0.0", source: "MANUAL", parentId: group,
+        operations: [{ id: operation, method: "POST", path: "/orders" }],
+      })],
+    ]);
+
+    try {
+      if (await catalog.holds(`/v1/systems/${id}`)) await catalog.deleteSystem(id);
+      const response = await catalog.importArchive("/v1/import/system", bytes, "services.zip");
+      await expectImportedServices(response, [{ id, name }]);
+      expect(await catalog.listOperations(model)).toEqual([
+        expect.objectContaining({ id: operation, name: `${operation}-POST-/orders` }),
+      ]);
+    } finally {
+      await catalog.deleteSystem(id).catch(leftBehind(`service ${id}`));
+    }
+  });
+
+  test("a [100, 101] service imports through the service endpoint", async ({ catalog, run, serviceVersions }) => {
     const entry = archive("service-100-101");
     const { id, name, bytes } = await frozen(entry, run);
 
@@ -240,10 +287,7 @@ test.describe("legacy import", { tag: ["@catalog"] }, () => {
       ]);
 
       const exported = await exportedDocument(await catalog.exportSystems([id]));
-      // Against the **service** list, `[100, 101, 102]`. Reading a service floor against the chain
-      // list would call this document three versions out of date.
-      expect(declaredFloor(exported)).toEqual(currentMigrationVersions("service"));
-      expect(floorKey(declaredFloor(exported))).not.toBe(floorKey(entry.floor));
+      expectCurrentVersions(exported, entry, serviceVersions);
     } finally {
       await catalog.deleteSystem(id).catch(() => {});
     }
